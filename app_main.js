@@ -1,4 +1,4 @@
-/*APPV:20261222052823*/
+/*APPV:20261222053858*/
 // A restored species may be known without a measured catch. Keep this state
 // separate from zero, from an undiscovered species and from a measured record.
 const CatchRecords=(()=>{
@@ -2989,6 +2989,7 @@ varying vec3 vNs;
 varying float vH;
 #endif
 uniform vec4 uRip[12]; uniform float uRipCount; uniform vec4 uBoat;
+uniform float uMoonTide;
 uniform vec3 uDeep;
 uniform sampler2D uLakeBed;
 uniform sampler2D uSubmerged;
@@ -3253,7 +3254,16 @@ void main(){
   col+=TM(mix(uHorizon,vec3(.32,.48,.5),.6)*crestLight)*(1.0-F*.7);
   if(uMoonK > 0.01){ float md = max(dot(R, uMoonDir), 0.0);
     col += vec3(0.78, 0.84, 1.0)*(pow(md, 700.0)*.66 + pow(md, 40.0)*0.022)*uMoonK*(0.3 + 0.7*F); }
-  if(uBio > 0.01){ float bn = noise2(p*4.2 + vec2(uTime*0.23, -uTime*0.19))*noise2(p*1.1 - uTime*0.05);
+  // 通關後的滿月銀光和湖水共用浪面、深度與船艙遮罩。遠處濾掉細小亮點。
+  if(uMoonTide>.001 && uSea<.5){
+    float reach=1.0-smoothstep(22.0,43.0,length(p-vec2(-8.,-28.)));
+    float patchLight=noise2(p*.76-wd*uTime*.09);
+    float facet=smoothstep(.018,.115,length(N.xz))*(1.0-smoothstep(.04,.25,footprint));
+    float silver=smoothstep(.50,.92,patchLight)*facet;
+    float path=smoothstep(.62,.995,dot(R,uMoonDir))*uMoonK;
+    col+=vec3(.50,.72,1.)*uMoonTide*reach*(.006+.041*silver+.022*path);
+  }
+  if(uBio > 0.01 && uSea<.5){ float bn = noise2(p*4.2 + vec2(uTime*0.23, -uTime*0.19))*noise2(p*1.1 - uTime*0.05);
     float bs = smoothstep(0.55, 0.8, bn)*(0.5 + 0.5*sin(uTime*3.1 + p.x*5.7 + p.y*3.3));
     float disturbed=min(1.0,agitation*5.0)*(.55+.65*bn);
     col += vec3(0.05, 0.42, 0.8)*(bs*.45+disturbed)*uBio*(1.0 - smoothstep(4.0, 50.0, dist)); }
@@ -3323,7 +3333,7 @@ const head = new T.Group(); head.rotation.x = -0.16; player.add(head); head.add(
 const V = () => new T.Vector3();
 const U = { uTime:{value:0}, uSunDir:{value:new T.Vector3(0,1,0)}, uLightCol:{value:V()}, uSunDisk:{value:new T.Vector3(0,1,0)},
   uSunCol:{value:V()}, uMoonDir:{value:new T.Vector3(0,1,0)}, uMoonCol:{value:V()}, uZenith:{value:V()}, uHorizon:{value:V()},
-  uGlow:{value:V()}, uFogCol:{value:V()}, uFogDen:{value:0.01}, uMist:{value:0.5}, uDay:{value:1}, uCloud:{value:0.45}, uOvcA:{value:null}, uOvcB:{value:null}, uOvcK:{value:0}, uSunVis:{value:1}, uEye:{value:new T.Vector3(0,2.4,0)}, uRain:{value:0},uDetail:{value:1},uWaterLOD:{value:0},uBoat:{value:new T.Vector4(0,0,0,0)}, uWind:{value:new T.Vector3(1,0,.15)}, uCloudOff:{value:new T.Vector2()}, uCShadow:{value:0}, uBandA:{value:null}, uBandB:{value:null}, uHzA:{value:null}, uHzB:{value:null}, uFullA:{value:null}, uFullB:{value:null}, uMask:{value:null}, uPMix:{value:0}, uPhoto:{value:0}, uYaw:{value:.25}, uExpo:{value:1}, uSea:{value:0}, uSeaCol:{value:new T.Vector3(.012,.075,.13)}, uReef:{value:0}, uNight:{value:0}, uNightDeep:{value:.1}, uLakeRelief:{value:null}, uHasRelief:{value:0}, uPhotoDayDir:{value:V()}, uPhotoPhase:{value:V()}, uPanoOffset:{value:V()}, uMoonK:{value:0}, uBio:{value:0}, uLightK:{value:1} };
+  uGlow:{value:V()}, uFogCol:{value:V()}, uFogDen:{value:0.01}, uMist:{value:0.5}, uDay:{value:1}, uCloud:{value:0.45}, uOvcA:{value:null}, uOvcB:{value:null}, uOvcK:{value:0}, uSunVis:{value:1}, uEye:{value:new T.Vector3(0,2.4,0)}, uRain:{value:0},uDetail:{value:1},uWaterLOD:{value:0},uBoat:{value:new T.Vector4(0,0,0,0)}, uWind:{value:new T.Vector3(1,0,.15)}, uCloudOff:{value:new T.Vector2()}, uCShadow:{value:0}, uBandA:{value:null}, uBandB:{value:null}, uHzA:{value:null}, uHzB:{value:null}, uFullA:{value:null}, uFullB:{value:null}, uMask:{value:null}, uPMix:{value:0}, uPhoto:{value:0}, uYaw:{value:.25}, uExpo:{value:1}, uSea:{value:0}, uSeaCol:{value:new T.Vector3(.012,.075,.13)}, uReef:{value:0}, uNight:{value:0}, uNightDeep:{value:.1}, uLakeRelief:{value:null}, uHasRelief:{value:0}, uPhotoDayDir:{value:V()}, uPhotoPhase:{value:V()}, uPanoOffset:{value:V()}, uMoonK:{value:0}, uBio:{value:0}, uMoonTide:{value:0}, uLightK:{value:1} };
 
 // 天空球（含樹林遠景）
 const skyMat = new T.ShaderMaterial({uniforms:U, vertexShader:SH.skyVS, fragmentShader:SH.common+SH.skyFS, side:T.BackSide, depthWrite:false, depthTest:false});
@@ -11139,7 +11149,7 @@ const PWA=(()=>{ let deferred=null, installed=matchMedia('(display-mode: standal
   window.addEventListener('appinstalled',()=>{ installed=true; deferred=null; });
 /* 自動偵測新版本：網頁內建這次部署的版本號，定時（開啟時、每 10 分鐘、切回畫面時）比對伺服器上的 version.json；
    有新版就在畫面上方跳出「有新版本」，玩家按下後清掉舊快取並重新載入（存檔在 localStorage，不受影響） */
-(()=>{ const APP_VER='20261222052823'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
+(()=>{ const APP_VER='20261222053858'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
   { const tag=document.createElement('div'); tag.id='verTag'; tag.textContent='版本 '+APP_VER.slice(4,8)+'-'+APP_VER.slice(8,12); tag.style.cssText='position:fixed;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 6px);z-index:95;font:11px system-ui;color:rgba(255,255,255,.45);pointer-events:none';
     document.body.appendChild(tag); const sb=document.getElementById('startBtn'); if(sb) sb.addEventListener('click',()=>setTimeout(()=>tag.remove(),400)); }   /* 標題畫面右下角顯示版本號：一眼就能確認手機上跑的是不是最新版 */
   const bar=document.createElement('div');bar.id='updateNotice'; bar.style.cssText='position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translateX(-50%);z-index:90;display:none;align-items:center;gap:10px;padding:9px 14px;border-radius:999px;background:rgba(20,30,48,.92);border:1px solid rgba(255,214,120,.6);color:#ffe3a3;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.45);font-family:sans-serif';
@@ -11303,7 +11313,7 @@ function autoRig(root,kind){ const T=THREE; root.updateMatrixWorld(true);
     const ta=o.tail==null?.12:o.tail, tf=o.tailF||1.6; ['t1','t2','t3','t4'].forEach((n,i)=>{ const a2=Math.sin(t*tf-i*.7)*ta*(.4+.3*i)+(o.tailBend||0)*(.5+.25*i); if(o.tailX) R(n,a2,0,0); else R(n,0,0,a2); });
     const sk=o.skirt==null?.02:o.skirt; R('skirt',Math.sin(t*.9)*sk,0,Math.sin(t*1.3)*sk*.6); R('hem',Math.sin(t*1.2+1)*sk*1.4,0,Math.sin(t*1.5)*sk); };
   return rig; }
-/* ===== 結局共用：月潮水光貼圖、碼頭盡頭的紀念（舊搖椅＋竹竿），結局動畫與結局後的湖都用同一份 ===== */
+/* ===== 分鏡用月潮貼圖。碼頭的舊搖椅與竹竿也用於結局後的湖 ===== */
 function makeTideTex(){ const T=THREE, cv=document.createElement('canvas'); cv.width=cv.height=256; const g=cv.getContext('2d'); g.fillStyle='#000'; g.fillRect(0,0,256,256);
   for(let i=0;i<220;i++){ const x=Math.random()*256, y=Math.random()*256, r=8+Math.random()*26, rg=g.createRadialGradient(x,y,0,x,y,r); rg.addColorStop(0,`rgba(200,222,255,${.05+Math.random()*.09})`); rg.addColorStop(1,'rgba(200,222,255,0)'); g.fillStyle=rg; g.fillRect(x-r,y-r,r*2,r*2); }
   for(let i=0;i<700;i++){ const r=.6+Math.random()*1.4; g.fillStyle=`rgba(240,246,255,${.3+Math.random()*.7})`; g.beginPath(); g.arc(Math.random()*256,Math.random()*256,r,0,7); g.fill(); }
@@ -11320,18 +11330,23 @@ function makeMemorial(load){ const T=THREE, g=new T.Group();
 /* ===== 結局之後的湖：碼頭盡頭常駐老漁人的椅子、竹竿與月光色的燈；滿月前後的夜晚，湖面亮起月潮 ===== */
 function createEndingWorld(W,c){
   const T=THREE, S=W.scene, GL=new T.GLTFLoader(), load=(u,f)=>GL.load(u,f,undefined,()=>console.warn('afterglow model',u));
-  let built=false, mem=null, lamp=null, lampL=null, tide=null, tideM=null, t=0;
+  const tide=W.U.uMoonTide;
+  let built=false, mem=null, lamp=null, lampL=null, t=0;
   // 平常釣魚時椅子往碼頭右側挪一點，不要擋在正前方的拋竿視線上
   function build(){ built=true; mem=makeMemorial(load); mem.g.position.x=.45; S.add(mem.g);
     lamp=new T.Group(); lampL=new T.PointLight(0xcfe0ff,1.6,7,1.6); lampL.position.y=.22; lamp.add(lampL); lamp.position.set(-.05,.8,-2.75); mem.g.add(lamp);
     load('models/lantern.glb',g=>{ const o=g.scene.clone(true); o.scale.setScalar(.2); o.position.y=1.003*.2;   /* 燈的原點在正中央：往上抬半個燈高，底部剛好坐在木板上（原本沉進木板裡） */ o.traverse(m=>{ if(m.isMesh){ m.frustumCulled=false; const mt=m.material; if(mt&&mt.map){ m.material=mt.clone(); m.material.emissive=new T.Color(0xcfe0ff); m.material.emissiveMap=mt.map; m.material.emissiveIntensity=.5; } } }); lamp.add(o); });
-    tideM=new T.MeshBasicMaterial({map:makeTideTex(),transparent:true,opacity:0,blending:T.AdditiveBlending,depthWrite:false,color:0xcfe0ff,fog:false}); tideM.map.repeat.set(7,7);
-    tide=new T.Mesh(new T.PlaneGeometry(80,80).rotateX(-Math.PI/2),tideM); tide.position.set(-8,.27,-28); tide.renderOrder=3; S.add(tide); }
+  }
   function update(dt){ const done=c.done(); if(!done&&!built) return; if(!built) build(); t+=dt;
     const show=done&&c.lake()&&!c.ending(); mem.g.visible=show;
-    const h=((c.hour()%24)+24)%24, night=h>=19.8||h<4.8, moon=window.__MOONPH?window.__MOONPH.illum():0;
+    const hour=c.hour()%24, h=hour<0?hour+24:hour, night=h>=19.8||h<4.8, moon=window.__MOONPH?window.__MOONPH.illum():0;
     lampL.intensity=show?(night?1.8:.6)*(1+.08*Math.sin(t*5)):0;
-    const want=show&&night&&moon>.85?.55:0; tideM.opacity+=(want-tideM.opacity)*Math.min(1,dt*.5); tide.visible=tideM.opacity>.01; if(tide.visible) tideM.map.offset.set(t*.004,-t*.006); }
+    // 月潮只改湖水著色，離開湖面或進入分鏡時不可帶著餘光。
+    if(!show){ tide.value=0; return; }
+    const want=night&&moon>.85 ? .55 : 0;
+    tide.value+=(want-tide.value)*(-Math.expm1(-dt*.5));
+    if(!want&&tide.value<.001) tide.value=0;
+  }
   return {update};
 }
 /* ===== 結局分鏡（依劇本 src/ENDING.md 分段製作；已完成：演出系統、片尾名單、序幕、第一幕、第二幕、第三幕、第四幕） ===== */

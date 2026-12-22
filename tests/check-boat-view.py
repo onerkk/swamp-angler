@@ -135,6 +135,26 @@ def check(browser, url):
     tap("boatMenu")
     assert not page.locator("#bLog").is_visible()
     print("Rowing, orbit, pinch, centering, navigation menus and first person passed")
+    # A completed save used to add a second 80 m square above the hull.
+    # Hold a full moon at the reported 250 degree heading in the timber zone.
+    page.evaluate("""()=>{
+        __G.saveRef.story.ending=1;
+        __MOONPH.fix(.5);
+        __G.hour=21.4;
+        __G.base.set(-27,0,-22);
+        __G.head=110*Math.PI/180;
+    }""")
+    advance(200)
+    assert page.locator("#boatRegion").text_content() == "倒木區"
+    assert page.locator("#boatHeading").text_content() == "250°"
+    assert page.evaluate("""__G.boatExterior && __W.U.uMoonTide.value>.53 && __W.U.uBoat.value.w===1
+      && !__W.scene.children.some(o=>o.visible && o.isMesh && o.geometry.parameters?.width===80)""")
+    tap("boatView")
+    first_person()
+    assert page.evaluate("__W.U.uMoonTide.value>.53 && __W.U.uBoat.value.w===1")
+    tap("boatView")
+    assert page.evaluate("__G.boatExterior")
+    print("Full moon after the ending, timber zone at 250 degrees, both views passed")
     # An in-game map change while outside must clear the view and motion.
     page.evaluate("__goSpot(6)")
     page.wait_for_function("__G.spot===6 && __G.state==='idle'")
@@ -144,6 +164,8 @@ def check(browser, url):
     advance()
     first_person()
     assert page.evaluate("!__G.voyaging && __G.boatV===0")
+    assert page.evaluate("__W.U.uMoonTide.value===0 && __W.U.uBoat.value.w===0")
+    page.evaluate("__MOONPH.fix(null)")
     tap("boatStation")
     drive()
     assert page.locator("#boatUnits").text_content() == "節"

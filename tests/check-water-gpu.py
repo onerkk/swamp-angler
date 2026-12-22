@@ -154,3 +154,56 @@ for detail in [0,1]:
  assert np.mean(near[:,:,1]-deep[:,:,1])>3,'reef lost its shallow shelf'
  assert np.mean(near-dusk)>3,'low sun no longer attenuates the sea floor'
  assert np.percentile(near[:,:,1],99)<180,'caustic highlights returned to near-white'
+
+# Night on the fallen-timber lake, looking past the boat at bearing 250°.
+# Move both the grid and camera so the footprint is inside the moon tide.
+yaw=np.deg2rad(-250)
+cy,sy=np.cos(yaw),np.sin(yaw)
+boat_x,boat_z=-27.,-22.
+pose=np.array([[cy,0,sy,boat_x+4*sy],[0,1,0,0],[-sy,0,cy,boat_z+4*cy],[0,0,0,1]])
+view=np.array(cfg['view']).reshape((4,4),order='F')@np.linalg.inv(pose)
+eye=(pose@np.array([0,1.4,0,1]))[:3].tolist()
+uniform('modelMatrix',pose.T.ravel().tolist());uniform('viewMatrix',view.T.ravel().tolist())
+uniform('cameraPosition',eye);uniform('uEye',eye)
+uniform('uMoonDir',[-sy*.92,.392,-cy*.92]);uniform('uMoonK',.7)
+uniform('uSunVis',0);uniform('uNight',1);uniform('uLightK',.135);uniform('uReef',0)
+uniform('uHorizon',[.009,.018,.03]);uniform('uZenith',[.002,.004,.01])
+uniform('uLightCol',[.11,.124,.17]);uniform('uFogCol',[.003,.006,.012])
+boat_loc=loc(program,b'uBoat')
+assert boat_loc>=0 and loc(program,b'uMoonTide')>=0,'missing boat mask or moon tide uniform'
+clearColor(.25,.125,.375,0) # discarded pixels keep zero alpha and a distinct RGB sentinel
+
+def tide_frame(strength,boat=False):
+ uniform('uMoonTide',strength)
+ u4(boat_loc,boat_x,boat_z,yaw,float(boat))
+ clear(0x4000);draw(0x0004,len(ix),0x1405,None);finish()
+ frame=np.zeros((384,512,4),np.uint8)
+ read(0,0,512,384,0x1908,0x1401,frame.ctypes.data)
+ return frame
+
+for sea in [0,1]:
+ pre='sea' if sea else 'env'
+ texture(0,pre+'_night_band.jpg');texture(1,pre+'_night_full.jpg')
+ texture(3,'models/home/'+('coral_gravel' if sea else 'clean_pebbles')+'_Diffuse.jpg')
+ uniform('uSea',sea);uniform('uPhotoPhase',[1-sea,0,1])
+ for detail in [0,1]:
+  uniform('uDetail',detail)
+  dark=tide_frame(0);lit=tide_frame(.55)
+  water=dark[:,:,3]==255
+  assert water.sum()>10000,'moon tide test did not draw water'
+  if sea:
+   assert np.array_equal(dark,lit),'lake moon tide leaked into the ocean'
+   print('moon tide ocean detail',detail,'unchanged')
+   continue
+  masked_dark=tide_frame(0,True);masked_lit=tide_frame(.55,True)
+  # Derive the actual rasterized cockpit boundary from the baseline discard,
+  # independent of wave height or the projected shape of the hull.
+  cabin=water & (masked_dark[:,:,3]==0)
+  brighter=(lit[:,:,:3].astype(np.int16)-dark[:,:,:3]).max(axis=2)>2
+  assert cabin.sum()>200,'boat mask no longer discards cockpit pixels'
+  assert (brighter & cabin).sum()>20,'fixture missed the tide beneath the boat'
+  assert np.array_equal(masked_dark[cabin],masked_lit[cabin]),'moon tide painted over the cockpit'
+  outside=water & ~cabin
+  assert (brighter & outside).sum()>100,'moon tide not visible on exposed lake water'
+  assert np.array_equal(masked_lit[outside],lit[outside]),'boat masked moon tide outside its footprint'
+  print('moon tide lake detail',detail,'brighter pixels',int((brighter & outside).sum()),'protected cockpit pixels',int(cabin.sum()))
