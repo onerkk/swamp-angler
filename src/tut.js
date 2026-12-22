@@ -52,6 +52,7 @@ const TUT_STEPS=[
  ['#bShop','釣具店','買釣竿、魚餌、道具，也能升級裝備。'],
  ['#bQuest','任務','每天都有新委託，完成可以拿金幣和經驗。'],
  ['#bLog','圖鑑與手記','記錄釣過的每一種魚，老漁人的手記故事也在這裡。'],
+ ['#tackleMenu','更多工具','點開「⋯」就能看手記、分配天賦、查目標或參加大賽。箭頭指向風吹去的方向。'],
  ['#bGoal','目標與成就','看看下一個目標，還有「人魚之約」的進度。'],
  ['#bTour','釣魚大賽','限時比賽，釣得越大名次越高。'],
  ['#bCam','拍照','把風景或剛釣到的魚拍下來。'],
@@ -70,10 +71,11 @@ function startTutorial(force){ try{
    '<div style="display:flex;gap:8px;justify-content:flex-end"><button class="sk" style="border:0;background:none;color:#9aa8bb;padding:8px 10px">略過指引</button><button class="nx" style="border:0;border-radius:999px;background:#ffcf66;color:#3a2600;font-weight:700;padding:8px 18px">下一步</button></div></div>';
   document.body.appendChild(ov);
   const hole=ov.querySelector('.hole'), box=ov.querySelector('.box');
-  const done=()=>{ ov.remove(); const S2=window.__G&&window.__G.saveRef; if(S2){ S2.tutDone=1; if(window.__saveNow) window.__saveNow(); } };
+  const done=()=>{ if(document.body.classList.contains('toolsOpen'))document.getElementById('tackleMenu')?.click();ov.remove(); const S2=window.__G&&window.__G.saveRef; if(S2){ S2.tutDone=1; if(window.__saveNow) window.__saveNow(); } };
   function show(){ const [sel,t,x]=TUT_STEPS[i]; ov.querySelector('.tt').textContent=t; ov.querySelector('.tx').textContent=x; ov.querySelector('.no').textContent=(i+1)+' / '+TUT_STEPS.length;
     ov.querySelector('.nx').textContent=i<TUT_STEPS.length-1?'下一步':'開始釣魚';
-    const el=sel&&document.querySelector(sel), r=el&&el.offsetParent!==null?el.getBoundingClientRect():null;
+    if(['#bTour','#bGoal'].includes(sel)!==document.body.classList.contains('toolsOpen'))document.getElementById('tackleMenu')?.click();
+    const el=sel&&document.querySelector(sel), r=el&&el.getClientRects().length?el.getBoundingClientRect():null;
     if(r&&r.width){ const p=6; Object.assign(hole.style,{left:(r.left-p)+'px',top:(r.top-p)+'px',width:(r.width+p*2)+'px',height:(r.height+p*2)+'px',opacity:1});
       const below=r.top<innerHeight*.5; box.style.top=below?(r.bottom+16)+'px':''; box.style.bottom=below?'':(innerHeight-r.top+16)+'px'; }
     else { Object.assign(hole.style,{left:'50%',top:'50%',width:'0px',height:'0px'}); box.style.top=''; box.style.bottom=Math.round(innerHeight*.38)+'px'; } }

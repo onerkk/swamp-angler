@@ -5,7 +5,7 @@ const T=THREE, S=W.scene, reel=P.reelObj, crank=P.crankObj, rod=P.rod;
 /* 握法照真實的紡車式捲線器：搖柄在哪一側，那一側的手轉搖柄；另一隻手握竿，捲線器腳夾在中指與無名指之間。
    以前固定「左手握前面、右手轉搖柄」，但搖柄其實在左側，右手要橫過去，看起來手沒握在竿上 */
 const knobO=P.knobObj, ARM=window.__ARM=window.__ARM||{grip:{R:.6,L:-.6},crank:{R:-.35,L:.35},back:.012};
-const crankSide=()=>{ if(!knobO) return 'R'; return knobO.position.z>=0?'L':'R'; };
+const crankSide=()=>{ if(!knobO) return 'R'; return knobO.position.z>=0?'R':'L'; };
 const arms=[]; let ready=false;
 // 左手：往前握前握把末端；右手：轉右側搖柄把手（捲線器座標：x 沿竿向前、y 向上、z 搖柄側）
 const GRIP=new T.Vector3(-.2,-.012,-.006), KNOB=new T.Vector3(0,-.05,.03);
@@ -48,7 +48,7 @@ function update(show,st,power,dt,pad){
   if(lastSt==='charge'&&st!=='charge') fwd=1; lastSt=st;
   back+=((st==='charge'?Math.min(1,power||0):0)-back)*Math.min(1,dt*8); fwd=Math.max(0,fwd-dt*2.2);
   const swing=fwd>0?Math.sin((1-fwd)*Math.PI):0;
-  const reeling=st==='fight'||st==='retrieve'; reelK+=((reeling?1:0)-reelK)*Math.min(1,dt*6);
+  const reeling=st==='retrieve'||(st==='fight'||st==='lure')&&window.__G?.held; reelK+=((reeling?1:0)-reelK)*Math.min(1,dt*6);
   W.camera.getWorldQuaternion(cq);
   // 搏魚用力：按住收線撐魚時雙臂往後上方拉；魚衝刺時被往前拖；張力很大時手在發抖、握得更緊
   const GG=window.__G, ff=GG&&GG.state==='fight'?GG.f:null, T=ff?ff.T||0:0;
@@ -56,7 +56,7 @@ function update(show,st,power,dt,pad){
   const shake=T>.78?(T-.78)*.05:0;
   for(const a of arms){ a.grp.visible=show; if(!show) continue;
     const cs=crankSide(), cranking=a.side===cs;
-    if(!cranking){ reel.getWorldPosition(tg); tmp.subVectors(rod.tipW,tg).normalize(); tg.addScaledVector(tmp,-ARM.back); }   // 握竿：手掌包住捲線器座，捲線器腳在指間
+    if(!cranking){ reel.localToWorld(tg.set(-(rod.gripBack||0)-ARM.back,0,0)); }   // 握竿：手掌包住捲線器座，捲線器腳在指間
     else if(knobO) knobO.getWorldPosition(tg); else crank.localToWorld(tg.copy(KNOB));
     const pk=pad&&pad.k>.001?pad.k:0; if(pk){ pad.grip(a.side,pg); tg.lerp(pg,pk); }   // 划船：握點移到槳桿
     off.copy(a.side==='R'?SH_R:SH_L); off.y+=.24*back-.08*swing+.06*pullK-.03*lungeK+(Math.random()-.5)*shake; off.z+=.32*back-.3*swing+.13*pullK-.12*lungeK+(Math.random()-.5)*shake; off.x+=(a.side==='R'?.06:-.04)*back;

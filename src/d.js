@@ -23,7 +23,7 @@ function persist(){ if(window.__SAVE_LOCK) return; try{ localStorage.setItem(SAV
 
 /* ---------- 音效（全程序合成） ---------- */
 const Snd=(()=>{
-  let ctx=null,out=null,outdoor=null,soundBus=null,indoor=false,nb=null,rainG=null,AMB=null,on=save.sound!==false; const SMP={}; let reelSrc=null, reelG=null;
+  let ctx=null,out=null,outdoor=null,immersion=null,soundBus=null,indoor=false,nb=null,rainG=null,AMB=null,on=save.sound!==false; const SMP={}; let reelSrc=null, reelG=null;
   // 捲線器循環：rate 決定轉速（收線慢轉、魚拉走線時高速尖叫），vol 0 就淡出
   function reelLoop(vol,rate){ if(!ctx||!SMP.reel) return false; if(!reelSrc&&vol>.01){ reelSrc=ctx.createBufferSource(); reelSrc.buffer=SMP.reel; reelSrc.loop=true; reelG=ctx.createGain(); reelG.gain.value=0; reelSrc.connect(reelG); reelG.connect(outdoor); reelSrc.start(); }
     if(reelSrc){ reelG.gain.setTargetAtTime(vol,ctx.currentTime,.06); reelSrc.playbackRate.setTargetAtTime(rate,ctx.currentTime,.08); if(vol<=.01){ const s=reelSrc; reelSrc=null; setTimeout(()=>{ try{ s.stop(); }catch(e){} },400); } } return true; }
@@ -34,7 +34,8 @@ const Snd=(()=>{
     if(ctx){ if(ctx.state==='suspended') ctx.resume(); return; }
     const AC=window.AudioContext||window.webkitAudioContext; if(!AC) return;
     try{ ctx=new AC(); }catch(e){ return; }
-    out=ctx.createGain(); out.gain.value=on?.8:0; out.connect(ctx.destination);outdoor=ctx.createGain();outdoor.gain.value=indoor?0:1;outdoor.connect(out); if(indoor) setTimeout(()=>{ if(indoor) musicStart(); },0);
+    out=ctx.createGain(); out.gain.value=on?.8:0; out.connect(ctx.destination);outdoor=ctx.createGain();outdoor.gain.value=indoor?0:1;immersion=ctx.createBiquadFilter();immersion.type='lowpass';immersion.frequency.value=20000;immersion.Q.value=.25;
+    outdoor.connect(immersion);immersion.connect(out); if(indoor) setTimeout(()=>{ if(indoor) musicStart(); },0);
     // 真實錄音音效（OpenGameArt「Fisheefects」，CC0）：捲線器、水花；載入失敗就沿用合成音
     ['reel','splash'].forEach(k=>fetch('sfx_'+k+'.mp3').then(r=>r.arrayBuffer()).then(b=>ctx.decodeAudioData(b)).then(buf=>{ SMP[k]=buf; }).catch(()=>{}));
     /* 實錄音效（sfx/名稱_編號.mp3）：同一種聲音有幾個不同的錄音，每次隨機挑一個並微調音高，不會每次都一模一樣。還沒載到或沒有錄音的，退回合成聲 */
@@ -100,7 +101,7 @@ const Snd=(()=>{
     eng.g.gain.setTargetAtTime(onE?.05+.12*rpm:0,t,onE?.3:.45); eng.wg.gain.setTargetAtTime(onE?.02*spd+.2*spd*spd:0,t,.4); eng.bp.frequency.setTargetAtTime(480+950*spd,t,.4);
     if(onE){ if(eng.offT){ clearTimeout(eng.offT); eng.offT=null; } }
     else if(!eng.offT){ const e=eng; e.offT=setTimeout(()=>{ if(eng===e) eng=null; for(const n of [e.o1,e.o2,e.sub,e.lfo,e.ns]){ try{ n.stop(); }catch(_){} } try{ e.g.disconnect(); e.wg.disconnect(); }catch(_){} },2200); } }
-  return { init,setIndoor,engine, isOn:()=>on, set(v){ on=v; if(out) out.gain.value=v?.8:0; },
+  return { init,setIndoor,setBeach(active){if(outdoor)outdoor.gain.setTargetAtTime(active?0:1,ctx.currentTime,.16);},engine, isOn:()=>on, set(v){ on=v; if(out) out.gain.value=v?.8:0; },
     whoosh:outdoors(function(){ nz(.4,'bandpass',2400,.9,.18,500); }),
     splash:outdoors(function(s){ s=s||1; if(sample('splash',Math.min(1,.25+.45*s),.85+Math.random()*.3+(s<.5?.25:0))) return; nz(.18+.3*s,'bandpass',1100,.7,.22*s,400); nz(.35+.4*s,'lowpass',700,.5,.16*s); tn(140,.12,'sine',.12*s,0,60); }),
     plop:outdoors(function(){ tn(320,.09,'sine',.14,0,120); nz(.06,'bandpass',1800,2,.05); }),
@@ -131,6 +132,10 @@ const Snd=(()=>{
     crackle(){ nz(.03+Math.random()*.05,'highpass',1800+Math.random()*2600,.8,(indoor?.014:.04)+Math.random()*(indoor?.012:.06),900); },
     plip(){ tn(900,.05,'sine',.03,0,500); nz(.08,'bandpass',2500,1.5,.03); },
     setAmb(o){ if(!AMB) return; const t=ctx.currentTime;
+      const below=!!o.underwater;
+      if(AMB.below!==below){ AMB.below=below; immersion.frequency.setTargetAtTime(below?640:20000,t,.085); }
+      if(t<(AMB.next||0))return;
+      AMB.next=t+.085;
       AMB.wind.g.gain.setTargetAtTime(.02+o.wind*.32,t,.6); AMB.wind.fl.frequency.setTargetAtTime(300+o.wind*700,t,.6);
       AMB.lap.g.gain.setTargetAtTime(o.lap*.06,t,1); AMB.cic.g.gain.setTargetAtTime(o.cic*.02,t,2); AMB.crk.g.gain.setTargetAtTime(o.crk*.05,t,2); } };
 })();
@@ -246,25 +251,32 @@ function snagTick(dt){
     else G.snagEase=0;
   }
 }
-function startCharge(){ if(SPOTS[G.spot].yacht&&G.boatStation==='helm'){switchBoatStation();return;} if(G.scareT>0){ toast('驚魂未定，等一下再拋竿…','warn',1400); return; } G.state='charge'; G.chargeT=0; G.aimYawCast=G.yawT; }
+function startCharge(){ if(SPOTS[G.spot].yacht&&G.boatStation==='helm'){switchBoatStation();return;} if(G.scareT>0){ toast('驚魂未定，等一下再拋竿…','warn',1400); return; } G.state='charge'; G.power=0; G.chargeT=0; G.aimYawCast=G.yawT; }
 function cast(){
   G.practiceCast=practice.active();
   G.snag=false; G.snagHit=null; G.snagOnce=false; G.bottom=false; G.baitUsed=G.practiceCast?BAITS[0]:META.useBait(); G.noBait=false; LURE.bobberVis(!(G.baitUsed&&G.baitUsed.lure));
   const p=G.power, dist=G.practiceCast?7+p*3:6+p*META.gear().rod.cast;
   const A=G.practiceCast?0:G.head+(G.fishingYaw||0)+G.yaw, fw=tv.set(-Math.sin(A),0,-Math.cos(A)), bx=(G.angler||G.base).x, bz=(G.angler||G.base).z;
   let x=bx+fw.x*dist, z=bz+fw.z*dist;
-  if(!G.practiceCast){x+=rand(-.6,.6);z+=rand(-.6,.6);}
+  const wind=WL.wind(),steady=G.practiceCast||easy();
+  G.flight=FishingPhysics.castPlan(dist,steady?{x:0,z:0,speed:0}:wind,!!G.baitUsed?.lure);
+  x+=G.flight.dx;z+=G.flight.dz;
   for(let k=0;k<14;k++){ const r=Math.hypot(x,z), maxR=W.shoreR(Math.atan2(x,-z))-6; if(r<=maxR) break; x=bx+(x-bx)*.9; z=bz+(z-bz)*.9; }
   if(G.spot===0&&z>-4.5) z=-4.5;
-  G.to.set(x,0,z); G.castDist=Math.max(3,Math.hypot(x-bx,z-bz)); G.castDur=.55+G.castDist*.028; G.apex=1.2+G.castDist*.12;
+  G.to.set(x,0,z); G.castDist=Math.max(3,Math.hypot(x-bx,z-bz)); if(G.castDist<dist*.95){
+    const scale=G.castDist/dist;G.flight.dx*=scale;G.flight.dz*=scale;
+    G.flight.time=Math.sqrt(.82+.083*G.castDist);
+  }
+  G.castDur=G.flight.time; G.castHit=null; G.dip=G.inspDip=G.stealT=0;
   if(G.castDist<dist*.8)toast('前方岸線限制，落點約 '+Math.round(G.castDist)+' 米；轉向開闊水面可拋得更遠','warn',3200);
   G.castT=0; G.delay=.12; G.state='cast'; rod.pitchT=-.32; Snd.whoosh(); setPower(0);
 }
 function landBobber(){
   const landingHit=G.castHit; G.castHit=null;
   if(landingHit){ G.state='wait'; G.to.set(bob.position.x,0,bob.position.z); G.bottom=false; tackleSnag(landingHit,G.from); return; }
-  if(G.baitUsed&&G.baitUsed.lure){ G.state='lure'; P.splash(G.to.x,0,G.to.z,10,.4); W.addRipple(G.to.x,G.to.z,.4); Snd.plop(); G.sp=null; G.fd=null; FUN.castTag(G.castDist); LURE.start(G.to,G.baitUsed,(G.angler||G.base)); return; }
-  G.state='wait'; G.prawnDrag=0; G.prawnDone=false; P.splash(G.to.x,0,G.to.z,16,.7); W.addRipple(G.to.x,G.to.z,.55); Snd.plop();
+  if(G.baitUsed&&G.baitUsed.lure){ G.state='lure'; P.splash(G.to.x,W.swell(G.to.x,G.to.z,G.t),G.to.z,10,.4); W.addRipple(G.to.x,G.to.z,.4); Snd.plop(); G.sp=null; G.fd=null; FUN.castTag(G.castDist); LURE.start(G.to,G.baitUsed,(G.angler||G.base)); return; }
+  G.floatMotion={age:0,rx:bob.rotation.x*.5,rz:bob.rotation.z*.5};
+  G.state='wait'; G.prawnDrag=0; G.prawnDone=false; P.splash(G.to.x,W.swell(G.to.x,G.to.z,G.t),G.to.z,16,.7); W.addRipple(G.to.x,G.to.z,.55); Snd.plop();
   // 沉底釣：釣棚調到「深棚」又不是路亞時，鉛墜帶著餌沉到底，不看浮標、改看竿尖；結構區會有掛底風險
   G.bottom=!G.practiceCast&&save.depth===2&&!(G.baitUsed&&G.baitUsed.lure)&&G.loc!=='ice'; setTimeout(()=>{ if(G.state==='wait'&&!G.snag) ambStart(); },400); G.snag=false; G.snagMv=0; G.snagFlip=0; G.snagOnce=false;
   if(G.bottom&&!save.bottomTip){ save.bottomTip=1; persist(); setTimeout(()=>toast('🎣 沉底釣：沒有浮標，看竿尖——輕抖是試咬，竿尖被拉彎才揚竿','',3600),600); }
@@ -363,7 +375,7 @@ function hook(q){
   const perfect=!!q; if(perfect){ save.perf=(save.perf||0)+1; if(window.__STORY) window.__STORY.onPerfect(); }
   G.f={perfect,hq:perfect?1:.7,drag:dragV(),cover:0,abr:0,coverSide:Math.random()<.5?-1:1,d:G.loc==='ice'?rand(10,18):G.castDist,az0:Math.atan2(-(G.to.x-(G.angler||G.base).x),-(G.to.z-(G.angler||G.base).z)),theta:0,latDir:0,run:true,phaseT:rand(.8,1.6),stam:perfect?85:100,T:.3,brk:0,slk:0,jumpT:0,jumpDur:1,ripT:0,vibT:0,clickA:0};
   if(G.fd.practice){G.f.stam=perfect?46:54;G.f.phaseT=.65;}
-  G.f.pos=G.to.clone(); G.f.pos.y=-.35; setPoint(G.f.pos,PH.resolve(G.f.pos,Math.max(.12,L*.22)));
+  G.f.pos=G.to.clone(); G.f.pos.y=W.swell(G.to.x,G.to.z,G.t)-.35; setPoint(G.f.pos,PH.resolve(G.f.pos,Math.max(.12,L*.22)));
   G.state='fight'; P.splash(G.to.x,0,G.to.z,22,1); W.addRipple(G.to.x,G.to.z,.7); Snd.splash(.7); vib(40);
   toast(perfect?'完美揚竿！':'上鉤了！',perfect?'good':'',1200);
   ui.fight.classList.remove('hidden'); WL.onHook(G.fd,()=>fishPos(G.chaseV,0));
@@ -417,12 +429,12 @@ function fightCam(dt){ try{ fightBody(dt); }catch(e){} const f=G.f, fight=G.stat
   document.body.classList.toggle('fighting',!!fight);
   if(fight&&f.jumpT>0){ G.gShake=Math.max(G.gShake||0,.35); } }
 function fightFx(dt){ fightCam(dt); const f=G.f; if(G.state!=='fight'||!f){ if(Snd.reelLoop) Snd.reelLoop(G.state==='retrieve'?.22:0,1.25); return; } fishPos(WKV,0);
-  f.wk=(f.wk||0)-dt; if(f.run&&f.wk<=0){ f.wk=.09; const az=f.az0+f.theta, sx=Math.cos(az), sz=-Math.sin(az); W.addRipple(WKV.x+sx*.25,WKV.z+sz*.25,.18); W.addRipple(WKV.x-sx*.25,WKV.z-sz*.25,.18); }
-  if(f.T>.6&&Math.random()<dt*(f.T-.5)*12) P.splash(WKV.x,.05,WKV.z,2,.12);
+  f.wk=(f.wk||0)-dt; if(f.run&&f.wk<=0&&(f.depth||0)<.9&&f.jumpT<=0){ f.wk=.09; const az=f.az0+f.theta, sx=Math.cos(az), sz=-Math.sin(az); W.addRipple(WKV.x+sx*.25,WKV.z+sz*.25,.18); W.addRipple(WKV.x-sx*.25,WKV.z-sz*.25,.18); }
+  if(f.T>.6&&(f.depth||0)<.9&&Math.random()<dt*(f.T-.5)*12) P.splash(WKV.x,(f.water||0)+.05,WKV.z,2,.12);
   // 聲音：張力很大時竿身吱嘎作響；魚在水面衝刺時有破水聲
   { const out=f.run&&f.T>.3, vol=G.held?.32:out?.45*f.T+.12:0, rate=G.held?.85+.35*(1-f.T):out?1.5+.6*f.T:1; f.usedLoop=Snd.reelLoop&&Snd.reelLoop(vol,rate); }
   f.ck=(f.ck||0)-dt; if(f.T>.72&&f.ck<=0){ f.ck=rand(.35,.9)*(1.4-f.T); Snd.creak&&Snd.creak(f.T); }
-  f.sw=(f.sw||0)-dt; if(f.run&&f.d<18&&f.sw<=0){ f.sw=rand(.5,1.1); Snd.splash&&Snd.splash(.18+.25*f.T); } }
+  f.sw=(f.sw||0)-dt; if(f.run&&f.d<18&&f.sw<=0&&(f.depth||0)<.9&&f.jumpT<=0){ f.sw=rand(.5,1.1); Snd.splash&&Snd.splash(.18+.25*f.T); } }
 /* ===== 抄網：鋁合金網框＋會下垂的網袋（打結網目貼圖、半透明）＋伸縮手把。按下抄網後：網子從右下伸出→探進水裡到魚底下→
    魚被兜進網袋→整網提出水面（網袋被魚的重量拉垂、一路滴水）→拉到眼前 ===== */
 const NET=(()=>{ const g=new THREE.Group(); g.visible=false; W.scene.add(g);
@@ -452,7 +464,7 @@ function lose(reason){ if(easy()&&G.fd&&G.f){ G.f.lostWhy=null; land(); return; 
   if(reason==='snap'){ Snd.snap(); vib([80,40,120]); toast(msg,'bad',1800); G.state='lost'; G.stT=0; G.snapped=true; bob.visible=false; rod.bendT=0; rod.pitchT=.1; rod.end=null; }
   else { vib(60); startRetrieve(msg,'bad'); }
 }
-function startJump(){ const f=G.f; f.jumpT=f.jumpDur=.85+.25*Math.sqrt(G.fd.L); fishPos(tv,0); P.splash(tv.x,0,tv.z,30,1.2); W.addRipple(tv.x,tv.z,.9); Snd.splash(1);
+function startJump(){ const f=G.f; f.jumpT=f.jumpDur=.85+.25*Math.sqrt(G.fd.L); fishPos(tv,0); P.splash(tv.x,f.water||0,tv.z,30,1.2); W.addRipple(tv.x,tv.z,.9); Snd.splash(1);
   toast('魚躍出水面！先放手！','warn',1100); vib(30); G.fish.group.visible=true; }
 function dispDist(){ return Math.max(.42,G.fd.L*(G.fd.sp.sh.snout?3:2.6))*(W.camera.aspect<1?1:.8); }   // 拿在手上的魚約佔畫面寬度七成，看得清楚又不會塞滿
 const catchView=$('catchView'),catchPanel=$('catchPanel'),posedCatchBounds=new T.Box3(),catchRotation=new T.Matrix4();
@@ -564,7 +576,9 @@ function recoverHome(err){Snd.setIndoor?.(false);if(window.__DIAG)window.__DIAG.
    現在等到顯示卡上的著色器、貼圖、模型數量連續 14 幀沒有再增加（代表該準備的都準備完了）才拉開，最多等 7 秒 */
 function fadeOutWhenReady(){ let n=3, stable=0, last=''; const t0=performance.now(); const step=()=>{ const now=performance.now(), info=W.renderer.info, key=(info.programs?info.programs.length:0)+'/'+info.memory.textures+'/'+info.memory.geometries;
     if(key===last) stable++; else { stable=0; last=key; }
-    const wait=!HOME3D.active()&&W.photoReady&&!W.photoReady(G.hour)&&now-t0<10000, settling=stable<14&&now-t0<7000;
+    const local=HOME3D.active()||TIDE.active();
+    const wait=!local&&W.photoReady&&!W.photoReady(G.hour)&&now-t0<10000;
+    const settling=local?stable<3&&now-t0<1200:stable<14&&now-t0<7000;
   if(--n>0||wait||settling) requestAnimationFrame(step); else fadeEl.classList.remove('on'); }; requestAnimationFrame(step); }
 function goHome(){if(G.state==='home')return;if(G.state!=='idle'){toast('先收線再回家','warn');return;}if(!HOME.unlocked()){toast('完成主線第一章後才能整理小屋','warn');return;}persist();if(window.__DIAG)window.__DIAG.action('home','begin');G.state='travel';fadeEl.classList.add('on');Snd.paddle();
  setTimeout(()=>{try{if(window.__DIAG)window.__DIAG.scene('home','loading');Snd.setIndoor?.(true);window.__GHOST?.stopAudio?.();if(W.suspendEffects)W.suspendEffects();if(typeof KY!=='undefined')KY.v=KY.w=KY.thr=KY.turn=0;const homeAt=performance.now();HOME3D.enter();window.__DIAG?.event('home-setup',Math.round(performance.now()-homeAt)+'ms');G.state='home';document.body.classList.add('athome');fadeOutWhenReady();toast('回到老漁人的小屋','good',1400);if(window.__DIAG)window.__DIAG.action('home','first-frame');}catch(err){recoverHome(err);}},650);}
@@ -644,7 +658,7 @@ const keys={};
 window.addEventListener('keydown',e=>{ if(e.repeat||document.querySelector('[data-photo-preview]')) return; keys[e.code]=true; if(e.code==='Space'&&G.state!=='intro'&&G.state!=='catch'){ e.preventDefault(); actDown(); } });
 window.addEventListener('keyup',e=>{ keys[e.code]=false; if(e.code==='Space'){ e.preventDefault(); actUp(); } });
 
-$('startBtn').addEventListener('click',()=>{ if(/[?&]ending=1/.test(location.search)) setTimeout(function endT(){ if(G.state==='idle'&&window.__STORY&&window.__STORY.showEnding) window.__STORY.showEnding(); else setTimeout(endT,800); },2500);   /* 測試：?ending=1 按開始後直接播結局動畫 */ Snd.init(); $('intro').classList.add('hidden'); G.state='idle';if(window.__DIAG)window.__DIAG.start(); toast('按住按鈕蓄力，放開拋竿','',2200);
+$('startBtn').addEventListener('click',()=>{ if(/[?&]ending=1/.test(location.search)) setTimeout(function endT(){ if(G.state==='idle'&&window.__STORY&&window.__STORY.showEnding) window.__STORY.showEnding(); else setTimeout(endT,800); },2500);   /* 測試：?ending=1 按開始後直接播結局動畫 */ Snd.init(); $('intro').classList.add('hidden'); G.state='idle';if(window.__DIAG)window.__DIAG.start();
   // 預覽結局：網址帶 ending 參數時，開始後直接播放結局（測試與重看用）
   if(/[?&]ending=[1-9]/.test(location.search)) setTimeout(()=>window.__playEnding(),1200);
   else if(G.spot===0&&!MERTEST&&!FORCE_FISH)practice.start();
@@ -747,7 +761,7 @@ const TIDE=window.__TIDE={
   active:()=>!!tideScene?.active(),render:dt=>tideScene?.render(dt),
   makeModel:id=>getTideScene().makeModel(id)
 };
-function getTideScene(){return tideScene??=createTide(W,{species:id=>SPECIES.find(q=>q.id===id),hour:()=>G.hour,toast:(...a)=>toastHome(...a),onExit:(bag,forced)=>tideDone(bag,forced),
+function getTideScene(){return tideScene??=createTide(W,{soundOn:()=>Snd.isOn(),species:id=>SPECIES.find(q=>q.id===id),hour:()=>G.hour,toast:(...a)=>toastHome(...a),onExit:(bag,forced)=>tideDone(bag,forced),
   sellNow:v=>{ save.coins+=v; setCoins(); persist(); Snd.coin&&Snd.coin(); },
   toCooler:(id,L)=>{ save.cooler=save.cooler||[]; if(save.cooler.length>=5) return false; save.cooler.push({id,L,w:+(L*L*L*600).toFixed(3),d:Date.now()}); persist(); return true; },
   keepTank:(id,L)=>{ const sp=SPECIES.find(q=>q.id===id); if(!sp||!window.__HOME) return '小屋還沒開放'; const fd={sp,L,w:+(L*L*L*600).toFixed(3)}; const r=window.__HOME.check(fd); if(!r.ok) return r.why||'放不進去'; window.__HOME.keep(fd,'潮間帶'); return true; },
@@ -758,7 +772,7 @@ function goTide(){
   if(!TIDE.low(G.hour)){toast('退潮後才能下灘','warn');return;}
   practice.finish();MDL.preload('tide');G.state='travel';fadeEl.classList.add('on');
   setTimeout(()=>{
-    try{G.state=getTideScene().enter()?'tide':'idle';}
+    try{G.state=getTideScene().enter()?'tide':'idle';if(G.state==='tide')Snd.setBeach(true);}
     catch(error){G.state='idle';window.__DIAG?.add('tide',error.message);toast('潮間帶載入失敗，請再試一次。','warn');}
     finally{fadeOutWhenReady();}
   },650);
@@ -776,7 +790,7 @@ function goTide(){
       let n=0; const done=()=>{ if(++n<3){ requestAnimationFrame(done); return; } busy=false; if(G.fish&&G.fish.group===g) return; g.visible=false; g.position.copy(ps); g.scale.copy(sc); }; requestAnimationFrame(done);
     }catch(e){ busy=false; } },1200); }
 window.__W=W; window.__testMer=()=>{ const sp=SPECIES.find(q=>q.special==='mermaid'); G.sp=sp; G.fd={sp,L:1.7,w:55,lvl:1,value:500,xpMul:1,grade:'A',u:.5}; const fish=P.getFish(sp); G.fish=fish; if(!fish.group.parent) W.scene.add(fish.group); G.state='catch'; try{ showCard(); }catch(e){ return 'card '+e.message; } if(G.merShow) G.merShow.t=2; return !!fish.group.userData.merCtl; }; window.__HS=()=>HOME3D; window.__goTide=goTide;
-function tideDone(bag0,forced){ const handled=bag0.filter(b=>b.done).length; let bag=bag0.filter(b=>!b.done); if(!bag.length&&handled){ persist(); toast(forced?'被救回岸邊':'回到岸上了，這次處理了 '+handled+' 個收穫','good',2000); G.state='idle'; return; } G.state='idle';
+function tideDone(bag0,forced){ Snd.setBeach(false); const handled=bag0.filter(b=>b.done).length; let bag=bag0.filter(b=>!b.done); if(!bag.length&&handled){ persist(); toast(forced?'被救回岸邊':'回到岸上了，這次處理了 '+handled+' 個收穫','good',2000); G.state='idle'; return; } G.state='idle';
   // 圖鑑：挖到的都算發現
   bag.forEach(b=>{ const r=save.dex[b.id]; save.dex[b.id]={n:(r?r.n:0)+1,bw:Math.max(r?r.bw||0:0,b.L),bl:Math.max(r?r.bl||0:0,b.L),md:r?r.md||0:0,f:r?r.f:Date.now()}; });
   if(!bag.length){ persist(); toast(forced?'被救回岸邊，這次什麼都沒帶到':'回到岸上了','',1800); return; }
@@ -997,7 +1011,18 @@ function updateFight(dt){
     want.x+=Math.cos(az)*G.rodSide*dt*1.6; want.z-=Math.sin(az)*G.rodSide*dt*1.6;
     if(G.loc!=='sea'){ const Rm=W.shoreR(Math.atan2(want.x,-want.z))-3,r=Math.hypot(want.x,want.z); if(r>Rm){want.x*=Rm/r;want.z*=Rm/r;} }
     if((G.loc||'lake')==='lake'&&W.coveShoreZ){ const zs=W.coveShoreZ(want.x)-1.6; if(want.z>zs) want.z=zs; }   /* 碼頭周圍是真的岸：魚不能游進岸底下，擋在水線外 1.6 公尺 */
+    // Depth is measured below the moving surface. A dive is a swept 3D path,
+    // not just a stronger tug. Ease back toward the surface near the rail.
+    const surface=W.swell(want.x,want.z,G.t);
+    if(!fd.item&&!fd.sp.special){
+      const targetDepth=.22+.17*Math.min(2,fd.L)+(dive?1.8*sstep(3,8,f.d):0);
+      want.y+=(surface-targetDepth-old.y)*(1-Math.exp(-dt*(dive?2.8:6)));
+    }
     const moved=PH.move(old,want,Math.max(.12,fd.L*.22)); setPoint(f.pos,moved.pos);
+    f.water=moved.contact?W.swell(f.pos.x,f.pos.z,G.t):surface;
+    f.depth=Math.max(0,f.water-f.pos.y);
+    const vx=f.pos.x-old.x,vz=f.pos.z-old.z;
+    if(vx*vx+vz*vz>dt*dt*.02) f.swimYaw=Math.atan2(-vz,vx);
     const landing=fishingLanding(PH,(G.angler||G.base),f.pos,fd.L,!!(SPOTS[G.spot].kayak||SPOTS[G.spot].yacht),G.spot===0);
     const lineHit=PH.hit(rod.tipW,f.pos,.025,box=>!(landing.near&&box.label==='船體')); f.cover=lineHit?1:0;
     if(moved.contact){ f.latDir=G.rodSide>.05?-1:G.rodSide<-.05?1:-f.latDir||1; f.theta+=f.latDir*dt*.3; }
@@ -1012,45 +1037,50 @@ function updateFight(dt){
     const actual=Math.atan2(-(f.pos.x-(G.angler||G.base).x),-(f.pos.z-(G.angler||G.base).z));
     f.theta=Math.atan2(Math.sin(actual-f.az0),Math.cos(actual-f.az0)); az=f.az0+f.theta;
   }
-  if(G.held){ f.clickA+=reel*dt*9; while(f.clickA>=1){ Snd.click(); f.clickA-=1; } rod.spin-=reel*dt*14; }
+  if(G.held){ f.clickA+=reel*dt*9; while(f.clickA>=1){ Snd.click(); f.clickA-=1; } rod.spin-=Math.min(15,reel*6.8)*dt; }
   else if(f.run&&f.T>.3){ f.clickA+=dt*28; while(f.clickA>=1){ Snd.click(4500); f.clickA-=1; } }
   f.vibT-=dt; if(f.vibT<=0){ if(f.T>.85){ vib(14); f.vibT=.22; } else if(f.run){ vib(Math.round(5+8*f.T)); f.vibT=.32; } else f.vibT=.2; }
   fishPos(tv,0);
   // 搏魚翻白：魚在水面附近掙扎就攪出白沫，衝刺、甩頭越用力越大片，游過的地方留下慢慢散開的泡沫尾跡；魚往深處鑽時水面只剩零星泡沫
-  if(P.foam&&G.loc!=='ice'&&!(f.jumpT>0)){ const depth=Math.max(0,-((f.pos&&f.pos.y)||0)), nearS=clamp(1-depth/2.6,.12,1), I=clamp((.22+.55*f.T+(f.run?.45:0)+(shake?.35:0))*nearS,0,1.5), L=fd.L||.5;
+  if(P.foam&&G.loc!=='ice'&&!(f.jumpT>0)&&f.depth<1.5){ const depth=f.depth||0, nearS=clamp(1-depth/1.5,0,1), I=clamp((.22+.55*f.T+(f.run?.45:0)+(shake?.35:0))*nearS,0,1.5), L=fd.L||.5;
     f.foamT=(f.foamT||0)-dt; while(f.foamT<=0){ f.foamT+=1/(4+22*I); const j=.22*L+.08; P.foam(tv.x+(Math.random()-.5)*j,tv.z+(Math.random()-.5)*j,(.32+.55*L)*(.7+.6*Math.random())*(.6+.5*I),1.3+1.9*Math.random(),Math.min(1,.4+.5*I)); }
-    f.sprayT=(f.sprayT||0)-dt; if(f.sprayT<=0){ f.sprayT=rand(.3,1)/Math.max(.35,I); if(I>.5) P.splash(tv.x,.02,tv.z,Math.round(4+10*I),.22+.35*I); } }
-  f.ripT-=dt; if(f.ripT<=0){ f.ripT=f.run?rand(.12,.3):rand(.4,.8); W.addRipple(tv.x,tv.z,.15+.35*f.T+(f.run?.12:0)); if(f.run) P.splash(tv.x,0,tv.z,Math.round(3+8*f.T),.25+.35*f.T); }
+    f.sprayT=(f.sprayT||0)-dt; if(f.sprayT<=0){ f.sprayT=rand(.3,1)/Math.max(.35,I); if(I>.5) P.splash(tv.x,f.water+.02,tv.z,Math.round(4+10*I),.22+.35*I); } }
+  f.ripT-=dt; if(f.ripT<=0&&(f.depth||0)<1&&f.jumpT<=0){ f.ripT=f.run?rand(.12,.3):rand(.4,.8); W.addRipple(tv.x,tv.z,.15+.35*f.T+(f.run?.12:0)); if(f.run) P.splash(tv.x,f.water||0,tv.z,Math.round(3+8*f.T),.25+.35*f.T); }
   // 跳水
   const g=G.fish.group;
   if(f.jumpT>0){
-    f.jumpT-=dt; const s=1-f.jumpT/f.jumpDur, h=.5+.45*Math.sqrt(fd.L), y=4*h*s*(1-s)-.15*fd.L;
-    { const q=PH.move(f.pos,{x:tv.x,y,z:tv.z},Math.max(.12,fd.L*.22)); g.position.set(q.pos.x,q.pos.y,q.pos.z); } te.set(0,az+(f.latDir<0?Math.PI:0)+Math.PI/2,clamp(4*h*(1-2*s)/(1.2*fd.L+.5),-1.2,1.2)); g.quaternion.setFromEuler(te);
+    f.jumpT-=dt; const s=Math.min(1,1-f.jumpT/f.jumpDur), h=9.81*f.jumpDur*f.jumpDur/8, y=(f.water||0)+4*h*s*(1-s)-.15*fd.L;
+    { const q=PH.move(f.pos,{x:tv.x,y,z:tv.z},Math.max(.12,fd.L*.22)); g.position.set(q.pos.x,q.pos.y,q.pos.z); } te.set(0,f.swimYaw??(az+Math.PI/2),Math.atan2(4*h*(1-2*s),f.jumpDur*(2+fd.L)),'YXZ'); g.quaternion.setFromEuler(te);
     G.fish.uni.uAmp.value=.14; G.fish.uni.uSwim.value+=dt*18;
-    if(f.jumpT<=0){ g.visible=false; P.splash(tv.x,0,tv.z,30,1.1); W.addRipple(tv.x,tv.z,.9); Snd.splash(1); if(P.foamBurst) P.foamBurst(tv.x,tv.z,12,.5+.5*(fd.L||.5)); }
-  } else if(f.run&&fs.jump>0&&fd.sp.special!=='mermaid'&&f.stam>20&&f.d>4&&G.loc!=='ice'&&Math.random()<fs.jump*.3*dt) startJump();
+    if(f.jumpT<=0){ g.visible=false; P.splash(tv.x,f.water||0,tv.z,30,1.1); W.addRipple(tv.x,tv.z,.9); Snd.splash(1); if(P.foamBurst) P.foamBurst(tv.x,tv.z,12,.5+.5*(fd.L||.5)); }
+  } else if(f.run&&!dive&&(f.depth||0)<1&&fs.jump>0&&fd.sp.special!=='mermaid'&&f.stam>20&&f.d>4&&G.loc!=='ice'&&Math.random()<fs.jump*.3*dt) startJump();
   // 魚影
-  const sh=P.shadow; sh.position.set(tv.x-Math.sin(az)*.4,.012,tv.z-Math.cos(az)*.4); sh.rotation.y=az+(f.latDir<0?-Math.PI/2:Math.PI/2); sh.scale.setScalar(fd.L*1.15);
-  sh.material.opacity=f.jumpT>0?0:.4*(1-sstep(3,10,f.d));
+  const sh=P.shadow; sh.position.set(tv.x-Math.sin(az)*.4,(f.water||0)+.012,tv.z-Math.cos(az)*.4); sh.rotation.y=f.swimYaw??(az+Math.PI/2); sh.scale.setScalar(fd.L*1.15);
+  sh.material.opacity=f.jumpT>0?0:.4*(1-sstep(3,10,f.d))*(1-sstep(.4,1.8,f.depth||0));
   // 水面下看得到掙扎的魚：離船 14 公尺內就把魚本體放在水面下，透過水面的折射與吸收看到魚身左右甩、翻身；甩頭時尾巴拍水，水花朝甩的方向噴出一道弧
   if(!(f.jumpT>0)){ const vis=!fd.item&&G.loc!=='ice'&&f.d<14&&fd.sp.special!=='mermaid'; g.visible=vis;
-    if(vis){ const L=fd.L||.5, dep=Math.max(0,-(f.pos.y||0)), thr=(f.run||shake)?1:.35;
+    if(vis){ const L=fd.L||.5, dep=f.depth, thr=(f.run||shake)?1:.35;
       // 魚頭朝向：衝刺時朝外跑；你收線、魚沒在衝時，魚被線拉著頭轉向船（魚嘴掛著線）；轉向是慢慢轉過去的
-      const tgtY=(G.held&&!f.run)?az+Math.PI*1.5:az+(f.latDir<0?Math.PI:0)+Math.PI/2; if(f.headY===undefined) f.headY=tgtY;
+      const tgtY=f.swimYaw??(az+(G.held&&!f.run?1.5:.5)*Math.PI); if(f.headY===undefined) f.headY=tgtY;
       const dY=((tgtY-f.headY)%(2*Math.PI)+3*Math.PI)%(2*Math.PI)-Math.PI; f.headY+=dY*Math.min(1,dt*3); const yaw=f.headY+Math.sin(G.t*3.1)*.28*thr;
-      g.position.set(tv.x,-(.2+.18*L)-dep*.6,tv.z); te.set(Math.sin(G.t*9.5)*.38*thr,yaw,0,'YXZ'); g.quaternion.setFromEuler(te); te.order='YZX'; G.fish.uni.uAmp.value=.08+.16*thr; G.fish.uni.uSwim.value+=dt*(6+16*thr);
-      f.slapT=(f.slapT||0)-dt; if(f.slapT<=0&&thr>.9&&dep<1.2){ f.slapT=rand(.45,1.2); const s=Math.random()<.5?1:-1, tx=Math.cos(yaw)*s, tz=-Math.sin(yaw)*s; P.splash(tv.x,.02,tv.z,Math.round(8+10*L),.35+.3*Math.min(1.5,L),tx,tz); W.addRipple(tv.x,tv.z,.25+.2*L); if(P.foam) P.foam(tv.x+tx*.3*L,tv.z+tz*.3*L,.45+.4*L,1.6,.9); }
+      g.position.copy(f.pos); te.set(Math.sin(G.t*9.5)*.38*thr,yaw,dive?-.38*sstep(.3,1.2,dep):0,'YXZ'); g.quaternion.setFromEuler(te); te.order='YZX'; G.fish.uni.uAmp.value=.08+.16*thr; G.fish.uni.uSwim.value+=dt*(6+16*thr);
+      f.slapT=(f.slapT||0)-dt; if(f.slapT<=0&&thr>.9&&dep<1.2){ f.slapT=rand(.45,1.2); const s=Math.random()<.5?1:-1, tx=Math.cos(yaw)*s, tz=-Math.sin(yaw)*s; P.splash(tv.x,f.water+.02,tv.z,Math.round(8+10*L),.35+.3*Math.min(1.5,L),tx,tz); W.addRipple(tv.x,tv.z,.25+.2*L); if(P.foam) P.foam(tv.x+tx*.3*L,tv.z+tz*.3*L,.45+.4*L,1.6,.9); }
       // 衝刺時貼著水面劃出 V 形尾浪：沿著游的方向往後兩側各留一串小漣漪
-      f.wakeT=(f.wakeT||0)-dt; if(f.run&&dep<.8&&f.wakeT<=0){ f.wakeT=.12; const bx=Math.sin(az), bz=Math.cos(az), px=-bz, pz=bx; for(const sd of [-1,1]) W.addRipple(tv.x+bx*.3*L+px*sd*.35*L,tv.z+bz*.3*L+pz*sd*.35*L,.08+.05*L); } } }
+      f.wakeT=(f.wakeT||0)-dt; if(f.run&&dep<.8&&f.wakeT<=0){ f.wakeT=.12; const bx=-Math.cos(yaw), bz=Math.sin(yaw), px=-bz, pz=bx; for(const sd of [-1,1]) W.addRipple(tv.x+bx*.3*L+px*sd*.35*L,tv.z+bz*.3*L+pz*sd*.35*L,.08+.05*L); } } }
   // 浮標與釣竿
   { const pull=clamp(f.T*1.1+(f.run?.15:0),0,1);   // 浮標被拖進水裡、朝釣竿方向傾斜
     { const rt=rod.tipW, k=Math.min(.35,1.2/Math.max(2,f.d)); bob.position.set(tv.x+(rt.x-tv.x)*k,W.swell(tv.x,tv.z,G.t)-.03-.28*pull+Math.sin(G.t*9)*.012*(f.run?1:.4),tv.z+(rt.z-tv.z)*k); const q=PH.move(tv,bob.position,.065); setPoint(bob.position,q.pos); }   // 浮標沿魚線移動並避開實體
-    bob.rotation.set(-.6*pull,0,Math.sin(G.t*7)*.25*(1-pull*.6)); bob.visible=!(f.jumpT>0)&&!G.bottom; }
+    const dx=rod.tipW.x-tv.x,dz=rod.tipW.z-tv.z,scale=.6*pull/Math.max(.2,Math.hypot(dx,dz));
+    bob.rotation.set(dz*scale,0,-dx*scale); bob.visible=!(f.jumpT>0)&&!G.bottom; }
   { const load=clamp(.25+.35*Math.min(1,fd.w/3),.25,.6), jit=(f.run||shake)?Math.sin(G.t*38)*.05*(.5+f.T):0;   // 掛上魚就有弧度，張力再加深，衝刺甩頭時竿尖抖動
-    rod.end=G.endV.copy(f.pos||tv); rod.pitchT=.18+.08*f.T; rod.bendT=clamp(load+.85*f.T+(f.run?.12:0)+jit,0,1.25);
+    rod.end=G.endV.copy(f.pos||tv);
+    if(g.visible&&!fd.item&&!fd.sp.special)rod.end.set(.46*fd.L,.012*fd.L,0).applyQuaternion(g.quaternion).add(g.position);
+    rod.pitchT=.18+.08*f.T; rod.bendT=clamp(load+.85*f.T+(f.run?.12:0)+jit,0,1.25);
     // 竿子跟著魚：魚往哪邊衝，竿身就被往那邊拖過去；衝刺時再往下壓
-    rod.side=clamp((rod.side||0)+((G.rodSide||0)*.5+clamp(f.theta*.7,-.4,.4)-(rod.side||0))*Math.min(1,dt*3),-.6,.6); /* 竿子跟著魚擺，但不會甩出畫面 */ rod.pitchT-=(f.run?.06:0)+.05*f.T; }
-  G.yawT=clamp(az-G.head-(G.fishingYaw||0),-.95,.95);
+    rod.side=clamp((rod.side||0)+((G.rodSide||0)*.5+clamp(f.theta*.7,-.4,.4)-(rod.side||0))*Math.min(1,dt*3),-.6,.6); /* 竿子跟著魚擺，但不會甩出畫面 */ rod.pitchT-=(f.run?.06:0)+.05*f.T;
+    // Counter the camera looking down over the end of the dock. Keep real line collisions enabled.
+    if(G.spot===0)rod.pitchT+=.31*clamp((9-f.d)/5,0,1); }
+  const relative=az-G.head-(G.fishingYaw||0); G.yawT=clamp(Math.atan2(Math.sin(relative),Math.cos(relative)),-.95,.95);
   // HUD
   ui.tFill.style.width=(f.T*100).toFixed(1)+'%'; ui.tFill.style.background=f.T<.65?'var(--good)':f.T<.9?'var(--warn)':'var(--bad)';
   ui.tBar.classList.toggle('danger',f.T>.9); ui.fTens.textContent=Math.round(f.T*100)+'%';
@@ -1101,17 +1131,26 @@ function update(dt,elapsed=dt){
   // 離開拉魚：釣竿傾斜一律歸零，不受手指狀態影響
   if(G.prevSt==='fight'&&G.state!=='fight'){ G.yawT=G.aimYaw||0; G.rodSideT=0; }
   if(G.state==='fight'&&G.prevSt!=='fight') G.aimYaw=G.aimYawCast!=null?G.aimYawCast:G.yawT; G.prevSt=G.state;
-  G.t+=elapsed; G.hour+=elapsed/(G.state==='tide'?240:40);   // 在泥灘上時間放慢 6 倍
-  G.hSave=(G.hSave||0)+elapsed; if(G.hSave>10){ G.hSave=0; save.hour=((G.hour%24)+24)%24; persist(); }
-  const info=W.setTime(G.hour);if(G.state==='home'){W.updateEnvironment(dt,G.t);updateKayak(dt);return;}W.update(dt,G.t); updateKayak(dt);
+  G.t+=elapsed; if(G.state!=='intro')G.hour+=elapsed/(G.state==='tide'?240:40);   // 在泥灘上時間放慢 6 倍
+  G.hSave=(G.hSave||0)+(G.state==='intro'?0:elapsed); if(G.hSave>10){ G.hSave=0; save.hour=((G.hour%24)+24)%24; persist(); }
+  const info=W.setTime(G.hour);if(G.state==='tide'){W.updateEnvironment(dt,G.t);return;}
+  if(G.state==='home'){W.updateEnvironment(dt,G.t);updateKayak(dt);return;}W.update(dt,G.t); updateKayak(dt);
   if(keys.ArrowLeft||keys.ArrowRight){ const k=(keys.ArrowRight?1:0)-(keys.ArrowLeft?1:0); if(G.state==='fight') G.rodSideT=k; else if(G.state==='idle'||G.state==='charge'||G.state==='wait'||G.state==='bite'||G.state==='lure') G.yawT=clamp(G.yawT-k*dt*1.2,-.95,.95); }
-  G.rodSide+=(G.rodSideT-G.rodSide)*Math.min(1,dt*8); rod.side=G.rodSide;
+  G.rodSide+=(G.rodSideT-G.rodSide)*Math.min(1,dt*8);
+  if(G.state!=='fight')rod.side=G.rodSide;
+  rod.wind=G.loc==='ice'?null:WL.wind();
   if(G.state!=='fight'){ rod.end=null; rod.bendT=.03; } bob.visible=!G.snapped&&!((G.drillK||0)>.5)&&!(G.bottom&&(G.state==='wait'||G.state==='bite'||G.state==='fight'))&&!(G.state==='fight'&&G.f&&G.f.jumpT>0); bob.rotation.set(0,0,0);
   let lineEnd=null, slack=.35, lineOn=!G.snapped, trem=0;
   const st=G.state;
   if(st==='intro'||st==='idle'||st==='charge'){
     rod.pitchT=st==='charge'?.15+.5*G.power:Math.sin(G.t*.8)*.01;
-    if(st==='charge'){ G.chargeT+=elapsed; G.power=(1-Math.cos(G.chargeT*2.4))/2; setPower(G.power); setAct('放開<br>拋竿','力道條滿格時放開最遠',false); }
+    if(st==='charge'){ G.chargeT+=elapsed; G.power=(1-Math.cos(G.chargeT*2.4))/2; setPower(G.power);
+      let hint='力道條滿格時放開最遠';
+      if(rod.wind&&!practice.active()&&!easy()){
+        const yaw=G.head+(G.fishingYaw||0)+G.yaw,side=rod.wind.speed*(rod.wind.x*Math.cos(yaw)-rod.wind.z*Math.sin(yaw));
+        if(Math.abs(side)>2)hint=side>0?'風往右吹，可稍向左瞄準':'風往左吹，可稍向右瞄準';
+      }
+      setAct('放開<br>拋竿',hint,false); }
     else if(st==='idle'){ if(G.loc==='ice'){ if(!ICE.drilled()){ if(G.held) ICE.drill(easy()?dt*12:dt); setAct(G.held?'鑿冰中 '+Math.round(ICE.progress()*100)+'%':'按住<br>鑿冰洞','冰釣：先在前方鑿開冰洞',false); } else setAct('點擊<br>放線','把浮標從冰洞放下去',false); } else if(SPOTS[G.spot].yacht&&G.boatStation==='helm')setAct('返回<br>釣位','駕駛座：搖桿控制航行；停船後返回釣位',false);else setAct('按住<br>蓄力','左右拖曳畫面可以轉向瞄準',false); }
   }
   P.updateRod(dt);
@@ -1121,9 +1160,16 @@ function update(dt,elapsed=dt){
   else if(st==='intro'||st==='idle'||st==='charge'){ G.idleF=0; hangPos(bob.position); lineEnd=bob.position; slack=.05; }
   else if(st==='cast'){
     stepFishingPhysics(elapsed,step=>{
-    if(G.delay>0){ G.delay-=step; hangPos(bob.position); if(G.delay<=0) G.from.copy(bob.position); }
-    else { G.castT+=step; const s=Math.min(1,G.castT/G.castDur);
-      const old=bob.position.clone(), want=new T.Vector3(lerp(G.from.x,G.to.x,s),lerp(G.from.y,0,s)+4*G.apex*s*(1-s),lerp(G.from.z,G.to.z,s));
+    if(G.delay>0){
+      const delay=Math.min(step,G.delay); G.delay-=delay; step-=delay;
+      hangPos(bob.position); if(G.delay===0)G.from.copy(bob.position);
+    }
+    if(step>0){
+      G.castT+=step; const s=Math.min(1,G.castT/G.castDur),old=bob.position;
+      const water=W.swell(G.to.x,G.to.z,G.t);
+      const want=FishingPhysics.castPoint(tv2b,G.from,G.to,G.flight,G.castT,water);
+      const dx=want.x-old.x,dz=want.z-old.z,len=Math.hypot(dx,dz)||1;
+      bob.rotation.set(-.95*dz/len,0,.95*dx/len);
       const q=PH.move(old,want,.06,false); setPoint(bob.position,q.pos);
       if(q.contact){ G.castHit=q.contact; G.to.set(q.pos.x,0,q.pos.z); landBobber(); }
 
@@ -1156,13 +1202,21 @@ function update(dt,elapsed=dt){
       if(G.state==='wait'&&G.nib===0&&G.timer<3&&!G.fd){ prepFish(); if(!G.fd.practice&&!G.fd.item&&(save.uw!==false||G.fd.sp.special==='mermaid')) enterUW(); }
       if(UW.active()&&G.state==='wait') UW.setProgress(1-G.timer/3);
       if(G.fd&&G.state==='wait'){ G.bubT=(G.bubT||0)-dt; if(G.bubT<=0){ G.bubT=rand(.25,.7); W.addRipple(G.to.x+rand(-.3,.3),G.to.z+rand(-.3,.3),.05); P.splash(G.to.x+rand(-.25,.25),0,G.to.z+rand(-.25,.25),1,.15); } }
-      { const wv=WL.wind(), old=new T.Vector3(G.to.x,y,G.to.z), want=old.clone();
-        if(!G.bottom){ want.x+=wv.x*wv.s*.05*dt; want.z+=wv.z*wv.s*.05*dt; }
+      { const wv=rod.wind, old=tv2b.set(G.to.x,y,G.to.z), want=tv3b.copy(old);
+        if(wv&&!G.bottom&&!G.practiceCast){
+          want.x+=wv.x*wv.s*.05*elapsed; want.z+=wv.z*wv.s*.05*elapsed;
+        }
         const q=PH.move(old,want,.065); G.to.x=q.pos.x; G.to.z=q.pos.z;
         if(q.contact) tackleSnag(q.contact,old);
       }
       const dip=G.dip>0?Math.sin((G.dip/(G.dipMax||.28))*Math.PI)*(G.dipAmp||.035):0;
       bob.position.set(G.to.x,y-dip,G.to.z);
+      if(rod.wind&&G.floatMotion&&!G.bottom&&!G.snag){
+        const motion=G.floatMotion;
+        sampleWaterInto(G.to.x,G.to.z,G.t,W.U.uWind.value,G.loc==='sea',motion);
+        bob.position.y=motion.height-.005-dip+FishingPhysics.floatPose(motion,motion,rod.wind,elapsed);
+        bob.rotation.set(motion.rx,0,motion.rz);
+      }
       if(G.nib===0&&G.timer<3) G.approach=Math.min(1,G.approach+dt*.5);
       if(G.approach>0){ const a=G.t*.8; P.shadow.position.set(G.to.x+Math.cos(a)*.9,.012,G.to.z+Math.sin(a)*.9); P.shadow.rotation.y=-a; P.shadow.scale.setScalar(.45); P.shadow.material.opacity=.18*G.approach; }
       if(G.stealT>0){ G.stealT-=dt; const tap=Math.max(0,Math.sin(G.stealT*22))*.03; bob.position.y-=tap; if(Math.random()<dt*5) W.addRipple(G.to.x,G.to.z,.12); }   // 小魚一口一口啄餌：浮標快速點水
@@ -1202,7 +1256,7 @@ function update(dt,elapsed=dt){
     // 還在水面段：浮標跟著水面起伏、往拉的方向傾斜，後面拖出一串小水紋
     if(G.state==='retrieve'&&G.retrieveNode<(G.retrieveLift||1)){ const pz=bob.position; pz.y=W.swell(pz.x,pz.z,G.t); const tg=path[Math.min(G.retrieveNode,path.length-1)], dx=tg.x-pz.x, dz=tg.z-pz.z, dl=Math.hypot(dx,dz)||1;
       bob.quaternion.setFromAxisAngle(tv4b.set(dz/dl,0,-dx/dl),.5); G.wakeT=(G.wakeT||0)-dt; if(G.wakeT<=0){ G.wakeT=.16; W.addRipple(pz.x,pz.z,.07); } }
-    rod.spin-=dt*20; if(Math.random()<dt*14) Snd.click(); lineEnd=bob.position; slack=.06; setAct('收線中','拖曳改變竿角可避開前方障礙物',false);
+    rod.spin-=retrieveSeconds*12; if(Math.random()<dt*14) Snd.click(); lineEnd=bob.position; slack=.06; setAct('收線中','拖曳改變竿角可避開前方障礙物',false);
     if(G.state==='retrieve'&&G.retrieveNode>=path.length) G.state='idle';
   }
 
@@ -1301,6 +1355,7 @@ function update(dt,elapsed=dt){
   if(G.scareT>0) G.scareT-=dt; if(G.gShake>0) G.gShake=Math.max(0,G.gShake-dt*.7);
   { const f=G.state==='fight'?G.f:null, want=(f?((f.run?.45:0)+(f.ev&&f.ev.k==='shake'?.6:0)+(f.T>.85?.35:0)):0)+(G.gShake||0); G.shk=(G.shk||0)+(want-(G.shk||0))*Math.min(1,dt*6);
     let viewPitch=fishingViewPitch(G.state,G.state==='fight'&&G.f?G.f.d:G.castDist,W.player.position.y,G.loc==='sea');
+    if(G.state==='intro')viewPitch=-.16;
     if(G.state==='land'&&G.netting) viewPitch=lerp(viewPitch,clamp((G.fd.L-1)*.09,-.06,.2),sstep(1.3,2.15,G.stT));
     // Raise the view while holding a large fish so the release starts above the water.
     if((G.state==='catch'||G.state==='post')&&G.fd&&G.fish){ const D=dispDist(), eye=W.camera.getWorldPosition(tv4b).y, r=(.3+(G.fd.L||.5)*.32-eye)/D, k=Math.hypot(1,.14);
@@ -1333,6 +1388,8 @@ let lastIntroRender=-Infinity;
 function frame(now){
   const frameSeconds=frameLimiter.step(now);
   if(frameSeconds===null){requestAnimationFrame(frame);return;}
+  // The opaque cover only needs a few warm-up frames while textures and shaders arrive.
+  if(G.state==='intro'&&now-lastIntroRender<350){frameLimiter.reset(now);requestAnimationFrame(frame);return;}
   if(graphicsRecovery.paused()||document.hidden||screenCapture.paused()){
     frameLimiter.reset(now);requestAnimationFrame(frame);return;
   }
@@ -1348,7 +1405,7 @@ function frame(now){
     window.__UWON=underwater;
     update(dt,elapsed);
     diag?.stage('simulation');
-    if(!HOME3D.active()){
+    if(!HOME3D.active()&&!TIDE.active()){
       merPresent(dt);
       if(MERTEST&&G.state==='fight'){
         if(G.f){G.f.brk=0;G.f.slk=0;G.f.abr=0;G.f.d=Math.min(G.f.d,20);G.f.lostWhy=null;}

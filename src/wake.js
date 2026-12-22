@@ -4,7 +4,16 @@ function createBoatWake(W){
 'use strict';
 const T=THREE, S=W.scene, KELVIN=Math.tan(19.5*Math.PI/180);
 const VS=`attribute vec2 aUv; attribute float aA; varying vec2 vUv; varying float vA; varying vec3 vW;
-void main(){ vUv=aUv; vA=aA; vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`;
+uniform vec3 uWind;
+uniform float uTime;
+${waterWaveGLSL()}
+void main(){
+  vUv=aUv; vA=aA;
+  vec4 w=modelMatrix*vec4(position,1.0);
+  float edge=1.0-smoothstep(118.0,149.0,length(w.xz-cameraPosition.xz));
+  w.y+=waterSample(w.xz,uTime,uWind,1.0).y*edge;
+  vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w;
+}`;
 const NOISE=`float h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y); }
 float fb(vec2 p){ return vn(p)*.55+vn(p*2.13+7.1)*.3+vn(p*4.7+3.3)*.15; }`;
@@ -19,15 +28,20 @@ void main(){ float across=1.0-abs(vUv.y), age=vUv.x;
   if(a<.01) discard;
   vec3 c=vec3(.86,.92,.96)*(.18+.82*uLight)+vec3(.05,.07,.08);
   gl_FragColor=vec4(c,a); }`;
+// Sample the centre of each strip as well as both edges, including in a turn.
+// The vertex shader follows the same moving sea as the main surface.
+const cols=typeof window!=='undefined'&&window.__resourcePolicy?.mobile?3:5;
 function trail(n,life,spreadK,w0,grow,alpha){
-  const pos=new Float32Array(n*2*3), uv=new Float32Array(n*2*2), al=new Float32Array(n*2), idx=[];
-  for(let i=0;i<n-1;i++){ const a=i*2,b=a+1,c=a+2,d=a+3; idx.push(a,b,c,b,d,c); }
+  const pos=new Float32Array(n*cols*3), uv=new Float32Array(n*cols*2), al=new Float32Array(n*cols), idx=[];
+  for(let i=0;i<n-1;i++)for(let e=0;e<cols-1;e++){
+    const a=i*cols+e,b=a+1,c=a+cols,d=c+1;idx.push(a,b,c,b,d,c);
+  }
   const g=new T.BufferGeometry(); g.setAttribute('position',new T.BufferAttribute(pos,3)); g.setAttribute('aUv',new T.BufferAttribute(uv,2)); g.setAttribute('aA',new T.BufferAttribute(al,1)); g.setIndex(idx);
   g.boundingSphere=new T.Sphere(new T.Vector3(),1e5);
   const m=new T.Mesh(g,mat); m.frustumCulled=false; m.renderOrder=3; m.userData.flatOnWater=true; m.visible=false; S.add(m);
   return {m,g,pos,uv,al,n,life,spreadK,w0,grow,alpha,pts:[]}; }
-const U={uTime:{value:0},uLight:{value:1},uCam:{value:new T.Vector3()},uBoatV:{value:new T.Vector3()}};
-const mat=new T.ShaderMaterial({uniforms:U,vertexShader:VS,fragmentShader:FS,transparent:true,depthWrite:false});
+const U={uWind:W.U.uWind,uTime:{value:0},uLight:{value:1},uCam:{value:new T.Vector3()},uBoatV:{value:new T.Vector3()}};
+const mat=new T.ShaderMaterial({uniforms:U,vertexShader:VS,fragmentShader:FS,transparent:true,depthWrite:false,side:T.DoubleSide});
 // 左右艏浪：散開速度依克爾文角；船尾航跡：散得慢、寬、留得久
 const arms=[trail(150,11,1,1.1,.32,1),trail(150,11,1,1.1,.32,1)], wash=trail(170,16,.12,1.8,.6,.95);
 const all=[...arms,wash];
@@ -53,7 +67,7 @@ const pm=new T.ShaderMaterial({uniforms:U,transparent:true,depthWrite:false,
     float len=iT>.5?size:min(size*2.2,size+sp*.012), wid=iT>.5?size:size*.75;
     c.xy+=ax*position.x*len+ay*position.y*wid;
     gl_Position=projectionMatrix*c;
-    vA=(iT>.5?.3*(1.0-age):.75)*smoothstep(0.0,.08,iL)*smoothstep(1.0,.85,age); }`,
+    vA=(iT>.5?.3*(1.0-age):.75)*smoothstep(0.0,.08,iL)*(1.0-smoothstep(.85,1.0,age)); }`,
   fragmentShader:`uniform float uLight; varying vec2 vQ; varying float vA; varying float vT; varying float vSeed;
   float hh(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
   float nn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(hh(i),hh(i+vec2(1,0)),f.x),mix(hh(i+vec2(0,1)),hh(i+vec2(1,1)),f.x),f.y); }
@@ -74,15 +88,15 @@ function emit(x,y,z,vx,vy,vz,life,size){
   if(size>.25){ put(x,y,z,vx*.6,vy*.6,vz*.6,life*1.3,size*1.1,1);
     for(let k=0;k<3;k++){ const j=.15; put(x,y,z,vx*(1+(Math.random()-.5)*j),vy*(1+(Math.random()-.5)*j),vz*(1+(Math.random()-.5)*j),life*.8,.03+Math.random()*.05,0); } }
   else put(x,y,z,vx,vy,vz,life,.025+Math.random()*.05,0); }
-function clear(){ all.forEach(r=>{ r.pts.length=0; r.m.visible=false; }); sl.fill(-1); pts.visible=false; }
+function clear(){ all.forEach(r=>{ r.pts.length=0; r.m.visible=false; }); sl.fill(-1); pts.visible=false; pHead=curtainAcc=emitAcc=tailAcc=sampleT=0; }
 function build(r,t){ const n=Math.min(r.pts.length,r.n); if(n<2){ r.m.visible=false; return; }
   for(let k=0;k<n;k++){ const p=r.pts[r.pts.length-1-k], a=t-p.t0, fade=Math.exp(-a/(r.life*.45))*Math.min(1,a*4+.25);
     const cx=p.x+p.nx*p.s*KELVIN*r.spreadK*a, cz=p.z+p.nz*p.s*KELVIN*r.spreadK*a, hw=(r.w0+a*r.grow)*(.6+.4*Math.min(1,p.s/12));
     // 帶子的寬度方向：艏浪沿外推方向攤開；船尾航跡垂直於船走的方向
     const wx=r===wash?-p.fz:p.nx, wz=r===wash?p.fx:p.nz;
-    for(let e=0;e<2;e++){ const sg=e?1:-1, x=cx+wx*hw*sg, z=cz+wz*hw*sg, j=k*2+e;
-      r.pos[j*3]=x; r.pos[j*3+1]=W.swell(x,z,t)+.035; r.pos[j*3+2]=z; r.uv[j*2]=Math.min(1,a/r.life); r.uv[j*2+1]=sg; r.al[j]=fade*r.alpha*p.k; } }
-  for(let k=n;k<r.n;k++){ for(let e=0;e<2;e++){ const j=k*2+e; r.al[j]=0; r.pos[j*3]=r.pos[(n-1)*6]; r.pos[j*3+1]=r.pos[(n-1)*6+1]; r.pos[j*3+2]=r.pos[(n-1)*6+2]; } }
+    for(let e=0;e<cols;e++){ const sg=e*2/(cols-1)-1, x=cx+wx*hw*sg, z=cz+wz*hw*sg, j=k*cols+e;
+      r.pos[j*3]=x; r.pos[j*3+1]=.018; r.pos[j*3+2]=z; r.uv[j*2]=Math.min(1,a/r.life); r.uv[j*2+1]=sg; r.al[j]=fade*r.alpha*p.k; } }
+  r.g.setDrawRange(0,(n-1)*(cols-1)*6);
   r.g.attributes.position.needsUpdate=true; r.g.attributes.aUv.needsUpdate=true; r.g.attributes.aA.needsUpdate=true; r.m.visible=true; }
 /* o：{on, x, z, head（船頭朝向，前方 = (-sin, -cos)）, speed（公尺/秒）, bow, stern（船首、船尾離原點的前後距離，船首為負）, beam（半寬）, water（吃水線高度）} */
 function update(dt,t,o){
@@ -122,15 +136,20 @@ function update(dt,t,o){
   if(o.slam>0&&s>7){ const n=Math.round((50+90*o.slam)*Math.min(1,(s-7)/10)*(small?.6:1));
     for(let i=0;i<n;i++){ const sg=Math.random()<.5?-1:1, lz0=o.bow+.5+Math.random()*2.5, lx=sg*(hullHalf(o,lz0)+.1), [x,z]=at(lx,lz0), up=(4.5+Math.random()*4.5)*(.7+.5*o.slam)*(small?.65:1), fwd=s*(.3+Math.random()*.32), side=sg*(.4+Math.random()*1.8);
       emit(x,o.water+.4+Math.random()*.6,z,fx*fwd+rx*side,up,fz*fwd+rz*side,1.6+Math.random()*1.1,Math.random()<.45?.6+Math.random()*.7:.18+Math.random()*.25); } }
+  const wind=U.uWind.value;
+  const windX=wind.x*wind.z*8,windZ=wind.y*wind.z*8;
   let live=0;
-  const halfAt=lz=>o.beam*Math.min(1,.35+(lz-o.bow)/8);
+  const halfAt=lz=>hullHalf(o,lz);
   const deckAt=lz=>(lz<o.bow+Lb*.35?(o.deckBow||2.6):(o.deckMain||2.0))+(o.y||0)+(small?.75:0);
-  for(let i=0;i<NP;i++){ if(sl[i]<0) continue; sl[i]-=dt; sv[i*3+1]-=9.8*dt; { const dr=sty[i]>.5?2.2:.3; sv[i*3]*=1-dt*dr; sv[i*3+2]*=1-dt*dr; if(sty[i]>.5) sv[i*3+1]=sv[i*3+1]*(1-dt*1.8)+9.8*dt*.85; } sp[i*3]+=sv[i*3]*dt; sp[i*3+1]+=sv[i*3+1]*dt; sp[i*3+2]+=sv[i*3+2]*dt;
+  const mistDrag=1-Math.exp(-2.2*dt),dropDrag=1-Math.exp(-.3*dt);
+  for(let i=0;i<NP;i++){ if(sl[i]<0) continue; sl[i]-=dt; sv[i*3+1]-=9.8*dt; { const drag=sty[i]>.5?mistDrag:dropDrag;
+      sv[i*3]+=(windX-sv[i*3])*drag;sv[i*3+2]+=(windZ-sv[i*3+2])*drag;
+      if(sty[i]>.5) sv[i*3+1]=sv[i*3+1]*(1-dt*1.8)+9.8*dt*.85; } sp[i*3]+=sv[i*3]*dt; sp[i*3+1]+=sv[i*3+1]*dt; sp[i*3+2]+=sv[i*3+2]*dt;
     // 落到船身範圍內、低於甲板：打在甲板上散掉（不會穿過船身）
     const dx=sp[i*3]-o.x, dz=sp[i*3+2]-o.z, lz=-(dx*fx+dz*fz), lx=dx*rx+dz*rz;
     // 只有往下掉、剛好落到甲板高度的才算打在甲板上（從船邊水面剛甩起來、還在往上飛的不算，否則一出生就被消掉）
     const onDeck=sv[i*3+1]<0&&lz>o.bow&&lz<o.stern&&Math.abs(lx)<halfAt(lz)&&sp[i*3+1]<deckAt(lz)&&sp[i*3+1]>deckAt(lz)-1.2;
-    if(sl[i]<=0||onDeck||sp[i*3+1]<W.swell(sp[i*3],sp[i*3+2],t)-.05) sl[i]=-1; else live++; }
+    if(sl[i]<=0||onDeck||(sv[i*3+1]<0&&sp[i*3+1]<W.swell(sp[i*3],sp[i*3+2],t)-.05)) sl[i]=-1; else live++; }
   pts.visible=live>0; if(live){ iP.needsUpdate=true; iV.needsUpdate=true; iL.needsUpdate=true; iS.needsUpdate=true; iT.needsUpdate=true; iL0.needsUpdate=true; } }
 return {update,clear,stats:()=>({ribbons:all.map(r=>({n:r.pts.length,vis:r.m.visible})),spray:sl.reduce((n,v)=>n+(v>=0?1:0),0),ptsVis:pts.visible})};
 }

@@ -89,12 +89,23 @@ fg.setAttribute('position',new T.BufferAttribute(fp,3));
 const fc=document.createElement('canvas'); fc.width=fc.height=32; { const x=fc.getContext('2d'), gr=x.createRadialGradient(16,16,0,16,16,16); gr.addColorStop(0,'rgba(255,255,255,1)'); gr.addColorStop(.5,'rgba(255,255,255,.6)'); gr.addColorStop(1,'rgba(255,255,255,0)'); x.fillStyle=gr; x.fillRect(0,0,32,32); }
 const flakes=new T.Points(fg,new T.PointsMaterial({map:new T.CanvasTexture(fc),size:.16,transparent:true,depthWrite:false,opacity:0,fog:false}));
 flakes.frustumCulled=false; W.scene.add(flakes); if(W.reflHide) W.reflHide(flakes);
-let snowK=0; const fcam=new T.Vector3();
+let snowK=0; const fcam=new T.Vector3(), lastSnow=new T.Vector3();
 function updSnow(dt){ const on=c.loc()==='ice', want=on?Math.min(1,Math.max(W.U.uRain.value*1.4,(W.U.uCloud.value-.7)*2.2)):0;
   snowK+=(want-snowK)*Math.min(1,dt*.6); flakes.visible=snowK>.02; if(!flakes.visible) return; flakes.material.opacity=Math.min(.95,snowK);
   W.camera.getWorldPosition(fcam); const p=fg.attributes.position.array, t=performance.now()*.001;
-  for(let i=0;i<NF;i++){ const j=i*3; p[j+1]-=dt*(.5+fs[i]*.7); p[j]+=Math.sin(t*.8+fs[i]*20)*dt*.25; p[j+2]+=Math.cos(t*.6+fs[i]*13)*dt*.2;
-    if(p[j+1]<0){ p[j+1]+=18; p[j]=(Math.random()-.5)*40; p[j+2]=(Math.random()-.5)*40; } }
+  const wind=W.U.uWind?.value||{x:0,y:0,z:0};
+  const n=Math.round(NF*(window.__effectBudget?.particleScale??1)*(.25+.75*snowK));
+  const dx=fcam.x-lastSnow.x,dz=fcam.z-lastSnow.z;
+  if(fg.setDrawRange)fg.setDrawRange(0,n);
+  for(let i=0;i<n;i++){
+    const j=i*3, drift=wind.z*(5+3*fs[i]);
+    p[j+1]-=dt*(.5+fs[i]*.7);
+    p[j]+=dt*(wind.x*drift+Math.sin(t*.8+fs[i]*20)*.25)-dx;
+    p[j+2]+=dt*(wind.y*drift+Math.cos(t*.6+fs[i]*13)*.2)-dz;
+    p[j]-=40*Math.floor((p[j]+20)/40);p[j+2]-=40*Math.floor((p[j+2]+20)/40);
+    if(p[j+1]<0){ p[j+1]+=18; p[j]=(Math.random()-.5)*40; p[j+2]=(Math.random()-.5)*40; }
+  }
+  lastSnow.copy(fcam);
   fg.attributes.position.needsUpdate=true; flakes.position.set(fcam.x,0,fcam.z); }
 let strT=0;
 function update(dt){ dt=dt||.016; updSnow(dt); const on=c.loc()==='ice'; g.visible=on;

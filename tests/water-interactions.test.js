@@ -1,0 +1,63 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+const T=require('../vendor/three.min.js'),Physics=require('../src/physics.js');
+const {createWaterImpacts,waterWaveGLSL,createWakeRings}=require('../src/water.js');
+const {createBoatWake}=require('../src/wake.js'),{createSurfaceResidents}=require('../src/surface-life.js');
+global.THREE=T;global.window={__GFX:'high'};global.waterWaveGLSL=waterWaveGLSL;
+function world(){
+  const U={uWind:{value:new T.Vector3(1,0,.6)},uTime:{value:0},uSea:{value:1}};
+  return {scene:new T.Scene(),U,info:{light:.8},isSea:()=>!!U.uSea.value,camera:new T.PerspectiveCamera(),swell:()=>0};
+}
+test('a nearby strike remains visible in a saturated budget until impacts dissipate',()=>{
+  const pool=createWaterImpacts(12),out=Array.from({length:12},()=>new T.Vector4());
+  pool.add(7,-8,1.2);for(let i=0;i<80;i++)pool.add(i,-3,.08);
+  assert.equal(pool.tick(.25,out,4),4);assert.deepEqual(out[0].toArray(),[7,-8,.25,1.2]);
+  assert.equal(pool.tick(0,out,12),12);assert.equal(pool.tick(5,out,12),0);
+  pool.add(NaN,0,1);pool.add(0,0,-1);assert.equal(pool.tick(.1,out,12),0);
+  pool.add(7,2,1);pool.clear();assert.equal(pool.tick(0,out,12),0);
+});
+test('paddle rings share one mesh and vanish when the water body changes',()=>{
+  const W=world(),batch=createWakeRings(W,T,28);
+  const r=Array.from({length:28},(_,i)=>({x:i,z:-4,s:.6,t:0,sea:true}));
+  batch.update(r,.15,.8,false);
+  assert.equal(W.scene.children.length,1);assert.equal(batch.mesh.geometry.instanceCount,28);
+  const attr=batch.mesh.geometry.attributes.impact;
+  assert.equal(attr.getX(27),27);const old=attr.getZ(2),alpha=attr.getW(2);batch.update(r,.6,.8,false);
+  assert(attr.getZ(2)>old&&attr.getW(2)<alpha);
+  W.U.uSea.value=0;batch.update(r,.016,.8,false);assert(!batch.mesh.visible);
+  W.U.uSea.value=1;batch.update(r,.016,.8,false);assert(!batch.mesh.visible);
+});
+test('bow waves and prop wash cover both sides and persist on the water after stopping',()=>{
+  const W=world(),wake=createBoatWake(W);
+  const o={on:true,x:0,z:0,y:0,head:0,speed:12,bow:-2.5,stern:2.5,beam:1,water:0,slam:0};
+  for(let i=0;i<60;i++){o.z-=.2;wake.update(1/60,i/60,o);}
+  assert(wake.stats().spray>0);
+  for(const m of W.scene.children.slice(0,3)){
+    assert.equal(m.material.side,T.DoubleSide);assert(m.visible);assert(m.geometry.drawRange.count>0);
+    assert(m.geometry.drawRange.count<m.geometry.index.count);
+    assert.equal(m.material.uniforms.uWind,W.U.uWind);
+  }
+  o.speed=0;wake.update(.016,1.016,o);assert(wake.stats().ribbons.every(r=>r.vis));
+  wake.update(.016,18,o);assert(!wake.stats().ribbons.some(r=>r.vis));
+  wake.update(.016,18.016,null);assert.equal(wake.stats().spray,0);
+});
+test('late models fill their own slots, not duplicates, and residents flee a nearby cast without rotating with the camera',()=>{
+  const W=world(),ids=['bluegill','crappie','reba','perch','lmbass','smbass'];
+  let removed=0,late=true;
+  W.submerged={add(){},remove(){}};W.optics={add(){},remove(){removed++;}};W.fishingPhysics=new Physics();
+  const MDL={fishReady:id=>!late||id!=='bluegill',fish:sp=>{
+    const group=new T.Mesh(new T.BoxGeometry(),new T.MeshBasicMaterial());group.name=sp.id;
+    return{group,uni:{uSwim:{value:0},uAmp:{value:0}}};
+  }};
+  const life=createSurfaceResidents(W,{SPECIES:ids.map(id=>({id}))},MDL);
+  const G={state:'idle',loc:'lake',base:new T.Vector3(),head:0,t:0};
+  const advance=n=>{for(let i=0;i<n;i++){G.t+=1/60;life.update(1/60,G);}};
+  advance(1);assert.equal(life.group.children.length,5);
+  late=false;advance(65);assert.deepEqual(life.group.children.map(o=>o.name).sort(),ids.sort());
+  const fish=life.group.children[0],p=fish.position.clone();
+  G.head=Math.PI;advance(60);
+  assert(fish.position.distanceTo(p)<1);assert(fish.position.z<0);
+  const before=fish.position.clone();G.lastLand={x:before.x-.2,z:before.z};advance(18);
+  assert(fish.position.y<before.y-.48);assert(fish.position.x>before.x+.55);
+  advance(360);assert(fish.position.y>before.y-.15);
+  life.clear();assert.equal(removed,6);
+});

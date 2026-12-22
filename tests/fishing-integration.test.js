@@ -58,3 +58,35 @@ test('actual fight update retrieves and nets beside the aft angler instead of pu
  for(let i=0;i<500&&!c.G.f.netOn;i++){c.updateFight(.02);assert(c.PH.clear(c.G.f.pos,.109));}
  assert(c.G.f.netOn);assert(c.G.f.pos.x>2);assert(Math.abs(c.G.f.pos.z-15)<2);c.G.f.netGo=true;c.updateFight(.02);assert.equal(c.G.state,'land');
 });
+
+test('dive submerges the hooked fish, silences surface splashes, and resurfaces after recovery',()=>{
+ const c=fixture(),f=c.G.f;f.ev={k:'dive',t:0};f.run=true;c.G.held=false;c.PH.refresh();
+ c.W.swell=()=>.3;
+ for(let i=0;i<45;i++)c.updateFight(.02);
+ assert(f.depth>1.8);nearBody();
+ let splashes=0;c.P.splash=()=>{splashes++;};f.ripT=0;f.slapT=0;
+ c.updateFight(.02);assert.equal(splashes,0);
+ f.ev=null;f.run=false;for(let i=0;i<50;i++)c.updateFight(.02);
+ assert(f.depth<.5);nearBody();
+ function nearBody(){assert(c.G.fish.group.position.distanceTo(f.pos)<1e-6);}
+});
+test('a diving fish cannot tunnel through a submerged ledge',()=>{
+ const c=fixture();c.PH.addBox({x:-20,y:-1.1,z:-30},{x:20,y:-1,z:0},()=>true,'礁岩');c.PH.refresh();
+ c.G.f.ev={k:'dive',t:0};for(let i=0;i<35;i++)c.updateFight(.02);
+ assert(c.G.f.pos.y>-.9);assert(c.PH.clear(c.G.f.pos,.119));
+});
+test('line tracks the airborne fish and turning across the yaw seam does not spin the camera',()=>{
+ const c=fixture();c.G.f.jumpDur=1;c.G.f.jumpT=.52;c.G.head=2*Math.PI;c.G.fish.group.visible=true;
+ c.PH.refresh();c.updateFight(.02);
+ assert(Math.abs(c.G.yawT)<.001);assert(c.G.fish.group.position.y>1);
+ assert(c.rod.end.y>.8);assert(c.rod.end.distanceTo(c.G.fish.group.position)<.3);
+});
+test('only the dock raises the rod near the landing point to clear the boards',()=>{
+ const pitch=(spot,d)=>{
+  const c=fixture();c.G.spot=spot;c.G.f.pos.z=-d;c.G.f.d=d;c.PH.refresh();
+  c.updateFight(.02);return c.rod.pitchT;
+ };
+ assert.equal(pitch(0,12),pitch(1,12));
+ assert(pitch(0,4.6)-pitch(1,4.6)>.24);
+ assert(pitch(0,7)>pitch(0,12)&&pitch(0,7)<pitch(0,4.6));
+});

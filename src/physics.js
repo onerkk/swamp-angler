@@ -2,6 +2,40 @@
    No zone-based dice rolls: only physical contact can snag or abrade a line. */
 const AXES=['x','y','z'], HIT_A={x:0,y:0,z:0}, HIT_B={x:0,y:0,z:0};
 class FishingPhysics {
+  // Horizontal air drag integrates to wind * (t - (1-exp(-kt))/k).
+  // Gear sets the still-air range. Only the extra wind travel is added to it.
+  static castPlan(range,wind,lure=false){
+    const time=Math.sqrt(.82+.083*range), k=lure?.074:.12;
+    const drift=Math.min(.085*range,Math.max(0,wind.speed)*(time+Math.expm1(-k*time)/k));
+    return {time,k,dx:wind.x*drift,dz:wind.z*drift};
+  }
+  static castPoint(out,from,to,cast,time,water){
+    const s=Math.min(1,Math.max(0,time/cast.time));
+    const progress=Math.expm1(-cast.k*time)/Math.expm1(-cast.k*cast.time);
+    const u=s===1?1:progress;
+    // The line bows downwind progressively, while forward speed decays.
+    const x=from.x+(to.x-from.x)*u+cast.dx*(s*s-u);
+    const z=from.z+(to.z-from.z)*u+cast.dz*(s*s-u);
+    return out.set(x,from.y*(1-s)+water*s+4.905*cast.time*cast.time*s*(1-s),z);
+  }
+  static flex(rod,dt,pitchStep){
+    // Exact underdamped response to a constant load during the current step.
+    const decay=13,freq=20,a=rod.bend-rod.bendT;
+    const v=(rod.flexSpeed||0)+pitchStep*6;
+    const b=(v+decay*a)/freq,e=Math.exp(-decay*dt),sin=Math.sin(freq*dt),cos=Math.cos(freq*dt);
+    const offset=e*(a*cos+b*sin);
+    rod.flexSpeed=e*freq*(b*cos-a*sin)-decay*offset;
+    rod.bend=Math.max(-.18,Math.min(1.3,rod.bendT+offset));
+  }
+  static floatPose(state,wave,wind,dt){
+    // Buoyancy restores the float after the initial plunge. The antenna follows
+    // the surface normal with a short lag, so short ripples do not snap it back.
+    state.age+=dt;
+    const t=state.age,fall=Math.exp(-5*t),k=1-Math.exp(-dt*8);
+    state.rx+=(Math.max(-.38,Math.min(.38,-wave.dz*.78+wind.z*wind.s*.085))-state.rx)*k;
+    state.rz+=(Math.max(-.38,Math.min(.38,wave.dx*.78-wind.x*wind.s*.085))-state.rz)*k;
+    return -.12*Math.sin(16*t)*fall;
+  }
   constructor(){ this.items=[]; this.boxes=[]; }
   addBox(min,max,enabled=()=>true,label='障礙物'){ const item={boxes:[{min:{...min},max:{...max},label}],enabled}; this.items.push(item); return item; }
   addObject(root,enabled=()=>true,label='障礙物',dynamic=false){

@@ -400,6 +400,148 @@ body[data-fishing-state="wait"] #top2,body[data-fishing-state="lure"] #top2{opac
 .finish-preview b,.finish-preview small{display:block;padding:0 11px;color:#e8e7dc}
 .finish-preview small{color:#abbdb7;margin-top:3px;font-size:11px}
 @media(max-width:350px){.finish-preview canvas{height:140px}}
+/* Morning light, dark enamel and brushed brass. */
+body:has(#intro:not(.hidden)) :is(#top,#top2,#top3,#bCam,#fpsDisplay,#act,#actSub,#joy,#dragDock,#scene,#hotChip,#fxBar){visibility:hidden!important}
+#intro{
+  isolation:isolate;align-items:flex-start;justify-content:flex-start;overflow-y:auto;touch-action:pan-y;
+  padding:calc(24px + env(safe-area-inset-top,0px)) max(6.5vw,env(safe-area-inset-left,0px)) calc(env(safe-area-inset-bottom,0px) + 30px);
+  background:#061619;
+}
+#intro::before{content:"";position:absolute;inset:0 0 0 0;z-index:-1;pointer-events:none;
+  background:linear-gradient(180deg,#04110e61,transparent 16%,transparent 36%,#061619b5 60%,#061619 76%),url("media/wetland-bass-share.jpg") right top / max(100vw,76svh) auto no-repeat}
+#intro>*{flex:none}
+#launchInfo{margin-bottom:auto;min-height:28px;font-size:12px;color:white;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:.04em;text-shadow:0 1px 5px #000}
+#intro .en{display:flex;align-items:center;gap:14px;font:600 11px/1.3 system-ui;letter-spacing:.38em;color:#ffd699;text-shadow:0 1px 5px #111}
+#intro .en:before{content:"";width:34px;height:1px;background:currentColor}
+#intro h1{font-family:"Noto Serif TC","Noto Serif CJK TC","Songti TC",serif;font-size:clamp(42px,13vw,68px);letter-spacing:.105em;line-height:1.4;color:#fffbef;font-weight:800;margin:5px 0;text-shadow:0 3px 16px #00151a}
+#intro p{max-width:390px;color:#daE4df;font-size:14px;line-height:1.7;margin:2px 0 17px;text-wrap:pretty}
+#startBtn{width:min(100%,390px);position:relative;border-radius:12px;letter-spacing:.14em;background:linear-gradient(108deg,#ffe1a6,#ecae5b);color:#1b251e;border:1px solid #ffdc93;box-shadow:inset 0 1px #fff9,0 3px #966536,0 10px 20px #0003;transition:transform .14s}
+#startBtn:enabled:after{content:"";position:absolute;width:10px;height:10px;border-right:2px solid;border-top:2px solid;transform:rotate(45deg);right:22px;top:calc(50% - 5px)}
+#startBtn:enabled:active{transform:translateY(2px);box-shadow:0 1px #966536}
+#loadNote{font-size:12px;text-align:left;max-width:390px;line-height:1.5}
+#startBtn:enabled~#loadNote:not(:empty){color:#aec3c3}
+#intro #cloudLine{max-width:390px;font-size:12px!important;margin-top:16px!important;overflow-wrap:anywhere}
+@media(orientation:landscape){
+  #intro{padding:6vh max(5vw,env(safe-area-inset-left,0px)) max(24px,6vh)}
+  #intro::before{background:linear-gradient(90deg,#061619 3%,#061619eb 22%,#0616199c 41%,transparent 71%),url("media/wetland-bass-share.jpg") right 24% / max(79vw,100vh) auto no-repeat}
+  #intro #cloudLine,#intro p,#startBtn,#loadNote{max-width:min(390px,43vw)}
+}
+@media(max-height:525px){
+  #intro{padding-block:12px 20px}
+  #intro h1{font-size:clamp(32px,10vh,47px);line-height:1.2}
+  #intro p{font-size:12px;line-height:1.5;margin:3px 0 10px}
+  #startBtn{height:46px;font-size:16px}
+  #intro #cloudLine{margin-top:10px!important}
+  #loadNote{margin-top:4px}
+}
+@media(orientation:portrait) and (max-height:705px){#intro h1{font-size:40px}#intro p{font-size:13px;line-height:1.55}#intro::before{background-size:100% 100%,max(100vw,72svh) auto}}
+#top,#top2{gap:5px}
+#top{padding:calc(8px + env(safe-area-inset-top,0px)) max(10px,env(safe-area-inset-right,0px)) 0 max(10px,env(safe-area-inset-left,0px))}
+#top2{left:max(10px,env(safe-area-inset-left,0px));right:max(10px,env(safe-area-inset-right,0px));top:calc(env(safe-area-inset-top,0px) + 57px);max-width:none;align-items:center}
+#top .ib,#top .chip,#top2 .chip,#bCam,#top3 button.chip,#dragDock,#dockPractice,#fight{
+  background:linear-gradient(155deg,rgba(33,56,57,.91),rgba(6,23,27,.91));color:#fffaea;
+  border:1px solid #ffffff3b;box-shadow:inset 0 1px #ffffff15,0 2px 7px #07171626;backdrop-filter:none;-webkit-backdrop-filter:none;border-radius:13px}
+#top .ib,#bCam,#top2 button,#cameraSlot{min-width:44px;height:44px;justify-content:center}
+#cameraSlot{width:44px;flex:0 0 44px}
+#top .ib:active,#top2 button:active,#top3 button:active,#bCam:active{background:#245959}
+#top svg,#top2 svg,#bCam svg,#top3 svg{pointer-events:none}
+#top .ledger{height:44px;gap:6px;padding:4px 12px;font-size:13px}
+.ledger>div{font-size:11px;color:#dbe6e1}
+.ledger .xpb{height:3px;width:35px;margin-top:3px}
+.ledger .xpb i{background:#85d5bc}
+.coinIcon{width:12px;height:12px;border-radius:50%;background:linear-gradient(120deg,#fceabc,#e7af4b 60%,#b27329);box-shadow:inset 0 0 0 1px #ffe6a2,inset 0 0 0 3px #9364246b;margin-left:3px}
+#top2 .chip{gap:4px;padding:5px 9px;font-size:13px;white-space:nowrap}
+#top2 .conditions{height:40px;font-size:12px;gap:5px;pointer-events:none}
+#clock{letter-spacing:.03em}
+#windDir{display:grid;color:#f9d28a}
+#windDir path{fill:currentColor}
+#tackleMenu{position:relative}
+#tackleMenu path{stroke-width:3.5}
+body:has(#top3 :is(.dot,.has,.glow,.ready)) #tackleMenu:not([aria-expanded=true])::after{content:"";position:absolute;right:4px;top:4px;width:7px;height:7px;border-radius:50%;background:#ffc579}
+#top3{pointer-events:none}
+#top3>*{pointer-events:auto}
+body:not(.toolsOpen) #top3>:not(#bossBtn){display:none!important}
+body.toolsOpen #top3{flex-wrap:wrap;left:max(10px,env(safe-area-inset-left,0px));gap:5px}
+body.toolsOpen #top3 button.chip{min-height:44px;font-size:13px;padding:5px 10px}
+body.toolsOpen #tackleMenu{background:#f6ce87;color:#112c2d}
+body:is(.fighting,.underwater,.catching) :is(#top2,#top3) button{pointer-events:none}
+body:is(.fighting,.catching) #top button{pointer-events:none}
+body.fighting #top3{visibility:hidden!important}
+#act:before{content:"";position:absolute;inset:4px;border-radius:50%;background:repeating-conic-gradient(#e3e8d9a1 0deg 1deg,transparent 1deg 9deg),#102629;box-shadow:0 5px 18px #0005}
+#act .trk{stroke:#112426b0}
+#act .pw{stroke:#ffcd7a}
+#actBtn:not(.hot){font-size:16px;letter-spacing:.1em;background:radial-gradient(ellipse at 36% -12%,#456667 0,#1c3c3d 54%,#0b2326);border:2px solid #d3b37f;box-shadow:inset 0 1px 4px #ffedc15e,inset 0 -4px 5px #051f22,0 3px 7px #0005}
+#actBtn.held:not(.hot){color:#ffda98;border-color:#ffda98;box-shadow:inset 0 4px 13px #0006}
+#dragBtn .dknb{background:linear-gradient(#ffedbe,#d8b177);border:1px solid #f0dbad}
+#dockPractice{padding:6px 8px 6px 14px;font-size:13px;gap:6px;width:min(365px,calc(100% - 20px))}
+#dockPractice button.btn{flex-shrink:0;min-width:72px;padding:6px 9px;min-height:40px;height:auto;font-size:12px}
+.sheet,.card{background:linear-gradient(155deg,#193133,#0b1c20 75%);border:1px solid #89b1ac50;box-shadow:0 10px 32px #0005}
+.sh-hd>b{letter-spacing:.06em}
+.btn.pri{background:linear-gradient(115deg,#ffe1a3,#ecb463);color:#142425}
+#fight .hd,#fight b{color:#f5d598}
+@media(max-width:410px){
+  #top,#top2{gap:3px}#top2 .chip{font-size:12px;padding-inline:6px}
+  #top2 .conditions{gap:3px;font-size:11px}
+  #top .ledger{padding-inline:7px;gap:4px;font-size:12px}
+}
+@media(max-width:366px){
+  #top .ib,#top2 button{min-width:39px;width:auto}
+  #top2 .chip{padding-inline:4px;gap:3px}
+  #top .ledger{padding-inline:5px;gap:3px;font-size:11px}
+  .ledger .xpb{width:27px}#top2 .conditions{font-size:10.5px}
+  #top2 #baitI,.coinIcon,#depthChip svg{display:none}
+}
+@media(orientation:landscape){
+  #top2{right:auto;max-width:calc(100vw - 26px)}
+  #dockPractice{left:max(10px,env(safe-area-inset-left,0px));transform:none;max-width:40vw}
+  #dragDock{right:max(16px,env(safe-area-inset-right,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 131px)}
+}
+body:is(.sheetOn,.tideDig,.catching,.furnOn) #fpsDisplay,body:has(:is(#storyBox,#goal,#talBox,#grillUI,#shopUI,#tourDlg):not(.hidden)) #fpsDisplay{visibility:hidden}
+body #top3 #storyBtn{background:#12292c!important;border-radius:13px}
+#top2 #tackleMenu{padding-inline:5px}
+#top2 #baitChip{min-width:0;width:auto;max-width:119px}
+#baitN{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:490px){
+  #top .ledger{display:grid;grid-template-columns:auto auto auto;align-content:center;justify-content:center;row-gap:1px;white-space:nowrap;min-width:0}
+  #top .ledger #titleC{grid-column:1/-1;max-width:100px;margin:0;line-height:12px;text-align:center}
+  #top .ledger .xpb{margin-top:1px}
+  #top .ledger:has(#titleC:not(:empty)) .coinIcon{display:none}
+  #top .ledger #coin{overflow:hidden;text-overflow:ellipsis}
+}
+@media(max-width:366px){
+  #top .ledger #titleC{max-width:84px}
+}
+@media(max-width:349px){
+  #top .ledger{padding-inline:4px;column-gap:2px;font-size:10px}
+  #top .ledger #titleC{max-width:76px}
+  #top .ib{min-width:36px;padding-inline:4px}
+}
+@media(orientation:portrait){
+  body:not(.athome,.attide) #fpsDisplay{bottom:auto!important;top:calc(env(safe-area-inset-top,0px) + 111px);left:auto!important;right:max(10px,env(safe-area-inset-right,0px))}
+  body.toolsOpen #fpsDisplay{visibility:hidden}
+}
+@media(max-width:455px){
+  #top2{display:grid;grid-template-columns:max-content minmax(46px,1fr) auto 44px 44px;max-width:410px}
+  #top2 #baitChip{width:100%}
+  #baitChip #baitI{display:none}
+}
+@media(max-width:375px){
+  #top2 #depthChip svg{display:none}
+  #top2 .conditions{gap:2px}
+  #top2 #baitChip{padding-inline:4px}
+  #top2 #baitC{max-width:32px;overflow:hidden}
+  #top2 #baitChip:has(#baitN){gap:2px}
+}
+@media(max-width:349px){
+  #top2 .conditions{display:grid;grid-template-columns:13px 1fr;row-gap:0}
+  #clock{grid-column:1/-1}
+  .ledger>div{font-size:10px}
+}
+@media (orientation:landscape) and (max-height:480px){
+  #top2{top:calc(env(safe-area-inset-top,0px) + 55px)}
+  #dragDock{width:210px;bottom:calc(env(safe-area-inset-bottom,0px) + 123px)}
+  #actSub{max-width:44vw;text-wrap:wrap}
+}
 </style>
 <!-- 3D 引擎放在自己的網站上（不靠外部 CDN：手機網路連不到 CDN 時整個頁面會卡在載入畫面） -->
 <script>
@@ -423,22 +565,23 @@ window.__CDN={base:'https://cdn.jsdelivr.net/gh/onerkk/swamp-angler@main/',on:fa
 <canvas id="drops"></canvas>
 <div id="flare"><i class="fg"></i><i class="gh"></i><i class="gh g2"></i><i class="gh g3"></i></div>
 <div id="top">
-  <div class="chip">🪙 <b id="coin">0</b></div>
+  <div class="chip ledger"><div>Lv <span id="lvN">1</span><span class="xpb"><i id="xpF"></i></span></div><i class="coinIcon"></i><b id="coin">0</b></div>
   <div class="sp"></div>
-  <button class="ib" id="bMap" aria-label="釣點">🗺️</button>
-  <button class="ib" id="bShop" aria-label="釣具店">🛒</button>
-  <button class="ib" id="bQuest" aria-label="任務">📋</button>
-  <button class="ib" id="bLog" aria-label="漁獲圖鑑">📖</button>
-  <button class="ib" id="bSet" aria-label="設定">⚙️</button>
+  <button class="ib" id="bMap" aria-label="釣點"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5l6-2 6 3 6-2v15l-6 2-6-3-6 2zM9 3v15M15 6v15"/></svg></button>
+  <button class="ib" id="bShop" aria-label="釣具店"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10l2-6h14l2 6a3 3 0 01-6 0 3 3 0 01-6 0 3 3 0 01-6 0M5 13v7h14v-7M10 20v-4h4v4"/></svg></button>
+  <button class="ib" id="bQuest" aria-label="任務"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5H5v16h14V5h-4M9 3h6v4H9zM8 13l3 3 5-5"/></svg></button>
+  <button class="ib" id="bLog" aria-label="漁獲圖鑑"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14M5 9l4 1M5 13l4 1"/></svg></button>
+  <button class="ib" id="bSet" aria-label="設定"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h9m4 0h5M3 12h3m4 0h11M3 18h11m4 0h3M16 6a2 2 0 11-4 0 2 2 0 014 0M10 12a2 2 0 11-4 0 2 2 0 014 0M18 18a2 2 0 11-4 0 2 2 0 014 0"/></svg></button>
 </div>
 <div id="top2">
-  <div class="chip sm"><b>Lv <span id="lvN">1</span></b><span class="xpb"><i id="xpF"></i></span></div>
-  <div class="chip sm">🕖 <span id="clock">07:00</span><span id="wxI">☀️</span></div>
-  <button class="chip sm" id="baitChip" aria-label="更換魚餌"><span id="baitI">🪱</span><span id="baitN">蚯蚓</span><small id="baitC">∞</small></button><button class="chip" id="depthChip" aria-label="調整釣棚">🎚️ <span id="depthTxt">中層</span></button>
-  <button class="chip sm" id="bTour" aria-label="釣魚大賽">🏆</button>
-  <button class="chip sm" id="bGoal" aria-label="目標與成就">🎯</button><span id="cameraSlot" data-screenshot-ignore aria-hidden="true"></span>
+
+  <div class="chip sm conditions"><b id="clock">07:00</b><i id="windDir" title="風吹向的方向"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l7 18-7-4-7 4z"/></svg></i><span id="wxI"></span></div>
+  <button class="chip sm" id="baitChip" aria-label="更換魚餌"><span id="baitI">🪱</span><span id="baitN">蚯蚓</span><small id="baitC">∞</small></button><button class="chip" id="depthChip" aria-label="調整釣棚"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6q2-2 4 0t4 0 4 0 5 0M12 10v11m-4-4 4 4 4-4"/></svg><span id="depthTxt">中層</span></button>
+  <button class="chip sm" id="tackleMenu" aria-expanded="false" aria-controls="top3" aria-label="大賽、目標、手記與天賦"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.5m6.3 0h.5m6.3 0h.5"/></svg></button>
+  <button class="chip sm" id="bTour" aria-label="釣魚大賽"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h10v6a5 5 0 01-10 0zM7 6H3q0 6 5 6m9-6h4q0 6-5 6M12 14v6M8 21h8"/></svg>大賽</button>
+  <button class="chip sm" id="bGoal" aria-label="目標與成就"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 11-7-7M12 8a4 4 0 104 4m-4 0 8-8m-3 3V4l3-2v2h2l-2 3z"/></svg>目標</button><span id="cameraSlot" data-screenshot-ignore aria-hidden="true"></span>
 </div>
-<button class="chip sm" id="bCam" aria-label="截圖目前畫面" title="截圖目前畫面" data-screenshot-ignore>📷</button>
+<button class="chip sm" id="bCam" aria-label="截圖目前畫面" title="截圖目前畫面" data-screenshot-ignore><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3zM16 13a4 4 0 11-8 0 4 4 0 018 0"/></svg></button>
 <div id="scare"><img src="ghost_face.jpg" alt=""></div>
 <div id="grillUI" class="hidden"><div class="gt" id="gTitle">烤魚</div>
 <div class="gb"><span>靠火這面</span><div class="bar"><i id="gA"></i><b></b></div></div>
@@ -503,9 +646,10 @@ window.__CDN={base:'https://cdn.jsdelivr.net/gh/onerkk/swamp-angler@main/',on:fa
 <div id="uwTag" class="tg hidden"><div class="lv"><small>LVL</small><b id="uLv">1</b></div><div class="nm"><b id="uName"></b><span id="uRar"></span></div></div>
 <div id="fade"></div>
 <div id="intro">
-  <h1>濕地垂釣</h1>
+  <div id="launchInfo"></div>
   <div class="en">SWAMP ANGLER</div>
-  <p>按住蓄力，放開拋竿。浮標下沉時看起鉤量表，魚進入藍色或黃色區就點一下。上鉤後按住收線，張力太高時先放手。</p>
+  <h1>濕地垂釣</h1>
+  <p>按住蓄力，放開拋竿。魚進入藍區或黃區時輕點起鉤，按住收線，張力太高就鬆手。</p>
   <button id="startBtn" disabled>正在載入遊戲…</button>
   <script>
 // 錯誤直接顯示在載入畫面上（手機看不到主控台）：有問題時截圖就能看出原因

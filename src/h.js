@@ -9,6 +9,7 @@ const SETS={
  ice:{pre:'ice_',mask:'ice_mask.png',meta:{dawn:{u:.6191,el:17.05,exp:.9,lc:[.9,.93,.97],li:1.4,light:.85},day:{u:.5996,el:28.3,exp:1.0,lc:[1.0,.96,.9],li:2.5,light:1},night:{u:.6191,el:17.05,exp:.9,lc:[.55,.62,.85],li:.5,light:.3}}},
  sea:{pre:'sea_',mask:'sea_mask.png',meta:{dawn:{u:.3623,el:4.92,exp:.305,lc:[1.0,.72,.5],li:1.3,light:.7},day:{u:.3447,el:48.16,exp:.568,lc:[1.0,.95,.88],li:2.6,light:1},night:{u:.3486,el:17.23,exp:1.343,lc:[.6,.68,.9],li:.45,light:.35}}}};
 let SET='', META=SETS.lake.meta, started=false, shownSet='', photoOn=1;
+const moisture={value:0};let lastWetTime=0;
 const YAW=.25; U.uYaw.value=YAW;
 const mgr=new T.LoadingManager();
 const tl=new T.TextureLoader(mgr);
@@ -80,6 +81,10 @@ const sunDir=(m,o)=>{ const th=(m.u-YAW)*Math.PI*2, e=m.el*Math.PI/180; return o
 /* 目前這個地點、這個時段要用的實拍照片是不是都載好了（換地點時黑幕等這個） */
 W.photoReady=h=>{ try{ const [a,b]=sched(h), A=tex[SET+'_'+a], B=tex[SET+'_'+b]; return !!(A&&A.ready&&B&&B.ready); }catch(e){ return true; } };
 W.setPhotoHook((h,wx)=>{
+  // Thin surface film accumulates during rain, evaporates more slowly once the sun returns.
+  const now=U.uTime.value, dt=clamp(now-lastWetTime,0,.25);lastWetTime=now;
+  const wet=SET==='lake'?Math.min(1,wx.rain*1.6):0;
+  moisture.value+=(wet-moisture.value)*(1-Math.exp(-dt*(wet>moisture.value?.38:.012+.02*U.uDay.value)));
   { const k=Math.min(1,Math.max(0,(wx.cloud-.35)/.4)+wx.rain*.6); U.uOvcK.value+=(k-U.uOvcK.value)*.08; }
   const [a,b,m]=sched(h);
   loadKey(a);loadKey(b);
@@ -117,6 +122,22 @@ if(P.dockMats){ const {plankMat,postMat,beamMat}=P.dockMats;
 /* ---------- 岸邊泥灘（實拍泥土落葉材質） ---------- */
 const mud={map:rep(tl.load('mud_diff.jpg'),5,5,true),normalMap:rep(tl.load('mud_nor.jpg'),5,5),roughnessMap:rep(tl.load('mud_rough.jpg'),5,5)};
 const mudMat=new T.MeshStandardMaterial(Object.assign({roughness:1},mud));
+// Rain-darkened grain and soil. Reuse texture luminance to leave a broken, glossier film
+// in the darker parts of the material. Preserve any earlier board UV randomisation.
+function rainFilm(mat){
+  const previous=mat.onBeforeCompile,key=mat.customProgramCacheKey();
+  mat.customProgramCacheKey=()=>key+'-rain-film';
+  mat.onBeforeCompile=function(sh,renderer){
+    previous.call(this,sh,renderer);
+    sh.uniforms.uFilm=moisture;
+    sh.fragmentShader='uniform float uFilm;\n'+sh.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+    float wetFilm=uFilm*(.60+.4*(1.0-smoothstep(.02,.26,dot(diffuseColor.rgb,vec3(.26,.64,.1)))));
+    diffuseColor.rgb*=1.0-.28*wetFilm;
+    roughnessFactor=mix(roughnessFactor,.22,wetFilm);`);
+  };
+}
+if(P.dockMats)for(const mat of [P.dockMats.plankMat,P.dockMats.beamMat,P.dockMats.postMat])rainFilm(mat);
+rainFilm(mudMat);
 const BANKS=[];
 function bank(cx,cz,w,d,side){ const g=new T.PlaneGeometry(w,d,60,60); g.rotateX(-Math.PI/2); const p=g.attributes.position;
   for(let i=0;i<p.count;i++){ const x=p.getX(i), z=p.getZ(i), edge=side*x+Math.sin(z*.55)*1.1+Math.sin(z*1.7+1)*.35;

@@ -491,7 +491,20 @@ function fishObj(rec){ const sp=c.species(rec.id); if(!sp) return null;
   // 龍蝦、泰國蝦：每隻用自己的骨架（腳、螯、觸角各有關節），不能用複製的靜態模型，否則腳不會動
   if(sp.crust&&window.__MDL&&window.__MDL.fish){ const f=window.__MDL.fish(sp); if(f){ f.group.userData.uni=f.uni; f.group.userData.aquariumProcedural=true; f.group.userData.crustModel=true; crustInTank.add(f.group); return f.group; } }
   if(BENTHIC[rec.id]){if(!window.__TIDE||!window.__TIDE.makeModel)return null;const m=window.__TIDE.makeModel(rec.id);if(!m)return null;m.group.userData.uni=m.uni;m.group.userData.aquariumProcedural=true;return m.group;}
-  const src=c.getFish(sp).group.clone(true); src.position.set(0,0,0); src.rotation.set(0,0,0); src.scale.setScalar(1); src.visible=true;
+  const source=c.getFish(sp).group, swimmer=window.__MDL?.swimmer?.(source);
+  if(swimmer){
+    const root=swimmer.group;
+    root.traverse(o=>{
+      if(!o.isMesh)return;o.renderOrder=1;
+      for(const m of (Array.isArray(o.material)?o.material:[o.material])){
+        m.userData.aquariumOwned=true;
+        if(m.opacity>=.95){m.transparent=false;m.opacity=1;m.depthWrite=true;}
+      }
+    });
+    root.userData.poseResident=swimmer.pose;root.userData.flatSwimmer=swimmer.flat;root.userData.rec=rec;root.userData.real=true;
+    return root;
+  }
+  const src=source.clone(true); src.position.set(0,0,0); src.rotation.set(0,0,0); src.scale.setScalar(1); src.visible=true;
   src.traverse(o=>{ o.frustumCulled=false; if(o.isMesh&&o.material){ const mats=Array.isArray(o.material)?o.material:[o.material];
       const nm=mats.map(m=>{ const k=m.clone(); k.onBeforeCompile=()=>{}; k.customProgramCacheKey=()=>'tank';k.userData.aquariumOwned=true; const see=m.transparent&&m.opacity<.95; k.transparent=see; k.opacity=see?m.opacity:1; k.depthWrite=!see; k.needsUpdate=true; return k; });   // 半透明的幽靈魚保持半透明
       o.material=Array.isArray(o.material)?nm:nm[0]; o.renderOrder=1; } });
@@ -513,7 +526,18 @@ function rigFish(root){ root.updateMatrixWorld(true); const inv=new T.Matrix4(),
   return all; }
 const qb_=new T.Quaternion();
 // 骨架游泳：擺動波從頭傳到尾，頭幾乎不動、尾巴擺最大；速度越快擺越快越大；轉彎時身體彎成 C 形
-function swimBones(f,dt){ const rig=f.o.userData.bones; if(!rig||!rig.length) return; const spd=Math.min(1,f.v*10);
+function swimBones(f,dt){
+  const pose=f.o.userData.poseResident;
+  if(pose){
+    // Use actual travel after collision resolution. Smaller fish beat faster at the same speed.
+    const effort=Math.min(1,(f.actualSpeed??f.v)/Math.max(.07,f.o.scale.x*.65));
+    const turn=Math.max(-1,Math.min(1,f.turnRate||0));
+    f.stroke=(f.stroke??0)+(effort-(f.stroke??0))*(1-Math.exp(-dt*5));
+    f.sw=(f.sw??f.ph)+dt*(2.3+8*f.stroke+1.2*Math.abs(turn));
+    pose(dt,f.sw,.017+.067*f.stroke+.013*Math.abs(turn),-turn);
+    return;
+  }
+  const rig=f.o.userData.bones; if(!rig||!rig.length) return; const spd=Math.min(1,f.v*10);
   f.sw=(f.sw||0)+dt*(2.2+spd*7.5); const A=.05+.13*spd, bend=Math.max(-.5,Math.min(.5,f.turnRate||0))*.22;
   rig.forEach(r=>{ r.bones.forEach((b,k)=>{ const u=k/(NB_-1); const amp=k===0?A*.12:A*(.25+.95*u*u); const ang=amp*Math.sin(f.sw-k*.9)+(k>0?bend*u:0); qb_.setFromAxisAngle(r.up,ang); b.quaternion.copy(qb_); }); }); }
 // 依缸深、缸高與數量限制展示尺寸，讓完整魚身能轉彎，保留模型比例與原始紀錄。
@@ -537,6 +561,7 @@ function syncFish(){ const hd=c.data(), want={fresh:hd.fresh,sea:hd.seaTank?hd.s
       const length=aquariumResidentLength(tk.spec,rec,tk.fitScale,bottom,list.length);
       o.scale.setScalar(length/Math.max(modelSize.x,modelSize.y,modelSize.z,.001));o.userData.rec=rec;
       const body=aquariumBodyBounds(aquariumModelBounds(T,o,procedural),length,bottom);
+      if(o.userData.flatSwimmer){body.min.y-=length*.115;body.max.y+=length*.115;}
       const f={o,rec,body,bottom,sourceSig:sourceSig(rec),yaw:Math.random()<.5?0:Math.PI,tgt:new T.Vector3(),sp:.09+Math.random()*.08,ph:Math.random()*6,uni:o.userData.uni};
       o.rotation.y=f.yaw; const b=bounds(tk,rec.L);o.position.set(0,(b.y0+b.y1)/2,tk.spec.d*.2);
       if(W.qualityTextures)W.qualityTextures(o);tk.g.add(o);if(tk.optics)tk.optics.add(o);tk.motion.add(f);pickTarget(f,tk);tk.fish.push(f);tk.motion.pack();
@@ -621,9 +646,10 @@ function updTanks(dt){ if(typeof crustInTank!=='undefined') for(const g of crust
     const vmax=f.sp*Math.min(1,.5+dispL(tk,f.rec.L)*2)*(Math.abs(dy)>1.2?.3:1); if(f.rest<=0) f.v+=(vmax-f.v)*Math.min(1,dt*1.2);
     const roll=Math.max(-.25,Math.min(.25,-(f.turnRate||0)*.12));
     o.rotation.order='YZX'; o.rotation.set(roll,f.yaw,f.pitch);
-    swimBones(f,dt);
     const cp=Math.cos(f.pitch); const fwd=tv3.set(Math.cos(f.yaw)*cp,Math.sin(f.pitch),-Math.sin(f.yaw)*cp); o.position.addScaledVector(fwd,f.v*dt);
     if(!tk.motion.move(f,from,rotation)){ tk.motion.recover(f,dt);f.yaw=o.rotation.y;f.pitch=o.rotation.z;f.v=Math.max(.025,f.v*.7);f.blockedTime=(f.blockedTime||0)+dt;if(f.blockedTime>.7){f.path=[];f.rest=0;} }
+    f.actualSpeed=dt>0?o.position.distanceTo(from)/dt:0;
+    swimBones(f,dt);
   }); } }
 
 // 環境光：白天從窗戶進來的光多、夜裡靠爐火和檯燈

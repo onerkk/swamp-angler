@@ -108,6 +108,11 @@ const rays=[]; for(let i=0;i<5;i++){ const m=new T.Mesh(new T.PlaneGeometry(.35,
 const bub=[]; for(let i=0;i<14;i++){ const b=new T.Mesh(new T.SphereGeometry(.012,8,6),new T.MeshBasicMaterial({color:0xe8f8ff,transparent:true,opacity:.7})); b.visible=false; pip.scene.add(b); bub.push({b,v:0}); }
 const frame=document.createElement('div'); frame.id='pipFrame'; frame.innerHTML='<span>🎥 水下鏡頭</span>'; document.body.appendChild(frame);
 const pst=document.createElement('style'); pst.textContent=`#pipFrame{position:fixed;z-index:5;border:2px solid rgba(160,220,255,.7);border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.4);pointer-events:none;display:none}#pipFrame span{position:absolute;left:6px;top:4px;font-size:11px;font-weight:800;color:#dff4ff;text-shadow:0 1px 3px #000}`; document.head.appendChild(pst);
+function releasePipFish(){
+  if(pip.swimmer)pip.swimmer.dispose();
+  if(pip.fish)pip.scene.remove(pip.fish);
+  pip.fish=pip.fishSrc=pip.swimmer=null;
+}
 function pipSync(){ if(!cur) return;
   if(!pip.glint){ pip.glint=new T.PointLight(0xfff4e0,1.6,5,1.5); pip.glint.position.set(.6,1,1.4); pip.scene.add(pip.glint); }   // 亮片轉動時的高光來源
   if(pip.lureK!==cur.k&&models[cur.k]){ if(pip.lure) pip.scene.remove(pip.lure);
@@ -129,8 +134,14 @@ function pipSync(){ if(!cur) return;
     m.quaternion.setFromRotationMatrix(dst.multiply(src.transpose()));
     const ctr=new T.Box3().setFromObject(m).getCenter(new T.Vector3()); m.position.sub(ctr);
     pip.lure=new T.Group(); pip.lure.add(m); pip.scene.add(pip.lure); pip.lureK=cur.k; }
-  if(chaser&&pip.fishSrc!==chaser.group){ if(pip.fish) pip.scene.remove(pip.fish); pip.fish=chaser.group.clone(true); pip.fish.visible=true; pip.fishSrc=chaser.group; pip.scene.add(pip.fish); }
-  if(!chaser&&pip.fish&&pip.strikeT<=0){ pip.scene.remove(pip.fish); pip.fish=null; pip.fishSrc=null; } }
+  if(chaser&&pip.fishSrc!==chaser.group){
+    releasePipFish();
+    pip.swimmer=window.__MDL?.swimmer?.(chaser.group);
+    pip.fish=pip.swimmer?.group||chaser.group.clone(true);
+    pip.fish.scale.copy(chaser.group.scale);pip.fish.visible=true;
+    pip.fishSrc=chaser.group;pip.scene.add(pip.fish);
+  }
+  if(!chaser&&pip.fish&&pip.strikeT<=0)releasePipFish(); }
 const vs=new T.Vector2();
 let pipEnv=null;
 function makePipEnv(renderer){ const es=new T.Scene(), g=new T.Mesh(new T.SphereGeometry(10,32,16),new T.ShaderMaterial({side:T.BackSide,
@@ -138,7 +149,8 @@ function makePipEnv(renderer){ const es=new T.Scene(), g=new T.Mesh(new T.Sphere
     fragmentShader:'varying vec3 vP; void main(){ float h=normalize(vP).y; vec3 c=mix(vec3(0.03,0.09,0.11),vec3(0.32,0.5,0.55),smoothstep(-0.3,0.9,h)); c+=vec3(0.55,0.65,0.6)*pow(max(h,0.0),10.0); gl_FragColor=vec4(c,1.0); }'}));
   es.add(g); const pm=new T.PMREMGenerator(renderer), rt=pm.fromScene(es,0,.1,50); pm.dispose(); return rt.texture; }   // 子畫面專屬的水下環境反射，金屬假餌才會發亮
 function renderPiP(renderer,dt){ const on=(cur||pip.strikeT>0)&&(!c.uwOn||c.uwOn());
-  if(!on){ frame.style.display='none'; return; } dt=dt||.016;  pipSync();
+  if(!on){frame.style.display='none';if(pip.fish)releasePipFish();pip.strikeT=0;return;} dt=dt||.016;  pipSync();
+  if(pip.strikeT>0&&!pip.fish)pip.strikeT=0;
   const sp=cur?(cur.speed+cur.twitchV):0, I=cur?cur.interest:1, t=performance.now()*.001;
   const p=motes.geometry.attributes.position.array; for(let i=0;i<PN;i++){ p[i*3]+=dt*(.15+sp*.9); if(p[i*3]>4) p[i*3]-=8; } motes.geometry.attributes.position.needsUpdate=true;
   if(pip.lure){ const k=pip.lureK, tw=cur?cur.twitchV:0, ws=.6+(cur?cur.speed:0); pip.lure.position.set(0,.35+Math.sin(t*2.2)*.02,0);
@@ -147,10 +159,19 @@ function renderPiP(renderer,dt){ const on=(cur||pip.strikeT>0)&&(!c.uwOn||c.uwOn
     else if(k==='crank') pip.lure.rotation.set(Math.sin(t*16*ws+1)*.16,Math.sin(t*16*ws)*.24,Math.sin(t*3)*.04);
     else pip.lure.rotation.set(Math.sin(t*7)*(.1+.5*tw),Math.sin(t*7)*(.07+.6*tw),Math.sin(t*2.6)*.04); }
   let span=.5;
-  if(pip.fish){ const L=pip.fishSrc?pip.fishSrc.scale.x:.4; let dx;
-    if(pip.strikeT>0){ pip.strikeT-=dt; const k=Math.min(1,(.9-pip.strikeT)/.25); dx=pip.x*(1-k); if(k>=1&&!pip.burst){ pip.burst=true; bub.forEach(o=>{ o.b.visible=true; o.b.position.set((Math.random()-.5)*.2,.35+(Math.random()-.5)*.15,(Math.random()-.5)*.2); o.v=.3+Math.random()*.5; }); } }
+  if(pip.fish){ const L=pip.fish.scale.x; let dx;
+    if(pip.strikeT>0){
+      pip.strikeT-=dt;const k=Math.min(1,(.9-pip.strikeT)/.25);
+      /* 追餌時讓魚嘴碰到假餌，中心點留在半個身長之外。 */
+      dx=pip.x+(L*.48-pip.x)*k*k*(3-2*k);
+      pip.phase=(pip.phase||0)+dt*(k<1?24:10);
+      if(k>=1&&!pip.burst){ pip.burst=true; bub.forEach(o=>{ o.b.visible=true; o.b.position.set((Math.random()-.5)*.2,.35+(Math.random()-.5)*.15,(Math.random()-.5)*.2); o.v=.3+Math.random()*.5; }); } }
     else { dx=.12+L*.55+(cur?cur.chase.d*.32:0)*(1-.6*I); pip.x=dx; }
-    pip.fish.position.set(dx,.35-.12*(1-I)+Math.sin(t*1.7)*.03,Math.sin(t*.9)*.08*(1-I)); pip.fish.rotation.set(0,Math.PI,0); span=dx+L*.6; }
+    if(chaser&&pip.strikeT<=0)pip.phase=chaser.uni.uSwim.value;
+    pip.swimmer?.pose(dt,pip.phase||0,pip.strikeT>0?.14:.05+.04*I);
+    const gap=Math.max(0,1-I),level=pip.lure?pip.lure.position.y:.35;
+    pip.fish.position.set(dx,level+(-.12+Math.sin(t*1.7)*.03)*gap,Math.sin(t*.9)*.08*gap);
+    pip.fish.rotation.set(0,Math.PI,.09*gap); span=dx+L*.6; }
   bub.forEach(o=>{ if(!o.b.visible) return; o.b.position.y+=o.v*dt; o.b.position.x+=dt*.2; if(o.b.position.y>1.4) o.b.visible=false; });
   if(pip.strikeT<=0&&!cur){ frame.style.display='none'; pip.burst=false; bub.forEach(o=>o.b.visible=false); return; }
   pip.cam.position.set(span*.45,.42,Math.max(.75,span*1.25)); pip.cam.lookAt(span*.4,.33,0);

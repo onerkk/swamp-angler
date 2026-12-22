@@ -61,9 +61,52 @@ for(const x of [-1.0,1.0]){ const m=new T.Mesh(new T.BoxGeometry(.12,.16,9.5),be
 /* ---------- 睡蓮葉、花、蘆葦 ---------- */
 const padTex=dataTex(128,128,(u,v,o)=>{ const x=u*2-1, y=v*2-1, r=Math.hypot(x,y), a=Math.atan2(y,x);
   const vein=Math.pow(Math.abs(Math.cos(a*7)),60)*sstep(.1,.3,r)*.5, n=fbm(u*9,v*9,3);
-  const k=.78+.35*n-vein*.6+.12*sstep(.85,1,r); o[0]=49*k; o[1]=68*k; o[2]=29*k; });
-const padGeo=new T.CircleGeometry(1,24,.16,Math.PI*2-.32); padGeo.rotateX(-Math.PI/2);
-const padMat=new T.MeshStandardMaterial({map:padTex, roughness:.86, metalness:0, side:T.DoubleSide, envMapIntensity:.18});   // 葉面蠟質只有淡淡光澤，陰天不會反射成一片白
+  const cells=fbm(u*42,v*42,2);
+  const fine=Math.pow(Math.abs(Math.cos(47*a+9*r+3*n)),18)*sstep(.16,.78,r);
+  const k=.78+.32*n+.16*(cells-.5)+vein*.39+fine*.09+.1*sstep(.85,1,r);
+  o[0]=(46+10*r)*k; o[1]=(70+11*r)*k; o[2]=(27+7*n)*k; });
+// The instance transform includes the boat pushing and tilting the leaf.
+// Displace in world space afterwards so a tilted leaf never drifts sideways.
+/* Update lighting normals with the inverse transpose of y += wave(x,z). */
+function floatOnLake(mat,key){
+  const prior=mat.onBeforeCompile;
+  mat.onBeforeCompile=function(sh,renderer){
+    prior.call(this,sh,renderer);
+    sh.uniforms.uFloatTime=U.uTime;sh.uniforms.uFloatWind=U.uWind;
+    sh.vertexShader=`uniform float uFloatTime;
+      uniform vec3 uFloatWind;
+      ${waterWaveGLSL()}
+    `+sh.vertexShader.replace('#include <defaultnormal_vertex>',`
+      #include <defaultnormal_vertex>
+      vec4 plantLocal=vec4(position,1.0);
+      #ifdef USE_INSTANCING
+        plantLocal=instanceMatrix*plantLocal;
+      #endif
+      vec4 plantWorld=modelMatrix*plantLocal;
+      vec3 plantWave=waterSample(plantWorld.xz,uFloatTime,uFloatWind,0.0);
+      plantWorld.y+=plantWave.y;
+      float nUp=dot(transformedNormal,viewMatrix[1].xyz);
+      transformedNormal-=mat3(viewMatrix)*vec3(plantWave.x,0.0,plantWave.z)*nUp;
+    `).replace('#include <project_vertex>',`
+      vec4 mvPosition=viewMatrix*plantWorld;
+      gl_Position=projectionMatrix*mvPosition;
+    `).replace('#include <worldpos_vertex>','vec4 worldPosition=plantWorld;');
+  };
+  mat.customProgramCacheKey=()=>key+'-lake-wave-v1';
+}
+const padGeo=new T.RingGeometry(0,1,24,2,.16,Math.PI*2-.32); padGeo.rotateX(-Math.PI/2);
+// Slightly curled margins and an uneven rim break the perfect disc silhouette.
+{
+  const v=padGeo.attributes.position;
+  for(let i=0;i<v.count;i++){
+    const x=v.getX(i),z=v.getZ(i),a=Math.atan2(z,x),r=Math.hypot(x,z);
+    const stretch=1+r*(.028*Math.cos(4*a)+.032*Math.sin(7*a)+.018*Math.sin(9*a));
+    v.setXYZ(i,x*stretch,.005*r*r*(.8+Math.sin(5*a)),z*stretch*.94);
+  }
+  padGeo.computeVertexNormals();
+}
+const padMat=new T.MeshStandardMaterial({map:padTex, roughness:.69, metalness:0, side:T.DoubleSide, envMapIntensity:.18});   // 葉面蠟質只有淡淡光澤，陰天不會反射成一片白
+floatOnLake(padMat,'lily');
 const padPos=[];
 { const R=rng(11); const cl=[[-3.0,-5.5,9],[-2.4,-9.5,8],[3.4,-7.2,10],[2.9,-13,7],[-5.5,-15,10],[6,-18,9],[-3.8,-24,8],[5,-28,7],[-7,-30,9],[3.4,-4.6,6],[-3.3,-3.6,5]];
   for(const c of cl) for(let i=0;i<c[2];i++){ const a=R()*6.283, r=Math.sqrt(R())*1.6; padPos.push([c[0]+Math.cos(a)*r, c[1]+Math.sin(a)*r, .13+R()*.22, R()*6.283]); }
@@ -72,18 +115,45 @@ const padPos=[];
   for(const c of bay) for(let i=0;i<c[2];i++){ const a=R()*6.283, r=Math.sqrt(R())*c[3]; padPos.push([c[0]+Math.cos(a)*r, c[1]+Math.sin(a)*r, .16+R()*.26, R()*6.283]); } }
 const PAD_N=padPos.length, SHRED_MAX=48, pads=new T.InstancedMesh(padGeo,padMat,PAD_N+SHRED_MAX); pads.count=PAD_N;
 padPos.forEach((p,i)=>{ q4.setFromEuler(eu.set(0,p[3],0)); pv.set(p[0],.013+i*.00003,p[1]); sv.set(p[2],1,p[2]); m4.compose(pv,q4,sv); pads.setMatrixAt(i,m4);
-  PH.addBox({x:p[0]-p[2],y:-.03,z:p[1]-p[2]},{x:p[0]+p[2],y:.025,z:p[1]+p[2]},()=>pads.visible,"睡蓮葉");
+  const leaf=PH.addBox({x:p[0]-p[2],y:-.03,z:p[1]-p[2]},{x:p[0]+p[2],y:.025,z:p[1]+p[2]},()=>pads.visible,"睡蓮葉");
+  // Keep contacts registered after a hull has displaced a pad. Sample only
+  // its centre for collision at 24 Hz, while rendering tracks every vertex.
+  const bounds=leaf.boxes[0];let last=-Infinity;
+  leaf.update=()=>{
+    const now=U.uTime.value;
+    if(now>=last&&now-last<1/24&&!padS.act[i])return;
+    last=now;
+    const x=p[0]+padS.ox[i],z=p[1]+padS.oz[i],r=p[2]*padS.sc[i];
+    const y=W.swell(x,z,now)-.06*padS.th[i],tilt=r*Math.sin(padS.th[i]);
+    bounds.min.x=x-r;bounds.max.x=x+r;bounds.min.z=z-r;bounds.max.z=z+r;
+    bounds.min.y=y-.03-tilt;bounds.max.y=y+.025+tilt;
+  };
   const c=.85+((i*7919)%100)/100*.3; pads.setColorAt(i,new T.Color(c,c,c*.9)); });
-pads.userData.lake=true; pads.userData.flatOnWater=true; pads.renderOrder=1; scene.add(pads);   // 荷葉排在水面之後畫：湖面有風浪起伏，先畫荷葉會被浪頭蓋掉，看起來像沉在水裡
-const petalMat=new T.MeshStandardMaterial({color:0xf3dfe4, roughness:.5, emissive:0x1a0a0c});
+pads.userData.lake=true; pads.userData.flatOnWater=true; pads.renderOrder=1; scene.add(pads); if(W.reflHide)W.reflHide(pads);   // 荷葉排在水面之後畫：湖面有風浪起伏，先畫荷葉會被浪頭蓋掉，看起來像沉在水裡
+const petalMat=new T.MeshStandardMaterial({color:0xfff2f4,vertexColors:true,roughness:.54,emissive:0x090204});
 const coreMat=new T.MeshStandardMaterial({color:0xe8c040, roughness:.6});
+floatOnLake(petalMat,'petal');floatOnLake(coreMat,'pollen');
 const petalGeo=new T.SphereGeometry(1,10,8);
+{
+  const v=petalGeo.attributes.position,tint=new Float32Array(v.count*3);
+  for(let i=0;i<v.count;i++){
+    const x=v.getX(i),pink=sstep(.04,1,x);
+    v.setY(i,v.getY(i)+x*x*.5);
+    tint.set([.94,.76-.56*pink,.71-.36*pink],3*i);
+  }
+  petalGeo.setAttribute('color',new T.BufferAttribute(tint,3));petalGeo.computeVertexNormals();
+}
 const FLOWER_PADS=[3,12,25,40,57,70].map(k=>k%padPos.length), flowerInst=[];
 { const flowerParts=[], g=new T.Group();
   for(let i=0;i<10;i++){ const m=new T.Mesh(petalGeo,petalMat); const a=i/10*6.283; m.scale.set(.05,.014,.022); m.position.set(Math.cos(a)*.04,.02,Math.sin(a)*.04); m.rotation.set(0,-a,.55); g.add(m); flowerParts.push(m); }
-  const cm=new T.Mesh(new T.SphereGeometry(.022,10,8),coreMat); cm.position.y=.025; g.add(cm); flowerParts.push(cm);
+  for(let i=0;i<7;i++){
+    const m=new T.Mesh(petalGeo,petalMat),a=(i+.5)/7*6.283;
+    m.scale.set(.032,.009,.015);m.position.set(Math.cos(a)*.026,.041,Math.sin(a)*.026);
+    m.rotation.set(0,-a,.98);g.add(m);flowerParts.push(m);
+  }
+  const cm=new T.Mesh(new T.SphereGeometry(.022,10,8),coreMat); cm.position.y=.041; g.add(cm); flowerParts.push(cm);
   // 一朵花（花瓣、花心各一個網格）做成實例，六朵跟著各自的荷葉一起被推開、傾斜
-  for(const part of mergeMeshesByMaterial(T,flowerParts,g)){ const im=new T.InstancedMesh(part.geometry,part.material,FLOWER_PADS.length); im.frustumCulled=false; im.userData.lake=true; im.userData.flatOnWater=true; im.castShadow=false; scene.add(im); flowerInst.push(im); } }
+  for(const part of mergeMeshesByMaterial(T,flowerParts,g)){ const im=new T.InstancedMesh(part.geometry,part.material,FLOWER_PADS.length); im.frustumCulled=false; im.userData.lake=true; im.renderOrder=1; im.castShadow=false; scene.add(im); flowerInst.push(im); } }
 
 /* ---------- 荷葉被船推開、沖破 ----------
    荷葉是長在水底的，船撞上去會被擠到一邊、邊緣被壓進水裡傾斜翹起；船夠快時葉子會被沖破成幾片碎葉，碎葉漂著、慢慢沉下去；
@@ -95,7 +165,7 @@ let padsDirty=false, flowersDirty=false;
 function writePad(i){ const p=padPos[i], th=padS.th[i]; pqY.setFromAxisAngle(pUp,p[3]+padS.yw[i]); pqT.identity();
   if(th>1e-3){ pN.set(-padS.tx[i]*Math.sin(th),Math.cos(th),-padS.tz[i]*Math.sin(th)); pqT.setFromUnitVectors(pUp,pN); pqY.premultiply(pqT); }
   const y=.013+i*.00003-.06*th, r=p[2]*padS.sc[i]; pV.set(p[0]+padS.ox[i],y,p[1]+padS.oz[i]); pS.set(r,1,r); pM.compose(pV,pqY,pS); pads.setMatrixAt(i,pM); padsDirty=true;
-  const fj=flowerOf.get(i); if(fj!==undefined){ pV.x+=.05; pV.y+=.004; pS.set(padS.sc[i],padS.sc[i],padS.sc[i]); fM.compose(pV,pqT,pS); for(const im of flowerInst) im.setMatrixAt(fj,fM); flowersDirty=true; } }
+  const fj=flowerOf.get(i); if(fj!==undefined){ pV.add(pN.set(.05,.004,0).applyQuaternion(pqY).multiplyScalar(padS.sc[i])); pS.set(padS.sc[i],padS.sc[i],padS.sc[i]); fM.compose(pV,pqT,pS); for(const im of flowerInst) im.setMatrixAt(fj,fM); flowersDirty=true; } }
 FLOWER_PADS.forEach(writePad); flowerInst.forEach(im=>{ im.instanceMatrix.needsUpdate=true; }); pads.frustumCulled=false;
 const shreds=[]; let padClock=0;
 function hullPush(px,pz,R,bx,bz,c,s,seed,out){
@@ -155,18 +225,20 @@ const foamTex=(()=>{ const N=256, cv=document.createElement('canvas'); cv.width=
   x.putImageData(img,0,0);
   for(let i=0;i<260;i++){ const r=.6+R()*2.4, px=R()*N, py=R()*N; x.strokeStyle='rgba(255,255,255,'+(.35+R()*.5)+')'; x.lineWidth=.6; x.beginPath(); x.arc(px,py,r,0,6.283); x.stroke(); }
   const t=new T.CanvasTexture(cv); t.wrapS=t.wrapT=T.RepeatWrapping; return t; })();
-const fg=new T.InstancedBufferGeometry(), fpl=new T.PlaneGeometry(1,1).rotateX(-Math.PI/2);
+const foamSegments=window.__resourcePolicy?.mobile?3:5;
+const fg=new T.InstancedBufferGeometry(), fpl=new T.PlaneGeometry(1,1,foamSegments,foamSegments).rotateX(-Math.PI/2);
 fg.index=fpl.index; fg.setAttribute('position',fpl.attributes.position);
 const fP=new T.InstancedBufferAttribute(new Float32Array(FOAM_MAX*4),4), fB=new T.InstancedBufferAttribute(new Float32Array(FOAM_MAX*4).fill(-1e9),4);
-fP.setUsage(T.DynamicDrawUsage); fB.setUsage(T.DynamicDrawUsage); fg.setAttribute('aP',fP); fg.setAttribute('aB',fB); fg.instanceCount=FOAM_MAX;
+fP.setUsage(T.DynamicDrawUsage); fB.setUsage(T.DynamicDrawUsage); fg.setAttribute('aP',fP); fg.setAttribute('aB',fB); fg.instanceCount=0;
 const foamMat=new T.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{uTex:{value:foamTex},uTime:U.uTime,uSea:U.uSea,uWind:U.uWind,uLight:U.uLightK,uBoat:U.uBoat},
  vertexShader:`attribute vec4 aP; attribute vec4 aB; uniform float uTime; uniform float uSea; uniform vec3 uWind;
   varying vec2 vUv; varying float vAge; varying float vSeed; varying float vStr; varying vec2 vW;
-  float seaH(vec2 p){ vec2 wd=normalize(uWind.xy+vec2(1e-4)); float s=.45+1.1*uWind.z; vec2 D[4]; D[0]=wd; D[1]=vec2(wd.x*.77-wd.y*.64,wd.y*.77+wd.x*.64); D[2]=vec2(wd.x*.77+wd.y*.64,wd.y*.77-wd.x*.64); D[3]=vec2(wd.x*.34-wd.y*.94,wd.y*.34+wd.x*.94);
-    float L[4]; L[0]=38.0; L[1]=23.0; L[2]=15.0; L[3]=9.0; float A[4]; A[0]=.42; A[1]=.28; A[2]=.18; A[3]=.11; float h=0.0; for(int i=0;i<4;i++){ float k=6.2831853/L[i]; h+=A[i]*s*sin(k*dot(D[i],p)-sqrt(9.81*k)*uTime); } return h; }
-  void main(){ float age=(uTime-aB.x)/max(aB.y,.01); vAge=age; vSeed=aB.z; vStr=aB.w; float alive=step(0.0,age)*step(age,1.0);
-    float sz=aP.w*(.7+.75*sqrt(clamp(age,0.0,1.0)))*alive; float c=cos(aP.z), s=sin(aP.z); vec2 q=vec2(position.x*c-position.z*s, position.x*s+position.z*c)*sz;
-    vec2 p=aP.xy+q; vW=p; float y=uSea>.5?seaH(p)+.035:.017; vUv=position.xz+.5; gl_Position=projectionMatrix*viewMatrix*vec4(p.x,y,p.y,1.0); }`,
+  ${waterWaveGLSL()}
+  void main(){ float age=(uTime-aB.x)/max(aB.y,.01); vAge=age; vSeed=aB.z; vStr=aB.w;
+    if(age<0.0||age>=1.0){ vW=vec2(0.0);vUv=vec2(0.0);gl_Position=vec4(2.0,2.0,2.0,1.0);return; }
+    float sz=aP.w*(.7+.75*sqrt(age)); float c=cos(aP.z), s=sin(aP.z); vec2 q=vec2(position.x*c-position.z*s, position.x*s+position.z*c)*sz;
+    vec2 p=aP.xy+q+uWind.xy*uWind.z*(uTime-aB.x)*.09;
+    vW=p; float y=waterSample(p,uTime,uWind,uSea).y+.012; vUv=position.xz+.5; gl_Position=projectionMatrix*viewMatrix*vec4(p.x,y,p.y,1.0); }`,
  fragmentShader:`uniform sampler2D uTex; uniform float uTime; uniform float uLight; uniform vec4 uBoat;
   varying vec2 vUv; varying float vAge; varying float vSeed; varying float vStr; varying vec2 vW;
   void main(){ if(vAge<0.0||vAge>1.0) discard;
@@ -181,8 +253,15 @@ const foamMat=new T.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{
     vec3 col=mix(vec3(.24,.29,.33),vec3(.95,.97,1.0),clamp(uLight,0.0,1.0))*(.82+.18*t2);
     gl_FragColor=vec4(col,min(.82,a)); }`});
 const foamMesh=new T.Mesh(fg,foamMat); foamMesh.frustumCulled=false; foamMesh.renderOrder=2; foamMesh.userData.flatOnWater=true; scene.add(foamMesh);
-let foamI=0;
-function foam(x,z,size,life,strength){ const i=foamI; foamI=(foamI+1)%FOAM_MAX; fP.setXYZW(i,x,z,Math.random()*6.283,size); fB.setXYZW(i,U.uTime.value,life,Math.random(),strength); fP.needsUpdate=true; fB.needsUpdate=true; }
+let foamI=0,foamUntil=-Infinity,foamSea=0;
+foamMesh.visible=false;if(W.reflHide)W.reflHide(foamMesh);
+function clearFoam(){foamMesh.visible=false;foamI=fg.instanceCount=0;foamUntil=-Infinity;}
+foamMesh.onAfterRender=()=>{if(U.uTime.value>=foamUntil||U.uSea.value!==foamSea)clearFoam();};
+function foam(x,z,size,life,strength){
+  if(U.uSea.value!==foamSea||U.uTime.value>=foamUntil)clearFoam();
+  foamMesh.visible=true;foamSea=U.uSea.value;foamUntil=Math.max(foamUntil,U.uTime.value+life);
+  const i=foamI; foamI=(foamI+1)%FOAM_MAX;
+  fg.instanceCount=Math.min(FOAM_MAX,fg.instanceCount+1); fP.setXYZW(i,x,z,Math.random()*6.283,size); fB.setXYZW(i,U.uTime.value,life,Math.random(),strength); fP.needsUpdate=true; fB.needsUpdate=true; }
 function foamBurst(x,z,n,size){ for(let k=0;k<n;k++){ const a=Math.random()*6.283, r=Math.random()*size*.6; foam(x+Math.cos(a)*r,z+Math.sin(a)*r,size*(.5+Math.random()*.7),1.6+Math.random()*2.2,.75+Math.random()*.25); } }
 
 /* ---------- 浮萍（真實做法）：一張畫了上千片細小葉片的貼圖，鋪在不規則的浮萍毯網格上 ----------
@@ -208,19 +287,19 @@ dwMat.onBeforeCompile=sh=>{ sh.uniforms.uBoat=U.uBoat; sh.uniforms.uTime=U.uTime
       if(uBoat.w>0.5&&dot(p-uBoat.xy,p-uBoat.xy)<196.0){ for(int i=0;i<${DW_TRAIL};i++){ vec4 t=uTrail[i]; float age=uTime-t.z; float r=.46*(1.0-age/20.0); if(r>0.0){ float q=length(p-t.xy)/r; keep*=smoothstep(.75,1.1,q); } } }
       diffuseColor.a*=keep; }
     #include <alphatest_fragment>`); };
-dwMat.customProgramCacheKey=()=>'duckweedPush';
+floatOnLake(dwMat,'duckweedPush');
 { const R=rng(37), parts=[];
   // 大片的毯子在睡蓮之間與岸邊，小團散在毯子外圍；形狀用角度雜訊做成不規則，邊緣再用頂點色壓暗、顏色略有深淺
   const mats=[[-12.5,-14,3.4],[-11,-20.5,3.8],[-14.8,-18,2.6],[-5,-22.8,2.4],[-9.5,-25.5,2.8],[-3.2,-15.5,1.6],[-15.5,-22.5,2.0],[-7.8,-11.5,1.8]];
   for(let k=0;k<30;k++){ const b=mats[k%mats.length], a=R()*6.283, d=b[2]*(1.05+R()*1.1); mats.push([b[0]+Math.cos(a)*d,b[1]+Math.sin(a)*d,.25+R()*.7]); }
-  for(const m of mats){ const seg=m[2]>1.2?40:16, g=new T.CircleGeometry(1,seg), ph=R()*6.283, ph2=R()*6.283, pos=g.attributes.position, col=new Float32Array(pos.count*3), uv=g.attributes.uv;
-    for(let i=0;i<pos.count;i++){ const x0=pos.getX(i), y0=pos.getY(i), r0=Math.hypot(x0,y0), an=Math.atan2(y0,x0);
+  for(const m of mats){ const seg=m[2]>1.2?40:16, g=new T.RingGeometry(0,1,seg,Math.max(2,Math.ceil(m[2]*(window.__resourcePolicy?.mobile?3:4)))), ph=R()*6.283, ph2=R()*6.283, pos=g.attributes.position, col=new Float32Array(pos.count*3), uv=g.attributes.uv;
+    for(let i=0;i<pos.count;i++){ const x0=pos.getX(i), y0=-pos.getY(i), r0=Math.hypot(x0,y0), an=Math.atan2(y0,x0);
       const wob=1+.22*Math.sin(an*3+ph)+.14*Math.sin(an*7+ph2)+.07*Math.sin(an*13+ph*2); const r=r0*m[2]*wob;
       const wx=m[0]+Math.cos(an)*r, wz=m[1]+Math.sin(an)*r; pos.setXYZ(i,wx,0,wz); uv.setXY(i,wx*2.6,wz*2.6);
       const edge=r0>.85?.78:1, tint=.88+.2*fbm(wx*.9,wz*.9,2); col[i*3]=edge*tint; col[i*3+1]=edge*tint; col[i*3+2]=edge*tint*.92; }
     g.setAttribute('color',new T.BufferAttribute(col,3)); g.computeVertexNormals(); const mesh=new T.Mesh(g,dwMat); parts.push(mesh); }
   // renderOrder 1：浮萍毯排在水面之後畫，風浪起伏的浪頭才不會蓋過浮萍
-  mergeMeshesByMaterial(T,parts,null).forEach(mm=>{ mm.position.y=.006; mm.renderOrder=1; mm.userData.lake=true; mm.receiveShadow=true; scene.add(mm); if(W.reflHide) W.reflHide(mm); }); }
+  mergeMeshesByMaterial(T,parts,null).forEach(mm=>{ mm.position.y=.006; mm.renderOrder=1; mm.userData.lake=true; mm.userData.flatOnWater=true; mm.receiveShadow=true; scene.add(mm); if(W.reflHide) W.reflHide(mm); }); }
 
 const bladeGeo=new T.PlaneGeometry(.022,1,1,5); bladeGeo.translate(0,.5,0);
 { const p=bladeGeo.attributes.position; for(let i=0;i<p.count;i++){ const y=p.getY(i); p.setX(i,p.getX(i)*(1-y*.9)); p.setZ(i,y*y*.06); } bladeGeo.computeVertexNormals(); }
@@ -282,7 +361,7 @@ const reel=new T.Group(); rodGroup.add(reel);
   const bail=new T.Mesh(new T.TorusGeometry(.034,.0016,6,20,Math.PI),chromeMat); bail.rotation.y=Math.PI/2; bail.position.set(.044,-.085,0); reel.add(bail); }
 reel.name='tackleReel';
 const crank=new T.Group(); crank.position.set(-.008,-.085,.034); reel.add(crank);
-const knobObj=new T.Object3D(); knobObj.position.set(-.008,-.135,.048); reel.add(knobObj);   /* 搖柄把手的位置（手要握的點）：真實釣竿載入後改成模型上量到的把手 */
+const knobObj=new T.Object3D(); knobObj.position.set(0,-.05,.014); crank.add(knobObj);   /* 搖柄把手的位置（手要握的點）：真實釣竿載入後改成模型上量到的把手 */
 { const arm=new T.Mesh(new T.BoxGeometry(.006,.055,.005),darkMetal); arm.position.y=-.024; crank.add(arm);
   const knob=new T.Mesh(new T.CylinderGeometry(.008,.008,.022,12),gripMat); knob.rotation.x=Math.PI/2; knob.position.set(0,-.05,.014); crank.add(knob); }
 // Machined reel details: rotor, line-roller, drag dial and fastener heads.
@@ -303,6 +382,38 @@ function rodAt(s,out){ const f=s*NS, i=Math.min(NS-1,Math.floor(f)); return out.
    對位：握把尾端與竿身的中心連成中心線穿過手掌，捲線器腳對到手握的位置（s＝REEL_S），竿尖對到 s＝1。
    模型載入成功才把原本用圓柱拼的竿身、導環、捲線器藏起來；載不到或出錯就維持原樣 */
 const realRod={ready:false,cont:null}, REEL_S=.185 /* 手握在竿子上的位置（原本竿子的前握把中段）：真實模型的捲線器座對到這裡，捲線器就在拳頭正下方 */, rodPtsU={value:[]}; for(let i=0;i<=NS;i++) rodPtsU.value.push(new T.Vector3());
+// rod_real2.glb is a single mesh. Separate whole handle islands once at load,
+// preserving the texture and moving the grip and the hand around the same axle.
+function splitReelHandle(geo,P,N,material){
+  const index=geo.index.array, mask=new Uint8Array(P.length/3);
+  for(let i=0;i<mask.length;i++){
+    const x=(P[i*3]-REEL_S)*R_LEN,z=P[i*3+2];
+    mask[i]=z<-.047||(x<-.05&&z<-.041);
+  }
+  // Keep complete connected strips, avoiding sliced polygons at the axle.
+  let changed=true;
+  while(changed){
+    changed=false;
+    for(let i=0;i<index.length;i+=3){
+      const a=index[i],b=index[i+1],c=index[i+2],n=mask[a]+mask[b]+mask[c];
+      if(n&&n<3){mask[a]=mask[b]=mask[c]=0;changed=true;}
+    }
+  }
+  const stat=[],p=[],n=[],uv=[],map=geo.attributes.uv;
+  for(let i=0;i<index.length;i++){
+    const j=index[i],k=j*3;
+    if(!mask[j]){stat.push(j);continue;}
+    p.push((P[k]-REEL_S)*R_LEN+.0765,.1465-P[k+1],-P[k+2]);
+    n.push(N[k],-N[k+1],-N[k+2]);uv.push(map.getX(j),map.getY(j));
+  }
+  if(p.length<3000||p.length>6500)return null;
+  geo.setIndex(stat);
+  const part=new T.BufferGeometry();
+  for(const [name,data,size] of [['position',p,3],['normal',n,3],['uv',uv,2]])part.setAttribute(name,new T.Float32BufferAttribute(data,size));
+  part.setAttribute('uv2',part.attributes.uv);
+  part.setIndex(Array.from({length:p.length/3},(_,i)=>i));part.computeTangents();
+  const handle=new T.Mesh(part,material.clone());handle.name='reelHandle';return handle;
+}
 if(T.GLTFLoader) new T.GLTFLoader().load('models/rod_real2.glb',g=>{ try{
   const root=g.scene, tmpG=new T.Group(); tmpG.add(root); tmpG.updateMatrixWorld(true);
   const meshes=[], V=[], v=new T.Vector3(); root.traverse(o=>{ if(o.isMesh&&o.geometry&&o.geometry.attributes.position){ meshes.push(o); const pa=o.geometry.attributes.position, st=Math.max(1,Math.floor(pa.count/3000)); for(let n=0;n<pa.count;n+=st) V.push(v.fromBufferAttribute(pa,n).applyMatrix4(o.matrixWorld).clone()); } });
@@ -321,50 +432,100 @@ if(T.GLTFLoader) new T.GLTFLoader().load('models/rod_real2.glb',g=>{ try{
   // 4. 捲線器：握把這一半裡離中心線最遠的那一點；它的方向就是「下方」，它在軸上的位置對到手握處
   let far=0,tReel=tmin+Lm*.12; const Dn=new T.Vector3(0,-1,0); V.forEach((p,n)=>{ if(tv[n]>tmin+Lm*.4) return; const d=rad(p,tv[n],c0,A), l=d.length(); if(l>far){ far=l; tReel=tv[n]; Dn.copy(d); } });
   Dn.addScaledVector(A,-Dn.dot(A)).normalize(); const Sd=new T.Vector3().crossVectors(A,Dn).normalize(), k=R_LEN*(1-REEL_S)/Math.max(1e-6,tmax-tReel);
+  // The farthest vertex is on the handle. Align down with the reel foot instead.
+  const measured=meshes.length===1&&meshes[0].geometry.attributes.position.count===17000&&Math.abs(Lm-3.435)<.01;
+  if(measured){ Dn.applyAxisAngle(A,.561); Sd.crossVectors(A,Dn).normalize(); }
   // 4b. 捲線器上手要碰到的兩個點（捲線器座標：x 沿竿向前、y 向上、z 往旁）：搖柄把手＝捲線器附近往旁邊伸最遠的點；線杯前緣＝捲線器下方最靠竿尖的點（釣線從這裡出去）
   { let kz=0,ky=0,kt=tReel,sT=-1e9,sY=far*.7; V.forEach((p,n)=>{ const t=tv[n]; if(Math.abs(t-tReel)>Lm*.08) return; const d=rad(p,t,c0,A), y=d.dot(Dn), z=d.dot(Sd);
       if(Math.abs(z)>Math.abs(kz)&&y>far*.15){ kz=z; ky=y; kt=t; } if(y>far*.45&&y<far*1.05&&t>sT){ sT=t; sY=y; } });
-    realRod.knob=new T.Vector3((kt-tReel)*k,-ky*k,kz*k); realRod.spool=sT>-1e9?new T.Vector3((sT-tReel)*k,-sY*k,0):null; }
+    realRod.knob=new T.Vector3((kt-tReel)*k,-ky*k,-kz*k); realRod.spool=sT>-1e9?new T.Vector3((sT-tReel)*k,-sY*k,0):null; }
   // 5. 把每個頂點改存成（s, 往下, 往旁）；法線也換到同一組方向
   const cont=new T.Group(), nm=new T.Matrix3(), nv=new T.Vector3();
   for(const o of meshes){ const src=o.geometry, pa=src.attributes.position, na=src.attributes.normal, geo=new T.BufferGeometry(), P=new Float32Array(pa.count*3), N=new Float32Array(pa.count*3); nm.getNormalMatrix(o.matrixWorld);
     for(let n=0;n<pa.count;n++){ v.fromBufferAttribute(pa,n).applyMatrix4(o.matrixWorld).sub(c0); const t=v.dot(A); P[n*3]=REEL_S+(t-tReel)*k/R_LEN; P[n*3+1]=(v.dot(Dn))*k; P[n*3+2]=(v.dot(Sd))*k;
       if(na){ nv.fromBufferAttribute(na,n).applyMatrix3(nm).normalize(); N[n*3]=nv.dot(A); N[n*3+1]=nv.dot(Dn); N[n*3+2]=nv.dot(Sd); } else N[n*3+1]=1; }
     geo.setAttribute('position',new T.BufferAttribute(P,3)); geo.setAttribute('normal',new T.BufferAttribute(N,3)); if(src.attributes.uv) geo.setAttribute('uv',src.attributes.uv); if(src.index) geo.setIndex(src.index);
+    // Preserve tangent-space shading under rod bending even on renderers
+    // that cannot reconstruct a stable tangent from screen derivatives.
+    if(measured&&geo.index&&src.attributes.uv&&src.attributes.normal){
+      src.computeTangents();
+      const tangent=src.attributes.tangent,axis=new T.Vector3(),data=new Float32Array(pa.count*4);
+      for(let i=0;i<pa.count;i++){
+        axis.fromBufferAttribute(tangent,i).transformDirection(o.matrixWorld);
+        data[i*4]=axis.dot(A);data[i*4+1]=axis.dot(Dn);data[i*4+2]=axis.dot(Sd);data[i*4+3]=tangent.getW(i);
+      }
+      geo.setAttribute('tangent',new T.BufferAttribute(data,4));
+    }
+    if(measured&&geo.index&&src.attributes.uv&&!Array.isArray(o.material)) realRod.handle=splitReelHandle(geo,P,N,o.material);
     const mats=(Array.isArray(o.material)?o.material:[o.material]).map(m0=>{ const m=m0.clone(); if(m.map) m.map.anisotropy=8; if('envMapIntensity' in m) m.envMapIntensity=.45;
       m.onBeforeCompile=sh=>{ sh.uniforms.uRodPts=rodPtsU;
         sh.vertexShader='uniform vec3 uRodPts['+(NS+1)+'];\n'+sh.vertexShader
           .replace('#include <beginnormal_vertex>','float rS=clamp(position.x,0.0,1.0), rF=rS*'+NS+'.0; int rI=int(min('+(NS-1)+'.0,floor(rF)));\n vec3 rA=uRodPts[rI], rB=uRodPts[rI+1], rT=normalize(rB-rA);\n vec3 rC=mix(rA,rB,rF-float(rI))+rT*(position.x-rS)*'+R_LEN.toFixed(3)+';\n vec3 rDn=normalize(vec3(0.0,-1.0,0.0)+rT*rT.y), rSd=normalize(cross(rT,rDn));\n vec3 objectNormal=normalize(rT*normal.x+rDn*normal.y+rSd*normal.z);\n#ifdef USE_TANGENT\n vec3 objectTangent=normalize(rT*tangent.x+rDn*tangent.y+rSd*tangent.z);\n#endif')
           .replace('#include <begin_vertex>','vec3 transformed=rC+rDn*position.y+rSd*position.z;'); };
       m.customProgramCacheKey=()=>'realRodCurve'; m.needsUpdate=true; return m; });
-    const mesh=new T.Mesh(geo,Array.isArray(o.material)?mats:mats[0]); mesh.frustumCulled=false; mesh.castShadow=false; mesh.receiveShadow=false; cont.add(mesh); }
-  realRod.cont=cont; rodGroup.add(cont); realRod.ready=true; knobObj.position.copy(realRod.knob);
-  for(const m of segs) m.visible=false; for(const m of guides) m.visible=false; tipTop.visible=false; reel.visible=false;
+    // Preserve the GLB cork, guides and reel. Route only the shaft faces through
+    // the equipped carbon/metal finish and retain the same curved vertex frame.
+    if(realRod.handle){
+      const fixed=[],shaft=[],ix=geo.index.array;
+      for(let i=0;i<ix.length;i+=3){
+        const a=ix[i],b=ix[i+1],c=ix[i+2];
+        const onShaft=[a,b,c].every(j=>P[j*3]>.25&&P[j*3+1]**2+P[j*3+2]**2<.012**2);
+        (onShaft?shaft:fixed).push(a,b,c);
+      }
+      geo.setIndex(fixed.concat(shaft));geo.addGroup(0,fixed.length,0);geo.addGroup(fixed.length,shaft.length,1);
+      realRod.blank=blankMat.clone();
+      realRod.blank.onBeforeCompile=mats[0].onBeforeCompile;
+      realRod.blank.customProgramCacheKey=mats[0].customProgramCacheKey;
+      mats.push(realRod.blank);
+    }
+    if(geo.attributes.uv)geo.setAttribute('uv2',geo.attributes.uv);const mesh=new T.Mesh(geo,mats.length>1||Array.isArray(o.material)?mats:mats[0]); mesh.frustumCulled=false; mesh.castShadow=false; mesh.receiveShadow=false; cont.add(mesh); }
+  realRod.cont=cont; rodGroup.add(cont); realRod.ready=true;
+  if(realRod.handle){
+    rod.gripBack=.052; crank.position.set(-.0765,-.1465,0); knobObj.position.set(.0685,-.0175,.088);
+    realRod.spool.set(.012,-.133,0);
+    for(const m of reel.children) if(m!==crank)m.visible=false;
+    for(const m of crank.children) if(m!==knobObj)m.visible=false;
+    crank.add(realRod.handle);
+  }else{reel.add(knobObj);knobObj.position.copy(realRod.knob);}
+  for(const m of segs) m.visible=false; for(const m of guides) m.visible=false; tipTop.visible=false; reel.visible=!!realRod.handle;
 }catch(e){ console.warn('real rod',e); } },undefined,()=>console.warn('real rod: load failed'));
 function poseRealRod(){ if(!realRod.ready) return; for(let i=0;i<=NS;i++) rodPtsU.value[i].copy(pts[i]); }
 function frameAt(s){ const i=Math.min(NS-1,Math.floor(s*NS)); tan.subVectors(pts[i+1],pts[i]).normalize(); dn.set(0,-1,0).addScaledVector(tan,tan.y).normalize(); sd.crossVectors(tan,dn).normalize(); }
+// Measured ring centres from the reel seat, in metres.
+const realGuides=[[.699,.033],[1.080,.022],[1.419,.008],[1.735,.004],[1.958,.001]];
 function updateRod(dt){
-  rod.pitch+=(rod.pitchT-rod.pitch)*Math.min(1,dt*9);
-  rod.bend+=(rod.bendT-rod.bend)*Math.min(1,dt*7);
+  // Damped flex stores tip momentum on a cast, strike or sudden release.
+  const pitchStep=(rod.pitchT-rod.pitch)*(1-Math.exp(-dt*10));
+  rod.pitch+=pitchStep;
+  FishingPhysics.flex(rod,dt,pitchStep);
   dir.copy(R_DIR).applyAxisAngle(AX,rod.pitch).applyAxisAngle(AY,-rod.side*0.42);
   player.updateMatrixWorld(true);
   if(rod.end){ tmp.copy(rod.end); rodGroup.updateMatrixWorld(true); rodGroup.worldToLocal(tmp); tmp2.copy(R_BASE).addScaledVector(dir,R_LEN); bdir.subVectors(tmp,tmp2); }
   else bdir.set(0,-1,0);
   bdir.addScaledVector(dir,-bdir.dot(dir)); if(bdir.lengthSq()<1e-6) bdir.set(0,-1,0); bdir.normalize();
-  const b=Math.max(0.035,rod.bend);
+  const b=rod.bend;
   // 竿身越往竿尖越軟：每一小段的彎曲角度隨位置平方增加，重魚時竿尖可以被拉成很深的弧（握把段幾乎不彎）
   pts[0].copy(R_BASE); { let x=0,y=0; const st=R_LEN/NS; for(let i=1;i<=NS;i++){ const s=(i-.5)/NS, th=Math.min(1.9,b*1.55*Math.pow(Math.max(0,s-.18)/.82,1.8)); x+=Math.cos(th)*st; y+=Math.sin(th)*st; pts[i].copy(R_BASE).addScaledVector(dir,x).addScaledVector(bdir,y); } }
   for(let i=0;i<NS;i++){ const a=pts[i], c=pts[i+1]; const m=segs[i]; m.position.addVectors(a,c).multiplyScalar(.5);
     tmp.subVectors(c,a); const L=tmp.length(); m.quaternion.setFromUnitVectors(AY,tmp.divideScalar(L)); m.scale.set(1,L,1); }
   GS.forEach((s,k)=>{ rodAt(s,tmp); frameAt(s); const g=guides[k]; g.position.copy(tmp).addScaledVector(dn,.008+.026*(1-s)); g.quaternion.setFromUnitVectors(AZ,tan);
-    rod.guidesW[k].copy(g.position); rodGroup.localToWorld(rod.guidesW[k]); });
+    if(!realRod.handle){rod.guidesW[k].copy(g.position); rodGroup.localToWorld(rod.guidesW[k]);} });
+  if(realRod.handle){
+    rod.guidesW.length=realGuides.length;
+    for(let k=0;k<realGuides.length;k++){
+      const [x,y]=realGuides[k],s=REEL_S+x/R_LEN;
+      rodAt(s,tmp);frameAt(s);
+      rodGroup.localToWorld(rod.guidesW[k].copy(tmp).addScaledVector(dn,y));
+    }
+  }
   tipTop.position.copy(pts[NS]); frameAt(.999); tipTop.quaternion.setFromUnitVectors(AZ,tan);
-  const rS0=realRod.ready?REEL_S:.125; rodAt(rS0,tmp); frameAt(rS0);   /* 捲線器錨點跟真實模型的捲線器座同一處（以前停在舊竿子的 .125，手跟著握到空氣） */ basis.makeBasis(tan, tmp2.copy(dn).negate(), sd); reel.position.copy(tmp); reel.quaternion.setFromRotationMatrix(basis);
+  const rS0=realRod.ready?REEL_S:.125; rodAt(rS0,tmp); frameAt(rS0);   /* 捲線器錨點跟真實模型的捲線器座同一處（以前停在舊竿子的 .125，手跟著握到空氣） */ basis.makeBasis(tan, tmp2.copy(dn).negate(), sd.negate()); reel.position.copy(tmp); reel.quaternion.setFromRotationMatrix(basis);
   crank.rotation.z=rod.spin;
   rod.tipW.copy(pts[NS]); rodGroup.localToWorld(rod.tipW);
   reel.updateMatrixWorld(true); if(realRod.ready&&realRod.spool) rod.spoolW.copy(realRod.spool); else rod.spoolW.set(.058,-.085,0); reel.localToWorld(rod.spoolW);
   rodGroup.updateMatrixWorld(true);
-  try{ poseRealRod(); }catch(e){ /* 真實模型擺姿勢出錯：退回原本的竿子，不讓遊戲壞掉 */ console.warn('real rod pose',e); realRod.ready=false; if(realRod.cont) realRod.cont.visible=false; for(const m of segs) m.visible=true; for(const m of guides) m.visible=true; tipTop.visible=true; reel.visible=true; }
+  try{ poseRealRod(); }catch(e){ /* 真實模型擺姿勢出錯：退回原本的竿子，不讓遊戲壞掉 */ console.warn('real rod pose',e); realRod.ready=false; if(realRod.cont) realRod.cont.visible=false; for(const m of segs) m.visible=true; for(const m of guides) m.visible=true; tipTop.visible=true; reel.visible=true;
+    if(realRod.handle){rod.gripBack=0;crank.remove(realRod.handle);realRod.handle=null;while(rod.guidesW.length<GS.length)rod.guidesW.push(new T.Vector3());crank.position.set(-.008,-.085,.034);knobObj.position.set(0,-.05,.014);for(const m of [...reel.children,...crank.children])m.visible=true;} }
 }
 
 /* ---------- 釣線（固定像素寬度的帶狀網格） ---------- */
@@ -379,13 +540,19 @@ function setLine(end, slack, visible, light, trem){
   lineMesh.visible=!!visible; if(!visible) return;
   let n=0; LP[n++].copy(rod.spoolW); for(const g of rod.guidesW) LP[n++].copy(g); LP[n++].copy(rod.tipW);
   const tip=rod.tipW, dist=tip.distanceTo(end), sag=slack*Math.min(dist,40)*0.12, NC=LN-n;
-  // 繞障礙物的路徑很貴（每次要對每個障礙物做上百次檢查）：兩端移動不到 5 公分就沿用上一次的結果，最多每 0.25 秒重算；竿尖下垂掛的短線不繞路
+  // 繞障礙物的路徑很貴（每次要對每個障礙物做上百次檢查）：僅在兩端幾乎不動且通往轉角的線段仍暢通時短暫沿用繞路；竿尖下垂掛的短線不繞路
   const nowR=typeof performance!=='undefined'?performance.now():Date.now(), LC=setLine.cache||(setLine.cache={t:-1e9,tip:tip.clone().set(1e9,0,0),end:end.clone().set(1e9,0,0),hit:false,path:null});
   let chordHit,path;
   if(dist<1.2){ chordHit=false; path=[tip,end]; }
-  else if(LC.path&&LC.tip.distanceToSquared(tip)<4e-4&&LC.end.distanceToSquared(end)<.0025||(LC.path&&nowR-LC.t<250)){ chordHit=LC.hit; path=LC.hit?LC.path:[tip,end]; if(LC.hit){ path[0]=tip; path[path.length-1]=end; } }
+  else if(LC.path&&LC.hit&&LC.tip.distanceToSquared(tip)<4e-4&&LC.end.distanceToSquared(end)<.0025&&nowR-LC.t<250&&LC.path.length>2&&!PH.hit(tip,LC.path[1],.025)&&!PH.hit(LC.path[LC.path.length-2],end,.025)){ chordHit=LC.hit; path=LC.hit?LC.path:[tip,end]; if(LC.hit){ path[0]=tip; path[path.length-1]=end; } }
   else { chordHit=!!PH.hit(tip,end,.025); path=chordHit?PH.route(tip,end):[tip,end]; LC.t=nowR; LC.tip.copy(tip); LC.end.copy(end); LC.hit=chordHit; LC.path=path; }
   const ctrl=tmp2.copy(tip).add(end).multiplyScalar(.5); ctrl.y-=sag*2;
+  const wind=rod.wind;
+  if(wind&&dist>1.2&&sag>0){
+    const across=(wind.x*(end.z-tip.z)-wind.z*(end.x-tip.x))/dist;
+    const bow=1.45*sag*wind.s*across/dist;
+    ctrl.x+=(end.z-tip.z)*bow; ctrl.z-=(end.x-tip.x)*bow;
+  }
   if(trem){ const tq=performance.now()*.001; ctrl.x+=Math.sin(tq*61)*trem; ctrl.y+=Math.sin(tq*47+1.3)*trem*.7; ctrl.z+=Math.cos(tq*53)*trem; }   // 繃緊的釣線細微顫動
   for(let i=1;i<=NC;i++){ const t=i/NC, a=(1-t)*(1-t), b=2*(1-t)*t, c=t*t;
     if(path.length>2||chordHit){ const u=t*(path.length-1), j=Math.min(path.length-2,Math.floor(u)), k=u-j; LP[n++].set(lerp(path[j].x,path[j+1].x,k),lerp(path[j].y,path[j+1].y,k),lerp(path[j].z,path[j+1].z,k)); }
@@ -876,7 +1043,7 @@ const FIN_TEX=dataTex(64,64,(u,v,o)=>{ const ray=.5+.5*Math.cos(u*2*Math.PI*9); 
   o[0]=o[1]=o[2]=255*k; o[3]=255*(.8+.18*Math.pow(ray,4))*(1-.4*sstep(.8,1,v)); });
 function bend(mat,uni){ mat.onBeforeCompile=(s)=>{ s.uniforms.uSwim=uni.uSwim; s.uniforms.uAmp=uni.uAmp;
   s.vertexShader='uniform float uSwim;\nuniform float uAmp;\n'+s.vertexShader.replace('#include <begin_vertex>',
-  '#include <begin_vertex>\nfloat bx_=clamp(0.5-position.x,0.0,1.6);\ntransformed.z+=sin(uSwim-position.x*5.5)*bx_*bx_*uAmp;'); }; return mat; }
+  '#include <begin_vertex>\nfloat bx_=clamp(0.5-position.x,0.0,1.6);\ntransformed.z+=sin(uSwim+position.x*5.5)*bx_*bx_*uAmp;'); }; return mat; }
 function profH(prof,x){ for(let i=0;i<prof.length-1;i++){ const a=prof[i], b=prof[i+1]; if(x>=a[0]&&x<=b[0]) return lerp(a[1],b[1],sstep(0,1,(x-a[0])/(b[0]-a[0]||1))); } return 0; }
 function finStrip(sh,prof,sign){
   const N=16, pos=[], uv=[], idx=[], x0=prof[0][0], x1=prof[prof.length-1][0];
@@ -971,7 +1138,7 @@ function buildScan(sp,cfg){
   const m=new T.MeshPhysicalMaterial({map:tx.col,roughnessMap:tx.mr,metalnessMap:tx.mr,aoMap:tx.mr,normalMap:tx.nm,roughness:1,metalness:cfg.metal||1,clearcoat:.55,clearcoatRoughness:.25,envMapIntensity:1.25});
   const tu={uBack:{value:new T.Color(cfg.back||'#ffffff').convertSRGBToLinear()},uBelly:{value:new T.Color(cfg.belly||'#ffffff').convertSRGBToLinear()},uTintK:{value:cfg.tk||0},uBarN:{value:cfg.barN||0},uBarK:{value:cfg.barK||0}};
   m.onBeforeCompile=s=>{ Object.assign(s.uniforms,{uSwim:uni.uSwim,uAmp:uni.uAmp},tu);
-    s.vertexShader='uniform float uSwim;\nuniform float uAmp;\nvarying vec2 vOP_;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvOP_ = position.xy;\nfloat bx_ = clamp(0.5 - position.x, 0.0, 1.6);\ntransformed.z += sin(uSwim - position.x*5.5)*bx_*bx_*uAmp;');
+    s.vertexShader='uniform float uSwim;\nuniform float uAmp;\nvarying vec2 vOP_;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvOP_ = position.xy;\nfloat bx_ = clamp(0.5 - position.x, 0.0, 1.6);\ntransformed.z += sin(uSwim + position.x*5.5)*bx_*bx_*uAmp;');
     s.fragmentShader='uniform vec3 uBack;\nuniform vec3 uBelly;\nuniform float uTintK;\nuniform float uBarN;\nuniform float uBarK;\nvarying vec2 vOP_;\n'+s.fragmentShader.replace('#include <map_fragment>',SCAN_TINT); };
   if(cfg.ghost){ m.transparent=true; m.opacity=.75; m.emissive=new T.Color(0x5fc8ff); m.emissiveIntensity=.7; }
   if(cfg.emis){ m.emissive=new T.Color(cfg.emis); m.emissiveIntensity=.12; }
@@ -1018,6 +1185,7 @@ let factoryRodColor='#245bb4',factoryRodGold=false,activeFloatTexture=null;
 function setRodLook(col,gold,finish='factory'){
   if(finish==='factory'){factoryRodColor=col;factoryRodGold=gold;}
   applyTackleFinish(T,[blankMat,chromeMat,goldMat,darkMetal],finish,col,gold,finishAssets);
+  if(realRod.blank)applyTackleFinish(T,[realRod.blank],finish,col,gold,finishAssets);
   const gm=gold?goldMat:chromeMat;guides.forEach(g=>g.material=gm);tipTop.material=gm;
 }
 function paintFloat(mat,top,bottom,id){
@@ -1032,7 +1200,10 @@ function setFloatLook(top,bottom,id='classic'){
 }
 const previewFinish=createTacklePreview(W,(kind,id)=>{
  const root=(kind==='rod'?rodGroup:bobber).clone(true);root.position.set(0,0,0);root.rotation.set(0,0,0);root.scale.setScalar(1);root.visible=true;
- root.traverse(o=>{if(o.isMesh){o.material=Array.isArray(o.material)?o.material.map(m=>m.clone()):o.material.clone();o.frustumCulled=false;}});
+ // Three.js clone omits onBeforeCompile. Keep the bend on preview materials
+ // while the preview palette remains independent of the equipped one.
+ const copyMaterial=m=>{const copy=m.clone();copy.onBeforeCompile=m.onBeforeCompile;copy.customProgramCacheKey=m.customProgramCacheKey;return copy;};
+ root.traverse(o=>{if(o.isMesh){o.material=Array.isArray(o.material)?o.material.map(copyMaterial):copyMaterial(o.material);o.frustumCulled=false;}});
  if(kind==='rod'){
   const mats=[];root.traverse(o=>{if(o.isMesh)mats.push(...(Array.isArray(o.material)?o.material:[o.material]));});applyTackleFinish(T,mats,id==='def'?'factory':id,factoryRodColor,id==='def'?factoryRodGold:false,finishAssets);
   root.updateMatrixWorld(true);const reel=root.getObjectByName('tackleReel');return{root,focus:reel?reel.getWorldPosition(new T.Vector3()):new T.Vector3(-.2,-.65,-1)};

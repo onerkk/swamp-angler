@@ -106,12 +106,16 @@ rsz(); window.addEventListener('resize',rsz);
 const fl=document.getElementById('flare'), fg=fl.querySelector('.fg'), ghs=[...fl.querySelectorAll('.gh')];
 let flOp=-1;
 
-/* ---------- 細碎漣漪圈（不占用主漣漪槽） ---------- */
-const ringTex=dataTex(64,64,(u,v,o)=>{ const d=Math.hypot(u-.5,v-.5)*2, a=Math.exp(-Math.pow((d-.82)/.07,2))+.35*Math.exp(-Math.pow((d-.6)/.06,2)); o[0]=o[1]=o[2]=255; o[3]=d<1?255*clamp(a,0,1):0; },false);
-const ringGeo=new T.PlaneGeometry(1,1); ringGeo.rotateX(-Math.PI/2);
-const rings=[]; let ringI=0;
-for(let i=0;i<28;i++){ const m=new T.Mesh(ringGeo,new T.MeshBasicMaterial({map:ringTex,transparent:true,depthWrite:false,opacity:0})); m.visible=false; m.renderOrder=2; S.add(m); rings.push({m,t:9,s:1}); }
-function ring(x,z,size){ const r=rings[ringI]; ringI=(ringI+1)%rings.length; r.t=0; r.s=size; r.m.position.set(x,.016,z); r.m.visible=true; }
+/* 水黽、槳葉與艏浪的泡沫邊緣共用一次繪製，各頂點隨所在位置的浪高移動。 */
+const rings=Array.from({length:28},()=>({t:9,s:1,x:0,z:0,sea:false}));
+let ringI=0;
+const ringBatch=createWakeRings(W,T,rings.length);
+function ring(x,z,size){
+  const r=rings[ringI];ringI=(ringI+1)%rings.length;
+  r.t=0;r.s=size;r.x=x;r.z=z;r.sea=W.isSea();
+  // 小水黽只留細紋，較重的入水才改變周圍水面的法線。
+  if(size>=.18)W.addRipple(x,z,Math.min(.35,.045+.17*size));
+}
 /* ---------- 水黽 ---------- */
 const stMat=new T.MeshStandardMaterial({color:0x1a1a16,roughness:.5});
 const legG=new T.CylinderGeometry(.0009,.0009,.06,3); legG.rotateZ(Math.PI/2); legG.translate(.03,0,0);
@@ -157,15 +161,16 @@ function update(dt,t){
     m.rotation.y=Math.atan2(cw.x-m.position.x,cw.z-m.position.z);
     m.material.opacity=clamp(mist*.42+(window.__MIST?window.__MIST.level()*.35:0),0,.62)*sstep(4,12,d)*(1-sstep(55,75,d));
     m.material.color.setRGB(fc.x*1.25+.02,fc.y*1.25+.02,fc.z*1.25+.02); }
+  const lakeLife=(window.__G?.loc||'lake')==='lake'&&!uw&&window.__G?.state!=='tide';
   // 螢火蟲：黃昏後、無雨
   flies.p.position.copy(b); flies.p.rotation.y=head();
-  flies.u.uA.value=(1-sstep(.12,.4,day))*(1-clamp(wx.r*2,0,1))*(W.isSea()?0:.9);
+  flies.u.uA.value=(1-sstep(.12,.4,day))*(1-clamp(wx.r*2,0,1))*(lakeLife?.9:0);
   // 微塵：晴天白天，跟著鏡頭
   motes.p.position.copy(cw); motes.p.rotation.y=W.player.rotation.y;
   motes.u.uA.value=clamp(day*1.2-.3,0,1)*(1-wx.c*.8)*(1-wx.r)*.55; motes.u.uCol.value.setRGB(light,light*.95,light*.85);
   const sc=window.innerHeight*W.getPR()/(2*Math.tan(W.camera.fov*Math.PI/360)); flies.u.uScale.value=sc; motes.u.uScale.value=sc;
   // 蜻蜓
-  const dfOn=day>.55&&wx.r<.2&&wd.s<.6&&!W.isSea();
+  const dfOn=day>.55&&wx.r<.2&&wd.s<.6&&lakeLife;
   for(const g of dflies){ if(!dfOn){ g.visible=false; continue; } const u=g.userData;
     if(!g.visible){ g.visible=true; fwd(head()+rand(-.6,.6),tv).multiplyScalar(rand(3,9)).add(b); g.position.set(tv.x,rand(.3,1.3),tv.z); u.hold=0; }
     u.hold-=dt; if(u.hold<=0){ fwd(head()+rand(-.7,.7),tv).multiplyScalar(rand(2.5,9)).add(b); u.tgt.set(tv.x,rand(.25,1.4),tv.z); u.hold=rand(.8,2.6); }
@@ -175,24 +180,26 @@ function update(dt,t){
     for(const [w,s] of u.ws) w.rotation.z=s*Math.sin(t*95+s)*.5; }
   // 魚在水面覓食的漣漪
   riseT-=dt; if(riseT<=0){ riseT=(per==='dawn'||per==='dusk'?rand(3,8):rand(6,15))*(1+wx.r);
-    if(!uw){ const a=head()+rand(-1,1), d=rand(8,40); fwd(a,tv).multiplyScalar(d).add(b);
+    if(lakeLife){ const a=head()+rand(-1,1), d=rand(8,40); fwd(a,tv).multiplyScalar(d).add(b);
       if(Math.hypot(tv.x,tv.z)<W.shoreR(Math.atan2(tv.x,-tv.z))-4){ if(!jf&&d<30&&day>.15&&Math.random()<.4) startJump(tv.x,tv.z); else { W.addRipple(tv.x,tv.z,.32); P.splash(tv.x,0,tv.z,5,.35); if(d<25) Snd.plip(); } } } }
   // 漣漪圈
-  for(const r of rings){ if(r.t>=2.2){ r.m.visible=false; continue; } r.t+=dt; const k=r.t/2.2; r.m.scale.setScalar(r.s*(.15+k*1.6)); r.m.material.opacity=(1-k)*.35*clamp(light,.15,1); }
+  ringBatch.update(rings,dt,light,window.__G?.loc==='ice');
   // 水黽
-  const stOn=day>.45&&wx.r<.15&&wd.s<.5&&!uw&&!W.isSea();
+  const stOn=day>.45&&wx.r<.15&&wd.s<.5&&lakeLife;
   for(const g of striders){ const u=g.userData; if(!stOn){ g.visible=false; continue; }
     if(!g.visible){ g.visible=true; fwd(head()+rand(-.8,.8),tv).multiplyScalar(rand(2.5,8)).add(b); g.position.set(tv.x,0,tv.z); u.t=rand(0,1); }
     u.t-=dt; if(u.t<=0){ u.t=rand(.5,1.8); const a=rand(0,6.28), s=rand(.4,.9); u.vx=Math.cos(a)*s; u.vz=Math.sin(a)*s; g.rotation.y=Math.atan2(u.vx,u.vz); ring(g.position.x,g.position.z,.14); }
     g.position.x+=u.vx*dt; g.position.z+=u.vz*dt; u.vx*=1-dt*2.2; u.vz*=1-dt*2.2; g.position.y=W.swell(g.position.x,g.position.z,t)+.002;
     if(Math.hypot(g.position.x-b.x,g.position.z-b.z)>11) g.visible=false; }
   // 跳魚
+  if(jf&&!lakeLife){jf.J.g.visible=false;jf=null;}
   if(jf){ jf.t+=dt; const s=jf.t/jf.dur, g=jf.J.g; g.position.set(jf.x+Math.cos(jf.a)*.5*s,4*jf.h*s*(1-s)-.05,jf.z+Math.sin(jf.a)*.5*s); g.rotation.set(0,-jf.a,(1-2*s)*1.1);
     jf.J.uni.uAmp.value=.12; jf.J.uni.uSwim.value+=dt*20;
     if(s>=1){ g.visible=false; P.splash(g.position.x,0,g.position.z,14,.6); W.addRipple(g.position.x,g.position.z,.3); Snd.plip(); jf=null; } }
   // 美人魚尾巴
   // 月潮回來後美人魚更常出現
-  if(!tease){ teaseT-=dt; if(teaseT<=0&&!(window.__ENDON&&window.__ENDON())){ const ended=window.__STORY&&window.__STORY.done('c7'); teaseT=ended?rand(30,70):rand(60,140); if(day<.3&&!uw&&Math.random()<(ended?.7:.45)){ fwd(head()+rand(-.6,.6),tv).multiplyScalar(rand(18,40)).add(b);
+  if(window.__G?.loc==='ice'){tease=null;fluke.visible=false;}
+  else if(!tease){ teaseT-=dt; if(teaseT<=0&&!(window.__ENDON&&window.__ENDON())){ const ended=window.__STORY&&window.__STORY.done('c7'); teaseT=ended?rand(30,70):rand(60,140); if(day<.3&&!uw&&Math.random()<(ended?.7:.45)){ fwd(head()+rand(-.6,.6),tv).multiplyScalar(rand(18,40)).add(b);
       if(Math.hypot(tv.x,tv.z)<W.shoreR(Math.atan2(tv.x,-tv.z))-5){ tease={t:0,x:tv.x,z:tv.z,ry:rand(0,6.28),hit:false}; fluke.visible=true; } } } }
   else { tease.t+=dt; const tt=tease.t; let y,rx;
     if(tt<1.2){ const e=sstep(0,1,tt/1.2); y=-.9+1.2*e; rx=.5-.7*e; } else if(tt<1.8){ y=.3+Math.sin((tt-1.2)*8)*.03; rx=-.2+Math.sin((tt-1.2)*6)*.08; } else { const e=sstep(0,1,(tt-1.8)/.4); y=.3-1.3*e; rx=-.2+1.5*e; }
@@ -204,9 +211,9 @@ function update(dt,t){
   for(let i=0;i<NL;i++){ const L=lf[i]; L.x+=(wd.x*(.05+wd.s*.4)+Math.sin(t*.3+i)*.01)*dt; L.z+=(wd.z*(.05+wd.s*.4)+Math.cos(t*.27+i)*.01)*dt; L.r+=L.sp*dt*(.3+wd.s);
     const d=Math.hypot(L.x-b.x,L.z-b.z); if(d>36||Math.hypot(L.x,L.z)>W.shoreR(Math.atan2(L.x,-L.z))-2) placeLeaf(L,false);
     q4.setFromEuler(eu.set(Math.sin(t*1.3+i)*.06,L.r,Math.cos(t*1.1+i)*.06)); tv2.set(L.x,W.swell(L.x,L.z,t)+.006,L.z); m4.compose(tv2,q4,sv); leaves.setMatrixAt(i,m4); }
-  leaves.instanceMatrix.needsUpdate=true; leaves.visible=!W.isSea();
+  leaves.instanceMatrix.needsUpdate=true; leaves.visible=lakeLife;
   // 環境音
-  Snd.setAmb({wind:wd.s, lap:ctx.spot()===0?.7:.35, cic:(per==='day'&&wx.r<.2&&wx.c<.7)?1:0, crk:(per==='night'||per==='dusk')&&wx.r<.3?1:0});
+  Snd.setAmb(outdoorMix(window.__G?.loc||'lake',wd.s,per,wx.r,wx.c,uw,ctx.spot()===0));
   // 螢幕雨滴
   const rk=(window.__effectBudget?.rainOverlay===false||uw||(window.__G&&window.__G.loc==='ice'))?0:W.U.uRain.value;
   if(rk>.05){ if(!dOn){ dOn=true; dc.style.opacity='1'; }

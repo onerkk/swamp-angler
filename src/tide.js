@@ -1,5 +1,5 @@
 /* ===== 潮間帶（蚵仔寮泥灘）：退潮時才能下灘；看泥面痕跡判斷底下是什麼，用手指刮開沙泥把牠挖出來
-   ・潮汐：每天兩次退潮（04:30～07:30、16:30～19:30），漲潮前 40／20 分鐘警告並亮出撤離路線，時間到強制撤離
+   ・潮汐：每天兩次退潮（03:00～08:00、15:00～20:00），漲潮前 40／20 分鐘警告並亮出撤離路線，時間到強制撤離
    ・痕跡：單孔會噴水＝文蛤、鑰匙孔雙孔＝赤嘴蛤、細長凹痕＝竹蟶、細爪痕＋小沙球＝海瓜子、大洞＋沙堆＝沙蟹洞、盤繞泥條＝沙蠶、平坦＝多半是空的
    ・挖掘：刮開濕沙→黏泥→碎貝殼層，每層聲音與震動不同；碰到硬殼要放慢清周圍，刮太快會刮破；竹蟶會往下縮、沙蟹會想逃
    ・泥面上還有招潮蟹、彈塗魚、寄居蟹在活動，點牠們可以抓
@@ -19,7 +19,15 @@ function createTide(W,c){
 'use strict';
 const T=THREE, rand=(a,b)=>a+Math.random()*(b-a), clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const S=new T.Scene(), cam=new T.PerspectiveCamera(58,1,.05,400);
-let tideDome=null;const sky=new T.Color(0xb9c4c8); S.background=sky; new T.TextureLoader().load('sky_ovc_light.jpg',t=>{ t.encoding=T.sRGBEncoding; const dome=new T.Mesh(new T.SphereGeometry(300,48,24),new T.MeshBasicMaterial({map:t,side:T.BackSide,fog:false,depthWrite:false})); tideDome=dome;dome.renderOrder=-10; dome.onBeforeRender=()=>dome.position.copy(cam.position); S.add(dome); });   /* 實拍海邊陰天天空（360 度全景貼在大球內側） */ S.fog=new T.Fog(sky,40,260);
+// The beach shares the time of day and cloud deck, without copying inland scenery.
+const sky=new T.Color(0xb9c4c8);
+S.background=sky;S.fog=new T.Fog(sky,40,260);
+const tideDome=new T.Mesh(new T.SphereGeometry(300,48,24),new T.ShaderMaterial({
+  uniforms:W.U,vertexShader:SH.skyVS,
+  fragmentShader:SH.common+SH.skyFS.replace('envRay(cameraPosition, rd, true, false)','photoPost(skyBase(rd,true,false),rd)'),
+  side:T.BackSide,depthWrite:false,depthTest:false
+}));
+tideDome.renderOrder=-10;S.add(tideDome);
 const tideHemi=new T.HemisphereLight(0xeef4f8,0x6a6050,.7);S.add(tideHemi); const sun=new T.DirectionalLight(0xfff2dc,1.6); sun.position.set(30,60,-20);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);Object.assign(sun.shadow.camera,{left:-12,right:12,top:12,bottom:-12,near:.2,far:120});sun.shadow.bias=-.0003;sun.shadow.normalBias=.006;S.add(sun,sun.target);let tideLightTick=0;
 // 泥灘地面（3D 地形）：沙紋起伏、潮溝、低窪積水都是真的高低差，不是平面貼圖
 //   ・岸邊是沙、往海那邊是泥，兩種用噪聲邊界自然融合（不是一條直線交接）
@@ -41,7 +49,7 @@ const edgeK=(lx,lz)=>{ const e=Math.max(Math.abs(lx),Math.abs(lz))/(.8/2); retur
 const GN=220, gg=new T.PlaneGeometry(200,200,GN,GN).rotateX(-Math.PI/2), gp=gg.attributes.position;
 for(let k=0;k<gp.count;k++) gp.setY(k,hAt(gp.getX(k),gp.getZ(k)));
 gg.computeVertexNormals();
-const gmat=new T.MeshStandardMaterial({color:0xb8aea0,map:mudT,normalMap:mudN,normalScale:new T.Vector2(.75,.75),roughness:.42,metalness:0});
+const gmat=new T.MeshStandardMaterial({color:0xded9cc,map:mudT,normalMap:mudN,normalScale:new T.Vector2(.75,.75),roughness:.42,metalness:0});
 const HOLES=[]; for(let i=0;i<8;i++) HOLES.push(new T.Vector3(0,0,0));
 const GU={uHoles:{value:HOLES},uHoleOn:{value:1},uTW:{value:0},uSkyK:{value:1},uSeepY:{value:-9}}; gmat.userData.sh={uniforms:GU};   /* 地面和挖掘區共用同一組時間／天光參數 */
 gmat.onBeforeCompile=sh=>{ sh.uniforms.tSand={value:sandT}; sh.uniforms.tSandN={value:sandN}; sh.uniforms.uTW=GU.uTW; sh.uniforms.uHoles=GU.uHoles; sh.uniforms.uHoleOn=GU.uHoleOn; sh.uniforms.uSkyK=GU.uSkyK; sh.uniforms.uSeepY=GU.uSeepY;
@@ -56,7 +64,7 @@ float sandKf(vec2 p){ float e=34.+th(p*vec2(1.7,1.3))*7.+sin(p.x*.21)*2.5; retur
   float sk=sandKf(vWP2.xz) + (texture2D(tSand,vWP2.xz*.9).r-.5)*.25; sk=clamp(sk,0.,1.);
   vec3 mudC=mix(texture2D(map,uvA).rgb,texture2D(map,uvB).rgb,.35), sandC=mix(texture2D(tSand,uvA*1.1).rgb,texture2D(tSand,uvB).rgb,.3);
   float wet=1.-smoothstep(-.06,.06,vWP2.y+(dot(texture2D(map,vWP2.xz*1.3).rgb,vec3(.33))-.5)*.05);   // 越低越濕越暗（跟水邊一樣加上細微起伏）
-  vec4 texelColor=vec4(mix(pow(mudC,vec3(1.15))*1.05*(1.-.22*wet),sandC*(.9-.1*wet),sk),1.);   // 泥比較深、對比高
+  vec4 texelColor=vec4(mix(pow(mudC,vec3(1.03))*1.06*(1.-.16*wet),sandC*(.9-.1*wet),sk),1.);   // 泥比較深、對比高
   texelColor=mapTexelToLinear(texelColor); diffuseColor*=texelColor;
   float macro=th(vWP2.xz*.4)*.5+.5; diffuseColor.rgb*=.85+.2*macro;`)
   .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
@@ -104,7 +112,47 @@ pud.material.onBeforeCompile=sh=>{ sh.uniforms.uT={value:0}; pud.userData.sh=sh;
 pud.material.customProgramCacheKey=()=>'tidePud';   // 舊程式相容用（沙地已併入地形）
 new T.TextureLoader().load('sky_ovc_light.jpg',t=>{ t.mapping=T.EquirectangularReflectionMapping; t.encoding=T.sRGBEncoding; try{ const pm=new T.PMREMGenerator(W.renderer); const env=pm.fromEquirectangular(t).texture; gmat.envMap=env; gmat.envMapIntensity=.75; pud.material.envMap=env; pud.material.envMapIntensity=1.2; gmat.needsUpdate=pud.material.needsUpdate=true; pm.dispose(); }catch(e){} });
 // 海水：從遠處慢慢漲回來
-const sea=new T.Mesh(new T.PlaneGeometry(400,300).rotateX(-Math.PI/2),new T.MeshStandardMaterial({color:0x4d6a72,roughness:.12,metalness:.3,transparent:true,opacity:.92})); sea.position.set(0,.06,-200); S.add(sea);
+// A curved, breaking front follows the existing tide clock. World coordinates keep
+// the smaller ripples from travelling rigidly with the advancing shoreline.
+// Spend vertices in the playable strip and at the moving front, where coarse
+// triangles otherwise produce straight cuts through the mud at high tide.
+const seaGeo=new T.PlaneGeometry(400,300,196,158).rotateX(-Math.PI/2);
+{
+ const p=seaGeo.attributes.position;
+ for(let i=0;i<p.count;i++){
+  const x=p.getX(i)/200,v=(150-p.getZ(i))/300;
+  p.setX(i,40*x+160*Math.pow(x,7));
+  p.setZ(i,150-60*v-240*Math.pow(v,6));
+ }
+ seaGeo.computeBoundingSphere();
+}
+const sea=new T.Mesh(seaGeo,new T.MeshStandardMaterial({color:0x385759,roughness:.24,metalness:.08,transparent:true,opacity:.88,depthWrite:false}));
+sea.position.set(0,.143,-200);S.add(sea);
+sea.material.onBeforeCompile=sh=>{
+  sh.uniforms.uBeachTime=GU.uTW;
+  sh.vertexShader='uniform float uBeachTime; varying vec3 vSurf;\n'+sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+    float edge=150.-position.z;
+    vec2 q=(modelMatrix*vec4(position,1.)).xz;
+    float phase=q.y*.88-q.x*.21-uBeachTime*1.7;
+    float runup=1.1*sin(q.x*.25)+1.4*sin(q.x*.09+1.)+.72*sin(phase);
+    transformed.z+=runup*(1.-smoothstep(0.,15.,edge));
+    transformed.y+=(.048*sin(phase)+.026*sin(.52*q.y+.16*q.x-uBeachTime))*smoothstep(0.,10.,edge);
+    vSurf=vec3(q,edge);`);
+  sh.fragmentShader='uniform float uBeachTime; varying vec3 vSurf;\n'+sh.fragmentShader
+    .replace('#include <map_fragment>',`#include <map_fragment>
+      vec2 qSurf=vSurf.xy;
+      float curl=sin(qSurf.x*2.43+qSurf.y*3.8+uBeachTime);
+      float filaments=.5+.5*sin(qSurf.y*6.8+sin(qSurf.x*3.4)+curl*2.3-uBeachTime*3.0);
+      float lip=vSurf.z+curl*.14+.12*filaments;
+      float foamK=(1.-smoothstep(.06,1.85,lip))*(.42+.58*filaments);
+      float breakLine=1.-smoothstep(.0,.18,abs(lip-.47-.16*curl));
+      foamK=max(foamK,breakLine*.93);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.67,.80,.79),foamK);
+      diffuseColor.a*=smoothstep(.0,.53,lip);`)
+    .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+      vec3 rippleSlope=vec3(.065*cos(qSurf.x*2.+qSurf.y*.8-uBeachTime),0.,.10*cos(qSurf.y*3.8-uBeachTime*2.8)+.04*curl);
+      normal=normalize(normal+mat3(viewMatrix)*rippleSlope);`);
+};
 /* ===== 遠景：讓泥灘像真的海邊 =====
    ・岸邊（身後）沿著海岸一長排消波塊（真實模型「Tetrapod」by Akihiko Tarutani，CC BY）
    ・往海那邊一片蚵棚：一排排插在泥裡的竹竿，竿頂架著橫竹
@@ -178,25 +226,38 @@ let signs=[];
 const ringG=new T.RingGeometry(.36,.5,40).rotateX(-Math.PI/2), ringM=new T.MeshBasicMaterial({color:0xffe08a,transparent:true,opacity:0,depthWrite:false,blending:T.AdditiveBlending});
 // 立體的痕跡細節：讓每種痕跡一眼看得出差別（找哪裡挖本身就是樂趣）
 const SD={wet:new T.MeshStandardMaterial({color:0x140f0b,roughness:.08,metalness:.2}),lip:new T.MeshStandardMaterial({color:0x3d3227,roughness:.25}),sand:new T.MeshStandardMaterial({color:0x8a7558,roughness:.85}),cast:new T.MeshStandardMaterial({color:0x4a3d30,roughness:.35})};
-function signDetail(kind){ const g=new T.Group();
+const signTemplates=new Map();
+let shoreSigns=null,shoreCrabs=null;
+function signDetail(kind){
+  if(!signTemplates.has(kind)){
+    const raw=buildSign(kind);if(!raw)return null;
+    const group=new T.Group();group.add(...mergeMeshesByMaterial(T,raw.children,raw));
+    signTemplates.set(kind,group);
+  }
+  return signTemplates.get(kind).clone();
+}
+function buildSign(kind){ const g=new T.Group();
   const hole=(r,x,z)=>{ const d=new T.Mesh(new T.CircleGeometry(r,16).rotateX(-Math.PI/2),SD.wet); d.position.set(x,.004,z); g.add(d); const l=new T.Mesh(new T.TorusGeometry(r*1.25,r*.35,6,16),SD.lip); l.rotation.x=Math.PI/2; l.scale.z=.45; l.position.set(x,.004,z); g.add(l); };
   if(kind==='hole') hole(.022,0,0);                                        // 文蛤：一個濕亮的小圓孔，孔邊微微隆起
   else if(kind==='key'){ hole(.016,-.02,0); hole(.016,.02,0); }              // 赤嘴蛤：兩個並排的孔
   else if(kind==='slit'){ const d=new T.Mesh(new T.CircleGeometry(.05,20).rotateX(-Math.PI/2),SD.wet); d.scale.set(.35,1,1); d.position.y=.004; g.add(d); const l=new T.Mesh(new T.TorusGeometry(.05,.012,6,20),SD.lip); l.rotation.x=Math.PI/2; l.scale.set(.4,1,.4); l.position.y=.004; g.add(l); }   // 竹蟶：細長的鑰匙孔
-  else if(kind==='mound'){ hole(.035,0,0); const c2=new T.Mesh(new T.ConeGeometry(.14,.05,14),SD.sand); c2.position.set(.13,.02,.04); c2.scale.z=.7; g.add(c2); for(let i=0;i<10;i++){ const b=new T.Mesh(new T.SphereGeometry(.008,6,4),SD.sand); b.position.set(.05+Math.random()*.2,.006,(Math.random()-.5)*.2); g.add(b); } }   // 沙蟹：大洞＋新挖出來的沙堆
+  else if(kind==='burrow'){ hole(.035,0,0); const c2=new T.Mesh(new T.ConeGeometry(.14,.05,14),SD.sand); c2.position.set(.13,.02,.04); c2.scale.z=.7; g.add(c2); for(let i=0;i<10;i++){ const b=new T.Mesh(new T.SphereGeometry(.008,6,4),SD.sand); b.position.set(.05+Math.random()*.2,.006,(Math.random()-.5)*.2); g.add(b); } }   // 沙蟹：大洞＋新挖出來的沙堆
   else if(kind==='pellet'){ for(let i=0;i<34;i++){ const a=Math.random()*6.28, r=.03+Math.random()*.18; const b=new T.Mesh(new T.SphereGeometry(.0055,5,4),SD.sand); b.position.set(Math.cos(a)*r,.005,Math.sin(a)*r); g.add(b); } hole(.01,0,0); }   // 海瓜子：一圈小沙球
-  else if(kind==='coil'){ const pts=[]; for(let i=0;i<40;i++){ const a=i*.42, r=.015+i*.0028; pts.push(new T.Vector3(Math.cos(a)*r,.008+Math.sin(i*1.7)*.002,Math.sin(a)*r)); } g.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts),80,.0065,6),SD.cast)); }   // 沙蠶：一圈圈盤繞的泥條
+  else if(kind==='cast'){ const pts=[]; for(let i=0;i<40;i++){ const a=i*.42, r=.015+i*.0028; pts.push(new T.Vector3(Math.cos(a)*r,.008+Math.sin(i*1.7)*.002,Math.sin(a)*r)); } g.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts),80,.0065,6),SD.cast)); }   // 沙蠶：一圈圈盤繞的泥條
   else return null; return g; }
 const easy=()=>!!(window.__ASSIST&&window.__ASSIST.active());
 const TIDETEST=/[?&]tidetest=1/.test(location.search);
-function spawnSigns(){ signs.forEach(s=>{ S.remove(s.m); if(s.m.userData.det) S.remove(s.m.userData.det); }); signs=[]; const kinds=Object.keys(CR);
+function spawnSigns(){
+  if(signs.length)signs[0].m.geometry.dispose();
+  const stamp=new T.PlaneGeometry(.9,.9).rotateX(-Math.PI/2);
+  signs.forEach(s=>{ S.remove(s.m); if(s.m.userData.det) S.remove(s.m.userData.det); }); signs=[]; const kinds=Object.keys(CR);
   if(TIDETEST){ const kinds=Object.keys(CR); let n=0;   // 測試版：每種生物 6 個，排成好找的幾排，就在下灘處前方
-    for(let r=0;r<kinds.length;r++) for(let q=0;q<6;q++){ const k=kinds[r], sign=CR[k].sign, m=new T.Mesh(new T.PlaneGeometry(.9,.9).rotateX(-Math.PI/2),DEC[sign]); const x=-7.5+q*3+(r%2)*1.5, z=14-r*3.2;
+    for(let r=0;r<kinds.length;r++) for(let q=0;q<6;q++){ const k=kinds[r], sign=CR[k].sign, m=new T.Mesh(stamp,DEC[sign]); const x=-7.5+q*3+(r%2)*1.5, z=14-r*3.2;
       m.position.set(x,hAt(x,z)+.015,z); m.rotation.y=rand(0,6.28); m.scale.setScalar(1.35); S.add(m); const det=signDetail(sign); if(det){ det.position.copy(m.position); det.position.y=m.position.y-.012; det.rotation.y=m.rotation.y; S.add(det); m.userData.det=det; }
       signs.push({m,k,sign,ring:null,done:false,spurt:rand(2,6)}); n++; } return; }
   const beds=[]; for(let b=0;b<16;b++) beds.push([rand(-15,15),rand(-30,13),kinds[Math.floor(Math.random()*kinds.length)]]);   // 一片片的生物床：同一區常是同一種
   for(let i=0;i<(easy()?window.__ASSIST.policy.holeCount:110);i++){ const bd=beds[i%beds.length], k=!easy()&&Math.random()<.12?null:(Math.random()<.65?bd[2]:kinds[Math.floor(Math.random()*kinds.length)]);
-    const sign=k?CR[k].sign:'flat', m=new T.Mesh(new T.PlaneGeometry(.9,.9).rotateX(-Math.PI/2),DEC[sign]); m.position.set(bd[0]+rand(-3.5,3.5),0,bd[1]+rand(-3.5,3.5)); m.position.y=hAt(m.position.x,m.position.z)+.015; m.rotation.y=rand(0,6.28); S.add(m);
+    const sign=k?CR[k].sign:'flat', m=new T.Mesh(stamp,DEC[sign]); m.position.set(bd[0]+rand(-3.5,3.5),0,bd[1]+rand(-3.5,3.5)); m.position.y=hAt(m.position.x,m.position.z)+.015; m.rotation.y=rand(0,6.28); S.add(m);
     const ring=null; m.scale.setScalar(1.35);   // 不再用提示光圈：痕跡本身放大、做成立體的
     const det=signDetail(sign); if(det){ det.position.copy(m.position); det.position.y=m.position.y-.012; det.rotation.y=m.rotation.y; S.add(det); m.userData.det=det; }
     signs.push({m,k,sign,ring,done:false,spurt:rand(2,6)}); } }
@@ -207,11 +268,12 @@ function spawnRoamers(){ roamers.forEach(r=>S.remove(r.g)); roamers=[];
     const L=sp?(sp.len[0]+Math.random()*(sp.len[1]-sp.len[0]))/100:.05; f.group.scale.setScalar(L*2.4); f.group.position.set(rand(-12,12),0,rand(-22,10));   /* 手機螢幕小：畫面上放大一些才看得到 */ f.group.position.y=hAt(f.group.position.x,f.group.position.z)+.01; S.add(f.group);
     roamers.push({id,g:f.group,uni:f.uni,h:rand(0,6.28),t:rand(0,3),hop:0,L,flee:0}); } }
 /* ---------- 狀態 ---------- */
+let trip=0;
 let on=false, yaw=0, pitch=-.32, pos=new T.Vector3(0,1.6,18), bag=[], warned=0, evac=false, endH=0;
 const lowWin=h=>tideWindow(h,easy());
 const nextLow=nextLowTide;
 /* ---------- HUD ---------- */
-const hud=document.createElement('div'); hud.id='tideHud'; hud.innerHTML=`<button id="tdCageB">🧺 拖籠</button><button id="tdStomp">👣 跺腳</button><div id="tdClock"></div><div id="tdBag"></div><div id="tdShore"><span id="tdArr">⬆</span> 岸邊 <b id="tdDist"></b></div><div id="tdHint">看泥面的痕跡判斷底下是什麼，點痕跡開挖・拖曳轉頭・上下拖曳抬頭低頭・左下按住前進</div><button id="tdExit">⬅ 回岸上</button>`;
+const hud=document.createElement('div'); hud.id='tideHud'; hud.innerHTML=`<button id="tdCageB">🧺 拖籠</button><button id="tdStomp">👣 跺腳</button><div id="tdClock"></div><div id="tdBag"></div><div id="tdShore"><span id="tdArr">⬆</span> 岸邊 <b id="tdDist"></b></div><div id="tdHint">拖曳轉頭<br>靠近小孔，點一下開挖</div><button id="tdExit">⬅ 回岸上</button>`;
 document.body.appendChild(hud);
 const st=document.createElement('style'); st.textContent=`body.attide #top,body.attide #top2,body.attide #act,body.attide #joy,body.attide #hint,body.attide #magWin,body.attide #hotChip,body.attide #steer,body.attide #dragBtn,body.attide #combo,body.attide #goal,body.attide #castTag,body.attide #depthChip,body.attide #uwTag,body.attide #tag,body.attide #scare,body.attide #fxBar,body.attide #bTour,body.attide #bViewBack,body.attide #bShot,body.attide #scene{display:none!important}
 #tideHud{position:fixed;inset:0;pointer-events:none;z-index:6;display:none;font-family:inherit}
@@ -235,12 +297,42 @@ const st=document.createElement('style'); st.textContent=`body.attide #top,body.
 #digSpd{display:flex;align-items:center;gap:8px;color:#fff;font-size:12px;font-weight:700;margin-bottom:6px;text-shadow:0 1px 2px #000}#digSpd i{display:block;width:150px;height:9px;border-radius:9px;background:rgba(255,255,255,.18);overflow:hidden}#digSpd b{display:block;height:100%;width:0;border-radius:9px;transition:width .08s}
 #digInfo{color:#fff;margin-top:0;font-size:14px;text-align:center;min-height:42px;padding:0 16px;text-shadow:0 1px 2px #000}
 #digBtns{display:flex;gap:8px;margin-top:8px;pointer-events:auto;flex-wrap:wrap;justify-content:center;padding:0 10px}#digBtns button{border:0;border-radius:999px;padding:10px 14px;font-weight:800;font-size:14px;white-space:nowrap}`;
+st.textContent+=`
+#tideHud :is(#tdClock,#tdBag,#tdShore,#tdCageB,#tdStomp),#tdWalk button{
+  color:#f9f4e9;background:linear-gradient(155deg,#193537f5,#081f23e8);border:1px solid #cedecc4a;border-radius:14px;
+  box-shadow:0 2px 8px #05131733,inset 0 1px #ffffff12;font-variant-numeric:tabular-nums}
+#tideHud #tdShore.warn{background:#992e1e;color:#fff}
+#tideHud #tdClock,#tideHud #tdBag{font-size:12px;padding:9px 10px;max-width:46vw!important}
+#tideHud #tdHint{left:104px;right:110px;bottom:calc(env(safe-area-inset-bottom,0px) + 80px);line-height:1.5;pointer-events:none}
+#tideHud #tdExit{background:linear-gradient(120deg,#ffe2a6,#ecb463);border-radius:15px;color:#10262a}
+body.attide #actSub,body.attide:has(#tdWarn[style*="block"]) #toast{visibility:hidden}body.attide #toast{top:42%;font-size:13px;width:max-content;max-width:85vw}
+body.attide #fpsDisplay{top:calc(env(safe-area-inset-top,0px) + 120px);bottom:auto!important}
+body.attide:has(#tdWarn[style*="block"]) #tdCoach,
+body.attide:has(#tdCoach[style*="block"]) #tdHint,
+body.attide:has(#digBox[style*="flex"]) #tdWalk{visibility:hidden}
+#tdWarn{z-index:13;width:min(355px,86vw);pointer-events:none}
+#tdCoach{top:calc(env(safe-area-inset-top,0px) + 153px);left:50%;right:auto;transform:translateX(-50%);width:min(410px,calc(100vw - 24px));font-size:13px}
+@media(max-width:510px){
+  #tideHud #tdHint{font-size:12px;line-height:1.5;left:98px;right:108px}
+  #tideHud #tdExit{padding:12px 15px}
+}
+@media(max-width:360px){#tideHud #tdHint{bottom:calc(env(safe-area-inset-bottom,0px) + 205px);left:18px;right:18px}}
+@media(max-height:520px){
+  #tdCoach{top:calc(env(safe-area-inset-top,0px) + 112px);width:min(410px,calc(100vw - 216px));max-height:calc(100dvh - 190px);overflow:auto;touch-action:pan-y}
+  #tideHud #tdShore{top:calc(env(safe-area-inset-top,0px) + 12px)}
+  #tideHud #tdCageB{bottom:calc(env(safe-area-inset-bottom,0px) + 78px)}
+  #tideHud #tdStomp{bottom:calc(env(safe-area-inset-bottom,0px) + 20px)}
+  body.attide #fpsDisplay{top:calc(env(safe-area-inset-top,0px) + 66px)}
+}
+`;
 document.head.appendChild(st);
 const warnEl=document.createElement('div'); warnEl.id='tdWarn'; document.body.appendChild(warnEl);
 const $=id=>document.getElementById(id);
 function bagText(){ $('tdBag').textContent='🪣 桶子 '+bag.length+' 個・約 🪙'+bag.reduce((a,b)=>a+b.v,0).toLocaleString(); }
 /* ---------- 聲音與震動（每一層不同） ---------- */
-let AC=null; function ac(){ if(!AC){ try{ AC=new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} } return AC; }
+let AC=null;
+document.addEventListener('visibilitychange',()=>{if(AC){if(document.hidden)AC.suspend();else if(on)AC.resume();}});
+function ac(){ if(!on||c.soundOn?.()===false)return null; if(!AC){ try{ AC=new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} } if(AC?.state==='suspended'&&!document.hidden)AC.resume();return AC; }
 function noise(dur,f,q,vol){ const a=ac(); if(!a) return; const b=a.createBuffer(1,a.sampleRate*dur,a.sampleRate), d=b.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=(Math.random()*2-1)*(1-i/d.length);
   const s=a.createBufferSource(); s.buffer=b; const fl=a.createBiquadFilter(); fl.type='bandpass'; fl.frequency.value=f; fl.Q.value=q; const g=a.createGain(); g.gain.value=vol; s.connect(fl); fl.connect(g); g.connect(a.destination); s.start(); }
 /* ---------- 貝類模型：兩片真的殼（上下兩片拱起的殼瓣，殼頂鉸鏈相連），殼面用你提供的實拍圖，殼的輪廓照原圖裁切 ----------
@@ -285,6 +377,8 @@ function seg(f,u0,u1,len,thick,coreTex,coreScale=1){ const g=new T.Group(), mat=
     for(let i=0;i<uv.count;i++)uv.setXY(i,.4+uv.getX(i)*.2,.4+uv.getY(i)*.2);
     cg.rotateZ(-Math.PI/2);cg.translate(len/2,0,0);const core=new T.Mesh(cg,material);core.name='Crab solid limb';g.add(core);
     for(const x of [0,len]){const joint=new T.Mesh(new T.SphereGeometry(thick*.24*coreScale,12,8),material);joint.position.x=x;joint.name='Crab joint';const jUV=joint.geometry.attributes.uv;for(let i=0;i<jUV.count;i++)jUV.setXY(i,.4+jUV.getX(i)*.2,.4+jUV.getY(i)*.2);g.add(joint);}}
+  // Key the immutable geometry and material, independently of joint transforms.
+  g.children.forEach((m,i)=>{m.userData.segKey=[f,u0,u1,len,thick,coreTex,coreScale,i].join('|');});
   return g; }
 function crabModel(id){ const D=CRAB_DEF[id], group=new T.Group(), body=new T.Group(); group.add(body);
   // 背甲：拱起的殼，殼面照片從正上方投影；照片上方＝前（+X）
@@ -439,7 +533,7 @@ const jets=[]; const jetM=new T.MeshStandardMaterial({color:0xe9f2f4,transparent
 function jet(p){ const m=new T.Mesh(new T.CylinderGeometry(.014,.026,1,10,1,true),jetM.clone()); m.position.copy(p); m.scale.set(1,.001,1); S.add(m); jets.push({m,t:0,h:rand(.55,.9),p:p.clone()}); }   // 跺腳噴出的水柱：粗一點、高 55～90 公分，幾公尺外也看得到
 function jetTick(dt){ for(let i=jets.length-1;i>=0;i--){ const j=jets[i]; j.t+=dt; const k=j.t<.25?j.t/.25:Math.max(0,1-(j.t-.25)/.45), H=j.h*k; j.m.scale.y=Math.max(.001,H); j.m.position.y=j.p.y+H/2; j.m.material.opacity=.75*Math.min(1,k*1.5);
     if(j.t>.2&&!j.spray){ j.spray=1; for(let n=0;n<16;n++){ const w=drops.find(q=>q.a<=0); if(!w) break; w.a=1.2; w.p.copy(j.p).setY(j.p.y+j.h*.9); w.v.set(rand(-.5,.5),rand(.2,.9),rand(-.5,.5)); w.s=rand(.006,.012); } }
-    if(j.t>.75){ S.remove(j.m); jets.splice(i,1); } } }
+    if(j.t>.75){ S.remove(j.m); j.m.geometry.dispose(); j.m.material.dispose(); jets.splice(i,1); } } }
 // 水滴：文蛤受驚噴水、取出時滴水
 const WN=70, wIM=new T.InstancedMesh(new T.SphereGeometry(1,6,4),new T.MeshStandardMaterial({color:0x8a9497,roughness:.04,metalness:.5,transparent:true,opacity:.32,envMapIntensity:.6,depthWrite:false}),WN); wIM.frustumCulled=false; S.add(wIM); const drops=[];
 for(let i=0;i<WN;i++) drops.push({a:0,p:new T.Vector3(),v:new T.Vector3(),s:0});
@@ -450,7 +544,7 @@ function dropTick(dt){ drops.forEach((w,i)=>{ if(w.a>0){ w.a-=dt; w.v.y-=9.8*dt;
 // 地下水：洞挖深了慢慢從底部滲上來
 const seepOff=false, seep=new T.Mesh(new T.CircleGeometry(.16,40).rotateX(-Math.PI/2),new T.MeshStandardMaterial({color:0x4a4234,roughness:.06,metalness:.35,transparent:true,opacity:.86,envMapIntensity:.8})); seep.visible=false; S.add(seep);
 function patchY(x,z){ const d=dig; if(!d) return hAt(x,z); const u=(x-d.c.x)/PS+.5, v=(z-d.c.z)/PS+.5; if(u<0||v<0||u>1||v>1) return hAt(x,z); const i=Math.round(v*PG)*(PG+1)+Math.round(u*PG); return d.base[i]-d.D[i]; }
-const CLUE={hole:'單一個小圓孔，邊緣濕濕的，偶爾會噴出一道水──底下多半是文蛤',key:'兩個並排的小孔，像鑰匙孔──這是赤嘴蛤的入水管和出水管',slit:'一道細長的橢圓凹痕──竹蟶是直立埋在泥裡的，牠一察覺就會往下鑽',pellet:'細細的爪痕和一顆顆小沙球──附近可能有海瓜子，殼很薄要輕挖',mound:'大洞旁邊一堆新挖出來的沙──沙蟹的洞，挖太慢牠會從別的出口溜走',coil:'一圈圈盤繞的泥條──沙蠶吐出來的，牠很軟，太用力會扯斷',flat:'平平的泥面，看不出什麼痕跡'};
+const CLUE={hole:'單一個小圓孔，邊緣濕濕的，偶爾會噴出一道水──底下多半是文蛤',key:'兩個並排的小孔，像鑰匙孔──這是赤嘴蛤的入水管和出水管',slit:'一道細長的橢圓凹痕──竹蟶是直立埋在泥裡的，牠一察覺就會往下鑽',pellet:'細細的爪痕和一顆顆小沙球──附近可能有海瓜子，殼很薄要輕挖',burrow:'大洞旁邊一堆新挖出來的沙──沙蟹的洞，挖太慢牠會從別的出口溜走',cast:'一圈圈盤繞的泥條──沙蠶吐出來的，牠很軟，太用力會扯斷',flat:'平平的泥面，看不出什麼痕跡'};
 function startDig(s){ const k=s.k, cr=k?CR[k]:null, c0=s.m.position.clone();
   const geo=new T.PlaneGeometry(PS,PS,PG,PG).rotateX(-Math.PI/2), P=geo.attributes.position, n=P.count, base=new Float32Array(n), D=new Float32Array(n), col=new Float32Array(n*3), uv=geo.attributes.uv;
   for(let i=0;i<n;i++){ const x=P.getX(i)+c0.x, z=P.getZ(i)+c0.z; base[i]=gAt(x,z)*(1-edgeK(P.getX(i),P.getZ(i)))+hAt(x,z)*edgeK(P.getX(i),P.getZ(i))+.0015; P.setY(i,base[i]-c0.y); uv.setXY(i,x*.29,z*.29); col[i*3]=0; col[i*3+1]=0; col[i*3+2]=1; }
@@ -466,7 +560,7 @@ function startDig(s){ const k=s.k, cr=k?CR[k]:null, c0=s.m.position.clone();
     float wd=uSeepY-vWP2.y; if(dk>.6&&wd>0.){ float a=smoothstep(0.,.006,wd); vec3 V=normalize(cameraPosition-vWP2); float fr=.04+.96*pow(1.-max(V.y,0.),5.);
       diffuseColor.rgb=mix(diffuseColor.rgb,mix(diffuseColor.rgb*.55,vec3(.05,.055,.06),fr*.5)+.015*sin(vWP2.x*90.+uTW*3.)*sin(vWP2.z*80.-uTW*2.),a*.85); } }   // 洞底滲出的混濁地下水
 #endif`); sh.fragmentShader=sh.fragmentShader.replace('roughnessFactor+= (texture2D(map,vWP2.xz*1.7).r-.5)*.25; }','roughnessFactor+= (texture2D(map,vWP2.xz*1.7).r-.5)*.25; }\n#ifdef USE_COLOR\n roughnessFactor=mix(roughnessFactor,.92,clamp(vColor.r*5.,0.,1.));\n#endif'); }; mat.vertexColors=true;   /* 挖開的泥比較霧、不會閃 */ mat.customProgramCacheKey=()=>'tidePatch';   // 和地面同一套材質：看起來就是同一片泥，洞挖到水位以下自然積水
-  const patch=new T.Mesh(geo,mat); patch.position.copy(c0); S.add(patch); holePatches.push(patch); if(holePatches.length>8){ const o=holePatches.shift(); S.remove(o); } holePatches.forEach((p2,i)=>HOLES[i].set(p2.position.x,p2.position.z,PS/2*.985)); for(let i=holePatches.length;i<8;i++) HOLES[i].set(0,0,0); s.m.visible=false; if(s.m.userData.det) s.m.userData.det.visible=false; if(s.ring) s.ring.visible=false;
+  const patch=new T.Mesh(geo,mat); patch.position.copy(c0); S.add(patch); holePatches.push(patch); if(holePatches.length>8){ const o=holePatches.shift(); S.remove(o);o.geometry.dispose();o.material.dispose(); } holePatches.forEach((p2,i)=>HOLES[i].set(p2.position.x,p2.position.z,PS/2*.985)); for(let i=holePatches.length;i<8;i++) HOLES[i].set(0,0,0); s.m.visible=false; if(s.m.userData.det) s.m.userData.det.visible=false; if(s.ring) s.ring.visible=false;
   let crea=null, size=cr?rand(cr.size[0],cr.size[1]):0, depth=cr?.012+cr.depth*.014:0, off=new T.Vector2(rand(-.03,.03),rand(-.03,.03));   // 就在痕跡正下方，深度 3～6 公分（真實的文蛤、赤嘴蛤大多埋在這個深度）
   if(cr){ try{ const sp=c.species(k); if(creaReady(k)){ const f=creaModel(sp); crea=f; const g=f.group; g.scale.setScalar(size); g.position.set(c0.x+off.x,0,c0.z+off.y);
         g.scale.setScalar(size*1.6);   // 畫面上放大一點，挖到時一眼看得出來
@@ -555,7 +649,7 @@ function nextInBed(){ const d=dig; d.left--; const cr=d.cr, k=d.k; S.remove(d.cr
   d.base0=null; d.liftFrom=null; d.found=false; d.ready=false; d.dmg=0; d.fled=false; d.esc=0; d.phase='dig'; d.t=0; d.mud=!easy()&&Math.random()<(k==='hardclam'||k==='gomphina'?.15:0); placeCrea(); rake.visible=false;
   $('digInfo').innerHTML='旁邊的泥裡還有動靜…<br><small>同一窩通常不只一個，把洞往周圍挖大</small>'; $('digBtns').innerHTML='<button id="dgNo" style="background:#333;color:#fff">夠了，站起來</button>'; $('dgNo').onclick=()=>endDig(true); }
 function endDig(got,skip){ const d=dig; if(!d) return; if(!skip){ d.s.done=true; } else { d.s.m.visible=true; if(d.s.m.userData.det) d.s.m.userData.det.visible=true; }
-  if(!skip||d.removed>.01){ /* 挖過的洞留在泥面上 */ d.patch.userData.left=true; } else { S.remove(d.patch); const i=holePatches.indexOf(d.patch); if(i>=0) holePatches.splice(i,1); holePatches.forEach((p2,j)=>HOLES[j].set(p2.position.x,p2.position.z,PS/2*.985)); for(let j=holePatches.length;j<8;j++) HOLES[j].set(0,0,0); }
+  if(!skip||d.removed>.01){ /* 挖過的洞留在泥面上 */ d.patch.userData.left=true; } else { S.remove(d.patch); d.patch.geometry.dispose();d.patch.material.dispose(); const i=holePatches.indexOf(d.patch); if(i>=0) holePatches.splice(i,1); holePatches.forEach((p2,j)=>HOLES[j].set(p2.position.x,p2.position.z,PS/2*.985)); for(let j=holePatches.length;j<8;j++) HOLES[j].set(0,0,0); }
   if(d.crea){ S.remove(d.crea.group); }   /* 不再把生物丟在地上 */
   rake.visible=false; seep.visible=false; GU.uSeepY.value=-9; bucket.visible=false; dig=null; box.style.display='none'; ['tdHint','tdExit','tdStomp','tdCageB'].forEach(id=>{ const e=$(id); if(e) e.style.visibility=''; }); }
 // 竹蟶往下鑽、沙蟹想溜、滲水、取出的動畫、耙子跟著手指
@@ -739,10 +833,23 @@ function holdTick(dt){ if(!hold) return; hold.t+=dt; const g=hold.f.group, u=hol
 const shown=[];
 function showCatch(id,p){ const sp=c.species(id); if(!sp) return; try{ if(!creaReady(id)) return; const f=creaModel(sp); f.group.scale.setScalar(Math.max(.06,(sp.len[0]+sp.len[1])/200)*1.5); f.group.position.set(p.x+.3,hAt(p.x+.3,p.z)+.05,p.z); S.add(f.group); shown.push({f,t:0}); }catch(e){} }
 /* ---------- 進入／離開 ---------- */
+function refreshRoamers(){
+  if(shoreCrabs)shoreCrabs.dispose();
+  spawnRoamers();shoreCrabs=createShoreCrabs(T,S,roamers);
+}
 function enter(){ const h=c.hour(), w=TIDETEST?[h,h+24]:lowWin(h); if(!w){ const n=nextLow(h); c.toast(`🌊 現在是滿潮，泥灘都在水下。下次退潮 ${String(Math.floor(n%24)).padStart(2,'0')}:${n%1?'30':'00'}`,'warn',3200); return false; }
-  on=true; rakeMud=0; setTimeout(tutShow,1200); ambStart(); inBucket.forEach(f=>bucketIn.remove(f.group)); inBucket.length=0; walkReq=0; walkV=0; sink=0; prints.forEach(p=>S.remove(p.m)); prints.length=0; endH=w[1]; warned=0; evac=false; bag=[]; yaw=0; pitch=-.32; pos.set(0,1.6,18); spawnSigns(); spawnRoamers(); bagText(); hud.style.display='block'; document.body.classList.add('attide');
-  c.toast('🦀 退潮了！看泥面痕跡找生物。注意右上角的漲潮時間','good',3200); return true; }
-function exit(forced){ if(!on) return; on=false; coach.style.display='none'; holePatches.forEach(p2=>S.remove(p2)); holePatches.length=0; HOLES.forEach(h=>h.set(0,0,0)); ambStop(); cageOff(); trails.forEach(o=>S.remove(o.m)); trails.length=0; cage.items=[]; cage.fill=0; cage.wash=0; hud.style.display='none'; warnEl.style.display='none'; box.style.display='none'; dig=null; document.body.classList.remove('attide');
+  on=true; trip++;rakeMud=0;walkHold=0;drag=null;
+  ['tdHint','tdExit','tdStomp','tdCageB'].forEach(id=>{$(id).style.visibility='';}); setTimeout(tutShow,1200); ambStart(); inBucket.forEach(f=>bucketIn.remove(f.group)); inBucket.length=0; walkReq=0; walkV=0; sink=0; prints.forEach(p=>{S.remove(p.m);p.m.material.dispose();}); prints.length=0; endH=w[1]; warned=0; evac=false; bag=[]; yaw=0; pitch=-.32; pos.set(0,1.6,18); spawnSigns(); shoreSigns=createShoreSigns(T,S,signs); refreshRoamers(); bagText(); hud.style.display='block'; document.body.classList.add('attide');
+  if(tutStep>=TUT.length&&endH-h>2/3)c.toast('退潮了，留意左上角的漲潮倒數。','good',2200);
+  return true; }
+function exit(forced){ if(!on) return; on=false; coach.style.display='none';warnEl.style.display='none';walkHold=0;drag=null;
+  if(hold){S.remove(hold.f.group);hold=null;}
+  if(dig&&dig.crea)S.remove(dig.crea.group);
+  rake.visible=false;seep.visible=false;bucket.visible=false;GU.uSeepY.value=-9;
+  for(const j of jets){S.remove(j.m);j.m.geometry.dispose();j.m.material.dispose();}jets.length=0;
+   holePatches.forEach(p2=>{S.remove(p2);p2.geometry.dispose();p2.material.dispose();}); holePatches.length=0; HOLES.forEach(h=>h.set(0,0,0)); ambStop(); cageOff(); trails.forEach(o=>S.remove(o.m)); trails.length=0; cage.items=[]; cage.fill=0; cage.wash=0; hud.style.display='none'; warnEl.style.display='none'; box.style.display='none'; dig=null; document.body.classList.remove('attide');
+  if(shoreSigns){shoreSigns.dispose();shoreSigns=null;}
+  if(shoreCrabs){shoreCrabs.dispose();shoreCrabs=null;}
   roamers.forEach(r=>S.remove(r.g)); roamers=[]; shown.forEach(s=>S.remove(s.f.group)); shown.length=0;
   if(forced&&bag.length){ bag.splice(Math.ceil(bag.length/2)); }
   c.onExit(bag.slice(),forced); bag=[]; }
@@ -764,10 +871,11 @@ $('tdCageB').onclick=()=>{ if(cage.on) cageOff(); else cageOn(); };
 // 跺腳：附近 5 公尺內埋著的貝類受到震動，縮回水管、噴出一道水（真實挖蛤的人就是這樣找的）
 $('tdStomp').onclick=()=>{ if(!on||dig) return;
   if(tutStep===0){ const fx=-Math.sin(yaw), fz=-Math.cos(yaw); let s0=signs.find(q=>!q.done&&q.k==='hardclam'); if(s0&&Math.hypot(s0.m.position.x-pos.x,s0.m.position.z-pos.z)>4.5){ const x=pos.x+fx*3, z=pos.z+fz*3; s0.m.position.set(x,hAt(x,z)+.015,z); if(s0.m.userData.det){ s0.m.userData.det.position.set(x,hAt(x,z)+.003,z); } } }   // 教學第一次跺腳：保證前方 3 公尺有一個文蛤會噴水
+  const outing=trip;
   tut('stomp'); vib([40,30,60]); noise(.18,120,1,.35); sink=Math.min(.12,sink+.05); let n=0;
   signs.forEach(s=>{ if(s.done||!s.k) return; const d=Math.hypot(s.m.position.x-pos.x,s.m.position.z-pos.z); if(d>5) return;
-    const sq=s.k==='hardclam'||s.k==='gomphina'||s.k==='razor'; setTimeout(()=>{ const p=s.m.position.clone(); if(sq){ jet(p); squirt(p,1.5+Math.random()*.6,14); noise(.12,2800,2,.09); } if(s.ring){ s.ring.material.opacity=1; } },200+d*120+Math.random()*250); if(sq) n++; });
-  setTimeout(()=>{ c.toast(n?'噗！附近有 '+n+' 道水柱噴出來──底下有東西':'附近沒什麼反應，換個地方再跺跺看','',1600); },700); };
+    const sq=s.k==='hardclam'||s.k==='gomphina'||s.k==='razor'; setTimeout(()=>{ if(!on||trip!==outing||s.done)return;const p=s.m.position.clone(); if(sq){ jet(p); squirt(p,1.5+Math.random()*.6,14); noise(.12,2800,2,.09); } if(s.ring){ s.ring.material.opacity=1; } },200+d*120+Math.random()*250); if(sq) n++; });
+  setTimeout(()=>{ if(!on||trip!==outing||dig||hold)return;c.toast(n?'噗！附近有 '+n+' 道水柱噴出來──底下有東西':'附近沒什麼反應，換個地方再跺跺看','',1600); },700); };
 /* ---------- 操作：拖曳轉頭與前進、點痕跡或活生物 ---------- */
 const canvas=W.renderer.domElement;
 /* ---------- 走在泥灘上的體感 ----------
@@ -780,7 +888,7 @@ const fpG=new T.PlaneGeometry(.13,.3).rotateX(-Math.PI/2);
 const fpTex=(()=>{ const c=document.createElement('canvas'); c.width=32; c.height=64; const g=c.getContext('2d'); const r=g.createRadialGradient(16,22,2,16,26,16); r.addColorStop(0,'rgba(30,24,18,.75)'); r.addColorStop(1,'rgba(30,24,18,0)'); g.fillStyle=r; g.beginPath(); g.ellipse(16,22,11,18,0,0,7); g.fill(); g.beginPath(); g.ellipse(16,52,9,10,0,0,7); g.fill(); return new T.CanvasTexture(c); })();
 const prints=[];
 function footprint(x,z,ang,soft){ const m=new T.Mesh(fpG,new T.MeshStandardMaterial({map:fpTex,transparent:true,depthWrite:false,roughness:.25,metalness:.1,color:soft?0x3a3632:0x4a433b,opacity:.85}));
-  m.position.set(x,hAt(x,z)+.006,z); m.rotation.y=ang; S.add(m); prints.push({m,t:0,soft}); if(prints.length>40){ const o=prints.shift(); S.remove(o.m); } }
+  m.position.set(x,hAt(x,z)+.006,z); m.rotation.y=ang; S.add(m); prints.push({m,t:0,soft}); if(prints.length>40){ const o=prints.shift(); S.remove(o.m);o.m.material.dispose(); } }
 function stepSound(soft,sandy){ const a=ac(); if(!a) return; if(sandy){ noise(.12,2600,1.2,.06); return; }
   noise(.09,500,2,.16); if(soft) setTimeout(()=>{ noise(.22,320,5,.14); noise(.06,1400,3,.05); },120); }   // 泥：落腳的悶響＋拔腳的吸附聲
 let amb=null;
@@ -831,15 +939,19 @@ window.addEventListener('pointerdown',e=>{ if(!on||dig) return; const t=e.target
 let t=0;
 let rspawn=0;
 function render(dt){ if(!on) return;
-  const daylight=Math.max(0,Math.min(1,W.U.uDay.value));sun.color.setRGB(W.U.uLightCol.value.x,W.U.uLightCol.value.y,W.U.uLightCol.value.z);sun.intensity=.7;sun.target.position.set(pos.x,0,pos.z);sun.position.copy(sun.target.position).addScaledVector(W.U.uSunDir.value,60);sun.target.updateMatrixWorld();tideHemi.intensity=.2+.7*daylight;tideHemi.color.setRGB(.25+.5*daylight,.32+.5*daylight,.45+.45*daylight);S.environment=W.scene.environment;if(tideDome)tideDome.material.color.setScalar(.22+.78*daylight);S.fog.color.copy(sky).multiplyScalar(.2+.8*daylight);
+  const daylight=Math.max(0,Math.min(1,W.U.uDay.value));sun.color.setRGB(W.U.uLightCol.value.x,W.U.uLightCol.value.y,W.U.uLightCol.value.z);sun.intensity=.7;sun.target.position.set(pos.x,0,pos.z);sun.position.copy(sun.target.position).addScaledVector(W.U.uSunDir.value,60);sun.target.updateMatrixWorld();tideHemi.intensity=.36+.93*daylight;
+  tideHemi.color.setRGB(.28+.65*daylight,.36+.60*daylight,.54+.46*daylight);
+  S.environment=W.scene.environment;
+  const hz=W.U.uHorizon.value;S.fog.color.setRGB(hz.x,hz.y,hz.z);
   if((tideLightTick-=dt)<=0){tideLightTick=1;const shadowSize=window.__gfxStatus&&window.__gfxStatus.shadow==='ultra'?4096:window.__GFX==='high'?2048:512;if(sun.shadow.mapSize.x!==shadowSize){sun.shadow.mapSize.set(shadowSize,shadowSize);if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null;}}S.traverse(o=>{if(o.isMesh){o.receiveShadow=true;if(o.geometry.type!=='PlaneGeometry'&&o.material&&o.material.isMeshStandardMaterial)o.castShadow=true;}});}
- if(!dig) dropTick(dt); jetTick(dt); t+=dt; if(!roamers.length&&(rspawn-=dt)<=0){ rspawn=2; spawnRoamers(); } /* 模型下載好就放出泥面上的生物 */ const h=c.hour(), left=(endH-h)*60;   // 剩下幾分鐘（遊戲時間）
-  $('tdClock').innerHTML=left>40?`🌊 退潮中・離漲潮還有 ${Math.floor(left)} 分`:`<span style="color:#ffb39a">⚠️ 漲潮倒數 ${Math.max(0,Math.floor(left))} 分</span>`;
-  if(left<=40&&warned<1){ warned=1; warnEl.innerHTML='🌊 潮水開始回漲了！<br><small>跟著地上發亮的箭頭往岸邊走</small>'; warnEl.style.display='block'; setTimeout(()=>warnEl.style.display='none',3800); vib([80,60,80]); /* 不再插旗子 */ }
-  if(left<=20&&warned<2){ warned=2; warnEl.innerHTML='⚠️ 二十分鐘後滿潮！立刻撤離<br><small>真實的泥灘：漲潮速度常比走路快，泥灘也會陷住腳。一定要先查潮汐表、結伴、提早離開</small>'; warnEl.style.display='block'; setTimeout(()=>warnEl.style.display='none',5200); vib([120,80,120,80,120]); }
-  if(left<=0&&!evac){ evac=true; c.toast('🌊 潮水漲上來了！你被救生員帶回岸邊，桶子裡掉了一半','warn',4200); setTimeout(()=>exit(true),600); }
+ if(!dig) dropTick(dt); jetTick(dt); t+=dt; if(!roamers.length&&(rspawn-=dt)<=0){ rspawn=2; refreshRoamers(); } /* 模型下載好就放出泥面上的生物 */ const h=c.hour(), left=(endH-h)*60;   // 剩下幾分鐘（遊戲時間）
+  $('tdClock').innerHTML=left>40?`🌊 漲潮前剩 ${Math.floor(left)} 分`:`<span style="color:#ffb39a">⚠️ 漲潮剩 ${Math.max(0,Math.floor(left))} 分</span>`;
+  if(left>20&&left<=40&&warned<1){ warned=1; warnEl.innerHTML='🌊 潮水開始回漲了！<br><small>跟著地上發亮的箭頭往岸邊走</small>'; warnEl.style.display='block'; setTimeout(()=>warnEl.style.display='none',3800); vib([80,60,80]); /* 不再插旗子 */ }
+  if(left<=20&&warned<2){ warned=2; warnEl.innerHTML='⚠️ 即將滿潮，立刻撤離<br><small>真實的泥灘：漲潮速度常比走路快，泥灘也會陷住腳。一定要先查潮汐表、結伴、提早離開</small>'; warnEl.style.display='block'; setTimeout(()=>warnEl.style.display='none',5200); vib([120,80,120,80,120]); }
+  if(left<=0&&!evac){ evac=true; c.toast('🌊 潮水漲上來了！你被救生員帶回岸邊，桶子裡掉了一半','warn',4200); const outing=trip;setTimeout(()=>{if(trip===outing)exit(true);},600); }
   // 海水往岸邊推進
-  const k=clamp(1-left/40,0,1); sea.position.z=-200+k*k*175;
+  const k=clamp(1-left/40,0,1);
+  sea.position.z=-200+k*k*86;
   // 噴水的文蛤孔、會動的痕跡
   signs.forEach(s=>{ if(s.done||s.k!=='hardclam') return; s.spurt-=dt; if(s.spurt<=0){ s.spurt=rand(3,7); if(s.m.position.distanceTo(pos)<9&&window.__P_splash) window.__P_splash(s.m.position.x,0,s.m.position.z); } });
   // 活生物：招潮蟹橫著走、彈塗魚一跳一跳、寄居蟹慢慢爬；骨架擺動
@@ -857,6 +969,11 @@ function render(dt){ if(!on) return;
     const dd=document.getElementById('tdDist'); if(dd) dd.textContent=Math.max(0,Math.round(34-pos.z))+' m'; const sh=document.getElementById('tdShore'); if(sh) sh.classList.toggle('warn',!!warned); }
   signs.forEach(s=>{ if(!s.ring) return; const d=Math.hypot(s.m.position.x-pos.x,s.m.position.z-pos.z); s.ring.visible=!s.done&&!dig; s.ring.material.opacity=s.done?0:Math.max(0,1-d/12)*(.55+.4*Math.sin(performance.now()*.005+s.m.position.x)); const sc=1+.12*Math.sin(performance.now()*.005+s.m.position.x); s.ring.scale.set(sc,1,sc); });   // 12 公尺內的痕跡發光、呼吸，越近越亮   // 跟著地形高低走
   if(dig) digCam(); else { if(cam.fov!==58){ cam.fov=58; cam.updateProjectionMatrix(); }  cam.position.copy(pos); cam.rotation.set(pitch+Math.sin(bobT*2)*.006*Math.min(1,Math.abs(walkV)),yaw,Math.sin(bobT)*.01*Math.min(1,Math.abs(walkV)),'YXZ'); cam.aspect=innerWidth/innerHeight; cam.updateProjectionMatrix(); }
-  handTick(); W.radiance.render(S,cam); }
+  handTick(); if(shoreSigns)shoreSigns.refresh(pos); if(shoreCrabs)shoreCrabs.refresh(cam);
+  // Do not apply the HDR lake panorama exposure to the mudflat and its props.
+  const exposure=W.renderer.toneMappingExposure;
+  tideDome.position.copy(cam.position);
+  try{W.renderer.toneMappingExposure=1.14-.18*daylight; W.radiance.render(S,cam);}
+  finally{W.renderer.toneMappingExposure=exposure;} }
 return {makeModel:id=>{ try{ return creaModel(c.species(id)); }catch(e){ return null; } },testMat:()=>{ const d=dig; if(!d) return null; const m=d.patch.material, C=d.geo.attributes.color; let mx=0; for(let i=0;i<C.count;i++) mx=Math.max(mx,C.getX(i)); return {vis:d.patch.visible,inS:d.patch.parent===S,progs:(W.renderer.info.programs||[]).map(p=>(p.cacheKey||'').slice(-24)).filter(k=>/tide/.test(k)),props:Object.keys(W.renderer.properties.get(m)),vc:m.vertexColors,key:m.customProgramCacheKey&&m.customProgramCacheKey(),maxR:mx,same:m===gmat,prog:!!(W.renderer.properties.get(m).program),src:(W.renderer.properties.get(m).program||{}).name}; },testScrape:n=>{ const d=dig; if(!d) return 'nodig'; d.phase='dig'; for(let i=0;i<n;i++){ const a=Math.random()*6.28, r=Math.random()*.09; const p=new T.Vector3(d.c.x+Math.cos(a)*r,0,d.c.z+Math.sin(a)*r); p.y=patchY(p.x,p.z); scrape3(p,.3,new T.Vector3(Math.cos(a+1.57),0,Math.sin(a+1.57)),.008); if(d.ready) return 'ready@'+i; } return 'notyet'; },testModel:(id,dd=3,sc=.6)=>{ const f=creaModel(c.species(id)); f.group.scale.setScalar(sc); const fx=-Math.sin(yaw), fz=-Math.cos(yaw); f.group.position.set(pos.x+fx*dd,hAt(pos.x+fx*dd,pos.z+fz*dd)+.2,pos.z+fz*dd); S.add(f.group); return true; },testCatch:()=>{ const r=roamers[0]; if(!r) return 'none'; S.remove(r.g); roamers.splice(0,1); holdCatch(r.id,r.L,r); return r.id; },handInfo:()=>({ready:hand.ready,vis:hand.grp.visible,pos:hand.grp.position.toArray().map(v=>+v.toFixed(2)),s:+hand.grp.scale.x.toFixed(3),cam:cam.position.toArray().map(v=>+v.toFixed(2))}),testInfo:()=>{ const d=dig; if(!d) return null; const g=d.crea&&d.crea.group; return {depth:d.depth,k:d.k,stub:!!(d.crea&&d.crea.stub),gy:g&&g.position.y,surf:g&&patchY(g.position.x,g.position.z),hA:g&&hAt(g.position.x,g.position.z),maxD:Math.max(...d.D),found:d.found}; },testTake:()=>{ if(dig&&dig.crea){ dig.phase='dig'; dig.found=true; dig.ready=true; for(let i=0;i<dig.D.length;i++) dig.D[i]=Math.max(dig.D[i],0); takeOut(); return true; } return false; },showRoute:v=>{ route.visible=v; },testDig:k=>{ const s=signs.find(q=>q.k===k&&!q.done)||signs.find(q=>q.k); if(s) startDig(s); return !!s; },enter,exit,render,active:()=>on,low:h=>!!lowWin(h),nextLow,CR,SURF,ALL};
 }

@@ -6,8 +6,8 @@ uniform float uTime, uK; uniform vec3 uFog, uSunDir, uSunCol; uniform vec2 uWind
 float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
 float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
 void main(){
-  vec2 p=vW.xz*0.045 + uWind*uTime*0.02;
-  float n=n2(p)*0.55 + n2(p*2.3 + 7.0 - uWind*uTime*0.015)*0.3 + n2(p*5.1 + 3.0)*0.15;
+  vec2 p=vW.xz*0.045 - uWind*0.045;
+  float n=n2(p)*0.55 + n2(p*2.3 + 7.0 - uWind*0.008)*0.3 + n2(p*5.1 + 3.0)*0.15;
   vec3 V=vW - cameraPosition; float d=length(V); V/=d;
   float graze=1.0 - smoothstep(0.05, 0.5, abs(V.y));            // 平視水面時最濃
   float a=uK*smoothstep(0.32, 0.85, n)*graze*smoothstep(3.0, 14.0, d)*(1.0 - smoothstep(90.0, 120.0, d));
@@ -47,14 +47,19 @@ function updShafts(dt){ const sun=W.U.uSunDir.value, vis=(W.U.uSunVis?W.U.uSunVi
   for(const s of shafts){ const a=Math.atan2(hs.x,hs.z)+s.off; base.set(cam.x+Math.sin(a)*s.dist,0,cam.z+Math.cos(a)*s.dist); s.base=(s.base||new T.Vector3()).copy(base); s.occ+=(s.occT-s.occ)*Math.min(1,dt*1.5);
     ctr.copy(base).addScaledVector(sd,s.len*.5); vd.subVectors(cam,ctr).normalize();
     rt.crossVectors(sd,vd).normalize(); nm.crossVectors(rt,sd).normalize();
-    s.m.matrix.makeBasis(rt.clone().multiplyScalar(s.w),sd.clone().multiplyScalar(s.len),nm).setPosition(ctr); s.m.matrixWorld.copy(s.m.matrix);
+    s.m.matrix.makeBasis(rt.multiplyScalar(s.w),vd.copy(sd).multiplyScalar(s.len),nm).setPosition(ctr); s.m.matrixWorld.copy(s.m.matrix);
     s.m.material.opacity=Math.min(.9,K*(.25+.7*face)*(.55+.45*Math.sin(tt*.35+s.ph))*2.0*s.occ); s.m.visible=true; } }
 function mistK(){ const h=((c.hour()%24)+24)%24; const dawn=Math.exp(-Math.pow((h-6.5)/1.1,2)), dusk=.35*Math.exp(-Math.pow((h-19.2)/.9,2)); return Math.max(dawn,dusk); }
 function update(dt){ W.camera.getWorldPosition(cam); const wx=c.wx?c.wx():{r:0};
   wet=Math.max(wet-dt/240,(wx.r||0)>.3?1:0);                          // 雨後幾分鐘內的早晨更濃
-  const target=mistK()*(.75+.5*wet)*(c.sea()?.5:1)*(c.underwater()?0:1);
+  const wd=c.wind?c.wind():null;
+  const strength=wd?.s||0;
+  const target=Math.max(mistK()*(.75+.5*wet),(wx.f||0)*.94)*(1-.83*strength)*(c.sea()?.5:1)*(c.underwater()?0:1);
   k+=(target-k)*Math.min(1,dt*.5); U.uK.value=k;
-  const wd=c.wind?c.wind():null; if(wd) U.uWind.value.set(wd.x||1,wd.z||0);
+  if(wd){
+    const travel=(.10+strength*1.95)*dt;
+    U.uWind.value.x+=wd.x*travel;U.uWind.value.y+=wd.z*travel;
+  }
   for(const m of layers){ m.visible=k>.01; m.position.x=cam.x; m.position.z=cam.z; }
   // 霧層與光束在每種畫質都保留；光束最貴的是遮擋射線檢查，中、低畫質把它放慢（光束跟著鏡頭的位置仍每幀更新，不會抖）
   updShafts(dt); }

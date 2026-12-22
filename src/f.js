@@ -212,13 +212,29 @@ function updateEagle(dt,t){
 }
 
 /* ---------- 天氣 ---------- */
-let wxType=WXT[save.wxCur]?save.wxCur:'cloudy', wxT=rand(240,480);   // 天氣一次維持 6～12 分鐘，開局 4～8 分鐘後才第一次變
+let wxType=WXT[save.wxMode]?save.wxMode:WXT[save.wxCur]?save.wxCur:'cloudy', wxT=rand(240,480);   // 天氣一次維持 6～12 分鐘，開局 4～8 分鐘後才第一次變
 const onIce=()=>window.__G&&window.__G.loc==='ice', SNOWN={drizzle:['小雪','🌨️'],rain:['下雪','❄️'],storm:['暴風雪','🌨️']};
 const wxName=k=>onIce()&&SNOWN[k]?SNOWN[k][0]:WXT[k].n, wxEmo=k=>onIce()&&SNOWN[k]?SNOWN[k][1]:WXT[k].i;
 const cur={c:WXT[wxType].c,r:WXT[wxType].r,f:WXT[wxType].f,w:WXT[wxType].w};
 let windAng=Math.random()*6.283, windNow=1, wt=0;
 let thT=rand(20,40), flash=0, sT=rand(3,8), lastIcon='';
-const wxIcon=$id=>document.getElementById($id);
+const windNeedle=document.getElementById('windDir'), viewDir=new T.Vector3();
+const windText=document.getElementById('wxI'), launchInfo=document.getElementById('launchInfo');
+let viewTick=0;
+function displayWeather(dt){
+  if((viewTick-=dt)>0)return;
+  viewTick=.14;
+  W.camera.getWorldDirection(viewDir);
+  const degrees=windRelativeToView(Math.cos(windAng),Math.sin(windAng),viewDir.x,viewDir.z);
+  if(windNeedle)windNeedle.style.transform='rotate('+Math.round(degrees)+'deg)';
+  const speed=Math.round(windNow)+' m/s',name=W.info.day<.2&&cur.c<.4?'晴夜':wxName(wxType);
+  const ic=name+' '+speed;
+  if(ic!==lastIcon&&windText){windText.textContent=ic;lastIcon=ic;}
+  if(launchInfo&&window.__G?.state==='intro'){
+    const text=SPOTS[spotI].name+'　/　'+document.getElementById('clock').textContent+'　/　'+ic;
+    if(text!==launchInfo.textContent)launchInfo.textContent=text;
+  }
+}
 function pickWx(){ for(let k=0;k<8;k++){ const n=pickWx0(); if(n!==wxType) return n; } return 'cloudy'; }
 function pickWx0(){ let r=Math.random(); if(ctx.period()==='dawn'&&r<.3) return 'fog'; r=Math.random(); for(const [k,w] of [['clear',.3],['breezy',.15],['cloudy',.18],['drizzle',.1],['rain',.12],['storm',.06],['fog',.09]]){ r-=w; if(r<=0) return k; } return 'clear'; }
 let wxPend=null;
@@ -231,19 +247,30 @@ function updateWeather(dt){
   // 天空、雨、霧真的變化過半時才提示，不會提示「轉晴」時還在下大雨
   if(wxPend){ const d=Math.abs(tg.c-cur.c)+Math.abs(tg.r-cur.r)+Math.abs(tg.f-cur.f); if(wxPend.n!==wxType) wxPend=null; else if(d<wxPend.d0*.45){ toast('天氣轉為'+wxName(wxType)+' '+wxEmo(wxType)); wxPend=null; } }
   wt+=dt; cur.w+=(tg.w-cur.w)*k; windAng+=dt*.012*Math.sin(wt*.05);
-  windNow=Math.max(0,cur.w*(1+tg.g*(Math.sin(wt*.37)*.35+Math.sin(wt*1.13+1.7)*.25+Math.sin(wt*2.9+.4)*.12)));
-  W.setWind(Math.cos(windAng),Math.sin(windAng),clamp(windNow*(W.isSea&&W.isSea()?1.6:1)/12,0,1));   // 海上沒有遮蔽，風比湖上大
-  (window.__wxOverride?W.setWeather(window.__wxOverride.c,window.__wxOverride.r,window.__wxOverride.f):W.setWeather(cur.c,cur.r,cur.f)); Snd.rain(cur.r);
+  windNow=localWindSpeed(cur.w*(1+tg.g*(Math.sin(wt*.37)*.35+Math.sin(wt*1.13+1.7)*.25+Math.sin(wt*2.9+.4)*.12)),W.isSea());
+  W.setWind(Math.cos(windAng),Math.sin(windAng),clamp(windNow/12,0,1));   // 海上沒有遮蔽，風比湖上大
+  (window.__wxOverride?W.setWeather(window.__wxOverride.c,window.__wxOverride.r,window.__wxOverride.f):W.setWeather(cur.c,cur.r,cur.f)); Snd.rain(onIce()?0:cur.r);
   if(wxType==='storm'&&cur.r>.7){ thT-=dt; if(thT<=0){ thT=rand(25,60); flash=1; setTimeout(()=>Snd.thunder(),rand(300,1600)); } }
   if(flash>0){ W.renderer.toneMappingExposure*=1+flash*(Math.random()<.5?2.2:1.2); flash=Math.max(0,flash-dt*4); }
-  const ic=((W.info.day<.2&&cur.c<.4)?(window.__MOONPH?window.__MOONPH.emo():'🌙'):wxEmo(wxType))+' '+Math.round(windNow*(W.isSea&&W.isSea()?1.6:1))+'m/s'; if(ic!==lastIcon){ lastIcon=ic; const el=wxIcon('wxI'); if(el) el.textContent=ic; }
+  displayWeather(dt);
 }
 function updateRain(dt){
-  const count=Math.min(NR,window.__effectBudget?.rainLines??NR);rgeo.setDrawRange(0,count*2);if(!count||cur.r<.02||(window.__G&&window.__G.loc==='ice')){ rainL.visible=false; return; }
-  rainL.visible=true; W.camera.getWorldPosition(cw); rainL.position.copy(cw);
-  const ws=clamp(windNow/12,0,1), wvx=Math.cos(windAng)*ws, wvz=Math.sin(windAng)*ws;
-  for(let i=0;i<count;i++){ let y=roff[i*3+1]-dt*10; roff[i*3]+=wvx*dt*6; roff[i*3+2]+=wvz*dt*6; if(roff[i*3]>10) roff[i*3]-=20; if(roff[i*3]<-10) roff[i*3]+=20; if(roff[i*3+2]>10) roff[i*3+2]-=20; if(roff[i*3+2]<-10) roff[i*3+2]+=20; if(cw.y+y<-.1) y+=14; roff[i*3+1]=y; const x=roff[i*3], z=roff[i*3+2];
-    rpos[i*6]=x; rpos[i*6+1]=y; rpos[i*6+2]=z; rpos[i*6+3]=x-wvx*.35+.01; rpos[i*6+4]=y+.38; rpos[i*6+5]=z-wvz*.35; }
+  const count=Math.round(Math.min(NR,window.__effectBudget?.rainLines??NR)*Math.min(1,.18+1.05*cur.r));rgeo.setDrawRange(0,count*2);if(!count||cur.r<.02||(window.__G&&window.__G.loc==='ice')){ rainL.visible=false; return; }
+  rainL.visible=true; W.camera.getWorldPosition(cw);
+  // Keep falling drops in world space as the vessel moves. Tail and velocity share the same vector.
+  const dx=cw.x-rainL.position.x,dy=cw.y-rainL.position.y,dz=cw.z-rainL.position.z;
+  const vx=Math.cos(windAng)*windNow*.66,vz=Math.sin(windAng)*windNow*.66;
+  const wrap=v=>v-20*Math.floor((v+10)/20);
+  for(let i=0;i<count;i++){
+    const j=i*3,k=i*6,variation=(i*37%101)/101;
+    const speed=4.6+2.5*variation+cur.r*3.2,exposure=.013+.012*variation;
+    const x=roff[j]=wrap(roff[j]+vx*dt-dx),z=roff[j+2]=wrap(roff[j+2]+vz*dt-dz);
+    let y=roff[j+1]+cw.y-dy-dt*speed;
+    y-=14*Math.floor(y/14); y=roff[j+1]=y-cw.y;
+    rpos[k]=x;rpos[k+1]=y;rpos[k+2]=z;
+    rpos[k+3]=x-vx*exposure;rpos[k+4]=y+speed*exposure;rpos[k+5]=z-vz*exposure;
+  }
+  rainL.position.copy(cw);
   rgeo.attributes.position.needsUpdate=true; rmat.opacity=.45*cur.r; rmat.color.setScalar(.75*clamp(W.info.light,.2,1));
 }
 
@@ -263,21 +290,22 @@ function paddle(dt,k,ringFn){
   else { padG.rotation.z*=.9; padG.rotation.y*=.9; padG.position.y+=(PAD_Y-low-padG.position.y)*.15; paddleTilt.z*=.9; paddleTilt.x*=.9; }
 }
 const padGrip=(side,out)=>padG?padG.localToWorld(out.set(side==='L'?-.28:.28,0,0)):out;   // 兩手握在槳桿中段左右
-let snagRipT=0;
+let snagRipT=0;const canoe={};
 function update(dt,t){
   snagRipT-=dt; if(snagRipT<=0&&SNAG_RIP.length&&!(W.isSea&&W.isSea())){ snagRipT=.7+Math.random()*.9; const r=SNAG_RIP[Math.floor(Math.random()*SNAG_RIP.length)]; W.addRipple(r[0]+(Math.random()-.5)*.4,r[1]+(Math.random()-.5)*.4,.22); }   // 樹幹入水處的小漣漪
   const s=sp(), bx=s.pos[0], bz=s.pos[1];
-  if(s.kayak){ const sw=W.swell(bx,bz,t)*2.2; boat.visible=true; boat.position.set(bx,sw,bz); if(W.U.uBoat) W.U.uBoat.value.set(bx,bz,s.head,1);
+  if(!s.kayak)canoe.ready=false;
+  if(s.kayak){ const sw=hullMotion(canoe,W.swell,bx,bz,s.head,t,dt,0,true).y; boat.visible=true; boat.position.set(bx,sw,bz); if(W.U.uBoat) W.U.uBoat.value.set(bx,bz,s.head,1);
     // 船每前進約半公尺就在浮萍的水道記錄裡加一個點
     if(window.__PADS){ const L=window.__lastBoat||(window.__lastBoat={x:bx,z:bz}); const spd=dt>0?Math.min(4,Math.hypot(bx-L.x,bz-L.z)/dt):0; L.x=bx; L.z=bz; window.__PADS.update(dt,t,bx,bz,s.head,spd); }
-    if(window.__DW){ const D=window.__DW, last=D.last; if(!last||Math.hypot(bx-last.x,bz-last.z)>.45){ D.last={x:bx,z:bz}; D.trail[D.next].set(bx,bz,t,0); D.next=(D.next+1)%D.trail.length; } } boat.rotation.set(Math.sin(t*1.3)*.012+paddleTilt.x,s.head,Math.sin(t*1.1)*.02+paddleTilt.z);
+    if(window.__DW){ const D=window.__DW, last=D.last; if(!last||Math.hypot(bx-last.x,bz-last.z)>.45){ D.last={x:bx,z:bz}; D.trail[D.next].set(bx,bz,t,0); D.next=(D.next+1)%D.trail.length; } } boat.rotation.set(canoe.pitch+paddleTilt.x,s.head,canoe.roll+paddleTilt.z,'YXZ');
     W.player.position.set(bx,s.eye+sw,bz); W.head.rotation.z=0; }
   else if(s.yacht){ boat.visible=false; if(W.U.uBoat) W.U.uBoat.value.w=0; const sw=W.swell(bx,bz,t)*.9; W.player.position.set(bx,s.eye+sw,bz); W.head.rotation.z=0; }
   else if(s.ice){ boat.visible=false; if(W.U.uBoat) W.U.uBoat.value.w=0; W.player.position.set(bx,(s.eye||2.4)+((window.__G&&window.__G.walkBob)||0),bz); W.head.rotation.z=0; }   /* 冰湖可以走動：人跟著位置移動，帶走路的起伏 */
   else { boat.visible=false; if(W.U.uBoat) W.U.uBoat.value.w=0; W.player.position.set(0,2.4,0); W.head.rotation.z=0; }
   updateWeather(dt); updateRain(dt); updateGator(dt); updateEagle(dt,t);
   gEye.emissiveIntensity=(1-W.info.day)*2.2;
-  sT-=dt; if(sT<=0){ sT=rand(3,9); if(cur.r<.5){ const per=ctx.period(); if(per==='night'||per==='dusk') Snd.frog(); else Snd.bird(); } }
+  sT-=dt; if(sT<=0){ sT=rand(3,9); if(cur.r<.5&&!onIce()&&!W.isSea()&&!document.body.classList.contains('underwater')){ const per=ctx.period(); if(per==='night'||per==='dusk') Snd.frog(); else Snd.bird(); } }
 }
 return {
   update, paddle, padOn:()=>padOn, padGrip, obstacles:OBST, setZone(i){ zoneI=i; wantSpot(i); }, zoneId:()=>SPOTS[zoneI].id, setSpot(i){ spotI=i; zoneI=i; wantSpot(i); gs={mode:'off'}; gator.visible=false; tapB.classList.add('hidden'); },
@@ -286,7 +314,7 @@ return {
   wxAff(id){ let m=1; if(cur.r>.5&&['lmbass','smbass','channel','bowfin'].includes(id)) m*=1.3; if(cur.c>.5&&['lmbass','smbass'].includes(id)) m*=1.15; return m; },
   waitK:()=>1-.2*cur.r,
   wind:()=>({x:Math.cos(windAng),z:Math.sin(windAng),s:clamp(windNow/12,0,1),speed:windNow}),
-  wx:()=>({c:cur.c,r:cur.r,f:cur.f,type:wxType}),
+  wx:()=>({c:cur.c,r:cur.r,f:cur.f,w:windNow,type:wxType}),
   onHook(fd,get){ chaseGet=get; stolenF=false; chaseDelay=(fd.sp.rar>=1&&Math.random()<.22&&!(W.isSea&&W.isSea())&&!(window.__ECO&&window.__ECO.fxOn('repel')))?rand(3,7):-1; },
   endChase(){ chaseDelay=-1; if(gs.mode==='chase'){ const s=sp(); gs={mode:'leave',t:0,dir:new T.Vector3(gP.x-s.pos[0],0,gP.z-s.pos[1]).normalize()}; } },
   stolen(){ const v=stolenF; stolenF=false; return v; },

@@ -149,7 +149,8 @@ let moonClock=0; function tick(dt){ tryCard(); moonClock-=dt; if(moonClock>0) re
 const sb=document.getElementById('startBtn'); if(sb)sb.addEventListener('click',()=>{playing=true;cardAt=performance.now()+1800;},{once:true});
 /* 手記面板 */
 const btn=document.createElement('button'); btn.className='chip sm'; btn.id='storyBtn'; btn.setAttribute('aria-label','老漁人的手記'); btn.textContent='📜';
-const t2=document.getElementById('top2'); if(t2) t2.appendChild(btn);
+const t2=document.getElementById('top3')||document.getElementById('top2'); if(t2) t2.appendChild(btn);
+btn.innerHTML='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h15v18H5zM8 3v18M3 6h3M3 12h3M3 18h3M11 8h6M11 12h5"/></svg>'+'手記';
 const box=document.createElement('div'); box.id='storyBox'; box.className='hidden'; document.body.appendChild(box);
 const css=document.createElement('style'); css.textContent=`#storyBtn{position:relative;min-width:44px;min-height:44px;justify-content:center;background:var(--glass)!important;border:1px solid var(--stroke)!important;border-radius:999px;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}#storyBtn.dot::after{content:'';position:absolute;top:2px;right:2px;width:9px;height:9px;border-radius:50%;background:#ff5a4a}
 #storyBox{position:fixed;inset:0;z-index:9;background:rgba(4,8,7,.66);display:flex;align-items:flex-end;justify-content:center;padding:calc(env(safe-area-inset-top,0px) + 40px) 10px calc(env(safe-area-inset-bottom,0px) + 10px)}#storyBox.hidden{display:none}

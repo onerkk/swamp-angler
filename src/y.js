@@ -79,7 +79,7 @@ function line(){ try{ if(!window.FIREBASE_CFG||TEST) return; const intro=documen
     const wantAuto=localStorage.getItem(KEY)==='1';
     if(user){ lineEl.style.color=sync.state==='error'?'#ffb4a8':sync.state==='pending'?'#efc04c':'#cfe0ea'; lineEl.textContent='☁️ '+(user.displayName||user.email||'已登入')+'：'+detail(); }
     else if(wantAuto&&!authKnown){ lineEl.style.color='#cfe0ea'; lineEl.textContent='☁️ 雲端連線中…'; }
-    else { lineEl.style.color='#efc04c'; lineEl.textContent='⚠️ 還沒登入雲端：進度只存在這支裝置，清除瀏覽紀錄或換手機就會不見。進遊戲後到「設定 → Google 登入」'; } }catch(e){} }
+    else { lineEl.style.color='#efc04c'; lineEl.textContent='⚠️ 進度只存在此裝置。清除資料或換機前，請到「設定」登入 Google 同步。'; } }catch(e){} }
 let authKnown=false;
 // 文件大小估算：每個欄位佔多少，超過上限前先丟最舊的每日備份
 let sizes={};

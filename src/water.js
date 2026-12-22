@@ -38,3 +38,87 @@ function makeWaterGrid(T,radius=150,rings=112,segments=192){
   const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(points,3));g.setIndex(indices);return g;
 }
 if(typeof module!=='undefined'&&module.exports)module.exports={sampleWaterHeight,sampleWaterInto,WATER_WAVES,sampleWater,waterWaveGLSL,makeWaterGrid};
+
+// Keep a bounded set of impacts. A weak bubble should never immediately evict
+// a fresh strike because the circular queue happened to wrap around.
+function createWaterImpacts(size){
+  const slots=Array.from({length:size},()=>({x:0,z:0,age:0,amp:0,score:0}));
+  const ordered=[];
+  function clear(){for(const r of slots)r.amp=r.score=0;}
+  function add(x,z,amp){
+    if(!Number.isFinite(x)||!Number.isFinite(z)||!Number.isFinite(amp)||amp<=0)return;
+    let r=slots[0];
+    for(const candidate of slots)if(candidate.score<r.score)r=candidate;
+    if(r.score>amp)return;
+    r.x=x;r.z=z;r.age=0;r.score=r.amp=amp;
+  }
+  function tick(dt,out,limit){
+    ordered.length=0;
+    for(const r of slots){
+      if(!r.amp)continue;
+      r.age+=dt;
+      r.score=r.age<5?r.amp*Math.exp(-r.age*.72)/(1+r.age*.85):0;
+      if(r.score<.003){r.amp=r.score=0;continue;}
+      let i=ordered.length;
+      while(i&&ordered[i-1].score<r.score){ordered[i]=ordered[i-1];i--;}
+      ordered[i]=r;
+    }
+    const count=Math.min(ordered.length,limit);
+    for(let i=0;i<count;i++){const r=ordered[i];out[i].set(r.x,r.z,r.age,r.amp);}
+    return count;
+  }
+  return{add,tick,clear};
+}
+if(typeof module!=='undefined'&&module.exports)module.exports.createWaterImpacts=createWaterImpacts;
+
+// Foam flecks around a contact are geometry, not a horizontal sprite at y=0.
+// Instance data: x, z, footprint diameter, opacity.
+function createWakeRings(W,T,count){
+  const plane=new T.PlaneGeometry(1,1,5,5);
+  const geo=new T.InstancedBufferGeometry();
+  geo.setAttribute('position',plane.attributes.position);geo.setIndex(plane.index);
+  const attr=new T.InstancedBufferAttribute(new Float32Array(count*4),4);
+  attr.setUsage(T.DynamicDrawUsage);geo.setAttribute('impact',attr);
+  const material=new T.ShaderMaterial({
+    uniforms:{uSea:W.U.uSea,uWind:W.U.uWind,uTime:W.U.uTime},
+    transparent:true,depthWrite:false,
+    vertexShader:`
+      attribute vec4 impact;
+      uniform float uTime,uSea;
+      uniform vec3 uWind;
+      varying vec2 local;
+      varying float alpha;
+      ${waterWaveGLSL()}
+      void main(){
+        local=position.xy*2.0;alpha=impact.w;
+        vec2 p=impact.xy+vec2(position.x,-position.y)*impact.z;
+        float h=waterSample(p,uTime,uWind,uSea).y;
+        gl_Position=projectionMatrix*viewMatrix*vec4(p.x,h+.008,p.y,1.0);
+      }`,
+    fragmentShader:`
+      varying vec2 local;
+      varying float alpha;
+      void main(){
+        float d=length(local);
+        float shape=d+.021*sin(local.x*9.0+local.y*6.0)+.009*cos(local.y*28.0);
+        vec2 rims=(shape-vec2(.82,.61))*vec2(13.0,19.0);
+        float foam=dot(exp(-rims*rims),vec2(1.0,.32));
+        gl_FragColor=vec4(.84,.92,.94,foam*alpha);
+      }`
+  });
+  const mesh=new T.Mesh(geo,material);
+  mesh.frustumCulled=false;mesh.renderOrder=2;mesh.userData.flatOnWater=true;
+  mesh.visible=false;W.scene.add(mesh);if(W.reflHide)W.reflHide(mesh);
+  function update(rings,dt,light,ice){
+    const sea=W.isSea();let n=0;
+    for(const r of rings){
+      if(r.t>=2.2)continue;
+      if(ice||r.sea!==sea){r.t=9;continue;}
+      const k=Math.min(1,(r.t+=dt)/2.2);
+      attr.setXYZW(n++,r.x,r.z,r.s*(.15+k*1.6),(1-k)*(1-k)*.28*Math.min(1,Math.max(.08,light)));
+    }
+    mesh.visible=n>0;geo.instanceCount=n;if(n)attr.needsUpdate=true;
+  }
+  return{update,mesh};
+}
+if(typeof module!=='undefined'&&module.exports)module.exports.createWakeRings=createWakeRings;

@@ -76,3 +76,60 @@ for detail in [0,1]:
   uniform('uSubmergedOn',enabled);clear(0x4000);draw(0x0004,len(ix),0x1405,None);finish();a=np.zeros((384,512,4),np.uint8);read(0,0,512,384,0x1908,0x1401,a.ctypes.data);frames.append(np.flipud(a).copy())
  delta=np.abs(frames[1][270:311,192:301,:3].astype(float)-frames[0][270:311,192:301,:3]).mean();print('transmitted fish mean RGB difference',round(float(delta),3));assert delta>3,'water still covers submerged fish'
  Image.fromarray(frames[1]).save(output/'visible-transmitted-fish.png')
+
+# Compare a fixed view with and without the same physical impact. A generic
+# time delta would still pass if a low-end shader omitted all fishing feedback.
+u4=f('glUniform4f',None,[C.c_int,C.c_float,C.c_float,C.c_float,C.c_float])
+uniform('uSubmergedOn',0)
+uniform('uTime',.6)
+u4(loc(program,b'uRip[0]'),0,-3.7,.49,.85)
+for sea in [0,1]:
+ pre='sea' if sea else 'env'
+ texture(0,pre+'_day_band.jpg');texture(1,pre+'_day_full.jpg')
+ uniform('uSea',sea)
+ for detail in [0,1]:
+  uniform('uDetail',detail);frames=[]
+  for count in [0,1]:
+   uniform('uRipCount',count);clear(0x4000);draw(0x0004,len(ix),0x1405,None);finish()
+   a=np.zeros((384,512,4),np.uint8);read(0,0,512,384,0x1908,0x1401,a.ctypes.data)
+   frames.append(np.flipud(a).copy())
+  delta=np.abs(frames[1][:,:,:3].astype(float)-frames[0][:,:,:3]).max(axis=2)
+  active=int(np.sum(delta>4))
+  print('impact sea',sea,'detail',detail,'changed pixels',active)
+  assert active>80 and np.max(delta[:,:90])==0,'missing or nonlocal impact'
+  Image.fromarray(frames[1]).save(output/f'impact-{sea}-{detail}.png')
+
+# Vertex displacement on both the foam batch and curved boat wake.
+effects=json.loads(subprocess.check_output(['node','-e',"""
+const T=global.THREE=require('./vendor/three.min.js');
+const {waterWaveGLSL,createWakeRings}=require('./src/water.js');
+global.waterWaveGLSL=waterWaveGLSL;
+const W={U:{uWind:{value:new T.Vector3()},uTime:{value:0},uSea:{value:1}},scene:new T.Scene()};
+createWakeRings(W,T,28);
+require('./src/wake.js').createBoatWake(W);
+process.stdout.write(JSON.stringify([0,1,4].map(i=>{
+ const m=W.scene.children[i].material;return [m.vertexShader,m.fragmentShader];
+})));
+"""],cwd=root))
+for name,pair in zip(['rings','bow','spray'],effects):
+ for index,code in enumerate(pair):
+  vertex=index==0
+  kind=0x8B31 if vertex else 0x8B30
+  prefix='precision highp float;'
+  if vertex:prefix+='attribute vec3 position;uniform mat4 modelMatrix,projectionMatrix,viewMatrix;uniform vec3 cameraPosition;'
+  assert gl.check(name,kind,prefix+code)
+  assert gl.check('WebGL2 '+name,kind,es3(prefix+code,vertex))
+# Far casts on small screens must still register as a short distant disturbance.
+texture(0,'env_day_band.jpg');texture(1,'env_day_full.jpg')
+uniform('uSea',0)
+u4(loc(program,b'uRip[0]'),0,-20,.55,.7)
+for detail in [0,1]:
+ uniform('uDetail',detail);frames=[]
+ for count in [0,1]:
+  uniform('uRipCount',count);clear(0x4000);draw(0x0004,len(ix),0x1405,None);finish()
+  a=np.zeros((384,512,4),np.uint8);read(0,0,512,384,0x1908,0x1401,a.ctypes.data)
+  frames.append(np.flipud(a).copy())
+ delta=np.abs(frames[1][:,:,:3].astype(float)-frames[0][:,:,:3]).max(axis=2)
+ active=int(np.sum(delta>4))
+ print('20m impact detail',detail,'changed pixels',active)
+ assert active>3 and np.max(delta[:,:170])==0,'distant cast was filtered away'

@@ -170,8 +170,25 @@ body.sheetOn #top3,body.ending #top3,body.athome #top3,body.catching #top3{displ
 document.head.appendChild(st);
 const box=document.createElement('div'); box.id='talBox'; box.className='hidden'; box.innerHTML='<div class="tb"></div>'; document.body.appendChild(box);
 const row3=document.createElement('div'); row3.id='top3'; document.body.appendChild(row3);
-const btn=document.createElement('button'); btn.className='chip'; btn.id='talBtn'; btn.setAttribute('aria-label','天賦'); btn.innerHTML='⭐ 天賦'; row3.appendChild(btn);
-function dot(){ checkTal(); const p=pts(); btn.innerHTML=`⭐ 天賦${p>0?`<em>${p}</em>`:''}`; btn.classList.toggle('has',p>0); }
+const toolsButton=document.getElementById('tackleMenu');
+if(toolsButton){
+  for(const id of ['bTour','bGoal','storyBtn']){
+    const action=document.getElementById(id);
+    if(action)row3.appendChild(action);
+  }
+  function showTools(open){
+    document.body.classList.toggle('toolsOpen',open);
+    toolsButton.setAttribute('aria-expanded',String(open));
+    window.dispatchEvent(new Event('fishing-tools-change'));
+  }
+  toolsButton.onclick=()=>showTools(!document.body.classList.contains('toolsOpen'));
+  document.addEventListener('pointerdown',e=>{
+    if(document.body.classList.contains('toolsOpen')&&!e.target.closest('#tutOv')&&!row3.contains(e.target)&&!toolsButton.contains(e.target))showTools(false);
+  },true);
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.body.classList.contains('toolsOpen'))showTools(false);});
+}
+const btn=document.createElement('button'); btn.className='chip'; btn.id='talBtn'; btn.setAttribute('aria-label','天賦'); btn.innerHTML='天賦'; row3.appendChild(btn);
+function dot(){ checkTal(); const p=pts(); btn.innerHTML=`天賦${p>0?`<em>${p}</em>`:''}`; btn.classList.toggle('has',p>0); }
 const row=(a,b,r)=>`<div class="row"><div class="nm"><b>${a}</b><small>${b}</small></div><div class="rt">${r}</div></div>`;
 let mode='tal';
 const spotIdx=z=>typeof SPOTS!=='undefined'?SPOTS.findIndex(q=>q.id===z):-1;

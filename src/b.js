@@ -57,7 +57,7 @@ float noise2(vec2 p){ vec2 i = floor(p); vec2 f = fract(p); vec2 u = f*f*(3.0 - 
 float fbm3(vec2 p){ float v = 0.0; float a = 0.5; for(int i = 0; i < 3; i++){ v += a*noise2(p); p = p*2.03 + vec2(11.7, 5.3); a *= 0.5; } return v/0.875; }
 float fbm5(vec2 p){ float v = 0.0; float a = 0.5; for(int i = 0; i < 5; i++){ v += a*noise2(p); p = p*2.03 + vec2(11.7, 5.3); a *= 0.5; } return v/0.96875; }
 float shoreR(float az){ float d = (az - 0.12)/0.30; return 2.8*(54.0 + 9.0*sin(az*2.3 + 1.1) + 6.0*sin(az*5.1 + 0.3) + 3.0*sin(az*11.7 + 2.0) + 45.0*exp(-d*d)); }   /* 湖放大 2.8 倍（2026-11-15）：JS 的 shoreR0 要同步 */
-float cloudSh(vec2 xz){ return uCShadow*smoothstep(0.45, 0.75, noise2(xz*0.011 + uCloudOff*1.6)); }
+float cloudSh(vec2 xz){ return uCShadow*smoothstep(0.45, 0.75, noise2(xz*0.011 - uCloudOff*1.6)); }
 float fogF(float d){ return 1.0 - exp(-d*uFogDen); }
 vec3 fogColor(vec3 rd){ float sd = max(dot(rd, uSunDir), 0.0); return uFogCol + uGlow*(pow(sd, 6.0)*0.5 + pow(sd, 48.0)*0.7)*uDay; }
 
@@ -78,7 +78,7 @@ vec3 skyBase(vec3 rd, bool disks, bool lite){
     col += uMoonCol*smoothstep(0.99982, 0.99988, d2)*7.0;
   }
   if(e > 0.0){
-    vec2 cuv = rd.xz/(e + 0.10)*0.6 + uCloudOff;
+    vec2 cuv = rd.xz/(e + 0.10)*0.6 - uCloudOff;
     float n = lite ? fbm3(cuv) : fbm5(cuv);
     float cov = smoothstep(0.66 - uCloud*0.38, 0.95 - uCloud*0.30, n);
     float n2 = fbm3(cuv + uSunDir.xz*0.08);
@@ -204,7 +204,11 @@ vec3 photoPost(vec3 c, vec3 d){
   float g = dot(c, vec3(0.3, 0.59, 0.11));
   // 陰天／下雨：天空部分換成實拍的陰天雲層照片（Poly Haven，CC0）；遠山、岸邊等地景保留原照片
   if(uOvcK > 0.01 && d.y > -0.02){
-    float ou = fract(atan(d.x, -d.z)*0.15915494 + 0.37), ov = asin(clamp(d.y, -1.0, 1.0))*0.31830989 + 0.5;
+    // Reproject the overcast dome onto a moving cloud deck. Keep the shore and sun registered.
+    vec2 flow=uCloudOff*1.05;
+    vec3 skyRay=normalize(vec3(d.x-sin(flow.x)*d.y,d.y,d.z-sin(flow.y)*d.y));
+    float ou=fract(atan(skyRay.x,-skyRay.z)*0.15915494+0.37);
+    float ov=asin(clamp(skyRay.y,-1.0,1.0))*0.31830989+0.5;
     vec3 oc = mix(pow(texture2D(uOvcA, vec2(ou, ov)).rgb, vec3(2.2)), pow(texture2D(uOvcB, vec2(ou, ov)).rgb, vec3(2.2)), clamp(uRain*1.4, 0.0, 1.0));
     float skyK = smoothstep(-0.01, 0.06, d.y)*smoothstep(0.10, 0.26, g);
     float om = dot(oc, vec3(0.3, 0.59, 0.11)); oc = max(vec3(0.0), vec3(om) + (oc - vec3(om))*1.5); oc = mix(vec3(om), oc, 1.0)*mix(1.0, 1.35, smoothstep(0.0, 0.3, d.y));   // 加強雲層明暗層次
@@ -217,8 +221,8 @@ vec3 photoPost(vec3 c, vec3 d){
   c *= mix(1.0, uNightDeep, uNight);
   vec3 navy = mix(vec3(0.006, 0.009, 0.02), vec3(0.0012, 0.002, 0.0065), smoothstep(0.1, 0.9, d.y));
   c = mix(c, navy, uNight*0.9*smoothstep(0.02, 0.35, d.y));
-  if(d.y > 0.0){
-    vec2 cuv = d.xz/(d.y + 0.10)*0.6 + uCloudOff;
+  if(d.y > 0.0 && uCloud > 0.35){
+    vec2 cuv = d.xz/(d.y + 0.10)*0.6 - uCloudOff;
     float n = fbm5(cuv);
     float cov = smoothstep(0.66 - uCloud*0.38, 0.95 - uCloud*0.3, n)*clamp((uCloud - 0.35)*1.8, 0.0, 1.0)*(1.0 - 0.85*uOvcK);   // 已換成實拍雲層時，程式雲幾乎不疊
     float n2 = fbm3(cuv + uSunDir.xz*0.08);
@@ -274,7 +278,7 @@ SH.waterFS = `
 varying vec3 vNs;
 varying float vH;
 #endif
-uniform vec4 uRip[12]; uniform vec4 uBoat;
+uniform vec4 uRip[12]; uniform float uRipCount; uniform vec4 uBoat;
 uniform vec3 uDeep;
 uniform sampler2D uLakeBed;
 uniform sampler2D uSubmerged;
@@ -317,39 +321,61 @@ void main(){
   float rp = length(p); float Rs = shoreR(atan(p.x, -p.y));
   float nearShore = 1.0 - smoothstep(2.0, 20.0, Rs - rp);
   float nearDock = 1.0 - smoothstep(2.5, 7.0, length(vec2(p.x*0.8, p.y - 0.5)));
-  float lane = exp(-p.x*p.x/70.0)*smoothstep(4.0, 12.0, -p.y)*(1.0 - smoothstep(40.0, 80.0, -p.y));
+  // One pixel can cover several capillary waves at grazing angles.
+  // Filter the surface in world space, so distant crests do not sparkle at random.
+  vec2 span=fwidth(p);
+  float footprint=max(span.x,span.y);
   // 不再畫程式產生的浮萍：真實路線下它看起來像一片假綠毯，也省下每個像素好幾次雜訊計算
   float dw=0.0;
-  vec2 wd = normalize(uWind.xy + vec2(1e-4));
+  vec2 wd = length(uWind.xy)>.001 ? normalize(uWind.xy) : vec2(1.0,0.0);
   float gust = smoothstep(0.35, 0.75, noise2(p*0.035 - uCloudOff*9.0)*0.7 + noise2(p*0.11 - uCloudOff*20.0)*0.3);
   float csh = uDetail>.5?1.0-0.85*cloudSh(p):1.0;
   float ruff = mix(0.15, 1.0, smoothstep(0.35, 0.7, noise2(p*0.03 + vec2(uTime*0.015, -uTime*0.01))))*(0.35 + 0.65*uWind.z) + gust*uWind.z*1.4;
   float amp = uWave*ruff*(1.0 - 0.85*dw);
   vec3 waveSample=waterSample(p,uTime,uWind,uSea);
   vec2 g=waveSample.xz;
+  float agitation=0.0;
+  #ifdef SEAGRID
+  // Keep lure, paddle and fish impacts even when automatic quality drops.
+  // Leading gravity wave and a shorter trailing wave lose energy at different rates.
+  for(int i=0;i<12;i++){
+    if(float(i)>=uRipCount) break;
+    vec4 r=uRip[i];
+    vec2 dv=p-r.xy;
+    float age=r.z, energy=min(1.0,r.w);
+    float radius=age*(.59+.43*energy)+.035;
+    float d2=dot(dv,dv), reach=radius+.48;
+    if(d2<reach*reach){
+      float d=sqrt(d2+.00001), x=d-radius;
+      // Resolve a distant splash as one broad front. Its radial footprint
+      // can be many times wider than its lateral footprint on a phone.
+      float blur=smoothstep(.04,.46,dot(abs(dv/d),span));
+      float band=.17+.09*energy+.055*age+.12*blur;
+      float f=x/band;
+      float lead=exp(-f*f)*sin(f*3.75);
+      float tail=f+.8+age*.55;
+      float wake=lead-.52*(1.0-blur)*exp(-tail*tail)*sin(tail*5.2);
+      float fade=exp(-age*(.56+.42*uWind.z))/(1.0+age*.85);
+      float strength=(.67*r.w/(1.0+.68*r.w))*fade*(1.0-.54*blur);
+      g+=dv*(wake*strength/d);
+      agitation+=abs(wake)*strength;
+    }
+  }
+  #endif
   if(uDetail>.5){
   // Wind ripples change the surface normal between geometry vertices.
-  g+=wv(p,wd,.42,.0008+.0018*uWind.z,dist);
-  g+=wv(p,vec2(wd.y,-wd.x),.23,.0004+.0009*uWind.z,dist);
+  g+=wv(p,wd,.42,.0008+.0018*uWind.z,dist)*(1.0-smoothstep(.06,.23,footprint));
+  g+=wv(p,vec2(wd.y,-wd.x),.23,.0004+.0009*uWind.z,dist)*(1.0-smoothstep(.03,.13,footprint));
   vec2 gd = vec2(0.0); float na = 0.014; float nf = 1.4;
   vec2 drift = vec2(uTime*0.11, uTime*0.07);
   for(int i = 0; i < 4; i++){
     // 細波紋層數依材質等級：高 4 層、中 3 層、低 2 層（最細的層在手機解析度下本來就看不太出來）
     if(float(i) > 3.5 - uWaterLOD) break;
     float fade = 1.0 - smoothstep(50.0*(1.0 + 2.0*uSea)/nf, 180.0*(1.0 + 2.0*uSea)/nf, dist);
-    gd += noised(p*nf + drift).yz*nf*na*fade;
+    gd += noised(p*nf + drift).yz*nf*na*fade*(1.0-smoothstep(.24,.8,nf*footprint));
     nf *= 2.2; na *= 0.5; drift = vec2(-drift.y, drift.x)*1.3;
   }
   g += gd*amp;
-  for(int i = 0; i < 12; i++){
-    vec4 r = uRip[i];
-    if(r.w > 0.001){
-      vec2 dv = p - r.xy; float d = length(dv) + 0.001;
-      float x = d - r.z*0.85;
-      float env = exp(-x*x*4.0)*r.w*exp(-r.z*0.7)/(1.0 + r.z*1.6);
-      g += (dv/d)*sin(x*15.0)*env*(1.0 - 0.6*dw);
-    }
-  }
   if(uRain > 0.01){
     // 雨打在水面：湖上是一圈圈擴散的漣漪；海上有風有浪，雨點只留下密密麻麻的小凹點，漣漪還沒擴散就被浪打散
     float rf = uRain*(1.0 - smoothstep(mix(8.0, 4.0, uSea), mix(30.0, 16.0, uSea), dist))*(1.0 - 0.8*dw)*(1.0 - 0.45*uSea);
@@ -358,11 +384,16 @@ void main(){
       vec2 q = p*sc + float(k)*7.31;
       vec2 ci = floor(q); vec2 cf = fract(q) - 0.5;
       float h = hash21(ci + float(k)*13.1);
-      float ph = fract(uTime*(0.8 + h*0.7) + h*7.0);
-      vec2 o = vec2(hash21(ci + 3.1), hash21(ci + 7.7)) - 0.5;
+      float cycle = uTime*(0.8 + h*0.7) + h*7.0;
+      float ph = fract(cycle);
+      // Each successive impact lands in a new place within the cell.
+      vec2 seed=ci+floor(cycle)*vec2(.71,2.3);
+      vec2 o = vec2(hash21(seed + 3.1), hash21(seed + 7.7)) - 0.5;
       vec2 dv = cf - o*0.4; float d = length(dv) + 1e-4;
       float x = d - ph*mix(0.42, 0.22, uSea);
-      g += (dv/d)*sin(x*55.0)*exp(-x*x*700.0)*(1.0 - ph)*rf*1.4;
+      float edge=1.0-smoothstep(.39,.50,max(abs(cf.x),abs(cf.y)));
+      float visible=1.0-smoothstep(.05,.19,sc*footprint);
+      g += (dv/d)*sin(x*55.0)*exp(-x*x*700.0)*(1.0 - ph)*rf*.62*edge*visible;
     }
     // 海上下雨：整片海面被雨點打出細密的凹凸（像磨砂），遠處也看得到——海面失去鏡面光澤、變得霧霧的
     if(uSea > 0.5){ float pf = uRain*(1.0 - smoothstep(25.0, 140.0, dist))*0.9;
@@ -388,8 +419,11 @@ void main(){
     vec4 rc = texture2D(uRefl, clamp(ruv, 0.002, 0.998)); rc.rgb = pow(max(rc.rgb, vec3(0.0)), vec3(2.2));
     refl = mix(refl, TM(rc.rgb)*0.92, clamp(rc.a, 0.0, 1.0)*inReflection*(1.0 - 0.35*uRain));
   }
-  float sd = max(dot(R, uSunDir), 0.0);
-  vec3 glint = uLightCol*(pow(sd, 1600.0)*28.0 + pow(sd, 160.0)*0.5)*uSunVis*csh;
+  // Broaden the glint as unresolved slopes and rain scatter the reflected light.
+  float sd = clamp(dot(R, normalize(uSunDir)), 0.0, 1.0);
+  float scatter=clamp(.42*uWind.z+.56*uRain+.28*gust*uWind.z+.32*smoothstep(.02,.42,footprint),0.0,1.0);
+  float sharpness=mix(1900.0,180.0,scatter);
+  vec3 glint = uLightCol*(pow(sd,sharpness)*(.014*sharpness)+pow(sd,105.0)*.36)*uSunVis*csh*(1.0-.72*uRain);
   vec3 amb = mix(uHorizon, uZenith, 0.5);
   float ndl = max(uSunDir.y, 0.0);
   vec3 body = uDeep*(amb*0.7 + uLightCol*ndl*uSunVis*0.22*csh)
@@ -401,7 +435,8 @@ void main(){
   if(uSea < .5&&uDetail>.5){
     vec3 underRay=refract(-V,N,.75);
     float bankDepth=mix(1.15,3.8,smoothstep(2.0,22.0,Rs-rp));
-    bankDepth=min(bankDepth,1.25+smoothstep(2.0,32.0,-p.y)*2.6);
+    // A shallow shelf by the dock, not across the entire southern half of the lake.
+    bankDepth=mix(bankDepth,min(bankDepth,1.25+.35*noise2(p*.17)),nearDock);
     float waterDepth=bankDepth+.22*noise2(p*.23);
     float travel=waterDepth/max(.22,-underRay.y);
     vec2 bedPoint=p+underRay.xz*travel;
@@ -461,7 +496,10 @@ void main(){
     bodyD *= mix(1.0, 0.1, uNight);
   }
   if(uSubmergedOn>.5){
-    vec2 subUV=gl_FragCoord.xy/uSubmergedSize+N.xz*.002;
+    // Resolve the cross-wave and down-wave slopes relative to the viewer.
+    vec2 look=V.xz/max(.001,length(V.xz));
+    vec2 bend=vec2(dot(N.xz,vec2(look.y,-look.x)),dot(N.xz,look));
+    vec2 subUV=gl_FragCoord.xy/uSubmergedSize+bend*vec2(uSubmergedSize.y/uSubmergedSize.x,1.0)*.014;
     vec4 subColor=texture2D(uSubmerged,clamp(subUV,vec2(.001),vec2(.999))); subColor.rgb=pow(max(subColor.rgb,vec3(0.0)),vec3(2.2));
     if(subColor.a>.001)bodyD=mix(bodyD,TM(subColor.rgb/max(subColor.a,.001)),subColor.a*(1.0-dw));
   }
@@ -475,13 +513,21 @@ void main(){
     col += vec3(0.78, 0.84, 1.0)*(pow(md, 700.0)*3.5 + pow(md, 40.0)*0.05)*uMoonK*(0.3 + 0.7*F); }
   if(uBio > 0.01){ float bn = noise2(p*4.2 + vec2(uTime*0.23, -uTime*0.19))*noise2(p*1.1 - uTime*0.05);
     float bs = smoothstep(0.55, 0.8, bn)*(0.5 + 0.5*sin(uTime*3.1 + p.x*5.7 + p.y*3.3));
-    col += vec3(0.05, 0.42, 0.8)*bs*uBio*(1.0 - smoothstep(4.0, 50.0, dist))*0.7; }
-  float foamS = (1.0 - smoothstep(0.3, 2.5, Rs - rp))*(0.5 + 0.5*noise2(p*1.3 + uTime*0.05))*(1.0 - uSea);
+    float disturbed=min(1.0,agitation*5.0)*(.55+.65*bn);
+    col += vec3(0.05, 0.42, 0.8)*(bs*.45+disturbed)*uBio*(1.0 - smoothstep(4.0, 50.0, dist)); }
+  float foamS=0.0;
+  if(uSea<.5&&nearShore>.01){
+    float shelf=Rs-rp+waveSample.y*6.0;
+    float lace=noise2(p*1.7-wd*uTime*.11);
+    float wash=1.0-smoothstep(.05,1.12+1.4*uWind.z,abs(shelf-.36+lace*.6));
+    foamS=wash*smoothstep(.22,.77,lace)*(.32+.68*uWind.z);
+  }
   float cap = smoothstep(0.16, 0.3, length(g))*clamp((uWind.z - 0.45)*2.2, 0.0, 1.0)*(0.5 + 0.5*noise2(p*2.0 - uCloudOff*30.0));
   #ifdef SEAGRID
   cap += smoothstep(0.55, 0.95, vH)*clamp(uWind.z*1.5 - 0.2, 0.0, 1.0)*(0.4 + 0.6*noise2(p*1.7 - uCloudOff*25.0));
   #endif
-  float foam = clamp(foamS*0.55 + cap*0.8, 0.0, 0.9)*(1.0 - dw);
+  float froth=smoothstep(.105,.38,agitation);
+  float foam=clamp(foamS*.55+cap*.8+froth*.42,0.0,.9)*(1.0-dw);
   col = mix(col, TM((amb*0.9 + uLightCol*ndl*0.5*csh)*0.55), foam);
   float mist = uMist*0.4*smoothstep(12.0, 90.0, dist);
   vec3 fogC = uPhoto > 0.5 ? photoHaze(vec3(-V.x, 0.015, -V.z)) : fogColor(-V);
@@ -543,7 +589,7 @@ sky.renderOrder = -10; sky.frustumCulled = false; sky.position.set(0, EYE_Y, 0);
 const rip = []; for(let i=0;i<12;i++) rip.push(new T.Vector4(0,0,0,0));
 const bedTex=new T.TextureLoader().load('models/home/clean_pebbles_Diffuse.jpg');
 bedTex.wrapS=bedTex.wrapT=T.RepeatWrapping; bedTex.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
-const WU = Object.assign({}, U, {uLakeBed:{value:bedTex}, uRip:{value:rip}, uDeep:{value:new T.Vector3(0.010,0.019,0.011)}, uScatter:{value:new T.Vector3(0.018,0.045,0.026)}, uWave:{value:1.0} });
+const WU = Object.assign({}, U, {uLakeBed:{value:bedTex}, uRip:{value:rip}, uRipCount:{value:0}, uDeep:{value:new T.Vector3(0.010,0.019,0.011)}, uScatter:{value:new T.Vector3(0.018,0.045,0.026)}, uWave:{value:1.0} });
 const waterMat = new T.ShaderMaterial({uniforms:WU, vertexShader:SH.waterVS, fragmentShader:SH.common+SH.waterFS, extensions:{derivatives:true}, depthWrite:false});
 const SEG = 256, wpos = [0,0,0], widx = [];
 for(let i=0;i<=SEG;i++){ const az=-Math.PI+2*Math.PI*i/SEG, R=1500; wpos.push(Math.sin(az)*R, 0, -Math.cos(az)*R); }
@@ -658,14 +704,18 @@ function setTime(hour, force){
   if(photoHook){ const o=photoHook(h,wx); if(o){
     U.uSunDir.value.copy(o.dir); U.uSunDisk.value.copy(o.dir); U.uLightCol.value.set(o.lc[0],o.lc[1],o.lc[2]); U.uSunVis.value=1-wx.cloud*.85;
     renderer.toneMappingExposure=o.exp; U.uExpo.value=o.exp; sunLight.color.setRGB(o.lc[0],o.lc[1],o.lc[2]); sunLight.intensity=.7*(1-wx.cloud*.5);
-    sunLight.position.copy(o.dir).multiplyScalar(60);hemi.color.setRGB(.18+.35*U.uDay.value,.23+.35*U.uDay.value,.32+.35*U.uDay.value);hemi.groundColor.setRGB(.035,.045,.055);hemi.intensity=.45*(1-wx.cloud*.3);info.light=o.light; } }
+    sunLight.position.copy(o.dir).multiplyScalar(60);hemi.color.setRGB(.18+.35*U.uDay.value,.23+.35*U.uDay.value,.32+.35*U.uDay.value);// Preserve detail on the shadow side of bark, gloves and the reel on non-IBL profiles.
+    const bounce=.06+o.light*.23;
+    hemi.groundColor.setRGB(bounce*.90,bounce,bounce*.97);
+    hemi.intensity=(.34+.48*o.light)*(1+wx.cloud*.28)*(globalThis.window?.__effectBudget?.environment===false?1.65:1.0);
+    info.light=o.light; } }
   let dh = Math.abs(h - envHour); if(dh > 12) dh = 24 - dh;
   if(force || envHour<0 || dh > 0.35 || wxDirty){ wxDirty = false; envHour = h; regenEnv(); }
   return info;
 }
 
-const ripS = []; for(let i=0;i<12;i++) ripS.push({x:0,z:0,age:9,amp:0}); let ripI = 0;
-function addRipple(x, z, amp){ const r = ripS[ripI]; ripI = (ripI+1)%12; r.x=x; r.z=z; r.age=0; r.amp=amp; }
+const ripS = createWaterImpacts(12);
+function addRipple(x,z,amp){ ripS.add(x,z,amp); }
 function seaH(x,z,t){ return sampleWater(x,z,t,U.uWind.value,true).height; }
 function swell(x,z,t){return sampleWaterHeight(x,z,t,U.uWind.value,seaMode);}
 
@@ -677,7 +727,7 @@ function update(dt, t){
   envTick(window.__frameSeconds||dt);optics.update();U.uTime.value = t; camera.getWorldPosition(U.uEye.value); U.uLightK.value = Math.min(1, Math.max(0, info.light));
   if(seaGrid.visible) seaGrid.position.set(U.uEye.value.x,0,U.uEye.value.z);
   { const w=U.uWind.value, k=(.002+.01*w.z)*dt; U.uCloudOff.value.x+=w.x*k; U.uCloudOff.value.y+=w.y*k; }
-  for(let i=0;i<12;i++){ const r = ripS[i]; r.age += dt; rip[i].set(r.x, r.z, r.age, r.age < 5 ? r.amp : 0); }
+  WU.uRipCount.value=ripS.tick(dt,rip,U.uDetail.value>.5?12:4);
 }
 
 let pr = window.__resourcePolicy?.mobile?1:Math.min(window.devicePixelRatio || 1, 2), lw = 0, lh = 0;renderer.setPixelRatio(pr);
@@ -796,8 +846,8 @@ function pass(name,fn){const info=renderer.info,c0=info.render.calls,t0=info.ren
 
 function suspendEffects(){if(typeof godRays!=='undefined')godRays.release();if(typeof taa!=='undefined')taa.release();if(typeof frameGrab!=='undefined')frameGrab.release();releaseSceneGPU(scene);if(sunLight.shadow.map){sunLight.shadow.map.dispose();sunLight.shadow.map=null;}lastShadow=-Infinity;reflRT.setSize(4,4);WU.uReflOn.value=0;submerged.target.setSize(4,4);WU.uSubmergedOn.value=0;radiance.release();}
 function resetGraphics(){suspendEffects();if(envRT){envRT.dispose();envRT=null;scene.environment=null;}envJobs.reset();invalidateEnvironment();}
-function setIce(on){water.visible=!on;seaGrid.visible=!on;}
-function setSea(on){ seaMode=on; U.uSea.value=on?1:0; seaGrid.visible=water.visible; if(on){ WU.uDeep.value.set(.006,.03,.06); WU.uScatter.value.set(.02,.10,.12); } else { WU.uDeep.value.set(.010,.019,.011); WU.uScatter.value.set(.018,.045,.026); } }
+function setIce(on){if(on)ripS.clear();water.visible=!on;seaGrid.visible=!on;}
+function setSea(on){ if(!!on!==!!seaMode)ripS.clear(); seaMode=on; U.uSea.value=on?1:0; seaGrid.visible=water.visible; if(on){ WU.uDeep.value.set(.006,.03,.06); WU.uScatter.value.set(.02,.10,.12); } else { WU.uDeep.value.set(.010,.019,.011); WU.uScatter.value.set(.018,.045,.026); } }
 let photoHook=null;
 function invalidateEnvironment(){wxDirty=true;}
 function setPhotoHook(f){ photoHook=f;wxDirty=true; }

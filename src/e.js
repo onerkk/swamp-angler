@@ -501,18 +501,27 @@ const DEXV=(()=>{ const T=THREE, R=c.W.renderer; let scene,cam,rt,cv,ctx,img,buf
     const f=new T.DirectionalLight(0xa8ccff,.7); f.position.set(-3,1,-3); scene.add(f);
     cam=new T.PerspectiveCamera(28,1,.01,50); holder=new T.Group(); holder.position.y=5; scene.add(holder); }
   const isReal=id=>!!(window.__MDL&&window.__MDL.fishReady&&window.__MDL.fishReady(id));
-  function fitClone(sp){ const o=c.P.getFish(sp).group.clone(true); o.visible=true; o.position.set(0,0,0); o.rotation.set(0,0,0); o.scale.set(1,1,1);
+  let specimen=null,phase=0;
+  function fitClone(sp,animate=false){
+    const source=c.P.getFish(sp).group;
+    if(animate)specimen=window.__MDL?.swimmer?.(source);
+    const o=animate&&specimen?specimen.group:source.clone(true); o.visible=true; o.position.set(0,0,0); o.rotation.set(0,0,0); o.scale.set(1,1,1);
     o.traverse(x=>{ x.visible=true; x.frustumCulled=false; });
     const bx=new T.Box3().setFromObject(o), sz=bx.getSize(new T.Vector3()), ct=bx.getCenter(new T.Vector3()), s=1/Math.max(sz.x,sz.y,sz.z,1e-3);
     o.scale.setScalar(s); o.position.copy(ct).multiplyScalar(-s); const w=new T.Group(); w.add(o); return w; }
-  function build(){ if(obj){ holder.remove(obj); obj=null; }
-    real=isReal(sp0.id); obj=fitClone(sp0); holder.add(obj); }
+  function releaseSpecimen(){
+    if(specimen){specimen.dispose();specimen=null;}
+    if(obj){holder.remove(obj);obj=null;}
+  }
+  function build(){releaseSpecimen();
+    real=isReal(sp0.id); obj=fitClone(sp0,caught); holder.add(obj); }
   function size(){ const dpr=Math.min(2,window.devicePixelRatio||1), W=Math.max(2,Math.round(cv.clientWidth*dpr)), H=Math.max(2,Math.round(cv.clientHeight*dpr));
     if(cv.width!==W||cv.height!==H){ cv.width=W; cv.height=H; img=ctx.createImageData(W,H); buf=new Uint8Array(W*H*4);
       if(rt) rt.dispose(); rt=new T.WebGLRenderTarget(W,H,{depthBuffer:true}); rt.texture.encoding=T.sRGBEncoding; cam.aspect=W/H; cam.updateProjectionMatrix(); } }
   function frame(t){ raf=requestAnimationFrame(frame); if(!cv||!cv.isConnected){ stop(); return; } if(t-last<33) return; const dt=Math.min(.1,(t-last)/1000); last=t;
     if((chk+=dt)>1&&!real&&window.__MDL&&window.__MDL.fishReady&&window.__MDL.fishReady(sp0.id)){ chk=0; build(); }   // 真實模型晚一步載好就換上
-    if(!drag&&(idle+=dt)>1.5) yaw+=dt*.5;
+    if(!drag&&(idle+=dt)>1.5) yaw+=dt*.36;
+    if(specimen&&!drag){phase+=dt*4.8;specimen.pose(dt,phase,.045+.012*Math.sin(phase*.4));}
     size(); obj.rotation.set(pitch,yaw,0); const W=cv.width,H=cv.height, dist=1.25/Math.tan(cam.fov*Math.PI/360)/Math.max(.8,Math.min(1.6,cam.aspect))*.5;
     cam.position.set(0,5,dist); cam.lookAt(0,5,0); scene.overrideMaterial=caught?null:sil;
     const pRT=R.getRenderTarget(), pSc=R.getScissorTest(), cc=R.getClearColor(new T.Color()), ca=R.getClearAlpha();
@@ -526,7 +535,7 @@ const DEXV=(()=>{ const T=THREE, R=c.W.renderer; let scene,cam,rt,cv,ctx,img,buf
     cv.onpointerup=cv.onpointercancel=()=>{ drag=null; idle=0; }; }
   function show(sp,el,isCaught){ if(!el) return; ensure(); if(isCaught&&window.__MDL&&window.__MDL.want) window.__MDL.want(sp.id); const same=sp0===sp&&caught===isCaught; sp0=sp; caught=isCaught; cv=el; ctx=cv.getContext('2d'); img=null; cv.width=cv.height=0;
     if(!same||!obj){ build(); yaw=.55; pitch=.12; } chk=0; idle=0; bind(); if(!raf){ last=0; raf=requestAnimationFrame(frame); } }
-  function stop(){ if(raf) cancelAnimationFrame(raf); raf=0; cv=null; }
+  function stop(){ if(raf) cancelAnimationFrame(raf); raf=0; cv=null;drag=null;releaseSpecimen(); }
   // 列表縮圖：一幀畫一隻，畫好存成圖片快取；真實模型之後才載好會自動重畫
   const BLANK='data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', TW=168, TH=84, cache={};
   let trt,tq=[],traf=0,tcv,tctx,tbuf,timg;

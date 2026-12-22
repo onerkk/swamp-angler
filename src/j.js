@@ -272,18 +272,22 @@ function update(dt,t){
   updEv(dt,t,wx,day); updChase(dt);
   if((marineWakeT-=dt)<=0){marineWakeT=.45;for(const root of [whale,sfin,...dolphins.map(o=>o.g)]){if(!root.visible)continue;const water=W.swell(root.position.x,root.position.z,t),b=marineBodyBounds(T,root).applyMatrix4(root.matrixWorld);if(b.min.y<water&&b.max.y>water){W.addRipple(root.position.x,root.position.z,root===whale?1.2:.35);foam(root.position.x,root.position.z,root===whale?1.8:.3,root===whale?3.5:.9,1.5);}}}
   lakeT-=dt; if(lakeT<=0){ lakeT=.25; const sea=(G.loc||loc)!=='lake'; S.children.forEach(o=>{ if(o.userData&&o.userData.lake){ const want=!sea; if(o.visible!==want) o.visible=want; } }); }
-  if(yacht.visible){ const b=base(); const h0=W.swell(b.x,b.z,t), fx=-Math.sin(G.head), fz=-Math.cos(G.head);
-    const hf=W.swell(b.x+fx*3,b.z+fz*3,t), hs=W.swell(b.x-fz*1.5,b.z+fx*1.5,t);
-    // 航行姿態：高速時船頭抬起、船尾下坐（滑行）；轉彎時往彎內側傾；破浪時船頭一下一下輕撞
-    const v=G.boatV||0, k=Math.min(1,Math.abs(v)/22), plane=k*k*(3-2*k), slam=Math.sin(t*5.3)*Math.max(0,Math.sin(t*1.7))*.012*plane*(.4+(c.wx().w||3)/8);
-    yacht.position.set(b.x,h0*.9-.05-.14*plane,b.z); yacht.rotation.set((hf-h0)/3*.7*(1-.5*plane)+.045*plane+slam,G.head,(hs-h0)/1.5*-.5-(G.boatW||0)*.16*k,'YXZ');
-    const hull=yacht.userData.hull||{bow:-4.5,stern:21.5,beam:2.6};
-    // 船頭撞浪：跟上面那下輕撞同一個節奏，撞到最深的瞬間掀起一片水花；風浪越大越常、越猛
-    const sw=Math.sin(t*5.3)*Math.max(0,Math.sin(t*1.7)), wind=(c.wx().w||3); let slamK=0;
-    if(sw>.72&&!yacht.userData.slamUp){ yacht.userData.slamUp=true; if(Math.random()<.45+wind*.06) slamK=Math.min(1,.35+wind*.08+Math.random()*.3); } else if(sw<.3) yacht.userData.slamUp=false;
+  if(yacht.visible){
+    const b=base(),v=G.boatV||0,k=Math.min(1,Math.abs(v)/22),plane=k*k*(3-2*k);
+    const motion=hullMotion(yacht.userData.buoyancy??={},W.swell,b.x,b.z,G.head,t,dt,plane,false);
+    const h0=W.swell(b.x,b.z,t);
+    yacht.position.set(b.x,motion.y-.05-.10*plane,b.z);
+    yacht.rotation.set(motion.pitch*(1-.36*plane)+.045*plane+.016*motion.impact,
+      G.head,motion.roll*.77-(G.boatW||0)*.16*k,'YXZ');
+    const hull=yacht.userData.hull||{bow:-2.65,stern:2.65,beam:2.1};
+    let slamK=0;
+    if(motion.impact>.15&&!motion.hit){
+      motion.hit=true;
+      slamK=motion.impact;
+    }else if(motion.impact<.06)motion.hit=false;
     WAKE.update(dt,t,{on:loc==='sea',x:b.x,z:b.z,y:yacht.position.y,head:G.head,speed:Math.abs(v),bow:hull.bow,stern:hull.stern,beam:hull.beam,water:h0,deckBow:hull.deckBow,deckMain:hull.deckMain,slam:slamK});
     const station=yacht.userData.stations[G.boatStation==='helm'?'helm':'fishing'],pose=yachtAnglerPose(T,yacht,station);G.angler=G.angler||new T.Vector3();G.angler.copy(pose.position);G.fishingYaw=pose.yaw;W.player.position.copy(pose.position);
-  }else{G.angler=null;G.fishingYaw=0;WAKE.update(dt,t,null);}
+  }else{if(yacht.userData.buoyancy)yacht.userData.buoyancy.ready=false;G.angler=null;G.fishingYaw=0;WAKE.update(dt,t,null);}
 }
 return {recordPhoto,photoTarget,hullClear,hullOut,hullDims:()=>({HX,HZ0,HZ1}),setLoc,update,onHook,endChase,stolen:()=>{ const v=stolenF; stolenF=false; return v; },loc:()=>loc};
 }
