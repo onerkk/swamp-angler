@@ -366,7 +366,7 @@ function updateWeather(dt){
   wt+=dt; cur.w+=(tg.w-cur.w)*k; windAng+=dt*.012*Math.sin(wt*.05);
   windNow=localWindSpeed(cur.w*(1+tg.g*(Math.sin(wt*.37)*.35+Math.sin(wt*1.13+1.7)*.25+Math.sin(wt*2.9+.4)*.12)),W.isSea());
   W.setWind(Math.cos(windAng),Math.sin(windAng),clamp(windNow/12,0,1));   // 海上沒有遮蔽，風比湖上大
-  (window.__wxOverride?W.setWeather(window.__wxOverride.c,window.__wxOverride.r,window.__wxOverride.f):W.setWeather(cur.c,cur.r,cur.f)); Snd.rain(onIce()?0:window.__wxOverride?.r??cur.r);
+  (window.__wxOverride?W.setWeather(window.__wxOverride.c,window.__wxOverride.r,window.__wxOverride.f):W.setWeather(cur.c,cur.r,cur.f)); Snd.rain(onIce()?0:(window.__wxOverride?.r??cur.r)*(window.SceneSound?.rain() ? .24 : 1));
   if(wxType==='storm'&&cur.r>.7){ thT-=dt; if(thT<=0){ thT=rand(25,60); flash=1; setTimeout(()=>Snd.thunder(),rand(300,1600)); } }
   if(flash>0){ W.renderer.toneMappingExposure*=1+flash*(Math.random()<.5?2.2:1.2); flash=Math.max(0,flash-dt*4); }
   displayWeather(dt);
@@ -406,7 +406,7 @@ function paddle(dt,k,ringFn){
   if(k>.05){ const prev=Math.sin(padPh); padPh+=dt*(3.4+k*1.55); const sn=Math.sin(padPh);
     padG.rotation.z=sn*.4; padG.rotation.y=Math.cos(padPh)*.3; padG.position.y=PAD_Y-low+.04-Math.abs(sn)*.05; paddleTilt.z=sn*.025*k; paddleTilt.x=-.01*k;
     if(padG.visible&&padOn>.6&&((prev<.85&&sn>=.85)||(prev>-.85&&sn<=-.85))){ bladeW.set(sn>0?-1.25:1.25,-.25,0); padG.localToWorld(bladeW);
-      P.splash(bladeW.x,0,bladeW.z,6,.45); if(ringFn) ringFn(bladeW.x,bladeW.z,.2); Snd.paddle(); } }
+      P.splash(bladeW.x,0,bladeW.z,6,.45); if(ringFn) ringFn(bladeW.x,bladeW.z,.2); Snd.paddle(sn>0?-.45:.45); } }
   else { padG.rotation.z*=.9; padG.rotation.y*=.9; padG.position.y+=(PAD_Y-low-padG.position.y)*.15; paddleTilt.z*=.9; paddleTilt.x*=.9; }
 }
 const padGrip=(side,out)=>padG?padG.localToWorld(out.set(side==='L'?-.28:.28,0,0)):out;   // 兩手握在槳桿中段左右
@@ -433,7 +433,7 @@ function update(dt,t){
       if(bladeW.y<=water&&wetBlade!==side){
         P.splash(bladeW.x,water,bladeW.z,6,.45);
         if(paddleRing)paddleRing(bladeW.x,bladeW.z,.2);
-        Snd.paddle();wetBlade=side;
+        Snd.paddle(side*.45);wetBlade=side;
       }else if(bladeW.y>water+.09)wetBlade=0;
     }else wetBlade=0;
     W.player.position.set(bx,s.eye+sw,bz); W.head.rotation.z=0; }
@@ -442,7 +442,7 @@ function update(dt,t){
   else { boat.visible=false; if(W.U.uBoat) W.U.uBoat.value.w=0; W.player.position.set(0,2.4,0); W.head.rotation.z=0; }
   updateWeather(dt); updateRain(dt); updateGator(dt); updateEagle(dt,t);
   gEye.emissiveIntensity=(1-W.info.day)*2.2;
-  sT-=dt; if(sT<=0){ sT=rand(3,9); if(cur.r<.5&&!onIce()&&!W.isSea()&&!document.body.classList.contains('underwater')){ const per=ctx.period(); if(per==='night'||per==='dusk') Snd.frog(); else Snd.bird(); } }
+  sT-=dt; if(sT<=0){ sT=rand(3,9); if(!window.SceneSound?.wildlife()&&cur.r<.5&&!onIce()&&!W.isSea()&&!document.body.classList.contains('underwater')){ const per=ctx.period(); if(per==='night'||per==='dusk') Snd.frog(); else Snd.bird(); } }
 }
 return {
   update, paddle, padOn:()=>padOn, padGrip, obstacles:OBST, setZone(i){ zoneI=i; wantSpot(i); }, zoneId:()=>SPOTS[zoneI].id, setSpot(i){ spotI=i; zoneI=i; wantSpot(i); gs={mode:'off'}; gator.visible=false; tapB.classList.add('hidden'); },

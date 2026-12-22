@@ -256,6 +256,7 @@ let cinOn=false,playing=false,releaseIntro=null;
 function showIntro(){
   if(cinOn)return;
   cinOn=true;
+  window.SceneSound?.warm('latch','leaf1');
   const dock=c.G?.spot===0&&(!c.G.loc||c.G.loc==='lake');
   const reduced=!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const camera=c.W&&c.G?storyCamera(c.W,c.G,dock,reduced):null;
@@ -287,6 +288,8 @@ function showIntro(){
     window.AnglerVoice?.say('intro-'+n,'intro',duration[n]);
     window.AnglerVoice?.warm(['intro-'+(n+1),'intro-'+(n+2)]);
     portrait=c.W?.camera?.aspect<.89;
+    if(n===2)window.SceneSound?.play('latch',.56,-.24);
+    if(n===3)window.SceneSound?.play('leaf',.65,.2);
     sub.textContent=caption();sub.classList.toggle('letter',n===4);
   }
   function tick(dt){
@@ -376,11 +379,13 @@ function showEnding(ch){ st.ending=1; if(st.read.indexOf(ch.id)<0) st.read.push(
   if(window.__playEnding){ try{ window.__playEnding(reward); return; }catch(e){ console.warn('ending',e); } }
   const step=2.4; ed.innerHTML=END.map((t,i)=>`<p class="${i===END.length-1?'last':''}" style="animation-delay:${(i*step).toFixed(1)}s">${t}</p>`).join('')+`<button data-e="ok" style="animation-delay:${(END.length*step+1).toFixed(1)}s">回到碼頭</button>`; ed.classList.remove('hidden'); }
 ed.addEventListener('click',e=>{ if(e.target.closest('[data-e=ok]')) ed.classList.add('hidden'); });
-function showPage(ch,isNew){ box.innerHTML=`<div class="pn"><button class="x" data-s="back">✕</button><h3>${isNew?'📖 找回了一頁手記':'📖 '+ch.name}</h3>${window.AnglerVoice?.button('page-'+ch.id)||''}<div class="page">${ch.page}</div>${isNew?`<div class="rw">獲得經驗 ${ch.xp.toLocaleString()}、金幣 ${ch.coins.toLocaleString()}<br>開放：${ch.unlock}</div>`:''}</div>`;
+function showPage(ch,isNew){ window.SceneSound?.play('leaf'); box.innerHTML=`<div class="pn"><button class="x" data-s="back">✕</button><h3>${isNew?'📖 找回了一頁手記':'📖 '+ch.name}</h3>${window.AnglerVoice?.button('page-'+ch.id)||''}<div class="page">${ch.page}</div>${isNew?`<div class="rw">獲得經驗 ${ch.xp.toLocaleString()}、金幣 ${ch.coins.toLocaleString()}<br>開放：${ch.unlock}</div>`:''}</div>`;
   box.classList.remove('hidden'); if(st.read.indexOf(ch.id)<0){ st.read.push(ch.id); c.persist(); } dot(); }
 box.addEventListener('click',e=>{ const b=e.target.closest('[data-s]');
   if(b||e.target===box)window.AnglerVoice?.stop('page'); if(!b){ if(e.target===box) box.classList.add('hidden'); return; }
   const a=b.dataset.s;
+  if(a==='back')window.SceneSound?.play('leaf');
+  if(a==='close')window.SceneSound?.play('shut');
   if(['intro','tide','invite'].includes(a)){
     if(!st.intro||cinOn||window.__END?.busy()||(a==='tide'&&!isDone('c7'))||(a==='invite'&&!isDone('e5')))return;
     box.classList.add('hidden');
@@ -391,9 +396,9 @@ box.addEventListener('click',e=>{ const b=e.target.closest('[data-s]');
     return;
   }
   if(a==='close') box.classList.add('hidden'); else if(a==='back') render(); else if(a==='read'){ const ch=byId(b.dataset.v); if(ch.id==='c7'){ box.classList.add('hidden'); showEnding(ch); } else if(ch.reward==='mermaid'&&window.__mermaidReward){ box.classList.add('hidden'); window.__mermaidReward(ch,null,true); } else showPage(ch,false); } });
-btn.addEventListener('click',()=>{ render(); box.classList.remove('hidden'); });
+btn.addEventListener('click',()=>{ window.SceneSound?.play('journal');window.SceneSound?.warm('leaf1','leaf2','leaf3','shut');render(); box.classList.remove('hidden'); });
 function dot(){ btn.classList.toggle('dot',st.done.some(id=>st.read.indexOf(id)<0)||active().some(ch=>!st.prog[ch.id])); }
 dot();
-function freePage(t,h){ box.innerHTML=`<div class="pn"><button class="x" data-s="close">✕</button><h3>📖 ${t}</h3><div class="page">${h}</div></div>`; box.classList.remove('hidden'); }
+function freePage(t,h){ window.SceneSound?.play('leaf');box.innerHTML=`<div class="pn"><button class="x" data-s="close">✕</button><h3>📖 ${t}</h3><div class="page">${h}</div></div>`; box.classList.remove('hidden'); }
 return {progOf:id=>{ const ch=byId(id); return ch?prog(ch).slice():null; },isActive:id=>active().some(ch=>ch.id===id),page:freePage,intro:showIntro,needs,boost,onMeet,wants:id=>active().some(ch=>ch.tasks.some((t,i)=>t.t==='item'&&t.id===id&&prog(ch)[i]<t.n)),showEnding:()=>showEnding(byId('c7')),lock,onCatch,onPerfect,onItem,onScene,onBoss,tick,done:isDone};
 }

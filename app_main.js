@@ -1,4 +1,4 @@
-/*APPV:20261222104202*/
+/*APPV:20261222111839*/
 // A restored species may be known without a measured catch. Keep this state
 // separate from zero, from an undiscovered species and from a measured record.
 const CatchRecords=(()=>{
@@ -7626,7 +7626,7 @@ function updateWeather(dt){
   wt+=dt; cur.w+=(tg.w-cur.w)*k; windAng+=dt*.012*Math.sin(wt*.05);
   windNow=localWindSpeed(cur.w*(1+tg.g*(Math.sin(wt*.37)*.35+Math.sin(wt*1.13+1.7)*.25+Math.sin(wt*2.9+.4)*.12)),W.isSea());
   W.setWind(Math.cos(windAng),Math.sin(windAng),clamp(windNow/12,0,1));   // 海上沒有遮蔽，風比湖上大
-  (window.__wxOverride?W.setWeather(window.__wxOverride.c,window.__wxOverride.r,window.__wxOverride.f):W.setWeather(cur.c,cur.r,cur.f)); Snd.rain(onIce()?0:window.__wxOverride?.r??cur.r);
+  (window.__wxOverride?W.setWeather(window.__wxOverride.c,window.__wxOverride.r,window.__wxOverride.f):W.setWeather(cur.c,cur.r,cur.f)); Snd.rain(onIce()?0:(window.__wxOverride?.r??cur.r)*(window.SceneSound?.rain() ? .24 : 1));
   if(wxType==='storm'&&cur.r>.7){ thT-=dt; if(thT<=0){ thT=rand(25,60); flash=1; setTimeout(()=>Snd.thunder(),rand(300,1600)); } }
   if(flash>0){ W.renderer.toneMappingExposure*=1+flash*(Math.random()<.5?2.2:1.2); flash=Math.max(0,flash-dt*4); }
   displayWeather(dt);
@@ -7666,7 +7666,7 @@ function paddle(dt,k,ringFn){
   if(k>.05){ const prev=Math.sin(padPh); padPh+=dt*(3.4+k*1.55); const sn=Math.sin(padPh);
     padG.rotation.z=sn*.4; padG.rotation.y=Math.cos(padPh)*.3; padG.position.y=PAD_Y-low+.04-Math.abs(sn)*.05; paddleTilt.z=sn*.025*k; paddleTilt.x=-.01*k;
     if(padG.visible&&padOn>.6&&((prev<.85&&sn>=.85)||(prev>-.85&&sn<=-.85))){ bladeW.set(sn>0?-1.25:1.25,-.25,0); padG.localToWorld(bladeW);
-      P.splash(bladeW.x,0,bladeW.z,6,.45); if(ringFn) ringFn(bladeW.x,bladeW.z,.2); Snd.paddle(); } }
+      P.splash(bladeW.x,0,bladeW.z,6,.45); if(ringFn) ringFn(bladeW.x,bladeW.z,.2); Snd.paddle(sn>0?-.45:.45); } }
   else { padG.rotation.z*=.9; padG.rotation.y*=.9; padG.position.y+=(PAD_Y-low-padG.position.y)*.15; paddleTilt.z*=.9; paddleTilt.x*=.9; }
 }
 const padGrip=(side,out)=>padG?padG.localToWorld(out.set(side==='L'?-.28:.28,0,0)):out;   // 兩手握在槳桿中段左右
@@ -7693,7 +7693,7 @@ function update(dt,t){
       if(bladeW.y<=water&&wetBlade!==side){
         P.splash(bladeW.x,water,bladeW.z,6,.45);
         if(paddleRing)paddleRing(bladeW.x,bladeW.z,.2);
-        Snd.paddle();wetBlade=side;
+        Snd.paddle(side*.45);wetBlade=side;
       }else if(bladeW.y>water+.09)wetBlade=0;
     }else wetBlade=0;
     W.player.position.set(bx,s.eye+sw,bz); W.head.rotation.z=0; }
@@ -7702,7 +7702,7 @@ function update(dt,t){
   else { boat.visible=false; if(W.U.uBoat) W.U.uBoat.value.w=0; W.player.position.set(0,2.4,0); W.head.rotation.z=0; }
   updateWeather(dt); updateRain(dt); updateGator(dt); updateEagle(dt,t);
   gEye.emissiveIntensity=(1-W.info.day)*2.2;
-  sT-=dt; if(sT<=0){ sT=rand(3,9); if(cur.r<.5&&!onIce()&&!W.isSea()&&!document.body.classList.contains('underwater')){ const per=ctx.period(); if(per==='night'||per==='dusk') Snd.frog(); else Snd.bird(); } }
+  sT-=dt; if(sT<=0){ sT=rand(3,9); if(!window.SceneSound?.wildlife()&&cur.r<.5&&!onIce()&&!W.isSea()&&!document.body.classList.contains('underwater')){ const per=ctx.period(); if(per==='night'||per==='dusk') Snd.frog(); else Snd.bird(); } }
 }
 return {
   update, paddle, padOn:()=>padOn, padGrip, obstacles:OBST, setZone(i){ zoneI=i; wantSpot(i); }, zoneId:()=>SPOTS[zoneI].id, setSpot(i){ spotI=i; zoneI=i; wantSpot(i); gs={mode:'off'}; gator.visible=false; tapB.classList.add('hidden'); },
@@ -7952,6 +7952,7 @@ function update(dt,t){
     q4.setFromEuler(eu.set(Math.sin(t*1.3+i)*.06,L.r,Math.cos(t*1.1+i)*.06)); tv2.set(L.x,W.swell(L.x,L.z,t)+.006,L.z); m4.compose(tv2,q4,sv); leaves.setMatrixAt(i,m4); }
   leaves.instanceMatrix.needsUpdate=true; leaves.visible=lakeLife;
   // 環境音
+  window.SceneSound?.update(window.__G?.loc||'lake',per,window.__wxOverride?.r??wx.r,wd.s,ctx.spot()===0,uw);
   Snd.setAmb(outdoorMix(window.__G?.loc||'lake',wd.s,per,wx.r,wx.c,uw,ctx.spot()===0));
   // 螢幕雨滴
   const rk=(window.__effectBudget?.rainOverlay===false||uw||(window.__G&&window.__G.loc==='ice'))?0:W.U.uRain.value;
@@ -12112,6 +12113,7 @@ let cinOn=false,playing=false,releaseIntro=null;
 function showIntro(){
   if(cinOn)return;
   cinOn=true;
+  window.SceneSound?.warm('latch','leaf1');
   const dock=c.G?.spot===0&&(!c.G.loc||c.G.loc==='lake');
   const reduced=!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const camera=c.W&&c.G?storyCamera(c.W,c.G,dock,reduced):null;
@@ -12143,6 +12145,8 @@ function showIntro(){
     window.AnglerVoice?.say('intro-'+n,'intro',duration[n]);
     window.AnglerVoice?.warm(['intro-'+(n+1),'intro-'+(n+2)]);
     portrait=c.W?.camera?.aspect<.89;
+    if(n===2)window.SceneSound?.play('latch',.56,-.24);
+    if(n===3)window.SceneSound?.play('leaf',.65,.2);
     sub.textContent=caption();sub.classList.toggle('letter',n===4);
   }
   function tick(dt){
@@ -12232,11 +12236,13 @@ function showEnding(ch){ st.ending=1; if(st.read.indexOf(ch.id)<0) st.read.push(
   if(window.__playEnding){ try{ window.__playEnding(reward); return; }catch(e){ console.warn('ending',e); } }
   const step=2.4; ed.innerHTML=END.map((t,i)=>`<p class="${i===END.length-1?'last':''}" style="animation-delay:${(i*step).toFixed(1)}s">${t}</p>`).join('')+`<button data-e="ok" style="animation-delay:${(END.length*step+1).toFixed(1)}s">回到碼頭</button>`; ed.classList.remove('hidden'); }
 ed.addEventListener('click',e=>{ if(e.target.closest('[data-e=ok]')) ed.classList.add('hidden'); });
-function showPage(ch,isNew){ box.innerHTML=`<div class="pn"><button class="x" data-s="back">✕</button><h3>${isNew?'📖 找回了一頁手記':'📖 '+ch.name}</h3>${window.AnglerVoice?.button('page-'+ch.id)||''}<div class="page">${ch.page}</div>${isNew?`<div class="rw">獲得經驗 ${ch.xp.toLocaleString()}、金幣 ${ch.coins.toLocaleString()}<br>開放：${ch.unlock}</div>`:''}</div>`;
+function showPage(ch,isNew){ window.SceneSound?.play('leaf'); box.innerHTML=`<div class="pn"><button class="x" data-s="back">✕</button><h3>${isNew?'📖 找回了一頁手記':'📖 '+ch.name}</h3>${window.AnglerVoice?.button('page-'+ch.id)||''}<div class="page">${ch.page}</div>${isNew?`<div class="rw">獲得經驗 ${ch.xp.toLocaleString()}、金幣 ${ch.coins.toLocaleString()}<br>開放：${ch.unlock}</div>`:''}</div>`;
   box.classList.remove('hidden'); if(st.read.indexOf(ch.id)<0){ st.read.push(ch.id); c.persist(); } dot(); }
 box.addEventListener('click',e=>{ const b=e.target.closest('[data-s]');
   if(b||e.target===box)window.AnglerVoice?.stop('page'); if(!b){ if(e.target===box) box.classList.add('hidden'); return; }
   const a=b.dataset.s;
+  if(a==='back')window.SceneSound?.play('leaf');
+  if(a==='close')window.SceneSound?.play('shut');
   if(['intro','tide','invite'].includes(a)){
     if(!st.intro||cinOn||window.__END?.busy()||(a==='tide'&&!isDone('c7'))||(a==='invite'&&!isDone('e5')))return;
     box.classList.add('hidden');
@@ -12247,10 +12253,10 @@ box.addEventListener('click',e=>{ const b=e.target.closest('[data-s]');
     return;
   }
   if(a==='close') box.classList.add('hidden'); else if(a==='back') render(); else if(a==='read'){ const ch=byId(b.dataset.v); if(ch.id==='c7'){ box.classList.add('hidden'); showEnding(ch); } else if(ch.reward==='mermaid'&&window.__mermaidReward){ box.classList.add('hidden'); window.__mermaidReward(ch,null,true); } else showPage(ch,false); } });
-btn.addEventListener('click',()=>{ render(); box.classList.remove('hidden'); });
+btn.addEventListener('click',()=>{ window.SceneSound?.play('journal');window.SceneSound?.warm('leaf1','leaf2','leaf3','shut');render(); box.classList.remove('hidden'); });
 function dot(){ btn.classList.toggle('dot',st.done.some(id=>st.read.indexOf(id)<0)||active().some(ch=>!st.prog[ch.id])); }
 dot();
-function freePage(t,h){ box.innerHTML=`<div class="pn"><button class="x" data-s="close">✕</button><h3>📖 ${t}</h3><div class="page">${h}</div></div>`; box.classList.remove('hidden'); }
+function freePage(t,h){ window.SceneSound?.play('leaf');box.innerHTML=`<div class="pn"><button class="x" data-s="close">✕</button><h3>📖 ${t}</h3><div class="page">${h}</div></div>`; box.classList.remove('hidden'); }
 return {progOf:id=>{ const ch=byId(id); return ch?prog(ch).slice():null; },isActive:id=>active().some(ch=>ch.id===id),page:freePage,intro:showIntro,needs,boost,onMeet,wants:id=>active().some(ch=>ch.tasks.some((t,i)=>t.t==='item'&&t.id===id&&prog(ch)[i]<t.n)),showEnding:()=>showEnding(byId('c7')),lock,onCatch,onPerfect,onItem,onScene,onBoss,tick,done:isDone};
 }
 /* 終幕「霜汐的邀請」完成後的回禮：先在真實的月光灣 3D 場景演出（z.js 結局系統，霜汐浮出水面、說話、鴨式潛水）
@@ -13373,7 +13379,7 @@ document.body.appendChild(actFade);
 const notePg=document.createElement('div'); notePg.className='hidden';
 notePg.style.cssText='position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:23;width:min(340px,86vw);padding:26px 22px 18px;border-radius:6px;background:linear-gradient(180deg,#efe2c2,#dcc79c);color:#3a2812;font-family:serif;box-shadow:0 12px 40px rgba(0,0,0,.6);line-height:1.9;font-size:17px';
 document.body.appendChild(notePg);
-notePg.addEventListener('click',()=>{ notePg.classList.add('hidden'); if(ACT) ACT.wait=false; });
+notePg.addEventListener('click',()=>{ globalThis.SceneSound?.play('shut'); notePg.classList.add('hidden'); if(ACT) ACT.wait=false; });
 const ease=x=>x<0?0:x>1?1:x*x*(3-2*x);
 // 飄起來的小圖示：拿到魚餌、採到香草時，從家具上方飄起淡出
 const pops=[];
@@ -13399,16 +13405,21 @@ function actFor(id){ if(ACT) return;const pose=actionPose(id);if(!pose){c.toast&
   if(id==='sofa'){ playAct({pos:pose.pos,look:pose.look,hold:3.4,txt:'窩在沙發上，看魚游來游去……',mid:()=>toastR(H.furnUse('sofa')),
     anim:(t)=>{ cam.position.y=pose.pos[1]+Math.sin(t*1.6)*.006; }}); return; }
   if(id==='rock'){ const ch=focusedFurn&&focusedFurn.userData.furn==='rock'?focusedFurn:currentFurnRoot('rock'), ry=ch?ch.rotation.y:0; if(ch) ch.rotation.order='YXZ';
+    let creakAt=.54;globalThis.SceneSound?.warm('rocker');
     let res=null; playAct({pos:pose.pos,look:pose.look,hold:5.2,txt:'搖著搖著，眼皮越來越重……',midAt:2.4,mid:()=>{ res=H.furnUse('rock',ACT.opt); syncTime(); actFade.textContent='💤'; },opt:ACT_OPT,
-      anim:(t,dt,back)=>{ const a=back?.12*Math.max(0,1-(t-5.2)/.8):.12; const sw=Math.sin(t*2.1)*a; if(ch){ ch.rotation.x=sw; ch.rotation.y=ry; } if(!back){ cam.position.y=pose.pos[1]+sw*.25; cam.rotateX(sw*.35); }
+      anim:(t,dt,back)=>{ if(t>creakAt&&!back){creakAt+=Math.PI/2.1;globalThis.SceneSound?.play('rocker',.71);}const a=back?.12*Math.max(0,1-(t-5.2)/.8):.12; const sw=Math.sin(t*2.1)*a; if(ch){ ch.rotation.x=sw; ch.rotation.y=ry; } if(!back){ cam.position.y=pose.pos[1]+sw*.25; cam.rotateX(sw*.35); }
         const f=t<1?0:t<2.3?(t-1)/1.3:t<3.6?1:t<4.8?1-(t-3.6)/1.2:0; actFade.style.opacity=back?0:f; if(t>=3.6&&actFade.textContent) actFade.textContent=''; },
       end:()=>{ if(ch) ch.rotation.x=0; toastR(res); }}); return; }
   if(id==='shelf'){ playAct({pos:pose.pos,look:pose.look,hold:.6,txt:'從書架抽出一本手記……',wait:true,mid:()=>{ const r=H.furnUse('shelf'); const m=(r.msg||'').replace(/^📚 /,'').split('　');
       notePg.innerHTML=`<div style="font-size:13px;letter-spacing:.2em;opacity:.7;margin-bottom:8px">— 老漁人的手記 —</div><div>${m[0]||''}</div><div style="margin-top:14px;font-size:14px;color:#7a4a10;font-family:sans-serif">✨ ${m[1]||''}</div><div style="margin-top:12px;font-size:12px;opacity:.6;font-family:sans-serif;text-align:right">點一下闔上手記</div>`;
-      notePg.classList.remove('hidden'); }}); return; }
+      globalThis.SceneSound?.play('leaf');notePg.classList.remove('hidden'); }}); return; }
   if(id==='chest'){ const ch=objOf('treasure_chest'), lid=ch&&ch.getObjectByName('treasure_chest_lid'), cur=H.furnInfo('chest').cur, IC={shrimp:'🦐',live:'🐟',moon:'🌙'};
+    let openSound=false,closeSound=false;
     playAct({pos:pose.pos,look:pose.look,hold:2.8,txt:'打開老漁人的漁具箱……',midAt:.7,mid:()=>{ toastR(H.furnUse('chest')); popIcons(Object.keys(cur.g).map(k=>IC[k]||'🎣'),pose.look[0],pose.look[1]+.35,pose.look[2]); },
-      anim:(t,dt,back)=>{ if(lid) lid.rotation.x=back?-1.15*(1-ease((t-2.8)/.6)):-1.15*ease(t/.6); }, end:()=>{ if(lid) lid.rotation.x=0; }}); return; }
+      anim:(t,dt,back)=>{
+        if(!openSound){openSound=true;globalThis.SceneSound?.play('latch');}
+        if(!closeSound&&back&&t>=3.32){closeSound=true;globalThis.SceneSound?.play('lid');}
+        if(lid) lid.rotation.x=back?-1.15*(1-ease((t-2.8)/.6)):-1.15*ease(t/.6); }, end:()=>{ if(lid) lid.rotation.x=0; }}); return; }
   if(id==='herb'){ const sp=lv>0, pl=FITEMS.filter(it=>it.f==='herb'&&it.obj).map(it=>it.obj), F=H.furnInfo('herb').st;
     const pos=pose.pos,look=pose.look;
     playAct({pos,look,hold:2.4,txt:'彎下腰採收……',midAt:.6,mid:()=>{ toastR(H.furnUse('herb')); popIcons([...Array(Math.min(3,F.h||0)).fill('🌿'),...Array(Math.min(2,F.l||0)).fill('🍋')],look[0]+.15,look[1]+.45,look[2]); },
@@ -13426,7 +13437,7 @@ const furnUI=document.createElement('div'); furnUI.id='furnPick'; furnUI.classNa
 let furnId=null;
 function closeFurn(){ furnUI.classList.add('hidden'); document.body.classList.remove('furnOn'); furnId=null; }
 function tapFurn(id,source){focusedFurn=['sofa','rock','chest'].includes(id)?currentFurnRoot(id):source||currentFurnRoot(id); const H=c.home&&c.home(); if(!H||ACT) return;
-  if(id==='light'){ const d=H.data(); d.lightOff=!d.lightOff; c.persist&&c.persist(); syncTime(); swingT=2.5; c.click&&c.click(); updFurnTags(); c.toast&&c.toast(d.lightOff?'💡 關燈了，只剩爐火和窗外的光':'💡 開燈','',1400); return; }
+  if(id==='light'){ globalThis.SceneSound?.play('light');const d=H.data(); d.lightOff=!d.lightOff; c.persist&&c.persist(); syncTime(); swingT=2.5; c.click&&c.click(); updFurnTags(); c.toast&&c.toast(d.lightOff?'💡 關燈了，只剩爐火和窗外的光':'💡 開燈','',1400); return; }
   if(id==='clock'){ actFor('clock'); return; }
   if(id==='mount'){const m=mountG.children.find(o=>o.userData.rec&&homeObjectVisible(o,scene));if(m)c.showFish(m.userData.rec,ui.card);return;}
   furnId=id; renderFurn(); furnUI.classList.remove('hidden'); document.body.classList.add('furnOn'); }
@@ -14118,7 +14129,7 @@ const PWA=(()=>{ let deferred=null, installed=matchMedia('(display-mode: standal
   window.addEventListener('appinstalled',()=>{ installed=true; deferred=null; });
 /* 自動偵測新版本：網頁內建這次部署的版本號，定時（開啟時、每 10 分鐘、切回畫面時）比對伺服器上的 version.json；
    有新版就在畫面上方跳出「有新版本」，玩家按下後清掉舊快取並重新載入（存檔在 localStorage，不受影響） */
-(()=>{ const APP_VER='20261222104202'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
+(()=>{ const APP_VER='20261222111839'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
   { const tag=document.createElement('div'); tag.id='verTag'; tag.textContent='版本 '+APP_VER.slice(4,8)+'-'+APP_VER.slice(8,12); tag.style.cssText='position:fixed;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 6px);z-index:95;font:11px system-ui;color:rgba(255,255,255,.45);pointer-events:none';
     document.body.appendChild(tag); const sb=document.getElementById('startBtn'); if(sb) sb.addEventListener('click',()=>setTimeout(()=>tag.remove(),400)); }   /* 標題畫面右下角顯示版本號：一眼就能確認手機上跑的是不是最新版 */
   const bar=document.createElement('div');bar.id='updateNotice'; bar.style.cssText='position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translateX(-50%);z-index:90;display:none;align-items:center;gap:10px;padding:9px 14px;border-radius:999px;background:rgba(20,30,48,.92);border:1px solid rgba(255,214,120,.6);color:#ffe3a3;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.45);font-family:sans-serif';
@@ -14233,6 +14244,7 @@ function startShot(i){ si=i; st=0; cur=shots[i]; if(!cur){ finish(false); return
   const nextLines=shots.slice(i,i+2).flatMap(s=>(s.subs||[]).map(x=>window.VoiceScript?.lookup(x[1])));
   if(shots.length>5&&(i===19||i===20))nextLines.push('letter-old','letter-player');
   window.AnglerVoice?.warm(nextLines);
+  window.SceneSound?.shot(cur.sea,cur.hour,shots.length>5&&i>=11&&i<=13);
   if(cur.sea!=null) c.setSea(cur.sea); if(cur.hour!=null) c.setHour(cur.hour);
   cue(); cur.subI=0;
   if(cur.enter) try{ cur.enter(); }catch(e){ console.warn('ending enter',e); }
@@ -14264,7 +14276,7 @@ function play(list,done){ if(on||closing) return; window.AnglerVoice?.stop();sav
   blk.style.transition='none'; blk.style.opacity=1;  hideRig(true); c.begin&&c.begin();
   stage=W.storyStage?.(shots.length===5?'invite':'ending');
   fx.classList.add('in'); startShot(0); }
-function finish(skipped){ if(!on) return; on=false; closing=true; window.AnglerVoice?.stop('film');window.MoonScore?.stop(); stage?.dispose(); stage=null; cast=null; frameHook=null; W.camera.fov=savedFov; W.camera.updateProjectionMatrix(); const cb=onDone; onDone=null; shots.forEach(s=>{ if(s.cleanup) try{ s.cleanup(); }catch(e){} });
+function finish(skipped){ if(!on) return; on=false; closing=true; window.AnglerVoice?.stop('film');window.SceneSound?.endFilm();window.MoonScore?.stop(); stage?.dispose(); stage=null; cast=null; frameHook=null; W.camera.fov=savedFov; W.camera.updateProjectionMatrix(); const cb=onDone; onDone=null; shots.forEach(s=>{ if(s.cleanup) try{ s.cleanup(); }catch(e){} });
   shots=[]; cur=null; roll.innerHTML=''; fx.classList.remove('in'); sub.classList.remove('show'); blk.style.opacity=1; hideRig(false);
   setTimeout(()=>{ closing=false; fx.classList.add('hidden'); document.body.classList.remove('ending'); blk.style.opacity=0; c.end&&c.end(); if(cb) cb(skipped); },1300); }
 // 片尾名單：由下往上慢慢捲動
@@ -14279,8 +14291,8 @@ const ENDING_CREDITS=`<h2>濕地垂釣</h2><div>Swamp Angler</div>
 <div class="r">原創配樂</div><div class="n">《潮汐的信》</div><div>鋼琴・弦樂・木管</div>
 <div class="r">鋼琴單音取樣</div><div>Centurion_of_war（CC0）</div>
 <div class="r">3D 模型與貼圖</div><div class="n">Poly Haven（CC0）</div><div class="n">ambientCG（CC0）</div><div class="r">手寫字體</div><div class="n">霞鶩文楷 LXGW WenKai（SIL OFL）</div><div class="n">NASA 月球影像（公有領域）</div>
-<div class="r">角色與旁白</div><div class="n">中文合成配音 · Kokoro</div>
-<div class="r">音效</div><div class="n">Kenney・OpenGameArt（CC0）</div>
+<div class="r">角色與旁白</div><div class="n">國語合成配音 · Kokoro　／　真人反應聲 · Freesound</div>
+<div class="r">音效</div><div class="n">Kenney・OpenGameArt・Freesound（CC0）</div>
 <div class="r">特別感謝</div><div class="n">每一個在碼頭上等過魚的人</div>
 <div class="last">謝謝你，陪老漁人走完這一段。</div>`;
 /* ===== 角色自動綁骨：AI 生成的角色模型本身沒有骨架，載入時依身高比例自動建立脊椎鏈（尾巴、臀、腰、胸、頸、頭），
@@ -14796,7 +14808,7 @@ function endingShots(E,c){
     oar.quaternion.setFromUnitVectors(xAxis,axis);
     tip.copy(oar.position).addScaledVector(axis,axis.y>0?-1.25:1.25);
     const wet=tip.y<sw(tip.x,tip.z,rt)+.03;
-    if(wet&&!sc.wet){spl(tip.x,tip.z,6,.36);W.addRipple(tip.x,tip.z,.23);}
+    if(wet&&!sc.wet){window.SceneSound?.play('paddle',.85,-.35);spl(tip.x,tip.z,6,.36);W.addRipple(tip.x,tip.z,.23);}
     sc.wet=wet;
   }
   // 第三幕：月光灣的岩石與霜汐（玩家設定圖生成的 3D 模型），夜裡用自己的貼圖微微發光
@@ -14978,11 +14990,14 @@ function endingShots(E,c){
     // 第一幕二：河口的老石堤，在浪裡一道一道裂開，中間崩出缺口
     {d:15,hour:21.2,sea:false,from:[[2.2,4.25,-79],[12,1.81,-98]],to:[[7.6,2.36,-84.4],[12,1.43,-97.6]],
       enter:()=>{ S.remove(lampG); S.remove(king);
+        window.SceneSound?.warm('timber','thunder','surge1','surge2');sc.crack=0;
         keep(dyke);breach(0);floodM.opacity=0;
       },
       tick:(t,k,P,L)=>{
         breach(t);
+        if(t>5.9&&sc.crack===0){window.SceneSound?.play('timber',1.2,.24);sc.crack=1;}
         const strike=t-8.61;
+        if(strike>0&&sc.crack===1){sc.crack=2;window.SceneSound?.play('thunder',1.36);window.SceneSound?.play('surge',1.6,-.22);}
         if(strike>0){
           const impact=Math.exp(-1.67*strike);
           P.y+=.051*impact*Math.sin(38*strike);L.x+=.066*impact*Math.sin(26*strike);
@@ -15042,17 +15057,20 @@ function endingShots(E,c){
       subs:[[1,'霜汐：「那個女孩叫林秋月，是他的女兒。」','q',4.2],[5.4,'霜汐：「三十年前的颱風夜，是她的生日。\n他答應過，那天會早點回家。」','q',5.4],[11.2,'霜汐：「可是那一夜，我被倒下的樹困住了。\n他冒著雨，划來救我……」','q',5.4]]},
     // 回憶一：三十年前，颱風夜。林秋月提著燈站在浮萍灣的小棧橋上，等著湖上的船
     {d:11,hour:18.9,sea:false,from:[[-2.25,1.48,-10.92],[-5.4,1.25,-14.2]],to:[[-2.64,1.32,-12.82],[-5.4,1.34,-14.2]],
-      enter:()=>{ S.remove(merG); S.remove(king); S.remove(lampG); fbFilter(true); E.layer().appendChild(flash); keep(rain); keep(pier); keep(heng); keep(lamp2);
+      enter:()=>{ S.remove(merG); S.remove(king); S.remove(lampG); fbFilter(true); E.layer().appendChild(flash); keep(rain); keep(pier); keep(heng); keep(lamp2);sc.flash=0;
         heng.position.set(-5.4,.58,-14.2); heng.rotation.set(0,Math.PI*.78,0); setOp(hGhost,0); setOp(hAlive,1); lamp2L.color.copy(warmC); lamp2L.intensity=1.8; RP.heng={}; },
       tick:(t,k,P)=>{ rainTick(P,frameDt); RP.heng.headYaw=.35*Math.sin(t*.5); RP.heng.skirt=.08; lamp2.visible=true; lamp2.position.set(-5.17,1.05,-14.05); lamp2.rotation.z=Math.sin(t*2.3)*.15;
+        if(t>6.99&&!sc.flash){sc.flash=1;window.SceneSound?.play('thunder',.79,-.28);}
         flash.style.opacity=(t>6.2&&t<6.35)||(t>6.5&&t<6.6)?.35:0; },
       cleanup:()=>{ fbFilter(false); flash.remove(); },
       subs:[[.6,'三十年前。','big',3],[4.2,'霜汐：「她提著燈，在浮萍灣等。」','q',5]]},
     // 回憶二：天黑了，等不到。她划著小船出去找，浪越來越大
     {d:11,hour:20.2,sea:false,from:[[-3.3,1.49,-14.3],[-6.8,.64,-17.7]],to:[[-3.9,1.13,-19.9],[-6.8,.69,-24.2]],
-      enter:()=>{ keep(boat);keep(oar);oar.visible=!!window.__girlCtlE;S.remove(pier);sc.wet=false; },
+      enter:()=>{ keep(boat);keep(oar);oar.visible=!!window.__girlCtlE;S.remove(pier);sc.wet=false;sc.flash=0; },
       tick:(t,k,P)=>{ rainTick(P,frameDt); const z=-17.5-t*.6+.037*Math.sin(t*7), roll=Math.sin(t*1.7)*.18+Math.sin(t*3.1)*.08, sw2=Math.sin(t*1.3)*.15;
         boat.position.set(-6.8,sw2,z); boat.rotation.set(Math.sin(t*1.1)*.08,.2,roll);
+        if(t>3.54&&!sc.flash){sc.flash=1;window.SceneSound?.play('thunder',.7,.3);}
+        if(t>8.61&&sc.flash===1){sc.flash=2;window.SceneSound?.play('thunder',.96,.05);}
         const stroke=t*3.5;
         heng.position.set(.04,.025,.16).applyQuaternion(boat.quaternion).add(boat.position);
         heng.rotation.set(.06*Math.sin(stroke),Math.PI+.2,roll*.64); RP.heng.lean=.38+.28*Math.sin(stroke);
@@ -15069,7 +15087,7 @@ function endingShots(E,c){
         boat.position.set(-6.8,Math.sin(t*1.5)*.18-cap*.25,z); boat.rotation.set(0,.2,Math.sin(t*1.9)*.25*(1-cap)+cap*2.6);
         const sink=Math.max(0,t-2.6); heng.position.set(-6.8+cap*.7,.15-sink*.55,z+.2); heng.rotation.set(cap*.4,Math.PI+.2,cap*1.1); setOp(hAlive,Math.max(0,1-sink/2.5));
         lamp2.position.set(-6.86+cap*.9,.36+Math.sin(t*1.5)*.18-cap*.27-sink*.12,z-.73); lamp2L.intensity=t<3.4?1.8:Math.max(0,1.8-(t-3.4)*1.2)*(Math.random()>.3?1:.4); lamp2.visible=t<6;
-        if(t>2.4&&!sc.cap){ sc.cap=1; spl(-6.6,z,40,2.2); W.addRipple&&W.addRipple(-6.6,z,3); } if(t>6){ pin.visible=true; pin.position.x=-5.72+.053*Math.sin(t);pin.position.z=-23.38+.041*Math.cos(t);
+        if(t>2.4&&!sc.cap){ sc.cap=1;window.SceneSound?.play('surge',1.8); spl(-6.6,z,40,2.2); W.addRipple&&W.addRipple(-6.6,z,3); } if(t>6){ pin.visible=true; pin.position.x=-5.72+.053*Math.sin(t);pin.position.z=-23.38+.041*Math.cos(t);
           pin.position.y=sw(pin.position.x,pin.position.z,W.U.uTime?.value??t)+.025+Math.sin(t*1.4)*.013; pin.rotation.set(.09*Math.sin(t),1.67+.09*t,.091*Math.sin(t*2.1)); }
         flash.style.opacity=(t>2.3&&t<2.42)?.42:0; },
       subs:[[4.2,'霜汐：「我聽見她的聲音，\n卻游不過那些倒木。」','q',5.4],[9.6,'燈，熄了。','big',2.4]]},
@@ -15137,7 +15155,7 @@ function endingShots(E,c){
       subs:[[1,'你把燈，放在椅子旁邊。','',3.6],[5,'椅子上，多了一支舊髮簪——是林秋月的。','q',4]]},
     // 第四幕三：手記自己翻到最後，出現一頁從沒看過的字
     {d:12,hour:5.95,sea:false,from:[[-.6,1.45,-1.6],[.25,.9,-2.75]],to:[[-.5,1.4,-1.75],[.25,.9,-2.75]],fadeOut:true,
-      enter:()=>{ E.layer().appendChild(page); pn=0; pm=0; pageTxt.innerHTML=''; pageMine.textContent=''; setTimeout(()=>page.style.opacity=1,200); sc.pageEnd=0; },
+      enter:()=>{ window.SceneSound?.play('leaf');E.layer().appendChild(page); pn=0; pm=0; pageTxt.innerHTML=''; pageMine.textContent=''; setTimeout(()=>page.style.opacity=1,200); sc.pageEnd=0; },
       tick:(t)=>{ if(t<1.2) return; const done=writePage(frameDt); if(!done) return 'hold'; sc.pageEnd+=frameDt; if(sc.pageEnd<4) return 'hold'; page.style.opacity=0; },
       exit:()=>{ page.remove(); }, cleanup:()=>page.remove()},
     // 第四幕四：太陽升起，一條藍鰓太陽魚躍出水面——就是你在這座碼頭釣到的第一種魚
@@ -15195,12 +15213,13 @@ function showStoryBook(){ let i=0; const el=document.createElement('div');
   const fl=document.createElement('link'); fl.rel='stylesheet'; fl.href='https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC&display=swap'; if(!document.querySelector('link[data-lake-font]')&&navigator.onLine){fl.dataset.lakeFont='1'; document.head.appendChild(fl);}
   const pg=document.createElement('div'); pg.style.cssText="position:relative;width:min(380px,92vw);height:min(640px,82vh);display:flex;flex-direction:column;padding:28px 24px 18px;box-sizing:border-box;border-radius:4px;"+
     "background:linear-gradient(rgba(214,180,120,.42),rgba(150,110,60,.32)),url(end_paper.jpg) center/cover;box-shadow:0 18px 50px rgba(0,0,0,.7),inset 0 0 60px rgba(90,60,20,.45);color:#2c1e0e;font-family:'LXGW WenKai TC','Kaiti TC','STKaiti','BiauKai',serif";
+  window.SceneSound?.play('journal');window.SceneSound?.warm('leaf1','leaf2','leaf3','shut');
   el.appendChild(pg); document.body.appendChild(el);
   const draw=()=>{ const [t,b]=STORY_BOOK[i]; pg.innerHTML=`<div style="font-size:12px;letter-spacing:.3em;opacity:.6;text-align:center">月潮・老漁人的手記</div><h3 style="margin:10px 0 12px;text-align:center;font-weight:400;font-size:22px;letter-spacing:.12em">${t}</h3>${window.AnglerVoice?.button('book-'+i)||''}`+
     `<div style="flex:1;overflow:auto;font-size:17px;line-height:2.05;white-space:pre-line">${b}</div>`+
     `<div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-family:sans-serif"><button data-b="p" style="border:0;background:rgba(60,40,20,.15);padding:8px 14px;border-radius:999px;color:#2c1e0e;${i?'':'visibility:hidden'}">‹ 上一章</button><span style="font-size:12px;opacity:.6">${i+1} / ${STORY_BOOK.length}</span><button data-b="${i<STORY_BOOK.length-1?'n':'x'}" style="border:0;background:rgba(60,40,20,.25);padding:8px 14px;border-radius:999px;color:#2c1e0e">${i<STORY_BOOK.length-1?'下一章 ›':'闔上'}</button></div>`+
     `<button data-b="x" style="position:absolute;right:10px;top:8px;border:0;background:none;font-size:20px;color:#5a4028">✕</button>`; };
-  el.addEventListener('click',e=>{ const b=e.target.closest('[data-b]'); if(b||e.target===el)window.AnglerVoice?.stop('page'); if(!b){ if(e.target===el) el.remove(); return; } const a=b.dataset.b; if(a==='x') el.remove(); else { i=Math.max(0,Math.min(STORY_BOOK.length-1,i+(a==='n'?1:-1))); draw(); } });
+  el.addEventListener('click',e=>{ const b=e.target.closest('[data-b]'); if(b||e.target===el)window.AnglerVoice?.stop('page'); if(!b){ if(e.target===el) el.remove(); return; } const a=b.dataset.b; window.SceneSound?.play(a==='x'?'shut':'leaf');if(a==='x') el.remove(); else { i=Math.max(0,Math.min(STORY_BOOK.length-1,i+(a==='n'?1:-1))); draw(); } });
   draw(); }
 /* 《月潮》配音本。只收錄寫好的原句，不接受任意畫面、任務提示或存檔作為台詞。
    seconds 是可用秒數的上限。過場按鏡頭分配，閱讀畫面則讓演員自然唸完。
@@ -15398,33 +15417,33 @@ function showStoryBook(){ let i=0; const el=document.createElement('div');
 (function(){
   'use strict';
   const script={
-    first:['釣到了！我的第一尾！'],
-    king:['滄淵，原來你真的在這裡。','海裡的王，終於見到你了。'],
-    boss:['好傢伙，這回我贏了！','總算把你請上來了！'],
-    quest:['好，任務搞定！','太好了，這下能交差了。'],
-    story:['手記上又能記一筆了。','對了，跟著手記走就對了。'],
-    record:['哇，比上次那尾還重！','這重量，破紀錄了！','有了！新紀錄！'],
-    variant:['咦？這顏色可少見了！','看這身顏色，真漂亮！'],
-    fresh:['欸，這種我第一次釣到！','這下圖鑑又多了一筆。','新面孔耶！讓我瞧瞧。'],
-    protected:['拍張照，就讓你回去。','輕一點，別傷到牠。'],
-    fantasy:['這可不是在做夢吧？','傳說居然是真的！'],
-    rare:['今天手氣真好！','這可不常見啊！','哇，居然讓我碰上了！'],
-    bluegill:['哈，小太陽來了！'],
-    tilapia:['是吳郭魚，老朋友啦！'],
-    prawn:['好長的蝦鬚啊！'],
-    lobster:['龍蝦！這下可有得瞧了！'],
-    shark:['好傢伙，看這一口牙！'],
-    tuna:['鮪魚耶！今天沒白跑。'],
-    marlin:['這把劍可真威風！'],
+    first:['釣到了！我的第一尾耶！'],
+    king:['滄淵，真的是你！', '終於見到你了，海裡的王。'],
+    boss:['太爽了！這回我贏啦！', '總算把你請上來啦！'],
+    quest:['漂亮！任務搞定！', '太好了！可以交差啦！'],
+    story:['嘿，手記又能添一筆啦！', '這一頁，總算給我找到了！'],
+    record:['哇！這尾更重耶！', '破紀錄啦！太棒了！', '有了！新紀錄！'],
+    variant:['咦？這顏色好特別！', '哇，這身顏色真漂亮！'],
+    fresh:['欸，這種我第一次釣到耶！', '太好了，圖鑑又多一筆！', '新面孔耶！讓我瞧瞧。'],
+    protected:['拍張照，就讓你回去。', '輕一點，別傷到牠。'],
+    fantasy:['天啊！我沒在做夢吧？', '傳說居然是真的！'],
+    rare:['今天手氣也太好了吧！', '這可少見了，真幸運！', '哇！居然讓我碰上了！'],
+    bluegill:['嘿，小太陽來啦！'],
+    tilapia:['吳郭魚，老朋友啦！'],
+    prawn:['哇！鬍鬚比身體還長耶！'],
+    lobster:['龍蝦！今天運氣真好！'],
+    shark:['哇，這一口牙好利啊！'],
+    tuna:['鮪魚耶，今天沒白跑！'],
+    marlin:['看這把劍，真威風！'],
     puffer:['小河豚，別生氣啦。'],
-    ice:['總算把你拉出冰洞了！'],
+    ice:['出來啦！這冰洞沒白挖！'],
     streak:['又一尾！手感來了！'],
-    hook:['這一竿，時機剛剛好！'],
+    hook:['這一竿，抓得剛剛好！'],
     runs:['好會衝啊，差點讓你跑了！'],
-    long:['呼，手都快痠了。'],
-    metre:['哇，超過一公尺了！'],
-    catch:['有啦！上來了！','漂亮，穩穩收下。','好，釣到了！','嘿，讓我看看你。','來，別亂動啊。','這一竿，值得！'],
-    release:['好啦，回去吧。','下次再見啦！','慢慢游，不急。','走吧，自由了！']
+    long:['手都痠了，值得啦！'],
+    metre:['哇！超過一公尺耶！'],
+    catch:['有了！真漂亮！', '漂亮！穩穩收下！', '來了來了，收下啦！', '嘿，讓我看看你。', '好乖，讓我拍一張。', '這一竿，值得！'],
+    release:['好啦，回去吧。', '下次再見啦！', '慢慢游，不急。', '走吧，自由啦！']
   };
   const groups={};
   const lines=[];
@@ -15551,7 +15570,7 @@ function createVoicePlayer(env){
   let first=null;
   function download(id){
     const guard=new AbortController(),timer=setTimeout(()=>guard.abort(),9000);
-    return Promise.resolve().then(()=>env.fetch('voices/'+id+'.mp3?v=take1',{signal:guard.signal}))
+    return Promise.resolve().then(()=>env.fetch('voices/'+id+'.mp3?v=cast2',{signal:guard.signal}))
       .then(res=>{if(!res.ok)throw Error('no clip');return res.arrayBuffer();})
       .finally(()=>clearTimeout(timer));
   }
@@ -15662,6 +15681,342 @@ doc.addEventListener('click',e=>{
 doc.addEventListener('visibilitychange',()=>{if(doc.hidden)player.stop();});
 window.addEventListener('pagehide',()=>player.stop());
 window.AnglerVoice=player;
+})();
+// One small bank for fishing, routed through the outdoor and dialogue mix.
+// Timings are generated by src/tools/fish_foley.py, units are tenths of a second.
+(function(){
+'use strict';
+const offsets={dip:0,pop:5,bubble:9,drop:14,drain:18,run:32,tail:40,breach:47,fall:58,dive:71,
+  fin0:82,fin1:88,fin2:94,bail:100,drag:104,teeth:109,pull:112,snap:118,sweep:124,
+  bright:130,smile:147,spark:164,great:181,end:198};
+const keys=Object.keys(offsets),cues={};
+keys.slice(0,-1).forEach((k,i)=>cues[k]=[offsets[k]/10,(offsets[keys[i+1]]-offsets[k])/10]);
+const clamp=(x,lo,hi)=>Math.min(hi,Math.max(lo,x));
+function create(env){
+  let ctx,bus,on,bank,pending,retry=0,seed=0x81dbb;
+  const last=Object.create(null),choice=Object.create(null),live=new Set();
+  // Cosmetic variations never consume the gameplay random sequence.
+  function random(){seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296;}
+  function alternate(group,count){
+    const prev=choice[group];
+    const n=prev==null?Math.floor(random()*count):(prev+1+Math.floor(random()*(count-1)))%count;
+    choice[group]=n;return n;
+  }
+  function warm(){
+    if(!ctx||bank||!on()||ctx.currentTime<retry)return;
+    if(pending)return pending;
+    const ac=ctx, cancel=typeof AbortController==='function'?new AbortController():null;
+    const timeout=cancel&&setTimeout(()=>cancel.abort(),12000);
+    pending=Promise.resolve().then(()=>env.fetch('sfx/fish/reeds.mp3?v=1',{signal:cancel?.signal}))
+      .then(r=>{if(!r.ok)throw Error('no fish bank');return r.arrayBuffer();})
+      .then(a=>ac.decodeAudioData(a)).then(b=>{
+        if(!(b.duration>=19.77&&b.duration<20))throw Error('incomplete fish bank');
+        if(ac===ctx)bank=b;
+      }).catch(()=>{if(ac===ctx)retry=ctx.currentTime+24;})
+      .finally(()=>{if(timeout)clearTimeout(timeout);if(ac===ctx)pending=null;});
+    return pending;
+  }
+  function stop(){
+    for(const src of live){try{src.stop();}catch(_){}}
+    live.clear();
+  }
+  function attach(context,outdoor,enabled){
+    if(ctx!==context){
+      stop();bank=pending=null;retry=0;
+      for(const k in last)delete last[k];
+    }
+    ctx=context;bus=outdoor;on=enabled;
+    return warm();
+  }
+  function gate(key,period){
+    const t=ctx.currentTime;
+    if(t-last[key]<period)return false;
+    last[key]=t;return true;
+  }
+  function play(event,G,value){
+    if(!ctx)return false;
+    if(!on()||env.document?.hidden)return true;
+    if(!bank){warm();return false;}
+    const fd=G.fd, f=G.state==='fight'?G.f:null;
+    // Dropped objects displace water but do not flick a tail in the hand.
+    const inert=fd?.item||fd?.sp?.special==='mermaid';
+    const size=clamp(Math.sqrt(fd?.L||.32),.31,1.6);
+    const mass=.68+.39*size;
+    const pitch=1.23-.31*size;
+    const inIce=G.loc==='ice';
+    const d=inIce?1.5:f?.d??G.castDist??3;
+    const reach=clamp(1/Math.sqrt(1+.075*Math.max(0,d-2)),.42,1);
+    const az=(G.head||0)+(G.yaw||0)+(G.fishingYaw||0);
+    const side=f&&!inIce ? .73*Math.sin(az-(f.az0||0)-(f.theta||0)) : 0;
+    const marks=ctx.currentTime;
+    const put=(id,gain,rate=1,delay=0,pan=0)=>{
+      if(live.size>=(event==='success'?12:11)||gain<.007||!Number.isFinite(gain+rate+delay+pan))return;
+      const [start,dur]=cues[id];
+      const src=ctx.createBufferSource(),amp=ctx.createGain();
+      const panNode=Math.abs(pan)>.025&&ctx.createStereoPanner?ctx.createStereoPanner():null;
+      amp.gain.value=gain;src.buffer=bank;src.playbackRate.value=rate;
+      src.connect(amp);
+      if(panNode){panNode.pan.value=clamp(pan,-.85,.85);amp.connect(panNode);panNode.connect(bus);}
+      else amp.connect(bus);
+      src.onended=()=>{live.delete(src);src.disconnect();amp.disconnect();panNode?.disconnect();};
+      src.start(marks+delay,start,dur);live.add(src);
+    };
+    const flutter=.93+random()*.14;
+    const water=(id,k,rate=1,delay=0)=>put(id,k*mass*reach,rate*pitch*flutter,delay,side);
+    try{
+      switch(event){
+        case 'cast':
+          put('bail',.19,flutter,.006,-.18);
+          put('sweep',.14+.13*(G.power||0),.92+.23*(G.power||0),.043,.06);break;
+        case 'plop':
+          put('dip',.38*reach,flutter*(G.baitUsed?.lure?1.24:1));
+          put('drop',.12*reach,flutter,.22);break;
+        case 'approach':
+          if(!inert&&gate('bubbles',.85))put('bubble',.107*reach,flutter*.84);break;
+        case 'nibble':
+          if(gate('nip',.17))put('pop',.17*reach,1.19*flutter);break;
+        case 'bite':
+          put('dip',.41*reach,.78*flutter);
+          put('pull',.24,.96*flutter,.033,-.19);break;
+        case 'hook':
+          put('bail',.22,1.22,.005,-.16);
+          water('tail',.4,.95,.04);break;
+        case 'snap':
+          put('snap',.51,flutter,0,-.26);
+          put('sweep',.09,1.4,.04,.13);break;
+        case 'click':
+          if(gate('spool',.115))put(value?'drag':'teeth',value ? .122 : .087,value?1.24*flutter:.92*flutter,0,-.16);
+          break;
+        case 'strain':
+          if(gate('strain',.92))put('pull',.16*value,flutter*(.93+.3*value),0,-.19);
+          break;
+        case 'surface':
+        case 'churn':
+          if(!inert&&!inIce&&f&&f.jumpT<=0&&(f.depth||0)<.9&&gate('wake',.38))
+            water(event==='surface'?'tail':'run',event==='surface' ? .34 : .1+.12*(f.T||0));
+          break;
+        case 'leap':
+          water('breach',.47);break;
+        case 'impact':
+          last.wake=marks;water('fall',.59);water('bubble',.11,.93,.29);break;
+        case 'near':
+          if(!inert)put('tail',.18*mass,1.16*pitch*flutter);
+          if(G.netting)put('bail',.12,.8,.07,.35);
+          break;
+        case 'net':
+          put('dive',.38*mass,flutter*pitch,0,.17);
+          put('bubble',.19,flutter,.17,.13);break;
+        case 'lift':
+          put('run',.235*mass,flutter*pitch);
+          put('drain',.26,flutter,.18,.16);break;
+        case 'fin':
+          if(!inert&&gate('fin',1)){
+            put('fin'+alternate('fin',3),.22*mass,pitch*flutter,.01,-.09);
+            put('fin'+alternate('fin',3),.128*mass,pitch*1.13,.159,.11);
+          }break;
+        case 'drip':
+          if(gate('drip',.88+random()*.68))put('drop',.078,flutter*(.84+random()*.41),0,.31-random()*.62);
+          break;
+        case 'release':
+          put('dive',.4*mass,pitch*flutter);
+          if(!inert){
+            put('tail',.187*mass,1.14*pitch,.275,.13);
+            put('bubble',.107,flutter,.45,.22);
+          }break;
+        case 'success':{
+          // A single musical answer when book, medal and catch events coincide.
+          if(!gate('success',1.14))break;
+          const big=fd?.boss||fd?.sp?.rar>=3||value==='record';
+          const name=big?'great':value==='new'?'spark':['smile','bright'][alternate('tag',2)];
+          put(name,big ? .41 : .375);break;
+        }
+        default:return false;
+      }
+      return true;
+    }catch(_){return false;} // Snd retains the existing fallback if samples cannot be played.
+  }
+  return {attach,warm,stop,play};
+}
+if(typeof module!=='undefined'&&module.exports)module.exports={create,cues};
+if(typeof window!=='undefined'){
+  const audio=window.FishFoley=create(window);
+  window.document.addEventListener('visibilitychange',()=>{if(window.document.hidden)audio.stop();});
+}
+})();
+/* Field recordings and prop cues. Use the game's audio clock, submix and
+   spatial filter. No timer is allowed to outlive a flashback or a room. */
+(function(){
+'use strict';
+const variants={leaf:3,paddle:2,surge:2,frog:2};
+const levels={journal:.40,shut:.32,leaf:.38,door:.45,depart:.34,lid:.29,latch:.38,
+  frog:.128,rocker:.23,light:.33,timber:.31,paddle:.36,surge:.31,thunder:.44};
+const beds=['lapping','birds','crickets','rain'];
+const damp=(x,a,b)=>Math.max(a,Math.min(b,x));
+function mix(loc,per,rain,wind,dock,submerged){
+  const r=damp(rain||0,0,1),w=damp(wind||0,0,1),lake=loc==='lake',sea=loc==='sea';
+  const nature=lake&&!submerged?Math.max(0,1-1.85*r):0;
+  return {
+    lapping:submerged ? .024:sea ? .163+w*.054:lake?(dock ? .127:.085):0,
+    birds:nature*(per==='dawn' ? .077:per==='day' ? .047:per==='dusk' ? .019:0),
+    crickets:nature*(per==='night' ? .045:per==='dusk' ? .036:0),
+    rain:submerged||loc==='ice'?0:.15*r
+  };
+}
+function create(env){
+  let ctx,output,air,enabled,room=false,film=null,prev=null,next=0,surfAt=0,frogAt=0;
+  let epoch=0,nbytes=0;
+  const cache=new Map(),layers=new Map(),shots=new Set(),last={},count={};
+  const ok=()=>!!ctx&&enabled()&&!env.document?.hidden;
+  const gain=(node,v,tc)=>node.gain.setTargetAtTime(v,ctx.currentTime,tc);
+  function trim(){
+    for(const [id,item] of cache){
+      if(nbytes<=14*1024*1024)break;
+      if(item.promise||layers.has(id)||item.requested)continue;
+      cache.delete(id);nbytes-=item.size;
+    }
+  }
+  function load(id){
+    let e=cache.get(id);
+    if(e){
+      if(e.buf||e.promise||e.after>ctx.currentTime)return e;
+      cache.delete(id);
+    }
+    const clock=ctx;
+    e={size:0};cache.set(id,e);
+    const guard=new AbortController(),timeout=setTimeout(()=>guard.abort(),9000);
+    e.promise=Promise.resolve().then(()=>env.fetch('sfx/scene/'+id+'.mp3?v=shore1',{signal:guard.signal}))
+    .then(r=>{if(!r.ok)throw Error('sample');return r.arrayBuffer();})
+    .then(raw=>clock.decodeAudioData(raw)).then(buf=>{
+      if(!buf?.length||ctx!==clock)throw Error('empty');
+      e.buf=buf;nbytes+=e.size=buf.length*buf.numberOfChannels*4;
+      return buf;
+    }).catch(()=>{e.after=clock.currentTime+40;return null;})
+      .finally(()=>{clearTimeout(timeout);e.promise=null;trim();});
+    return e;
+  }
+  function warm(...ids){if(ok())ids.forEach(load);}
+  function sound(buf,bus,loop,level,rate,pan){
+    const src=ctx.createBufferSource(),vol=ctx.createGain();
+    src.buffer=buf;src.loop=loop;src.playbackRate.value=rate;
+    vol.gain.value=level;src.connect(vol);
+    const node={src,vol};let p;
+    if(pan&&ctx.createStereoPanner){
+      p=ctx.createStereoPanner();p.pan.value=pan;vol.connect(p);p.connect(bus);
+    }else vol.connect(bus);
+    src.onended=()=>{src.disconnect();vol.disconnect();p?.disconnect();shots.delete(node);};
+    src.start(ctx.currentTime,loop?buf.duration*Math.random():0);
+    return node;
+  }
+  function stop(node,tc=.045){
+    gain(node.vol,0,tc);
+    try{node.src.stop(ctx.currentTime+tc*5);}catch(_){}
+  }
+  function clearShots(){
+    epoch++;
+    for(const s of shots)stop(s);
+  }
+  function play(type,strength=1,pan=0){
+    if(!ok()||!Object.prototype.hasOwnProperty.call(levels,type))return false;
+    const at=ctx.currentTime,delay=type==='paddle' ? .24:type==='thunder'?2:.088;
+    if(at-(last[type]??-5)<delay)return true;
+    last[type]=at;
+    const i=count[type]=((count[type]||0)%(variants[type]||1))+1;
+    const id=variants[type]?type+i:type;
+    const task=load(id),token=epoch;
+    const fire=buf=>{
+      if(!buf||!ok()||token!==epoch||shots.size>=8||ctx.currentTime-at>.38)return;
+      const bus=type==='frog'||type==='paddle'||type==='surge'?air:output;
+      const rate=type==='thunder' ? .88+Math.random()*.13:.93+Math.random()*.13;
+      const v=levels[type]*strength*(.91+.13*Math.random());
+      shots.add(sound(buf,bus,false,v,rate,damp(pan,-.88,.88)));
+    };
+    if(task.buf){fire(task.buf);return true;}
+    // The first paddle has an existing procedural fallback. Do not double it.
+    if(type==='paddle')return false;
+    task.promise?.then(fire).catch(()=>{});
+    return !!task.promise;
+  }
+  function blend(values){
+    for(const id of beds){
+      const target=values?.[id]||0;
+      let node=layers.get(id);
+      if(target<.002){
+        if(cache.has(id))cache.get(id).requested=false;
+        if(node){stop(node,.33);layers.delete(id);}
+        continue;
+      }
+      if(!node){
+        const entry=load(id);entry.requested=true;
+        if(!entry.buf)continue;
+        node=sound(entry.buf,air,true,0,id==='crickets' ? .97:1,id==='birds'?-.28:id==='crickets' ? .23:0);
+        layers.set(id,node);
+      }
+      if(Math.abs((node.level||0)-target)>.001){gain(node.vol,target,.46);node.level=target;}
+    }
+  }
+  function update(loc,period,rain,wind,dock,below){
+    if(!ctx||ctx.currentTime<next)return;
+    next=ctx.currentTime+.28;
+    if(!film)prev=[loc,period,rain,wind,dock,below];
+    if(!ok()||room)return;
+    if(film){
+      loc=film.sea?'sea':'lake';period=film.per;wind=film.storm ? .9:.34;
+      rain=film.storm?1:0;dock=false;below=false;
+    }
+    const values=mix(loc,period,rain,wind,dock,below);
+    if(film){values.birds*=.48;values.crickets*=.48;values.lapping*=.79;}
+    blend(values);
+    if(values.rain>.02)warm('thunder');
+    if(loc==='lake'&&!below&&!film&&values.crickets>.007){
+      if(!frogAt){frogAt=ctx.currentTime+5+Math.random()*9;warm('frog1','frog2');}
+      if(ctx.currentTime>=frogAt){
+        frogAt=ctx.currentTime+14+Math.random()*16;
+        play('frog',.69+Math.random()*.32,Math.random()*1.2-.6);
+      }
+    }else frogAt=0;
+    if(loc==='sea'&&!below){
+      if(!surfAt){surfAt=ctx.currentTime+2.8;warm('surge1','surge2');}
+      if(ctx.currentTime>=surfAt){
+        surfAt=ctx.currentTime+5.8+Math.random()*7;
+        play('surge',.32+(wind||0)*.28,Math.random()*.86-.43);
+      }
+    }else surfAt=0;
+  }
+  function sync(){
+    next=0;
+    if(!ok()||room){blend(null);clearShots();return;}
+    if(prev)update(...prev);
+  }
+  function indoor(value){
+    if(!!value===room)return;
+    room=!!value;
+    if(!room)clearShots();
+    sync();
+    play(room?'door':'depart');
+    if(room)warm('latch','lid','depart');
+  }
+  function shot(sea,hour,storm=false){
+    const h=hour%24;
+    film={sea,storm,per:h<4.8||h>=19.8?'night':h<8.5?'dawn':h<16.5?'day':'dusk'};
+    if(!ok())return;
+    if(storm)warm('rain','thunder','paddle1','paddle2','surge1','surge2');
+    next=0;update('lake',film.per,0,0,false,false);
+  }
+  function endFilm(){film=null;clearShots();blend(null);sync();}
+  function attach(audio,bus,on,spatial){
+    if(ctx)return;
+    ctx=audio;output=bus;air=spatial||bus;enabled=on;
+    // Short UI samples share the existing user gesture. Large beds wait
+    // for a real world update and a matching location.
+    if(ok())warm('journal','leaf1','door');
+    env.document?.addEventListener?.('visibilitychange',sync);
+  }
+  return {attach,play,update,indoor,shot,endFilm,warm,sync,
+    wildlife:()=>layers.has('birds')||layers.has('crickets')||!!film,
+    rain:()=>layers.has('rain')};
+}
+if(typeof module!=='undefined'&&module.exports)module.exports={mix,create};
+if(typeof window!=='undefined')window.SceneSound=create(window);
 })();
 /* ===== 被咬特效：鱷魚或鯊魚咬到時，畫面閃紅、出現兩排咬痕與流下的血痕，再慢慢淡掉 ===== */
 function biteFX(kind){ try{
@@ -17324,6 +17679,8 @@ const Snd=(()=>{
     scoreBus.connect(out);ambience.connect(out);
     outdoor.connect(immersion);immersion.connect(ambience);
     window.AnglerVoice?.attach(ctx,out,ambience,scoreBus,save,()=>on);
+    window.FishFoley?.attach(ctx,outdoor,()=>on);
+    window.SceneSound?.attach(ctx,ambience,()=>on,outdoor);
     if(window.AnglerVoice)window.AnglerVoice.notice=text=>toast(text,'warn',2400);
     window.MoonScore?.attach(ctx,scoreBus,()=>on); if(indoor) setTimeout(()=>{ if(indoor) musicStart(); },0);
     // 真實錄音音效（OpenGameArt「Fisheefects」，CC0）：捲線器、水花；載入失敗就沿用合成音
@@ -17335,8 +17692,8 @@ const Snd=(()=>{
       const fl=ctx.createBiquadFilter(); fl.type=type; fl.frequency.value=f; fl.Q.value=q; const g=ctx.createGain(); g.gain.value=g0;
       const o=ctx.createOscillator(); o.frequency.value=lf; const og=ctx.createGain(); og.gain.value=lg; o.connect(og); og.connect(g.gain);
       s.connect(fl); fl.connect(g); g.connect(outdoor); s.start(); o.start(); };
-    amb(1,'lowpass',320,.4,.06,.17,.035);
-    amb(.7,'bandpass',2600,.6,.012,.06,.01);
+    amb(1,'lowpass',320,.4,.035,.17,.019);
+    amb(.7,'bandpass',2600,.6,.007,.06,.005);
     rainG=ctx.createGain(); rainG.gain.value=0; { const rs=ctx.createBufferSource(); rs.buffer=nb; rs.loop=true; const rf=ctx.createBiquadFilter(); rf.type='highpass'; rf.frequency.value=1800; rs.connect(rf); rf.connect(rainG); rainG.connect(outdoor); rs.start(); }
     const bed=(type,f,q,rate,amHz)=>{ const s=ctx.createBufferSource(); s.buffer=nb; s.loop=true; s.playbackRate.value=rate; const fl=ctx.createBiquadFilter(); fl.type=type; fl.frequency.value=f; fl.Q.value=q;
       const am=ctx.createGain(); am.gain.value=amHz?.5:1; if(amHz){ const o=ctx.createOscillator(); o.frequency.value=amHz; const og=ctx.createGain(); og.gain.value=.5; o.connect(og); og.connect(am.gain); o.start(); }
@@ -17370,7 +17727,7 @@ const Snd=(()=>{
       next+=beat/2; step++; } };
     music={bus,id:0}; music.id=setInterval(tick,120); tick(); }
   function musicStop(){ if(!music) return; const m=music; music=null; clearInterval(m.id); try{ m.bus.gain.setTargetAtTime(0,ctx.currentTime,.5); }catch(_){} setTimeout(()=>{ try{ m.bus.disconnect(); }catch(_){} },3000); }
-  function setIndoor(on){indoor=!!on;if(outdoor)outdoor.gain.setTargetAtTime(indoor?0:1,ctx.currentTime,.12);if(indoor){reelLoop(0,1);musicStart();}else musicStop();}
+  function setIndoor(on){indoor=!!on;window.SceneSound?.indoor?.(indoor);if(outdoor)outdoor.gain.setTargetAtTime(indoor?0:1,ctx.currentTime,.12);if(indoor){reelLoop(0,1);musicStart();}else musicStop();}
   /* 遊艇引擎聲（全程序合成，跟著船速即時變化）：
      · 柴油雙引擎的低頻隆隆聲：兩個鋸齒波（基音與五度）加一個低八度正弦，過低通濾波；再用一個低頻振盪調變音量，做出「咚咚咚」的運轉節奏
      · 轉速跟著油門與船速：怠速約 42 Hz、全速約 100 Hz，節奏也從慢到快，濾波隨轉速打開（聲音變亮、變吵）
@@ -17391,25 +17748,26 @@ const Snd=(()=>{
     eng.g.gain.setTargetAtTime(onE?.05+.12*rpm:0,t,onE?.3:.45); eng.wg.gain.setTargetAtTime(onE?.02*spd+.2*spd*spd:0,t,.4); eng.bp.frequency.setTargetAtTime(480+950*spd,t,.4);
     if(onE){ if(eng.offT){ clearTimeout(eng.offT); eng.offT=null; } }
     else if(!eng.offT){ const e=eng; e.offT=setTimeout(()=>{ if(eng===e) eng=null; for(const n of [e.o1,e.o2,e.sub,e.lfo,e.ns]){ try{ n.stop(); }catch(_){} } try{ e.g.disconnect(); e.wg.disconnect(); }catch(_){} },2200); } }
-  return { init,setIndoor,setBeach(active){if(outdoor)outdoor.gain.setTargetAtTime(active?0:1,ctx.currentTime,.16);},engine, isOn:()=>on, set(v){ on=v; if(out)out.gain.value=v?.8:0; window.AnglerVoice?.update(); },
-    whoosh:outdoors(function(){ nz(.4,'bandpass',2400,.9,.18,500); }),
+  const fish=(event,k)=>!indoor&&window.FishFoley?.play(event,G,k);
+  return { init,fish,setIndoor,setBeach(active){if(outdoor)outdoor.gain.setTargetAtTime(active?0:1,ctx.currentTime,.16);},engine, isOn:()=>on, set(v){ on=v; if(out)out.gain.value=v?.8:0; window.AnglerVoice?.update(); window.SceneSound?.sync?.(); if(on)window.FishFoley?.warm();else window.FishFoley?.stop(); },
+    whoosh:outdoors(function(){ if(fish('cast'))return; nz(.4,'bandpass',2400,.9,.18,500); }),
     splash:outdoors(function(s){ s=s||1; if(sample('splash',Math.min(1,.25+.45*s),.85+Math.random()*.3+(s<.5?.25:0))) return; nz(.18+.3*s,'bandpass',1100,.7,.22*s,400); nz(.35+.4*s,'lowpass',700,.5,.16*s); tn(140,.12,'sine',.12*s,0,60); }),
-    plop:outdoors(function(){ tn(320,.09,'sine',.14,0,120); nz(.06,'bandpass',1800,2,.05); }),
+    plop:outdoors(function(){ if(fish('plop'))return; tn(320,.09,'sine',.14,0,120); nz(.06,'bandpass',1800,2,.05); }),
     reelLoop,
-    nibble:outdoors(function(){ tn(260,.06,'sine',.07,0,140); }),
-    creak:outdoors(function(k){ k=k||1; if(smp('creak',.28*k)) return; tn(70+Math.random()*50,.16,'sawtooth',.035*k,0,40); nz(.08,'bandpass',900+Math.random()*500,3,.02*k); }),   // 竿身承受重量的吱嘎聲
-    bite:outdoors(function(){ tn(180,.22,'sine',.28,0,55); nz(.25,'lowpass',900,.6,.12); }),
-    click(p){ nz(.014,'highpass',p||3200,.8,.09); },
-    snap:outdoors(function(){ nz(.05,'highpass',3000,.6,.5); tn(110,.3,'triangle',.25,0,40); }),
-    fanfare(r){ const b=[523.25,659.25,783.99,1046.5,1318.5]; for(let i=0;i<3+r;i++) tn(b[i%5]*(i>=5?2:1),.35,'triangle',.11,i*.09); if(r>=3) tn(261.6,.9,'sine',.12,0); },
+    nibble:outdoors(function(){ if(fish('nibble'))return; tn(260,.06,'sine',.07,0,140); }),
+    creak:outdoors(function(k){ k=k||1; if(fish('strain',k))return; if(smp('creak',.28*k)) return; tn(70+Math.random()*50,.16,'sawtooth',.035*k,0,40); nz(.08,'bandpass',900+Math.random()*500,3,.02*k); }),   // 竿身承受重量的吱嘎聲
+    bite:outdoors(function(){ if(fish('bite'))return; tn(180,.22,'sine',.28,0,55); nz(.25,'lowpass',900,.6,.12); }),
+    click(p){ if(fish('click',p))return; nz(.014,'highpass',p||3200,.8,.09); },
+    snap:outdoors(function(){ if(fish('snap'))return; nz(.05,'highpass',3000,.6,.5); tn(110,.3,'triangle',.25,0,40); }),
+    fanfare(r,reason){ if(window.FishFoley&&G.state==='catch'&&fish('success',reason))return; const b=[523.25,659.25,783.99,1046.5,1318.5]; for(let i=0;i<3+r;i++) tn(b[i%5]*(i>=5?2:1),.35,'triangle',.11,i*.09); if(r>=3) tn(261.6,.9,'sine',.12,0); },
     coin(){ if(smp('coin',.5)) return; tn(1318,.08,'square',.04); tn(1760,.14,'square',.04,.07); },
     rain(k){ if(rainG) rainG.gain.setTargetAtTime(k*.16,ctx.currentTime,.5); },
-    thunder:outdoors(function(){ nz(2.6,'lowpass',160,.7,.5,60); nz(.5,'lowpass',900,.5,.22); }),
+    thunder:outdoors(function(){ if(window.SceneSound?.play?.('thunder'))return; nz(2.6,'lowpass',160,.7,.5,60); nz(.5,'lowpass',900,.5,.22); }),
     eagle:outdoors(function(){ for(let i=0;i<3;i++) tn(2900-i*120,.12,'sine',.05,i*.13,2300); tn(2400,.5,'sine',.04,.45,1700); }),
     frog:outdoors(function(){ const n=2+Math.floor(Math.random()*2); for(let i=0;i<n;i++) tn(140+Math.random()*40,.09,'square',.025,i*.14,110); }),
     bird:outdoors(function(){ const b=2600+Math.random()*1200; for(let i=0;i<3;i++) tn(b+i*200,.07,'sine',.03,i*.09,b+600); }),
     gator:outdoors(function(){ nz(1.2,'lowpass',90,.8,.35); tn(55,1,'sawtooth',.05,0,40); }),
-    paddle:outdoors(function(){ nz(.35,'bandpass',700,.8,.14,300); }),
+    paddle:outdoors(function(pan=0){ if(window.SceneSound?.play?.('paddle',1,pan))return; nz(.35,'bandpass',700,.8,.14,300); }),
     drip:outdoors(function(){ tn(1200,.08,'sine',.05,0,300); }),
     rumble:outdoors(function(){ nz(1.2,'lowpass',140,.6,.18,90); tn(48,1.0,'sine',.12,0,38); }),
     sizzle(k){ nz(.5+.6*(k||.5),'highpass',3800,.5,.12*(k||.5),6000); },
@@ -17427,7 +17785,10 @@ const Snd=(()=>{
       if(t<(AMB.next||0))return;
       AMB.next=t+.085;
       AMB.wind.g.gain.setTargetAtTime(.02+o.wind*.32,t,.6); AMB.wind.fl.frequency.setTargetAtTime(300+o.wind*700,t,.6);
-      AMB.lap.g.gain.setTargetAtTime(o.lap*.06,t,1); AMB.cic.g.gain.setTargetAtTime(o.cic*.02,t,2); AMB.crk.g.gain.setTargetAtTime(o.crk*.05,t,2); } };
+      const wildlife=window.SceneSound?.wildlife();
+      AMB.lap.g.gain.setTargetAtTime(o.lap*.038,t,1);
+      AMB.cic.g.gain.setTargetAtTime(o.cic*(wildlife?.005:.02),t,2);
+      AMB.crk.g.gain.setTargetAtTime(o.crk*(wildlife?.009:.05),t,2); } };
 })();
 function vib(p){ if(save.vibe===false) return; try{ if(navigator.vibrate) navigator.vibrate(p); }catch(e){} }
 const D=()=>DIFF[save.diff]||DIFF.normal;
@@ -17719,7 +18080,7 @@ function hook(q){
   G.f={perfect,hq:perfect?1:.7,drag:dragV(),cover:0,abr:0,coverSide:Math.random()<.5?-1:1,d:G.loc==='ice'?rand(10,18):G.castDist,az0:Math.atan2(-(G.to.x-(G.angler||G.base).x),-(G.to.z-(G.angler||G.base).z)),theta:0,latDir:0,run:true,phaseT:rand(.8,1.6),stam:perfect?85:100,T:.3,brk:0,slk:0,jumpT:0,jumpDur:1,ripT:0,vibT:0,clickA:0};
   if(G.fd.practice){G.f.stam=perfect?46:54;G.f.phaseT=.65;}
   G.f.pos=G.to.clone(); G.f.pos.y=W.swell(G.to.x,G.to.z,G.t)-.35; setPoint(G.f.pos,PH.resolve(G.f.pos,Math.max(.12,L*.22)));
-  G.state='fight'; P.splash(G.to.x,0,G.to.z,22,1); W.addRipple(G.to.x,G.to.z,.7); Snd.splash(.7); vib(40);
+  G.state='fight'; P.splash(G.to.x,0,G.to.z,22,1); W.addRipple(G.to.x,G.to.z,.7); if(!Snd.fish?.('hook')) Snd.splash(.7); vib(40);
   toast(perfect?'完美揚竿！':'上鉤了！',perfect?'good':'',1200);
   fightBounds=null; ui.fight.classList.remove('hidden'); WL.onHook(G.fd,()=>fishPos(G.chaseV,0));
   SEA.onHook(G.fd,()=>fishPos(G.chaseV,0));
@@ -17779,9 +18140,9 @@ function fightFx(dt){ fightCam(dt); const f=G.f; if(G.state!=='fight'||!f){ if(S
   f.wk=(f.wk||0)-dt; if(f.run&&f.wk<=0&&(f.depth||0)<.9&&f.jumpT<=0){ f.wk=.09; const az=f.az0+f.theta, sx=Math.cos(az), sz=-Math.sin(az); W.addRipple(WKV.x+sx*.25,WKV.z+sz*.25,.18); W.addRipple(WKV.x-sx*.25,WKV.z-sz*.25,.18); }
   if(f.T>.6&&(f.depth||0)<.9&&Math.random()<dt*(f.T-.5)*12) P.splash(WKV.x,(f.water||0)+.05,WKV.z,2,.12);
   // 聲音：張力很大時竿身吱嘎作響；魚在水面衝刺時有破水聲
-  { const out=f.run&&f.T>.3, vol=G.held?.32:out?.45*f.T+.12:0, rate=G.held?.85+.35*(1-f.T):out?1.5+.6*f.T:1; f.usedLoop=Snd.reelLoop&&Snd.reelLoop(vol,rate); }
+  { const out=f.run&&f.T>.3, vol=G.held?.24:out?.3*f.T+.1:0, rate=G.held?.85+.35*(1-f.T):out?1.17+.45*f.T:1; f.usedLoop=Snd.reelLoop&&Snd.reelLoop(vol,rate); }
   f.ck=(f.ck||0)-dt; if(f.T>.72&&f.ck<=0){ f.ck=rand(.35,.9)*(1.4-f.T); Snd.creak&&Snd.creak(f.T); }
-  f.sw=(f.sw||0)-dt; if(f.run&&f.d<18&&f.sw<=0&&(f.depth||0)<.9&&f.jumpT<=0){ f.sw=rand(.5,1.1); Snd.splash&&Snd.splash(.18+.25*f.T); } }
+  f.sw=(f.sw||0)-dt; if(f.run&&f.d<18&&f.sw<=0&&(f.depth||0)<.9&&f.jumpT<=0){ f.sw=rand(.5,1.1); if(!Snd.fish?.('churn')) Snd.splash&&Snd.splash(.18+.25*f.T); } }
 /* ===== 抄網：鋁合金網框＋會下垂的網袋（打結網目貼圖、半透明）＋伸縮手把。按下抄網後：網子從右下伸出→探進水裡到魚底下→
    魚被兜進網袋→整網提出水面（網袋被魚的重量拉垂、一路滴水）→拉到眼前 ===== */
 const NET=(()=>{ const g=new THREE.Group(); g.visible=false; W.scene.add(g);
@@ -17811,7 +18172,7 @@ function lose(reason){ if(easy()&&G.fd&&G.f){ G.f.lostWhy=null; land(); return; 
   if(reason==='snap'){ Snd.snap(); vib([80,40,120]); toast(msg,'bad',1800); G.state='lost'; G.stT=0; G.snapped=true; bob.visible=false; rod.bendT=0; rod.pitchT=.1; rod.end=null; }
   else { vib(60); startRetrieve(msg,'bad'); }
 }
-function startJump(){ const f=G.f; f.jumpT=f.jumpDur=.85+.25*Math.sqrt(G.fd.L); fishPos(tv,0); P.splash(tv.x,f.water||0,tv.z,30,1.2); W.addRipple(tv.x,tv.z,.9); Snd.splash(1);
+function startJump(){ const f=G.f; f.jumpT=f.jumpDur=.85+.25*Math.sqrt(G.fd.L); fishPos(tv,0); P.splash(tv.x,f.water||0,tv.z,30,1.2); W.addRipple(tv.x,tv.z,.9); if(!Snd.fish?.('leap')) Snd.splash(1);
   toast('魚躍出水面！先放手！','warn',1100); vib(30); G.fish.group.visible=true; }
 function dispDist(){ return Math.max(.42,G.fd.L*(G.fd.sp.sh.snout?3:2.6))*(W.camera.aspect<1?1:.8); }   // 拿在手上的魚約佔畫面寬度七成，看得清楚又不會塞滿
 const catchView=$('catchView'),catchPanel=$('catchPanel'),posedCatchBounds=new T.Box3(),catchRotation=new T.Matrix4();
@@ -17856,8 +18217,8 @@ function presentCatch(){
 }
 function land(){
   if(!easy()&&G.loc==='sea'&&!G.fd.item&&!G.fd.sp.special&&G.fd.sp.id!=='shark'&&G.fd.sp.id!=='gwhite'&&Math.random()<.12*(1-.12*TR('sea'))&&!KK.busy()&&!(window.__ECO&&window.__ECO.fxOn('repel'))){ G.state='snatch'; fishPos(tv,-.05); toast('就在魚出水的瞬間……','warn',1200); KK.snatchOver(tv.clone(),()=>{ G.state='fight'; lose('shark'); }); return; }
-  G.netAt=null;G.netSplash=false;G.state='land'; G.stT=0; G.netting=!!(G.f&&G.f.netted); endFightUI(); WL.endChase(); SEA.endChase(); G.combo=(G.combo||0)+1; FUN.combo(G.combo); save.maxCombo=Math.max(save.maxCombo||0,G.combo); fishPos(G.landFrom,-.05); P.splash(G.landFrom.x,0,G.landFrom.z,40,1.3); W.addRipple(G.landFrom.x,G.landFrom.z,1);
-  Snd.splash(1.2); vib([30,40,30]); const g=G.fish.group; g.visible=G.fd.sp.special!=='mermaid'; if(g.parent!==W.scene) W.scene.attach(g);
+  G.netAt=null;G.netSplash=false;G.netLiftSound=false;G.state='land'; G.stT=0; G.netting=!!(G.f&&G.f.netted); endFightUI(); WL.endChase(); SEA.endChase(); G.combo=(G.combo||0)+1; FUN.combo(G.combo); save.maxCombo=Math.max(save.maxCombo||0,G.combo); fishPos(G.landFrom,-.05); P.splash(G.landFrom.x,0,G.landFrom.z,40,1.3); W.addRipple(G.landFrom.x,G.landFrom.z,1);
+  if(!Snd.fish('near')) Snd.splash(1.2); vib([30,40,30]); const g=G.fish.group; g.visible=G.fd.sp.special!=='mermaid'; if(g.parent!==W.scene) W.scene.attach(g);
   g.position.copy(G.landFrom); te.set(0,G.f.az0+G.f.theta+Math.PI/2,0); g.quaternion.setFromEuler(te); G.landQ.copy(g.quaternion); P.shadow.material.opacity=0;
 }
 function showCard(){
@@ -17904,7 +18265,7 @@ function showCard(){
   const nb=$('cNew'); nb.textContent=isNew?'新魚種':'新紀錄'; nb.classList.toggle('hidden',!(isNew||isRec));
   const tag=$('tag'); tag.style.animation='none'; void tag.offsetWidth; tag.style.animation='';
   openCatchPanel();
-  Snd.fanfare(sp.rar);
+  Snd.fanfare(sp.rar,isRec?'record':isNew||vrGot?'new':'caught');
   if(sp.special!=='mermaid'&&save.voiceCatch!==false&&window.AnglerVoice?.available()){
     const quest=pendingGoals.some(q=>q.prog>=q.n)||(save.story?.done?.length||0)>completed;
     const line=window.CatchVoice.pick(fd,{total:save.total,isNew,isRec,variant:!!vrGot,quest,
@@ -18271,7 +18632,7 @@ if(W.qualityTextures)W.qualityTextures(W.scene);
 if(recoverMobileGraphics(save,window.matchMedia('(pointer:coarse)').matches,window.devicePixelRatio||1)){persist();setTimeout(()=>toast('已改用自動畫質，掉幀時會自動降低負載；仍可在設定手動選擇','',3800),1800);}
 window.__applyGfx(save.gfx||'auto');
 const ICE=createIce(W,{loc:()=>G.loc,base:()=>G.base,head:()=>G.head,state:()=>G.state,tens:()=>G.f?G.f.T:0,held:()=>G.held,grind:()=>Snd.grind&&Snd.grind(),splash:(p,k)=>{ P.splash(p.x,.02,p.z,Math.round(4+10*k),.25+.35*k); if(k>.85) vib(15); },chips:p=>{ P.splash(p.x+(Math.random()-.5)*.3,.05,p.z+(Math.random()-.5)*.3,3,.25); if(Math.random()<.5) Snd.click(); vib(8); },done:p=>{ P.splash(p.x,.05,p.z,24,.6); W.addRipple(p.x,p.z,.3); Snd.plop(); vib([20,30,40]); toast('冰洞鑿開了！點擊放線','good',1800); }});
-function iceDrop(){ G.noBait=false; const bt=META.useBait(); G.baitUsed=bt&&bt.lure?Object.assign({},bt,{lure:null,wait:(bt.wait||1)*.85}):bt; LURE.bobberVis(true); G.to.copy(ICE.holePos()); G.castDist=1.6; bob.position.set(G.to.x,.6,G.to.z); Snd.plop(); landBobber(); } window.__ICE=ICE;
+function iceDrop(){ G.noBait=false; const bt=META.useBait(); G.baitUsed=bt&&bt.lure?Object.assign({},bt,{lure:null,wait:(bt.wait||1)*.85}):bt; LURE.bobberVis(true); G.to.copy(ICE.holePos()); G.castDist=1.6; bob.position.set(G.to.x,.6,G.to.z); landBobber(); } window.__ICE=ICE;
 const MIST=createMorningMist(W,{hour:()=>G.hour,wx:()=>WL.wx(),sea:()=>G.loc==='sea',underwater:()=>UW.active(),wind:()=>WL.wind()}); window.__MIST=MIST;
 const ARMS=createArms(W,P); window.__ARMS=ARMS;
 const LURE=createLure(W,P,{G,toast,Snd,mood:()=>{ const p=period(G.hour), wx=WL.wx(); return (p==='dawn'||p==='dusk'?1.25:p==='day'?.85:.8)*(wx.c>.5?1.12:1)*(G.loc==='ice'?.8:1); },uwOn:()=>save.uw!==false,reelSpd:()=>META.gear().reel.spd,onChase:()=>{ if(!G.fd) prepFish(); if(!G.fd||G.fd.item) return null; const f=P.getFish(G.fd.sp); if(f) seeThrough(f.group); return f?{group:f.group,uni:f.uni,L:G.fd.L}:null; }}); window.__G=G;
@@ -18575,7 +18936,7 @@ function updateFight(dt){
     f.jumpT-=dt; const s=Math.min(1,1-f.jumpT/f.jumpDur), h=9.81*f.jumpDur*f.jumpDur/8, y=(f.water||0)+4*h*s*(1-s)-.15*fd.L;
     { const q=PH.move(f.pos,{x:tv.x,y,z:tv.z},Math.max(.12,fd.L*.22)); g.position.set(q.pos.x,q.pos.y,q.pos.z); } te.set(0,f.swimYaw??(az+Math.PI/2),Math.atan2(4*h*(1-2*s),f.jumpDur*(2+fd.L)),'YXZ'); g.quaternion.setFromEuler(te);
     G.fish.uni.uAmp.value=.14; G.fish.uni.uSwim.value+=dt*18;
-    if(f.jumpT<=0){ g.visible=false; P.splash(tv.x,f.water||0,tv.z,30,1.1); W.addRipple(tv.x,tv.z,.9); Snd.splash(1); if(P.foamBurst) P.foamBurst(tv.x,tv.z,12,.5+.5*(fd.L||.5)); }
+    if(f.jumpT<=0){ g.visible=false; P.splash(tv.x,f.water||0,tv.z,30,1.1); W.addRipple(tv.x,tv.z,.9); if(!Snd.fish?.('impact')) Snd.splash(1); if(P.foamBurst) P.foamBurst(tv.x,tv.z,12,.5+.5*(fd.L||.5)); }
   } else if(f.run&&!dive&&(f.depth||0)<1&&fs.jump>0&&fd.sp.special!=='mermaid'&&f.stam>20&&f.d>4&&G.loc!=='ice'&&Math.random()<fs.jump*.3*dt) startJump();
   // 魚影
   const sh=P.shadow; sh.position.set(tv.x-Math.sin(az)*.4,(f.water||0)+.012,tv.z-Math.cos(az)*.4); sh.rotation.y=f.swimYaw??(az+Math.PI/2); sh.scale.setScalar(fd.L*1.15);
@@ -18587,7 +18948,7 @@ function updateFight(dt){
       const tgtY=f.swimYaw??(az+(G.held&&!f.run?1.5:.5)*Math.PI); if(f.headY===undefined) f.headY=tgtY;
       const dY=((tgtY-f.headY)%(2*Math.PI)+3*Math.PI)%(2*Math.PI)-Math.PI; f.headY+=dY*Math.min(1,dt*3); const yaw=f.headY+Math.sin(G.t*3.1)*.28*thr;
       g.position.copy(f.pos); te.set(Math.sin(G.t*9.5)*.38*thr,yaw,dive?-.38*sstep(.3,1.2,dep):0,'YXZ'); g.quaternion.setFromEuler(te); te.order='YZX'; G.fish.uni.uAmp.value=.08+.16*thr; G.fish.uni.uSwim.value+=dt*(6+16*thr);
-      f.slapT=(f.slapT||0)-dt; if(f.slapT<=0&&thr>.9&&dep<1.2){ f.slapT=rand(.45,1.2); const s=Math.random()<.5?1:-1, tx=Math.cos(yaw)*s, tz=-Math.sin(yaw)*s; P.splash(tv.x,f.water+.02,tv.z,Math.round(8+10*L),.35+.3*Math.min(1.5,L),tx,tz); W.addRipple(tv.x,tv.z,.25+.2*L); if(P.foam) P.foam(tv.x+tx*.3*L,tv.z+tz*.3*L,.45+.4*L,1.6,.9); }
+      f.slapT=(f.slapT||0)-dt; if(f.slapT<=0&&thr>.9&&dep<1.2){ f.slapT=rand(.45,1.2); Snd.fish?.('surface'); const s=Math.random()<.5?1:-1, tx=Math.cos(yaw)*s, tz=-Math.sin(yaw)*s; P.splash(tv.x,f.water+.02,tv.z,Math.round(8+10*L),.35+.3*Math.min(1.5,L),tx,tz); W.addRipple(tv.x,tv.z,.25+.2*L); if(P.foam) P.foam(tv.x+tx*.3*L,tv.z+tz*.3*L,.45+.4*L,1.6,.9); }
       // 衝刺時貼著水面劃出 V 形尾浪：沿著游的方向往後兩側各留一串小漣漪
       f.wakeT=(f.wakeT||0)-dt; if(f.run&&dep<.8&&f.wakeT<=0){ f.wakeT=.12; const bx=-Math.cos(yaw), bz=Math.sin(yaw), px=-bz, pz=bx; for(const sd of [-1,1]) W.addRipple(tv.x+bx*.3*L+px*sd*.35*L,tv.z+bz*.3*L+pz*sd*.35*L,.08+.05*L); } } }
   // 浮標與釣竿
@@ -18725,7 +19086,7 @@ function update(dt,elapsed=dt){
       else if(G.timer<=0){ if(G.nib>0){ G.nib--; nibble(); G.timer+=rand(.7,2.2); } else { if(!G.fd) prepFish(); if(G.fd&&G.fd.sp.id==='prawn'&&!G.prawnDone){ G.prawnDone=true; G.prawnDrag=rand(2.5,5); G.timer=99; const a=Math.random()*6.283; G.dragDir={x:Math.cos(a),z:Math.sin(a)}; W.addRipple(G.to.x,G.to.z,.15); Snd.nibble(); vib(10); } else bite(); } }
       if(G.state==='wait'&&G.nib===0&&G.timer<3&&!G.fd){ prepFish(); if(!G.fd.practice&&!G.fd.item&&(save.uw!==false||G.fd.sp.special==='mermaid')) enterUW(); }
       if(UW.active()&&G.state==='wait') UW.setProgress(1-G.timer/3);
-      if(G.fd&&G.state==='wait'){ G.bubT=(G.bubT||0)-dt; if(G.bubT<=0){ G.bubT=rand(.25,.7); W.addRipple(G.to.x+rand(-.3,.3),G.to.z+rand(-.3,.3),.05); P.splash(G.to.x+rand(-.25,.25),0,G.to.z+rand(-.25,.25),1,.15); } }
+      if(G.fd&&G.state==='wait'){ G.bubT=(G.bubT||0)-dt; if(G.bubT<=0){ G.bubT=rand(.25,.7); Snd.fish('approach'); W.addRipple(G.to.x+rand(-.3,.3),G.to.z+rand(-.3,.3),.05); P.splash(G.to.x+rand(-.25,.25),0,G.to.z+rand(-.25,.25),1,.15); } }
       { const wv=rod.wind, old=tv2b.set(G.to.x,y,G.to.z), want=tv3b.copy(old);
         if(wv&&!G.bottom&&!G.practiceCast){
           want.x+=wv.x*wv.s*.05*elapsed; want.z+=wv.z*wv.s*.05*elapsed;
@@ -18811,7 +19172,8 @@ function update(dt,elapsed=dt){
       n.position.copy(pos); n.rotation.set(0,yaw-Math.PI/4,0,'YXZ'); n.rotateZ(-.25-(1-p3)*.2);   /* 手把朝向右下的自己，網框微微朝鏡頭傾斜看得到網袋 */
       NET.shape(p2*(1-.4*p3)+.15,t*6);
       if(t>.7){ const inBag=new T.Vector3(0,-.25*hoopR/.5,0).applyQuaternion(n.quaternion).add(n.position); g.position.lerp(inBag,Math.max(p3,Math.min(1,dt*10))); te.set(0,yaw+lerp(Math.PI/2,.25,p4),0,'YXZ'); g.quaternion.slerp(tq.setFromEuler(te).multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0,0,1),.5)),Math.min(1,dt*8)); }
-      if(t>.7&&!G.netSplash){ G.netSplash=true; P.splash(G.netAt.x,0,G.netAt.z,50,1.4); W.addRipple(G.netAt.x,G.netAt.z,1.2); Snd.splash(1.2); vib([40,30,60]); }
+      if(t>.7&&!G.netSplash){ G.netSplash=true; P.splash(G.netAt.x,0,G.netAt.z,50,1.4); W.addRipple(G.netAt.x,G.netAt.z,1.2); if(!Snd.fish('net')) Snd.splash(1.2); vib([40,30,60]); }
+      if(p3>0&&!G.netLiftSound){ G.netLiftSound=true; Snd.fish('lift'); }
       if(p3>0&&p3<1&&Math.random()<dt*30) P.splash(n.position.x+rand(-.3,.3),n.position.y-.35*hoopR,n.position.z+rand(-.3,.3),1,.14);   // 網袋一路滴水
       G.fish.uni.uAmp.value=.08+.25*Math.max(0,Math.sin(t*7)); G.fish.uni.uSwim.value+=dt*14;
       rod.pitchT=.3; rod.bendT=.35;
@@ -18831,24 +19193,24 @@ function update(dt,elapsed=dt){
         te.set(0,yaw+Math.sin(t*1.7)*.35,0,'YXZ'); g.quaternion.setFromEuler(te); /* 魚身側面朝向鏡頭，隨吊線慢慢轉 */ g.rotateZ(Math.PI/2+G.swing.a*.6); g.updateMatrixWorld(true);
         const off=new THREE.Vector3(.5,0,0).applyQuaternion(g.quaternion).multiplyScalar(L); g.position.copy(mouth).sub(off);
         // 吊著的魚：不是一直細碎抖動，而是一陣一陣用力彎成 C 字甩動，甩完短暫垂著喘氣
-        G.hf=(G.hf||0)-dt; if(G.hf<=0){ G.hf=rand(.7,1.5); G.hfT=.5; } const fl=G.hfT>0?(G.hfT-=dt,Math.sin((.5-G.hfT)/.5*Math.PI)):0;
+        G.hf=(G.hf||0)-dt; if(G.hf<=0){ G.hf=rand(.7,1.5); G.hfT=.5; if(g.position.y>0)Snd.fish('fin'); } const fl=G.hfT>0?(G.hfT-=dt,Math.sin((.5-G.hfT)/.5*Math.PI)):0;
         G.fish.uni.uAmp.value=.05+.42*fl; G.fish.uni.uSwim.value+=dt*(3+fl*16); G.swing.v+=fl*dt*(Math.random()<.5?-6:6);
-        if(t<T1&&g.position.y>-.1&&!G.liftSplash){ G.liftSplash=true; P.splash(g.position.x,0,g.position.z,46,1.4); W.addRipple(g.position.x,g.position.z,1.1); if(P.foamBurst) P.foamBurst(g.position.x,g.position.z,10,.45+.4*(G.fd&&G.fd.L||.5)); Snd.splash(1.3); vib([20,30,60]); }
+        if(t<T1&&g.position.y>-.1&&!G.liftSplash){ G.liftSplash=true; P.splash(g.position.x,0,g.position.z,46,1.4); W.addRipple(g.position.x,g.position.z,1.1); if(P.foamBurst) P.foamBurst(g.position.x,g.position.z,10,.45+.4*(G.fd&&G.fd.L||.5)); if(!Snd.fish('lift')) Snd.splash(1.3); vib([20,30,60]); }
         if(Math.random()<dt*14) P.splash(g.position.x,g.position.y-L*.45,g.position.z,1,.12);   // 身上滴水
       } else { const s=sstep(T2,T3,t); W.head.localToWorld(tv.set(0,.14*D,-D)); g.position.lerp(tv,s); g.quaternion.slerp(tq,s); G.fish.uni.uAmp.value=.1; G.fish.uni.uSwim.value+=dt*12; }
       if(t>=T3){ G.swing=null; G.liftSplash=false; presentCatch(); }
     } else if(st==='catch'){
       // 拿在手上的魚：不時用力甩尾掙扎（整條魚跟著扭），身上一直滴水，鰓蓋呼吸般微微起伏
-      G.stT+=dt; G.thr=(G.thr||0)-dt; if(G.thr<=0){ G.thr=rand(1.6,3.4); G.thrT=.55; vib(12); }
+      G.stT+=dt; G.thr=(G.thr||0)-dt; if(G.thr<=0){ G.thr=rand(1.6,3.4); G.thrT=.55; Snd.fish('fin'); vib(12); }
       const th=G.thrT>0?(G.thrT-=dt,Math.sin(G.thrT*28)*Math.min(1,G.thrT*3)):0;
       g.rotation.set(th*.12,Math.sin(G.stT*.6)*.3+th*.25,Math.sin(G.stT*.9)*.05+th*.18);
       if(g.parent===W.camera&&G.fd.sp.special!=='mermaid') positionHeldCatch(g);
       G.fish.uni.uAmp.value=.035+.03*Math.max(0,Math.sin(G.stT*2.1))+Math.abs(th)*.14; G.fish.uni.uSwim.value+=dt*(7+Math.abs(th)*30);
-      G.drip=(G.drip||0)-dt; if(G.drip<=0){ G.drip=rand(.08,.25); g.updateMatrixWorld(true); const dp=g.localToWorld(new THREE.Vector3(rand(-.4,.4),-.12,0)); P.splash(dp.x,dp.y,dp.z,1,.08); }
+      G.drip=(G.drip||0)-dt; if(G.drip<=0){ G.drip=rand(.08,.25); Snd.fish('drip'); g.updateMatrixWorld(true); const dp=g.localToWorld(new THREE.Vector3(rand(-.4,.4),-.12,0)); P.splash(dp.x,dp.y,dp.z,1,.08); }
     } else {
       G.stT+=dt; const s=Math.min(1,G.stT/.6);
       if(G.postSell){ g.scale.setScalar(G.fd.L*(1-s)); }
-      else { g.position.y=G.from.y-9.8*.5*G.stT*G.stT; if(g.position.y<0&&!G.splashed){ G.splashed=true; P.splash(g.position.x,0,g.position.z,30,1); W.addRipple(g.position.x,g.position.z,.8); Snd.splash(.8); } }
+      else { g.position.y=G.from.y-9.8*.5*G.stT*G.stT; if(g.position.y<0&&!G.splashed){ G.splashed=true; P.splash(g.position.x,0,g.position.z,30,1); W.addRipple(g.position.x,g.position.z,.8); if(!Snd.fish('release')) Snd.splash(.8); } }
       if(s>=1&&(G.postSell||g.position.y<-1)){ g.visible=false; g.scale.setScalar(1); G.splashed=false; G.state='idle'; }
     }
     // 魚線一直綁在魚嘴上：起魚飛上來的過程中，線跟著魚走，不會先跑到手邊等魚

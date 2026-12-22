@@ -7,18 +7,22 @@
 - 文字來源為本遊戲原有故事、手記與新增的漁獲反應。保留繁體中文字幕。部分鏡頭的語音會在原意範圍內精簡，避免對白被下一鏡截斷。
 - 合成採用 [Kokoro-82M v1.1-zh](https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh)（模型隨附 Apache-2.0 授權），以 [sherpa-onnx 的 ONNX 發行包](https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_1.tar.bz2) 離線執行。這個目錄沒有模型權重或語音引擎。
 - 在這份發行包中，林秋月、霜汐、旁白、老漁人、釣客、滄淵分別使用聲線 3、4、13、94、96、101。換模型須重聽角色，不能假定編號相同。
-- OpenCC 與發音替換只用在合成輸入。Praat 調整收魚重音，SciPy、FFmpeg 處理停頓、濾波、空間感與動態。輸出為 24 kHz、單聲道、64 kbps MP3。
+- 第二版（cast2）在聲音解碼前依每句的情緒、重音與強度調整音素時間、音高和力度。OpenCC、拼音及讀音修正只用在合成輸入。Praat、SciPy 與 FFmpeg 處理停頓、空間感與動態。釣客的笑聲、人物吸氣等短反應採用[真人錄音選段](../tools/performance/SOURCES.md)。輸出為 24 kHz、單聲道、64 kbps MP3。
+- 收魚配樂與魚尾打水的來源見[魚與釣具的聲音](../sfx/fish/README.md)。水岸、鳥蟲、天氣和物件來源見[場景與物件音效](../sfx/scene/README.md)。
 
-## 重製
+## 重製本版
 
-從專案根目錄執行，需要 Node.js、Python 3、FFmpeg（含 libmp3lame）。將模型解壓到專案外的同層目錄。
+從專案根目錄執行，需要 Node.js、Python 3、FFmpeg（含 libmp3lame）。將上方 ONNX 發行包解壓到專案外的同層目錄。這版指定 model.onnx 的 SHA-256 為 `99db0bc8fd0c5033d249fe922db16768b71b4a6b26cfd93d206fbf66c76efb5f`。內部節點名稱與這份模型對應，換模型時須先核對節點，另建工作目錄。
 
 ```sh
-python -m pip install sherpa-onnx==2.0.4 soundfile numpy scipy opencc-python-reimplemented praat-parselmouth
-python tools/perform-lines.py takes --model ../kokoro-multi-lang-v1_1 --work ../voice-takes
-python tools/perform-lines.py mix --work ../voice-takes
+python -m pip install onnx onnxruntime pypinyin opencc-python-reimplemented numpy scipy soundfile praat-parselmouth
+python tools/direct-voices.py record --model ../kokoro-multi-lang-v1_1 --work ../voice-direct --jobs 4
+python tools/direct-voices.py mix --work ../voice-direct
+python tools/direct-voices.py audit --work ../voice-direct
 bash src/build.sh
 node --test tests/*.test.js
 ```
 
-修改故事請同步檢查 `src/voice-script.js` 與字幕原文。收魚請調整 `src/catch-voice.js`。兩個製音步驟都可追加 `--only '^fish-'` 限定片段。保留原始 WAV 以便重混。更換既有音檔後要更新 `src/voice.js` 中的快取版本再建置。完成前檢查輸出有無 missing、Check pace 和越過字幕時間的音檔，並人工聽關鍵片段。
+重錄先核對字幕、`src/voice-script.js`、`src/catch-voice.js` 的台詞及 `tools/story-direction.json`、`tools/catch-direction.json` 的表演設定。設定由情緒、只出現一次的重讀詞與強度（1 至 3）構成。特別拆句或補錄的台詞另見 `tools/direct-voices.py` 的 turns 和 pickups。
+
+三個步驟都可用 `--only '^fish-'` 限制範圍。引擎或參數異動後，record 加上 `--force` 以免沿用舊的 WAV。工作目錄含離線模型副本與未混音的 WAV，請留在專案外。舊的 `tools/perform-lines.py` 僅供追溯第一版。更換既有 MP3 後，記得更換 `src/voice.js` 的音檔版本並重新建置。檢查時長、字幕邊界、關鍵詞讀音和笑聲前後的接點，再試聽低音量下的對白。

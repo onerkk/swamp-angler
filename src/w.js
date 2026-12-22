@@ -717,7 +717,7 @@ document.body.appendChild(actFade);
 const notePg=document.createElement('div'); notePg.className='hidden';
 notePg.style.cssText='position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:23;width:min(340px,86vw);padding:26px 22px 18px;border-radius:6px;background:linear-gradient(180deg,#efe2c2,#dcc79c);color:#3a2812;font-family:serif;box-shadow:0 12px 40px rgba(0,0,0,.6);line-height:1.9;font-size:17px';
 document.body.appendChild(notePg);
-notePg.addEventListener('click',()=>{ notePg.classList.add('hidden'); if(ACT) ACT.wait=false; });
+notePg.addEventListener('click',()=>{ globalThis.SceneSound?.play('shut'); notePg.classList.add('hidden'); if(ACT) ACT.wait=false; });
 const ease=x=>x<0?0:x>1?1:x*x*(3-2*x);
 // 飄起來的小圖示：拿到魚餌、採到香草時，從家具上方飄起淡出
 const pops=[];
@@ -743,16 +743,21 @@ function actFor(id){ if(ACT) return;const pose=actionPose(id);if(!pose){c.toast&
   if(id==='sofa'){ playAct({pos:pose.pos,look:pose.look,hold:3.4,txt:'窩在沙發上，看魚游來游去……',mid:()=>toastR(H.furnUse('sofa')),
     anim:(t)=>{ cam.position.y=pose.pos[1]+Math.sin(t*1.6)*.006; }}); return; }
   if(id==='rock'){ const ch=focusedFurn&&focusedFurn.userData.furn==='rock'?focusedFurn:currentFurnRoot('rock'), ry=ch?ch.rotation.y:0; if(ch) ch.rotation.order='YXZ';
+    let creakAt=.54;globalThis.SceneSound?.warm('rocker');
     let res=null; playAct({pos:pose.pos,look:pose.look,hold:5.2,txt:'搖著搖著，眼皮越來越重……',midAt:2.4,mid:()=>{ res=H.furnUse('rock',ACT.opt); syncTime(); actFade.textContent='💤'; },opt:ACT_OPT,
-      anim:(t,dt,back)=>{ const a=back?.12*Math.max(0,1-(t-5.2)/.8):.12; const sw=Math.sin(t*2.1)*a; if(ch){ ch.rotation.x=sw; ch.rotation.y=ry; } if(!back){ cam.position.y=pose.pos[1]+sw*.25; cam.rotateX(sw*.35); }
+      anim:(t,dt,back)=>{ if(t>creakAt&&!back){creakAt+=Math.PI/2.1;globalThis.SceneSound?.play('rocker',.71);}const a=back?.12*Math.max(0,1-(t-5.2)/.8):.12; const sw=Math.sin(t*2.1)*a; if(ch){ ch.rotation.x=sw; ch.rotation.y=ry; } if(!back){ cam.position.y=pose.pos[1]+sw*.25; cam.rotateX(sw*.35); }
         const f=t<1?0:t<2.3?(t-1)/1.3:t<3.6?1:t<4.8?1-(t-3.6)/1.2:0; actFade.style.opacity=back?0:f; if(t>=3.6&&actFade.textContent) actFade.textContent=''; },
       end:()=>{ if(ch) ch.rotation.x=0; toastR(res); }}); return; }
   if(id==='shelf'){ playAct({pos:pose.pos,look:pose.look,hold:.6,txt:'從書架抽出一本手記……',wait:true,mid:()=>{ const r=H.furnUse('shelf'); const m=(r.msg||'').replace(/^📚 /,'').split('　');
       notePg.innerHTML=`<div style="font-size:13px;letter-spacing:.2em;opacity:.7;margin-bottom:8px">— 老漁人的手記 —</div><div>${m[0]||''}</div><div style="margin-top:14px;font-size:14px;color:#7a4a10;font-family:sans-serif">✨ ${m[1]||''}</div><div style="margin-top:12px;font-size:12px;opacity:.6;font-family:sans-serif;text-align:right">點一下闔上手記</div>`;
-      notePg.classList.remove('hidden'); }}); return; }
+      globalThis.SceneSound?.play('leaf');notePg.classList.remove('hidden'); }}); return; }
   if(id==='chest'){ const ch=objOf('treasure_chest'), lid=ch&&ch.getObjectByName('treasure_chest_lid'), cur=H.furnInfo('chest').cur, IC={shrimp:'🦐',live:'🐟',moon:'🌙'};
+    let openSound=false,closeSound=false;
     playAct({pos:pose.pos,look:pose.look,hold:2.8,txt:'打開老漁人的漁具箱……',midAt:.7,mid:()=>{ toastR(H.furnUse('chest')); popIcons(Object.keys(cur.g).map(k=>IC[k]||'🎣'),pose.look[0],pose.look[1]+.35,pose.look[2]); },
-      anim:(t,dt,back)=>{ if(lid) lid.rotation.x=back?-1.15*(1-ease((t-2.8)/.6)):-1.15*ease(t/.6); }, end:()=>{ if(lid) lid.rotation.x=0; }}); return; }
+      anim:(t,dt,back)=>{
+        if(!openSound){openSound=true;globalThis.SceneSound?.play('latch');}
+        if(!closeSound&&back&&t>=3.32){closeSound=true;globalThis.SceneSound?.play('lid');}
+        if(lid) lid.rotation.x=back?-1.15*(1-ease((t-2.8)/.6)):-1.15*ease(t/.6); }, end:()=>{ if(lid) lid.rotation.x=0; }}); return; }
   if(id==='herb'){ const sp=lv>0, pl=FITEMS.filter(it=>it.f==='herb'&&it.obj).map(it=>it.obj), F=H.furnInfo('herb').st;
     const pos=pose.pos,look=pose.look;
     playAct({pos,look,hold:2.4,txt:'彎下腰採收……',midAt:.6,mid:()=>{ toastR(H.furnUse('herb')); popIcons([...Array(Math.min(3,F.h||0)).fill('🌿'),...Array(Math.min(2,F.l||0)).fill('🍋')],look[0]+.15,look[1]+.45,look[2]); },
@@ -770,7 +775,7 @@ const furnUI=document.createElement('div'); furnUI.id='furnPick'; furnUI.classNa
 let furnId=null;
 function closeFurn(){ furnUI.classList.add('hidden'); document.body.classList.remove('furnOn'); furnId=null; }
 function tapFurn(id,source){focusedFurn=['sofa','rock','chest'].includes(id)?currentFurnRoot(id):source||currentFurnRoot(id); const H=c.home&&c.home(); if(!H||ACT) return;
-  if(id==='light'){ const d=H.data(); d.lightOff=!d.lightOff; c.persist&&c.persist(); syncTime(); swingT=2.5; c.click&&c.click(); updFurnTags(); c.toast&&c.toast(d.lightOff?'💡 關燈了，只剩爐火和窗外的光':'💡 開燈','',1400); return; }
+  if(id==='light'){ globalThis.SceneSound?.play('light');const d=H.data(); d.lightOff=!d.lightOff; c.persist&&c.persist(); syncTime(); swingT=2.5; c.click&&c.click(); updFurnTags(); c.toast&&c.toast(d.lightOff?'💡 關燈了，只剩爐火和窗外的光':'💡 開燈','',1400); return; }
   if(id==='clock'){ actFor('clock'); return; }
   if(id==='mount'){const m=mountG.children.find(o=>o.userData.rec&&homeObjectVisible(o,scene));if(m)c.showFish(m.userData.rec,ui.card);return;}
   furnId=id; renderFurn(); furnUI.classList.remove('hidden'); document.body.classList.add('furnOn'); }

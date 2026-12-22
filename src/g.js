@@ -232,6 +232,7 @@ function update(dt,t){
     q4.setFromEuler(eu.set(Math.sin(t*1.3+i)*.06,L.r,Math.cos(t*1.1+i)*.06)); tv2.set(L.x,W.swell(L.x,L.z,t)+.006,L.z); m4.compose(tv2,q4,sv); leaves.setMatrixAt(i,m4); }
   leaves.instanceMatrix.needsUpdate=true; leaves.visible=lakeLife;
   // 環境音
+  window.SceneSound?.update(window.__G?.loc||'lake',per,window.__wxOverride?.r??wx.r,wd.s,ctx.spot()===0,uw);
   Snd.setAmb(outdoorMix(window.__G?.loc||'lake',wd.s,per,wx.r,wx.c,uw,ctx.spot()===0));
   // 螢幕雨滴
   const rk=(window.__effectBudget?.rainOverlay===false||uw||(window.__G&&window.__G.loc==='ice'))?0:W.U.uRain.value;

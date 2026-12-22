@@ -72,6 +72,7 @@ function startShot(i){ si=i; st=0; cur=shots[i]; if(!cur){ finish(false); return
   const nextLines=shots.slice(i,i+2).flatMap(s=>(s.subs||[]).map(x=>window.VoiceScript?.lookup(x[1])));
   if(shots.length>5&&(i===19||i===20))nextLines.push('letter-old','letter-player');
   window.AnglerVoice?.warm(nextLines);
+  window.SceneSound?.shot(cur.sea,cur.hour,shots.length>5&&i>=11&&i<=13);
   if(cur.sea!=null) c.setSea(cur.sea); if(cur.hour!=null) c.setHour(cur.hour);
   cue(); cur.subI=0;
   if(cur.enter) try{ cur.enter(); }catch(e){ console.warn('ending enter',e); }
@@ -103,7 +104,7 @@ function play(list,done){ if(on||closing) return; window.AnglerVoice?.stop();sav
   blk.style.transition='none'; blk.style.opacity=1;  hideRig(true); c.begin&&c.begin();
   stage=W.storyStage?.(shots.length===5?'invite':'ending');
   fx.classList.add('in'); startShot(0); }
-function finish(skipped){ if(!on) return; on=false; closing=true; window.AnglerVoice?.stop('film');window.MoonScore?.stop(); stage?.dispose(); stage=null; cast=null; frameHook=null; W.camera.fov=savedFov; W.camera.updateProjectionMatrix(); const cb=onDone; onDone=null; shots.forEach(s=>{ if(s.cleanup) try{ s.cleanup(); }catch(e){} });
+function finish(skipped){ if(!on) return; on=false; closing=true; window.AnglerVoice?.stop('film');window.SceneSound?.endFilm();window.MoonScore?.stop(); stage?.dispose(); stage=null; cast=null; frameHook=null; W.camera.fov=savedFov; W.camera.updateProjectionMatrix(); const cb=onDone; onDone=null; shots.forEach(s=>{ if(s.cleanup) try{ s.cleanup(); }catch(e){} });
   shots=[]; cur=null; roll.innerHTML=''; fx.classList.remove('in'); sub.classList.remove('show'); blk.style.opacity=1; hideRig(false);
   setTimeout(()=>{ closing=false; fx.classList.add('hidden'); document.body.classList.remove('ending'); blk.style.opacity=0; c.end&&c.end(); if(cb) cb(skipped); },1300); }
 // 片尾名單：由下往上慢慢捲動
@@ -118,8 +119,8 @@ const ENDING_CREDITS=`<h2>濕地垂釣</h2><div>Swamp Angler</div>
 <div class="r">原創配樂</div><div class="n">《潮汐的信》</div><div>鋼琴・弦樂・木管</div>
 <div class="r">鋼琴單音取樣</div><div>Centurion_of_war（CC0）</div>
 <div class="r">3D 模型與貼圖</div><div class="n">Poly Haven（CC0）</div><div class="n">ambientCG（CC0）</div><div class="r">手寫字體</div><div class="n">霞鶩文楷 LXGW WenKai（SIL OFL）</div><div class="n">NASA 月球影像（公有領域）</div>
-<div class="r">角色與旁白</div><div class="n">中文合成配音 · Kokoro</div>
-<div class="r">音效</div><div class="n">Kenney・OpenGameArt（CC0）</div>
+<div class="r">角色與旁白</div><div class="n">國語合成配音 · Kokoro　／　真人反應聲 · Freesound</div>
+<div class="r">音效</div><div class="n">Kenney・OpenGameArt・Freesound（CC0）</div>
 <div class="r">特別感謝</div><div class="n">每一個在碼頭上等過魚的人</div>
 <div class="last">謝謝你，陪老漁人走完這一段。</div>`;
 /* ===== 角色自動綁骨：AI 生成的角色模型本身沒有骨架，載入時依身高比例自動建立脊椎鏈（尾巴、臀、腰、胸、頸、頭），
@@ -635,7 +636,7 @@ function endingShots(E,c){
     oar.quaternion.setFromUnitVectors(xAxis,axis);
     tip.copy(oar.position).addScaledVector(axis,axis.y>0?-1.25:1.25);
     const wet=tip.y<sw(tip.x,tip.z,rt)+.03;
-    if(wet&&!sc.wet){spl(tip.x,tip.z,6,.36);W.addRipple(tip.x,tip.z,.23);}
+    if(wet&&!sc.wet){window.SceneSound?.play('paddle',.85,-.35);spl(tip.x,tip.z,6,.36);W.addRipple(tip.x,tip.z,.23);}
     sc.wet=wet;
   }
   // 第三幕：月光灣的岩石與霜汐（玩家設定圖生成的 3D 模型），夜裡用自己的貼圖微微發光
@@ -817,11 +818,14 @@ function endingShots(E,c){
     // 第一幕二：河口的老石堤，在浪裡一道一道裂開，中間崩出缺口
     {d:15,hour:21.2,sea:false,from:[[2.2,4.25,-79],[12,1.81,-98]],to:[[7.6,2.36,-84.4],[12,1.43,-97.6]],
       enter:()=>{ S.remove(lampG); S.remove(king);
+        window.SceneSound?.warm('timber','thunder','surge1','surge2');sc.crack=0;
         keep(dyke);breach(0);floodM.opacity=0;
       },
       tick:(t,k,P,L)=>{
         breach(t);
+        if(t>5.9&&sc.crack===0){window.SceneSound?.play('timber',1.2,.24);sc.crack=1;}
         const strike=t-8.61;
+        if(strike>0&&sc.crack===1){sc.crack=2;window.SceneSound?.play('thunder',1.36);window.SceneSound?.play('surge',1.6,-.22);}
         if(strike>0){
           const impact=Math.exp(-1.67*strike);
           P.y+=.051*impact*Math.sin(38*strike);L.x+=.066*impact*Math.sin(26*strike);
@@ -881,17 +885,20 @@ function endingShots(E,c){
       subs:[[1,'霜汐：「那個女孩叫林秋月，是他的女兒。」','q',4.2],[5.4,'霜汐：「三十年前的颱風夜，是她的生日。\n他答應過，那天會早點回家。」','q',5.4],[11.2,'霜汐：「可是那一夜，我被倒下的樹困住了。\n他冒著雨，划來救我……」','q',5.4]]},
     // 回憶一：三十年前，颱風夜。林秋月提著燈站在浮萍灣的小棧橋上，等著湖上的船
     {d:11,hour:18.9,sea:false,from:[[-2.25,1.48,-10.92],[-5.4,1.25,-14.2]],to:[[-2.64,1.32,-12.82],[-5.4,1.34,-14.2]],
-      enter:()=>{ S.remove(merG); S.remove(king); S.remove(lampG); fbFilter(true); E.layer().appendChild(flash); keep(rain); keep(pier); keep(heng); keep(lamp2);
+      enter:()=>{ S.remove(merG); S.remove(king); S.remove(lampG); fbFilter(true); E.layer().appendChild(flash); keep(rain); keep(pier); keep(heng); keep(lamp2);sc.flash=0;
         heng.position.set(-5.4,.58,-14.2); heng.rotation.set(0,Math.PI*.78,0); setOp(hGhost,0); setOp(hAlive,1); lamp2L.color.copy(warmC); lamp2L.intensity=1.8; RP.heng={}; },
       tick:(t,k,P)=>{ rainTick(P,frameDt); RP.heng.headYaw=.35*Math.sin(t*.5); RP.heng.skirt=.08; lamp2.visible=true; lamp2.position.set(-5.17,1.05,-14.05); lamp2.rotation.z=Math.sin(t*2.3)*.15;
+        if(t>6.99&&!sc.flash){sc.flash=1;window.SceneSound?.play('thunder',.79,-.28);}
         flash.style.opacity=(t>6.2&&t<6.35)||(t>6.5&&t<6.6)?.35:0; },
       cleanup:()=>{ fbFilter(false); flash.remove(); },
       subs:[[.6,'三十年前。','big',3],[4.2,'霜汐：「她提著燈，在浮萍灣等。」','q',5]]},
     // 回憶二：天黑了，等不到。她划著小船出去找，浪越來越大
     {d:11,hour:20.2,sea:false,from:[[-3.3,1.49,-14.3],[-6.8,.64,-17.7]],to:[[-3.9,1.13,-19.9],[-6.8,.69,-24.2]],
-      enter:()=>{ keep(boat);keep(oar);oar.visible=!!window.__girlCtlE;S.remove(pier);sc.wet=false; },
+      enter:()=>{ keep(boat);keep(oar);oar.visible=!!window.__girlCtlE;S.remove(pier);sc.wet=false;sc.flash=0; },
       tick:(t,k,P)=>{ rainTick(P,frameDt); const z=-17.5-t*.6+.037*Math.sin(t*7), roll=Math.sin(t*1.7)*.18+Math.sin(t*3.1)*.08, sw2=Math.sin(t*1.3)*.15;
         boat.position.set(-6.8,sw2,z); boat.rotation.set(Math.sin(t*1.1)*.08,.2,roll);
+        if(t>3.54&&!sc.flash){sc.flash=1;window.SceneSound?.play('thunder',.7,.3);}
+        if(t>8.61&&sc.flash===1){sc.flash=2;window.SceneSound?.play('thunder',.96,.05);}
         const stroke=t*3.5;
         heng.position.set(.04,.025,.16).applyQuaternion(boat.quaternion).add(boat.position);
         heng.rotation.set(.06*Math.sin(stroke),Math.PI+.2,roll*.64); RP.heng.lean=.38+.28*Math.sin(stroke);
@@ -908,7 +915,7 @@ function endingShots(E,c){
         boat.position.set(-6.8,Math.sin(t*1.5)*.18-cap*.25,z); boat.rotation.set(0,.2,Math.sin(t*1.9)*.25*(1-cap)+cap*2.6);
         const sink=Math.max(0,t-2.6); heng.position.set(-6.8+cap*.7,.15-sink*.55,z+.2); heng.rotation.set(cap*.4,Math.PI+.2,cap*1.1); setOp(hAlive,Math.max(0,1-sink/2.5));
         lamp2.position.set(-6.86+cap*.9,.36+Math.sin(t*1.5)*.18-cap*.27-sink*.12,z-.73); lamp2L.intensity=t<3.4?1.8:Math.max(0,1.8-(t-3.4)*1.2)*(Math.random()>.3?1:.4); lamp2.visible=t<6;
-        if(t>2.4&&!sc.cap){ sc.cap=1; spl(-6.6,z,40,2.2); W.addRipple&&W.addRipple(-6.6,z,3); } if(t>6){ pin.visible=true; pin.position.x=-5.72+.053*Math.sin(t);pin.position.z=-23.38+.041*Math.cos(t);
+        if(t>2.4&&!sc.cap){ sc.cap=1;window.SceneSound?.play('surge',1.8); spl(-6.6,z,40,2.2); W.addRipple&&W.addRipple(-6.6,z,3); } if(t>6){ pin.visible=true; pin.position.x=-5.72+.053*Math.sin(t);pin.position.z=-23.38+.041*Math.cos(t);
           pin.position.y=sw(pin.position.x,pin.position.z,W.U.uTime?.value??t)+.025+Math.sin(t*1.4)*.013; pin.rotation.set(.09*Math.sin(t),1.67+.09*t,.091*Math.sin(t*2.1)); }
         flash.style.opacity=(t>2.3&&t<2.42)?.42:0; },
       subs:[[4.2,'霜汐：「我聽見她的聲音，\n卻游不過那些倒木。」','q',5.4],[9.6,'燈，熄了。','big',2.4]]},
@@ -976,7 +983,7 @@ function endingShots(E,c){
       subs:[[1,'你把燈，放在椅子旁邊。','',3.6],[5,'椅子上，多了一支舊髮簪——是林秋月的。','q',4]]},
     // 第四幕三：手記自己翻到最後，出現一頁從沒看過的字
     {d:12,hour:5.95,sea:false,from:[[-.6,1.45,-1.6],[.25,.9,-2.75]],to:[[-.5,1.4,-1.75],[.25,.9,-2.75]],fadeOut:true,
-      enter:()=>{ E.layer().appendChild(page); pn=0; pm=0; pageTxt.innerHTML=''; pageMine.textContent=''; setTimeout(()=>page.style.opacity=1,200); sc.pageEnd=0; },
+      enter:()=>{ window.SceneSound?.play('leaf');E.layer().appendChild(page); pn=0; pm=0; pageTxt.innerHTML=''; pageMine.textContent=''; setTimeout(()=>page.style.opacity=1,200); sc.pageEnd=0; },
       tick:(t)=>{ if(t<1.2) return; const done=writePage(frameDt); if(!done) return 'hold'; sc.pageEnd+=frameDt; if(sc.pageEnd<4) return 'hold'; page.style.opacity=0; },
       exit:()=>{ page.remove(); }, cleanup:()=>page.remove()},
     // 第四幕四：太陽升起，一條藍鰓太陽魚躍出水面——就是你在這座碼頭釣到的第一種魚
@@ -1034,10 +1041,11 @@ function showStoryBook(){ let i=0; const el=document.createElement('div');
   const fl=document.createElement('link'); fl.rel='stylesheet'; fl.href='https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC&display=swap'; if(!document.querySelector('link[data-lake-font]')&&navigator.onLine){fl.dataset.lakeFont='1'; document.head.appendChild(fl);}
   const pg=document.createElement('div'); pg.style.cssText="position:relative;width:min(380px,92vw);height:min(640px,82vh);display:flex;flex-direction:column;padding:28px 24px 18px;box-sizing:border-box;border-radius:4px;"+
     "background:linear-gradient(rgba(214,180,120,.42),rgba(150,110,60,.32)),url(end_paper.jpg) center/cover;box-shadow:0 18px 50px rgba(0,0,0,.7),inset 0 0 60px rgba(90,60,20,.45);color:#2c1e0e;font-family:'LXGW WenKai TC','Kaiti TC','STKaiti','BiauKai',serif";
+  window.SceneSound?.play('journal');window.SceneSound?.warm('leaf1','leaf2','leaf3','shut');
   el.appendChild(pg); document.body.appendChild(el);
   const draw=()=>{ const [t,b]=STORY_BOOK[i]; pg.innerHTML=`<div style="font-size:12px;letter-spacing:.3em;opacity:.6;text-align:center">月潮・老漁人的手記</div><h3 style="margin:10px 0 12px;text-align:center;font-weight:400;font-size:22px;letter-spacing:.12em">${t}</h3>${window.AnglerVoice?.button('book-'+i)||''}`+
     `<div style="flex:1;overflow:auto;font-size:17px;line-height:2.05;white-space:pre-line">${b}</div>`+
     `<div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-family:sans-serif"><button data-b="p" style="border:0;background:rgba(60,40,20,.15);padding:8px 14px;border-radius:999px;color:#2c1e0e;${i?'':'visibility:hidden'}">‹ 上一章</button><span style="font-size:12px;opacity:.6">${i+1} / ${STORY_BOOK.length}</span><button data-b="${i<STORY_BOOK.length-1?'n':'x'}" style="border:0;background:rgba(60,40,20,.25);padding:8px 14px;border-radius:999px;color:#2c1e0e">${i<STORY_BOOK.length-1?'下一章 ›':'闔上'}</button></div>`+
     `<button data-b="x" style="position:absolute;right:10px;top:8px;border:0;background:none;font-size:20px;color:#5a4028">✕</button>`; };
-  el.addEventListener('click',e=>{ const b=e.target.closest('[data-b]'); if(b||e.target===el)window.AnglerVoice?.stop('page'); if(!b){ if(e.target===el) el.remove(); return; } const a=b.dataset.b; if(a==='x') el.remove(); else { i=Math.max(0,Math.min(STORY_BOOK.length-1,i+(a==='n'?1:-1))); draw(); } });
+  el.addEventListener('click',e=>{ const b=e.target.closest('[data-b]'); if(b||e.target===el)window.AnglerVoice?.stop('page'); if(!b){ if(e.target===el) el.remove(); return; } const a=b.dataset.b; window.SceneSound?.play(a==='x'?'shut':'leaf');if(a==='x') el.remove(); else { i=Math.max(0,Math.min(STORY_BOOK.length-1,i+(a==='n'?1:-1))); draw(); } });
   draw(); }
