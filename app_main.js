@@ -1,4 +1,4 @@
-/*APPV:20261222053858*/
+/*APPV:20261222061912*/
 // A restored species may be known without a measured catch. Keep this state
 // separate from zero, from an undiscovered species and from a measured record.
 const CatchRecords=(()=>{
@@ -1468,18 +1468,111 @@ function createTAA({renderer:R,grab}){
 if(typeof module!=='undefined'&&module.exports) module.exports={createTAA};
 /* Hull contact, spreading wakes and spray share the lake/sea wave clock.
    History is kept in metres in world space, including while backing or coasting. */
+// Half-breadths in metres from the normalized hulls at their loaded draft.
+// Keep the aft edge square, unlike the pointed bow. The outboard is a
+// separate, narrow submerged shape, not an extension of the whole transom.
+const canoeSections=[[-2.08,0],[-1.8,.18],[-1.4,.37],[-1,.51],[-.6,.59],[-.2,.64],[.4,.67],[.8,.65],[1.2,.61],[1.53,.55]];
+const scoutSections=[[-2.04,0],[-1.8,.105],[-1.4,.245],[-.85,.365],[-.42,.51],[-.16,.665],[.24,.71],[1.1,.725],[2.38,.73]];
+function waterlineDistance(x,z,canoe,beam){
+  const rows=canoe?canoeSections:scoutSections;
+  const last=rows.length-1;
+  let i=1;
+  while(i<last&&z>rows[i][0])i++;
+  const a=rows[i-1],b=rows[i],scale=beam/(canoe?.67:.92);
+  const t=Math.min(1,Math.max(0,(z-a[0])/(b[0]-a[0])));
+  const dx=Math.abs(x)-(a[1]+(b[1]-a[1])*t)*scale;
+  const dz=Math.max(rows[0][0]-z,z-rows[last][0]);
+  const distance=Math.min(0,Math.max(dx,dz))+Math.hypot(Math.max(dx,0),Math.max(dz,0));
+  return canoe?distance:Math.min(distance,Math.hypot(x*1.75,z-2.72)-.188);
+}
+// The 114 mm aft deck must stay above calm water when the bow rises.
+// Lift the loaded hull progressively while retaining filtered swell motion.
+function setScoutTrim(yacht,b,motion,head,turn,speed,plane){
+  yacht.position.set(b.x,motion.y-.06+.055*plane,b.z);
+  yacht.rotation.set(motion.pitch*(1-.36*plane)+.045*plane+.016*motion.impact,
+    head,motion.roll*.77-(turn||0)*.16*speed,'YXZ');
+}
+// Shade the scan in metres in its own loaded frame. The seats and shoes
+// are small enough that a mobile shadow map alone can leave an air gap.
+function createHullLighting(T,boat,root,scout){
+  const inverse={value:new T.Matrix4()},occupied={value:0},seen=new Set();
+  root.traverseVisible(o=>{
+    if(!o.isMesh||o.isSkinnedMesh)return;
+    const m=o.material;
+    if(!m?.isMeshStandardMaterial||m.transparent||scout&&!/^Scout_(Base|Other)/.test(m.name))return;
+    o.receiveShadow=true;
+    if(seen.has(m))return;
+    seen.add(m);
+    const previous=m.onBeforeCompile,key=m.customProgramCacheKey();
+    m.customProgramCacheKey=()=>key+(scout?'|scout-contact':'|wood-contact');
+    m.onBeforeCompile=function(sh,r){
+      previous.call(this,sh,r);
+      sh.uniforms.uFrame=inverse;sh.uniforms.uOccupant=occupied;
+      sh.vertexShader='uniform mat4 uFrame; varying vec3 vHullSpace;\n'+sh.vertexShader.replace(
+        '#include <project_vertex>',`#include <project_vertex>
+        vHullSpace=(uFrame*(modelMatrix*vec4(transformed,1.))).xyz;`);
+      sh.fragmentShader='uniform float uOccupant; varying vec3 vHullSpace;\n'+sh.fragmentShader.replace(
+        '#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+        vec3 q=vHullSpace;
+        ${scout?`
+          vec3 feet=q-vec3(-.135,.106,.689);
+          vec3 seat=q-vec3(-.135,.755,1.049);
+          // The white gelcoat receives less sky below the rails and near
+          // the console. Its outer face picks up reflected sea light.
+          float floorBand=1.-smoothstep(.13,.34,q.y);
+          vec2 base=max(abs(vec2(q.x,q.z+.12))-vec2(.35,.59),vec2(0.));
+          float pocket=1.-smoothstep(.01,.31,length(base));
+          float rail=smoothstep(.46,.79,abs(q.x));
+          diffuseColor.rgb*=vec3(.76,.795,.82)*(1.-floorBand*(.30*pocket+.19*rail));
+          float wet=(1.-smoothstep(.04,.20,q.y))*max(rail,smoothstep(1.6,2.2,abs(q.z)));
+          diffuseColor.rgb*=mix(vec3(1.),vec3(.50,.72,.79),wet);
+        `:`
+          vec3 feet=q-vec3(0.,-.183,-.894);
+          vec3 seat=q-vec3(0.,.178,-.222);
+          // Water-darkened planks just above the draft. Keep the inside
+          // dry and retain the grain and original tangent-space normals.
+          float wet=max(smoothstep(.36,.56,abs(q.x)),smoothstep(1.24,1.6,abs(q.z)))
+            *(1.-smoothstep(.018,.102,q.y))*smoothstep(-.13,-.024,q.y);
+          diffuseColor.rgb*=1.-.47*wet;
+        `}
+        roughnessFactor=mix(roughnessFactor,.29,.72*wet);
+        feet.x=abs(feet.x)-.113;
+        feet*=vec3(8.,16.,4.5);
+        seat*=vec3(3.5,16.,4.);
+        float contactShade=max(1.-smoothstep(.06,1.,dot(feet,feet)),1.-smoothstep(.06,1.,dot(seat,seat)));
+        diffuseColor.rgb*=1.-.65*contactShade*uOccupant;`);
+    };
+    m.needsUpdate=true;
+  });
+  return visible=>{
+    boat.updateWorldMatrix(true,false);
+    inverse.value.copy(boat.matrixWorld).invert();
+    occupied.value=visible?1:0;
+  };
+}
 function createBoatWake(W){
 'use strict';
 const T=THREE, S=W.scene, KELVIN=Math.tan(19.5*Math.PI/180);
 const VS=`attribute vec2 aUv; attribute float aA; varying vec2 vUv; varying float vA; varying vec3 vW;
 uniform vec3 uWind;
 uniform float uTime, uSea;
+#ifdef WATERLINE
+attribute vec2 aOut;
+uniform vec3 uShadow, uTrim;
+varying float vShade;
+#endif
 ${waterWaveGLSL()}
 void main(){
   vUv=aUv; vA=aA;
   vec4 w=modelMatrix*vec4(position,1.0);
   float edge=1.0-smoothstep(118.0,149.0,length(w.xz-cameraPosition.xz));
   w.y+=waterSample(w.xz,uTime,uWind,uSea).y*edge;
+  #ifdef WATERLINE
+  // How much of the hull is wet here, given the pitch/roll and local wave?
+  float water=w.y-.004-uTrim.x+uTrim.y*position.z-uTrim.z*position.x;
+  vA-=clamp(water,-.16,.16)*mix(.38,.76,uSea);
+  vShade=max(0.,dot(aOut,uShadow.xy));
+  #endif
   vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w;
 }`;
 const NOISE=`float h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
@@ -1577,30 +1670,44 @@ const pts=new T.Mesh(qg,pm); pts.frustumCulled=false; pts.renderOrder=4; pts.use
 // A water-following contact mesh. The depth test leaves the exposed hull
 // alone but darkens the water under the rails and obscures the submerged
 // outboard. Distances are measured from each GLB's waterline in metres.
-const contactGeo=new T.PlaneGeometry(2,2,18,32).rotateX(-Math.PI/2);
+const contactGeo=new T.PlaneGeometry(2,2,28,46).rotateX(-Math.PI/2);
 const cp=contactGeo.attributes.position;
 const ca=new T.BufferAttribute(new Float32Array(cp.count),1);
 const cu=new T.BufferAttribute(new Float32Array(cp.count*2),2);
-contactGeo.setAttribute('aA',ca);contactGeo.setAttribute('aUv',cu);
-const contactMat=new T.ShaderMaterial({uniforms:{...U,uDrive:{value:new T.Vector3()}},vertexShader:VS,
+const outward=new T.BufferAttribute(new Float32Array(cp.count*2),2);
+contactGeo.setAttribute('aOut',outward);contactGeo.setAttribute('aA',ca);contactGeo.setAttribute('aUv',cu);
+const shadow=new T.Vector3(),trim=new T.Vector3();
+const contactMat=new T.ShaderMaterial({
+  uniforms:{...U,uDrive:{value:new T.Vector3()},uShadow:{value:shadow},uTrim:{value:trim}},
+  vertexShader:'\n#define WATERLINE\n'+VS,
   transparent:true,depthWrite:false,side:T.DoubleSide,
-  fragmentShader:`uniform float uTime,uLight,uSea;uniform vec3 uDrive;
-  varying vec2 vUv; varying float vA; varying vec3 vW;
+  fragmentShader:`uniform float uTime,uLight,uSea;uniform vec3 uDrive,uShadow;
+  varying vec2 vUv; varying float vA,vShade; varying vec3 vW;
   ${NOISE}
   void main(){
     float d=vA;
-    if(d>.82)discard;
+    if(d>.91)discard;
     float n=bubbles(vW.xz,uTime);
     float side=vUv.y;
     float aft=mix(vUv.x,1.-vUv.x,uDrive.z);
     float push=clamp(uDrive.x-side*uDrive.y*.22,0.,1.);
     float flow=smoothstep(-.08,.17,aft)*(1.-smoothstep(.66,1.08,aft));
-    float seam=1.-smoothstep(.024,.15+.09*uSea,abs(d-.045-(n-.5)*.26));
-    float fizz=smoothstep(.32,.69,n)*seam*push*flow;
-    float shadow=.63*exp(-max(0.,d)*4.1)+.33*(1.-smoothstep(-.29,.0,d));
-    vec3 shade=mix(vec3(.027,.12,.10),vec3(.03,.16,.205),uSea);
-    vec3 col=mix(shade,vec3(.82,.93,.95),fizz);
-    gl_FragColor=vec4(col*(.14+.86*uLight),max(shadow,.85*fizz));
+    float offset=d-.025-(n-.5)*(.083+.22*push);
+    float seam=1.-smoothstep(.012,.115+.105*uSea,abs(offset));
+    float fizz=smoothstep(.37,.68,n)*seam*push*flow;
+    // Calm water laps against the timbers. Keep a broken glint at rest,
+    // rather than foaming all the way round a stationary boat.
+    float glisten=(1.-smoothstep(.004,.039,abs(offset)))*smoothstep(.46,.74,n);
+    float shadeWidth=min(.65,vShade);
+    float castShadow=(1.-smoothstep(shadeWidth-.08,shadeWidth+.22,d))*uShadow.z;
+    float ambient=.72*exp(-max(0.,d)*5.3);
+    float occlusion=1.-(1.-ambient)*(1.-castShadow);
+    float froth=clamp(fizz*.94+glisten*.21,0.,1.);
+    float opacity=max(occlusion*(1.-smoothstep(.76,.91,d)),froth);
+    if(opacity<.007)discard;
+    vec3 shade=mix(vec3(.018,.074,.065),vec3(.019,.109,.152),uSea);
+    vec3 col=mix(shade,vec3(.78,.90,.91),froth/max(.24,opacity));
+    gl_FragColor=vec4(col*(.14+.86*uLight),opacity);
   }`});
 const contact=new T.Mesh(contactGeo,contactMat);
 contact.name='waterline';contact.frustumCulled=false;contact.renderOrder=2;
@@ -1608,21 +1715,19 @@ contact.userData.flatOnWater=true;contact.visible=false;S.add(contact);
 if(W.reflHide)for(const mesh of [contact,pts,...all.map(r=>r.m)])W.reflHide(mesh);
 let canoe=false;
 function setContact(o){
-  const bow=canoe?-2.08:o.bow+.71,stern=canoe?1.57:o.stern-.72;
-  const beam=canoe?.67:o.beam*.84;
-  // Rows run from bow to stern. Round the bow, leave a squared transom
-  // and a narrower submerged motor behind the transom.
+  const bow=canoe?-2.08:-2.04,stern=canoe?1.53:2.38;
+  const distance=(x,z)=>waterlineDistance(x,z,canoe,o.beam);
+  // Rebuild only when the model changes. Distance and its gradient give the
+  // contact edge and outward normal for the moving sun shadow in one pass.
   for(let i=0;i<cp.count;i++){
-    const x=(contactGeo.attributes.uv.getX(i)*2-1)*(beam+.86);
-    const z=bow-.84+(1-contactGeo.attributes.uv.getY(i))*(stern-bow+(canoe?1.68:2.39));
-    const u=(z-bow)/(stern-bow),q=Math.min(1,Math.max(0,u));
-    const width=beam*(canoe?Math.min(1,1.91*Math.sqrt(q)*(.76+.24*q))*(1-.2*Math.max(0,5*q-4)**2):Math.min(1,1.6*Math.sqrt(q)));
-    const dx=Math.abs(x)-width,dz=Math.max(bow-z,z-stern);
-    let d=Math.min(0,Math.max(dx,dz))+Math.hypot(Math.max(dx,0),Math.max(dz,0));
-    if(!canoe)d=Math.min(d,Math.hypot(x*1.8,z-stern-.31)-.48);
-    cp.setXYZ(i,x,.004,z);ca.setX(i,d);cu.setXY(i,u,Math.sign(x));
+    const x=(contactGeo.attributes.uv.getX(i)*2-1)*(o.beam+1.12);
+    const z=bow-1.12+(1-contactGeo.attributes.uv.getY(i))*(stern-bow+(canoe?2.24:2.84));
+    const dx=distance(x+.02,z)-distance(x-.02,z),dz=distance(x,z+.02)-distance(x,z-.02);
+    const norm=Math.max(.0001,Math.hypot(dx,dz));
+    outward.setXY(i,dx/norm,dz/norm);
+    cp.setXYZ(i,x,.004,z);ca.setX(i,distance(x,z));cu.setXY(i,(z-bow)/(stern-bow),Math.sign(x));
   }
-  cp.needsUpdate=ca.needsUpdate=cu.needsUpdate=true;
+  outward.needsUpdate=cp.needsUpdate=ca.needsUpdate=cu.needsUpdate=true;
 }
 let active=0,emitAcc=0,tailAcc=0,sampleT=0,wasOn=false,lastX=0,lastZ=0,lastTime=-1,lastDir=0,lastBeam=0;
 function put(x,y,z,vx,vy,vz,life,size,type){
@@ -1696,6 +1801,13 @@ function update(dt,t,o){
   const turn=dir*Math.max(-1,Math.min(1,(o.turn||0)*1.3));
   const speed=Math.min(1,s/(canoe?2.15:12)),power=Math.sqrt(speed);
   U.uBoatV.value.set(fx*o.speed,0,fz*o.speed);
+  const sun=W.U.uSunDir?.value;
+  if(sun){
+    const reach=(canoe?.42:.72)/Math.max(.42,sun.y);
+    const direct=(W.U.uSunVis?.value??1)*(W.U.uDay?.value??1)*Math.max(0,Math.min(1,sun.y*6));
+    shadow.set(-(sun.x*rx+sun.z*rz)*reach,(sun.x*fx+sun.z*fz)*reach,.33*direct);
+  }
+  trim.set((o.y??W.swell(o.x,o.z,t))+(canoe?0:.05),o.pitch||0,o.roll||0);
   contact.position.set(o.x,0,o.z);contact.rotation.y=o.head;contact.visible=true;
   contactMat.uniforms.uDrive.value.set(Math.max(power,.25*Math.abs(turn)),turn,dir<0?1:0);
   sampleT-=dt;
@@ -1763,7 +1875,7 @@ function update(dt,t,o){
 }
 return {update,clear,stats:()=>({ribbons:all.map(r=>({n:r.pts.length,vis:r.m.visible})),spray:active,ptsVis:pts.visible})};
 }
-if(typeof module!=='undefined'&&module.exports) module.exports={createBoatWake};
+if(typeof module!=='undefined'&&module.exports) module.exports={createBoatWake,waterlineDistance,createHullLighting,setScoutTrim};
 /* Near-surface residents live in world space. The fishing camera can pan past
    them without rotating the whole school around the angler. */
 function createSurfaceResidents(W,P,MDL){
@@ -1926,8 +2038,9 @@ function photoProbeFragment(SH){return SH.common+`
 uniform sampler2D uRadianceA,uRadianceB;uniform float uRadianceReady;
 vec3 probeHDR(sampler2D image,vec3 d,float offset){vec2 uv=vec2(fract(atan(d.x,-d.z)*0.15915494+uYaw+offset),asin(clamp(d.y,-1.0,1.0))*0.31830989+0.5);vec4 rgbe=texture2D(image,uv);return rgbe.rgb*exp2(rgbe.a*255.0-128.0);}
 `+SH.skyFS.replace('gl_FragColor = vec4(col, 1.0);',`if(uPhoto>0.5&&uRadianceReady>0.5){
- vec3 rawPhoto=mix(photoS(uBandA,uFullA,rd,uPanoOffset.x),photoS(uBandB,uFullB,rd,uPanoOffset.y),uPMix);
- vec3 hdr=mix(probeHDR(uRadianceA,rd,uPanoOffset.x),probeHDR(uRadianceB,rd,uPanoOffset.y),uPMix);
+ vec3 probeDir=woodedBank(rd)>.5?ridgeRay(rd):rd;
+ vec3 rawPhoto=mix(photoS(uBandA,uFullA,probeDir,uPanoOffset.x),photoS(uBandB,uFullB,probeDir,uPanoOffset.y),uPMix);
+ vec3 hdr=mix(probeHDR(uRadianceA,probeDir,uPanoOffset.x),probeHDR(uRadianceB,probeDir,uPanoOffset.y),uPMix);
  col=hdr*clamp(col/max(rawPhoto,vec3(0.004)),vec3(0.0),vec3(2.0));
  }
  gl_FragColor=vec4(col,1.0);`);}
@@ -2080,12 +2193,12 @@ function createBoatAngler(T){
     side,upper:bone(name+'Shoulder'),lower:bone(name+'Elbow'),hand:bone(name+'Grip')
   };});
   const pos=[],rgb=[],indices=[],skin=[],weights=[];
-  const jacket=0x40545a,navy=0x20333f,coal=0x17202a,web=0x2c3031,leather=0x5f4230;
-  const vest=0xbe5327,seam=0x7e351e,trim=0xd8d4ae,skinTone=0xb87f59,hat=0xb79d70;
+  const jacket=0x3f555e,navy=0x203341,coal=0x131e24,web=0x292c2b,leather=0x5f4230;
+  const vest=0xbc4923,seam=0x80311c,trim=0xd8d6ba,skinTone=0xda986c,hat=0xb49a69;
   // Tapered cross sections. Ring entries give the height, lateral radius,
   // depth, fore/aft offset and ambient occlusion tint. Use the same topology
   // for a turned cuff, soft clothing folds and the brim of the sun hat.
-  function loft(joint,color,rows,{x=0,z=0,n=14,shape=1,ripple=0,warp}={}){
+  function loft(joint,color,rows,{x=0,z=0,n=12,shape=1,ripple=0,open=false,warp,tone}={}){
     const tint=new T.Color(color).convertSRGBToLinear(),id=joints.indexOf(joint);
     const start=pos.length/3;
     const rounded=v=>Math.sign(v)*Math.pow(Math.abs(v),shape);
@@ -2097,9 +2210,17 @@ function createBoatAngler(T){
         if(warp)warp(p,a,k);
         pos.push(p.x,p.y,p.z);
         // Narrow recesses between seams, at the cuffs, and under the hat.
-        const occlusion=joint===seat&&p.y<0?.76:joint===head&&p.y<.13?.63:1;
+        let occlusion=1;
+        if(joint===seat){
+          // Darken the inside of the knees and the upper thigh under the vest.
+          const inner=Math.max(0,1-Math.abs(p.x)*9);
+          occlusion=(p.y<0?.82:1)*(1-.35*inner)*(p.y>0&&p.z>-.19?.61:1);
+        }else if(joint===head){
+          occlusion=1-.33*Math.max(0,Math.min(1,(p.y-.063)*14))*(p.y<.144?1:0);
+        }
         const t=occlusion*shade*(1+ripple*(sin(a*7+k*2)*2+cos(a*4-k*3)));
-        rgb.push(tint.r*t,tint.g*t,tint.b*t);
+        const dye=tone?tone(p,a,k,tint):tint;
+        rgb.push(dye.r*t,dye.g*t,dye.b*t);
         skin.push(id,0,0,0);weights.push(1,0,0,0);
         if(k){
           const i=start+(k-1)*n+j,b=start+(k-1)*n+(j+1)%n;
@@ -2107,139 +2228,206 @@ function createBoatAngler(T){
         }
       }
     }
+    if(open)return;
     const end=start+(rows.length-1)*n;
     for(let i=1;i<n-1;i++)indices.push(start,start+i+1,start+i,end,end+i,end+i+1);
   }
-  function pad(joint,c,x,y,z,w,h,d,shape=.7,tilt=0){
+  function pad(joint,c,x,y,z,w,h,d,shape=.58,tilt=0,n=6){
     loft(joint,c,[[y-h,w*.78,d*.73,0,.6],[y-h*.65,w,d],[y+h*.65,w,d],[y+h,w*.78,d*.73]],
-      {x,z,shape,n:8,warp:p=>{p.x+=(p.y-y)*tilt;}});
+      {x,z,shape,n,warp:p=>{p.x+=(p.y-y)*tilt;}});
   }
   function torso(){
     // Wind shell, separate reinforced hems, storm collar and life jacket.
     loft(body,jacket,[
-      [-.034,.166,.136,0,.58],[.012,.193,.147],[.044,.179,.14,0,.68],
-      [.061,.19,.155],[.084,.196,.149],[.101,.182,.133,0,.59],
-      [.14,.182,.147],[.29,.169,.127],[.419,.205,.141],[.495,.21,.127],
-      [.538,.19,.11],[.566,.104,.086]],{ripple:.045,n:20});
-    loft(body,navy,[[.492,.133,.111],[.534,.142,.114],[.591,.115,.099],[.606,.117,.095]],
-      {ripple:.035,warp:(p,a)=>{p.y+=.025*cos(a);}});
+      [.032,.173,.146,0,.44],[.055,.18,.145,0,.71],[.065,.169,.139,0,.48],
+      [.076,.186,.146],[.099,.167,.139,0,.52],[.119,.179,.137],[.151,.158,.118,0,.61],
+      [.312,.148,.114],[.456,.193,.125],[.501,.187,.104],[.539,.137,.088],[.557,.09,.077]],
+      {ripple:.032,n:16,shape:.75,warp:(p,a,k)=>{if(k<7)p.y+=.009*sin(3*a+k*.27);}});
+    // Neck gaiter and rolled collar sit below the jaw, rising behind the neck.
+    loft(body,navy,[[.49,.111,.103],[.54,.124,.103],[.565,.115,.094,0,.44],
+      [.581,.105,.093],[.598,.109,.092],[.607,.099,.09]],
+      {ripple:.035,warp:(p,a)=>{p.y+=.037*cos(a);}});
     loft(body,vest,[
-      [.111,.169,.135,0,.48],[.132,.198,.161],[.218,.194,.155],
-      [.232,.191,.15,0,.76],[.246,.192,.157],[.34,.199,.161],
-      [.437,.208,.156],[.496,.191,.141],[.544,.153,.108],[.554,.116,.101,0,.78]
-    ],{n:24,shape:.78,ripple:.013});
+      [.117,.152,.126,0,.4],[.141,.179,.149],[.213,.179,.143],
+      [.23,.173,.14,0,.67],[.25,.18,.145],[.336,.193,.157],
+      [.425,.195,.156],[.483,.169,.138],[.532,.142,.112],[.554,.108,.091,0,.73]
+    ],{n:20,shape:.77,ripple:.013,warp:(p,a,k)=>{
+      // Shape the cut-outs at the neck and under the arms.
+      if(k>5)p.y-=Math.pow(Math.max(0,-cos(a)),9)*.02*(k-5);
+    }});
     for(const side of [-1,1]){
-      // Shoulder straps and reflective tape follow the curved PFD back.
-      const band={x:side*.116,n:10,shape:.45};
-      loft(body,seam,[[.422,.04,.009,.14],[.48,.041,.013,.13],
-        [.528,.04,.027,.101],[.566,.043,.072],[.573,.039,.052]],band);
-      pad(body,trim,side*.118,.447,.154,.028,.037,.006,.44,-side*.07);
-      pad(body,trim,side*.118,.494,.143,.028,.007,.006,.44);
-      pad(body,seam,side*.082,.318,.153,.073,.068,.014);
-      pad(body,0xc95d29,side*.082,.323,.159,.069,.059,.014);
-      pad(body,web,side*.082,.359,.175,.058,.004,.002);
-      pad(body,leather,side*.127,.349,.179,.006,.015,.002);
-      pad(body,web,side*.141,.321,.167,.006,.017,.003);
-      pad(body,0xc4602c,side*.092,.326,-.156,.075,.081,.023);
-      pad(body,seam,side*.092,.344,-.18,.061,.006,.004);
-      pad(body,web,side*.092,.375,-.169,.065,.006,.004);
+      const band={x:side*.113,n:8,shape:.4};
+      loft(body,seam,[[.418,.038,.01,.139],[.486,.041,.012,.118],
+        [.528,.041,.021,.086],[.553,.037,.072],[.566,.032,.046]],band);
+      pad(body,trim,side*.115,.45,.145,.025,.034,.007,.45,-side*.07);
+      pad(body,trim,side*.115,.492,.127,.024,.006,.007,.45);
+      pad(body,seam,side*.078,.312,.15,.069,.06,.014);
+      pad(body,0xbc4c23,side*.078,.314,.157,.062,.052,.014);
+      pad(body,web,side*.078,.354,.172,.057,.004,.002);
+      pad(body,leather,side*.122,.345,.176,.006,.015,.002);
+      // Front reflective shoulder tapes curve around the chest onto the shoulders.
+      loft(body,seam,[[.403,.041,.013,-.144],[.464,.041,.014,-.126],
+        [.522,.039,.02,-.098],[.554,.037,.042,-.041]],band);
+      loft(body,trim,[[.418,.025,.004,-.159],[.451,.025,.004,-.149],
+        [.484,.025,.004,-.133]],{...band,n:6});
+      pad(body,seam,side*.09,.315,-.155,.072,.08,.026);
+      pad(body,0xc95324,side*.09,.311,-.163,.069,.067,.026);
+      pad(body,web,side*.092,.355,-.19,.061,.006,.004);
+      pad(body,trim,side*.133,.345,-.193,.006,.013,.002);
     }
-    for(const [y,w,d] of [[.181,.203,.166],[.233,.199,.163],[.399,.211,.165]]){
-      loft(body,web,[[y-.014,w,d,0,.65],[y-.011,w+.002,d+.002],[y+.013,w,d]],
-        {shape:.78,n:22});
-      pad(body,coal,0,y,-d,.036,.018,.009);
+    for(const [y,w,d] of [[.171,.184,.152],[.226,.182,.15],[.397,.2,.164]]){
+      loft(body,web,[[y-.014,w,d,0,.56],[y-.011,w+.002,d+.002],[y+.013,w,d]],
+        {shape:.77,n:20,open:true});
+      pad(body,coal,0,y,-d,.044,.018,.012);
+      pad(body,0x536060,0,y,-d-.012,.022,.012,.003,.39);
     }
-    pad(body,web,0,.356,-.164,.01,.176,.009);
-    pad(body,navy,0,.451,.16,.045,.024,.007);
-    pad(body,trim,0,.45,.167,.029,.006,.003);
+    loft(body,web,[[.134,.011,.004,-.15],[.228,.01,.005,-.15],[.369,.01,.005,-.165],
+      [.42,.01,.005,-.157],[.47,.011,.004,-.133]],{n:6,shape:.5});
+    pad(body,navy,0,.453,.156,.041,.021,.006);
+    pad(body,trim,0,.452,.164,.025,.005,.003);
   }
   function face(){
+    // Continuous cheek, jaw and chin. Keep the stubble in the skin surface
+    // so the chin follows the jaw in profile rather than intersecting it.
+    const beard=new T.Color(0x694635).convertSRGBToLinear();
+    const shade=new T.Color(0x986147).convertSRGBToLinear();
     loft(head,skinTone,[
-      [-.08,.064,.062,.016],[.021,.059,.063,.011],[.041,.062,.083,-.021],
-      [.076,.081,.094,-.011],[.115,.084,.108],[.175,.078,.091]
-    ]);
-    loft(head,0x342a25,[[.051,.066,.045,.054],[.094,.091,.065,.041],
-      [.137,.089,.103,.007],[.199,.078,.081]],{ripple:.07});
-    loft(head,0x5c4033,[[.017,.03,.022,-.065],[.031,.06,.059,-.049],[.058,.071,.073,-.035],
-      [.078,.078,.063,-.031]],{ripple:.08});
-    pad(head,skinTone,0,.079,-.105,.014,.02,.019);
-    pad(head,0x543029,0,.057,-.11,.025,.004,.004);
-    pad(head,coal,0,.111,-.113,.012,.003,.003);
+      [-.076,.062,.056,.012,.62],[-.002,.055,.056,.012,.83],
+      [.012,.035,.049,-.057,.54],[.023,.051,.072,-.042],[.039,.065,.085,-.028],
+      [.055,.073,.088,-.019],[.074,.078,.094,-.012],[.088,.081,.096,-.008],
+      [.108,.081,.09,-.006,.89],[.124,.083,.097,-.004],[.158,.084,.102],
+      [.203,.073,.091]
+    ],{n:24,warp:(p,a,k)=>{
+      if(k>=3&&k<=7)p.y+=.007*(1+cos(a));
+      if(k>=5&&k<=9)p.z-=.006*Math.pow(Math.sin(2*a),2);
+    },tone:(p,a,k,skin)=>{
+      if(k<2)return shade;
+      const side=Math.abs(p.x);
+      if(k<=3||(k<=4&&side>.015)||(k<=5&&side>.045))return beard;
+      return k===4||side>.077?shade:skin;
+    }});
+    loft(head,0x352922,[[.033,.066,.042,.052],[.068,.09,.057,.049],
+      [.128,.09,.088,.022],[.194,.083,.088]],{ripple:.037,n:14});
+    // Tapered bridge, tip, mouth and a narrow contrasting moustache.
+    loft(head,skinTone,[[.059,.007,.008,-.107,.55],[.065,.016,.012,-.111,.92],
+      [.073,.012,.016,-.116],[.097,.009,.008,-.103],[.116,.008,.006,-.098]],{n:8});
+    loft(head,0x64392c,[[.04,.009,.003,-.111],[.043,.023,.004,-.112],
+      [.046,.018,.004,-.11]],{n:8});
+    loft(head,0x704536,[[.046,.021,.006,-.108,.7],[.05,.028,.006,-.108],[.056,.014,.006,-.108]],
+      {n:10,warp:p=>{p.y-=.005*Math.abs(p.x)/.028;}});
     for(const side of [-1,1]){
-      pad(head,skinTone,side*.083,.082,.006,.012,.023,.017);
-      pad(head,coal,side*.039,.106,-.099,.038,.019,.011);
-      pad(head,web,side*.079,.108,-.039,.006,.006,.059);
+      pad(head,skinTone,side*.084,.081,.003,.012,.025,.015);
+      pad(head,0x995e42,side*.093,.082,.003,.003,.013,.009);
+      // Wraparound sunglasses. The brighter top edge reflects the sky.
+      const lens={x:side*.041,z:-.106,shape:.71,n:8,
+        warp:p=>{p.z+=.33*(Math.abs(p.x)-.041);}};
+      loft(head,coal,[[.08,.018,.006],[.09,.034,.007],[.112,.039,.008],
+        [.117,.034,.006]],lens);
+      loft(head,0x477882,[[.084,.016,.004,-.005,.16],[.092,.029,.004,-.008,.22],
+        [.106,.034,.005,-.008,.67],[.113,.032,.004,-.006,1.4]],lens);
+      pad(head,web,side*.078,.108,-.04,.005,.005,.049);
+      pad(head,trim,side*.083,.109,-.07,.002,.002,.008);
     }
-    // Drooped canvas brim, stitched edge, tapered crown, vents and band.
-    const brim=(p,a)=>{p.y+=.012*sin(2*a)-.014*cos(2*a)+.004*sin(5*a);};
-    loft(head,hat,[[.13,.166,.171,0,.42],[.136,.168,.173,0,.56],[.14,.167,.173],[.155,.106,.116]],
-      {warp:brim,n:32});
-    loft(head,hat,[[.14,.107,.119],[.18,.103,.115],[.216,.096,.112],
-      [.234,.088,.102],[.236,.065,.085],[.226,.042,.064,0,.85]],{ripple:.02,n:24});
-    loft(head,0x5a573f,[[.151,.108,.121],[.158,.109,.12],[.183,.105,.118]],
-      {n:24});
+    pad(head,coal,0,.105,-.116,.012,.004,.003);
+    // A soft brim shading the back of the neck, turned up in front.
+    const brim=(p,a)=>{p.y+=.009*sin(2*a)-.017*cos(a)+.003*sin(4*a);};
+    loft(head,hat,[[.127,.145,.159,0,.44],[.133,.154,.165,0,.72],
+      [.14,.153,.165],[.156,.105,.115]],{warp:brim,n:24});
+    loft(head,hat,[[.146,.103,.115],[.182,.101,.114],[.217,.094,.108],
+      [.233,.083,.101],[.235,.063,.081],[.225,.042,.062,0,.82]],{ripple:.022,n:20});
+    loft(head,0x534836,[[.158,.108,.12],[.161,.109,.119],[.184,.106,.118]],
+      {n:20,open:true});
     for(const side of [-1,1]){
-      pad(head,leather,side*.103,.17,0,.009,.022,.013);
-      for(const z of [-.028,.006])pad(head,web,side*.098,.202,z,.004,.005,.006);
+      pad(head,leather,side*.103,.17,0,.009,.019,.012);
+      for(const z of [-.028,.006])pad(head,web,side*.097,.202,z,.004,.005,.006);
     }
   }
   function sleeves(){
     for(const {side,upper,lower,hand} of arms){
       // The shoulder cap and gusset overlap the elbow throughout the stroke.
-      loft(upper,jacket,[[-.068,.041],[-.045,.073],[.012,.083],[.081,.078],
-        [.128,.071],[.152,.077],[.17,.069],[.204,.068],[.247,.061],
-        [.267,.068],[.291,.063],[.318,.069],[.35,.056],[.369,.033]],
-        {ripple:.058,n:14});
-      loft(upper,navy,[[.038,.083],[.095,.082],[.106,.075]]);
-      loft(upper,trim,[[.092,.082],[.1,.081]]);
-      loft(upper,0x35454d,[[.268,.068],[.295,.067],[.321,.068],[.34,.062]],{ripple:.05});
-      loft(lower,jacket,[[-.043,.045],[-.015,.064],[.022,.061],[.056,.066],
-        [.085,.061],[.128,.061],[.169,.053],[.192,.057],[.217,.048],
-        [.235,.053],[.252,.046]],{n:14,ripple:.059});
-      loft(lower,navy,[[.234,.051],[.262,.048],[.271,.041],[.306,.033]]);
-      loft(lower,web,[[.244,.055],[.262,.052]]);
-      pad(hand,coal,0,.008,.006,.044,.037,.037);
-      for(let i=-1.5;i<=1.5;i++)pad(hand,0x384046,i*.019,0,-.017,.009,.024,.013);
-      pad(hand,leather,-side*.033,-.016,.007,.018,.017,.03);
+      const folds=(p,a,k)=>{p.y+=.013*sin(a*2+k*.62)+.005*sin(a*3-k*.27);};
+      loft(upper,jacket,[[-.058,.032],[-.036,.065],[.012,.075],[.079,.066],
+        [.126,.07],[.147,.058,.054,0,.59],[.17,.071],[.204,.064],[.238,.057,.051,0,.6],
+        [.259,.063],[.28,.057],[.303,.065],[.335,.057],[.363,.039]],
+        {ripple:.044,n:12,warp:folds});
+      loft(upper,navy,[[.049,.076],[.083,.075],[.108,.072]]);
+      loft(upper,trim,[[.089,.076],[.096,.075]],{open:true});
+      loft(upper,0x35454d,[[.27,.059],[.293,.067],[.315,.068],[.33,.062]],{ripple:.037});
+      loft(lower,jacket,[[-.048,.037],[-.025,.056],[.014,.061],[.051,.063],
+        [.086,.053,.053,0,.59],[.112,.062],[.145,.056],[.168,.045,.05,0,.72],
+        [.189,.058],[.216,.045],[.233,.05],[.252,.042]],
+        {n:12,ripple:.047,warp:folds});
+      loft(lower,navy,[[.224,.046],[.249,.047],[.267,.039],[.318,.032]]);
+      loft(lower,web,[[.236,.051],[.257,.049]]);
+      // Palm above the shaft. Gloved fingers curl down the outer side,
+      // leaving the heel of the hand and thumb behind the shaft.
+      pad(hand,coal,0,.017,.009,.048,.025,.035);
+      for(let i=-1.5;i<=1.5;i++){
+        const dy=.004*(i*side+.5);
+        loft(hand,0x313a3d,[[-.021+dy,.008,.008,-.011],[-.014+dy,.009,.009,-.022],
+          [.012,.009,.009,-.027],[.024,.01,.013,-.018]],{x:i*.02,n:6});
+      }
+      pad(hand,leather,-side*.034,-.01,.013,.015,.019,.023,.69,side*.42);
+      pad(hand,web,0,.04,.008,.032,.004,.017);
     }
   }
   function trousers(yacht){
-    pad(seat,navy,0,.017,0,.176,.107,.136);
+    pad(seat,navy,0,.011,0,.161,yacht?.114:.107,.127,.7,0,10);
     for(const s of [-1,1]){
       const x=s*.113;
-      // Knees ahead of the seat, feet braced on the sole or console step.
-      loft(seat,navy,[[0,.087,.101,0,.5],[.056,.102,.108],[.177,.09,.094],
-        [.292,.077,.08],[.326,.083,.084],[.369,.076,.084],[.408,.069,.07]],
-        {x,shape:.86,ripple:.04,warp:p=>{
-          const t=p.y;p.y=p.z+t*(yacht?-.34:.12);p.z=-t;
+      // Splay the knees slightly and keep the boots planted.
+      const spread=yacht?.006:.042;
+      loft(seat,navy,[[0,.086,.096,0,.45],[.052,.096,.102],[.17,.085,.087],
+        [.254,.077,.075],[.276,.069,.071,0,.6],[.295,.077,.079],
+        [.325,.081,.083],[.346,.073,.074,0,.65],[.37,.075,.078],[.407,.069,.069]],
+        {x,shape:.9,ripple:.043,warp:(p,a,k)=>{
+          const t=p.y;p.y=p.z+t*(yacht?-.42:.12);p.z=-t;
+          p.x+=s*((spread+.024)*t/.407-.024);
+          if(k>2&&k<8)p.z+=.013*sin(a+k*.51);
         }});
-      const ankle=yacht?-.651:-.357;
-      const knee=yacht?-.135:.049;
-      loft(seat,0x36444a,[[ankle,.054],[ankle+.065,.065],[ankle+.091,.057],
-        [ankle+.146,.065],[knee-.133,.071],[knee-.068,.064],[knee-.039,.074],[knee,.08],[knee+.061,.057]],
-        {x,z:-.386,ripple:.049,warp:p=>{p.z+=(p.y-knee)*(yacht?-.10:.58);}});
+      // The sole is 60 mm below the ankle. Match the surveyed deck
+      // (.106 m) and sole boards (-.183 m) relative to each seat pivot.
+      const ankle=yacht?-.692:-.397;
+      const knee=yacht?-.17:.049;
+      const shin=p=>{p.z+=(p.y-knee)*(yacht?-.10:.52);p.x+=s*spread*(p.y-ankle)/(knee-ankle);};
+      loft(seat,navy,[[ankle,.052],[ankle+.071,.068],[ankle+.117,.053,.052,0,.46],
+        [ankle+.146,.066],[ankle+.178,.058],[knee-.133,.071],[knee-.078,.063,.063,0,.54],
+        [knee-.056,.074],[knee-.028,.065,.062,0,.57],[knee,.079],[knee+.041,.067],[knee+.07,.051]],
+        {x,z:-.386,ripple:.041,warp:(p,a,k)=>{
+          if(k<8)p.y+=.013*sin(2*a-k*.34);
+          shin(p);
+        }});
       const z=yacht?-.36:-.672;
-      loft(seat,web,[[ankle,.055],[ankle+.097,.066],[ankle+.115,.069]],{
-        x,z:-.386,warp:p=>{p.z+=(p.y-knee)*(yacht?-.10:.58);}});
-      pad(seat,coal,x,ankle,z,.067,.053,.126);
-      pad(seat,web,x,ankle-.043,z,.07,.014,.135);
+      loft(seat,web,[[ankle,.055],[ankle+.075,.064],[ankle+.096,.07],[ankle+.101,.068]],
+        {x,z:-.386,warp:shin});
+      loft(seat,coal,[[ankle-.043,.066,.133],[ankle+.011,.068,.128],
+        [ankle+.027,.064,.114,.009],[ankle+.066,.058,.065,.045]],
+        {x,z,n:10,shape:.72});
+      pad(seat,web,x,ankle-.045,z,.07,.015,.136,.61,0,10);
     }
   }
   function paddleWood(paddle){
     // Use the same shaft, blade profiles and dimensions as the first-person
     // paddle. Feather the blade into the water and pick out the laminate.
-    const p=V(),id=joints.indexOf(shaft);
+    const p=V(),axis=V(1,0,0),id=joints.indexOf(shaft);
     for(const m of paddle.children){
       const {attributes:{position:a},index}=m.geometry,offset=pos.length/3;
       const blade=m.geometry.type==='SphereGeometry';
-      const c=new T.Color(blade?0x97572c:0xb07a44).convertSRGBToLinear();
+      const c=new T.Color(blade?0x97572c:0x9b683b).convertSRGBToLinear();
       m.updateMatrix();
       for(let i=0;i<a.count;i++){
         p.fromBufferAttribute(a,i).applyMatrix4(m.matrix);
-        const stripe=blade&&Math.abs(p.z)<.024;
-        if(blade)p.applyAxisAngle(V(1,0,0),1.14);
+        const u=Math.abs(p.x);
+        let t=.96+.08*sin(180*p.z+24*p.x);
+        if(blade){
+          // Laminate, darker end grain and a broad tip tapering into the throat.
+          const span=Math.abs(p.z);
+          const width=Math.max(-1,Math.min(1,(u-1.22)/.24));
+          t*=u>1.431?.36:span<.014?1.76:span>.06?.61:1;
+          p.z*=1+width*.39;
+          p.applyAxisAngle(axis,1.19);
+        }
         pos.push(p.x,p.y,p.z);
-        const t=stripe?1.72:1;
         rgb.push(c.r*t,c.g*t,c.b*t);
         skin.push(id,0,0,0);weights.push(1,0,0,0);
       }
@@ -2255,7 +2443,7 @@ function createBoatAngler(T){
       seed=seed*16807%2147483647;
       const a=x*2*pi/n,b=y*2*pi/n,i=(x+y*n)*4;
       const grain=17*sin(32*(a-b))*cos(16*(a+b))+45*(seed/2147483647-.5);
-      const folds=13*sin(6*b+2*sin(a*3))+11*cos(7*a+5*b);
+      const folds=19*sin(5*b+2*sin(a*3))+13*cos(6*a+4*b);
       data[i]=data[i+1]=data[i+2]=213+grain+folds;data[i+3]=255;
     }
     const map=new T.DataTexture(new Uint8Array(data.buffer),n,n);
@@ -2322,7 +2510,11 @@ function createBoatAngler(T){
     const pivot=Math.abs(drive)<.05&&Math.abs(turn)>.035;
     const direction=pivot?Math.tanh(4*sin(phase)*Math.sign(turn)):Math.sign(drive)||1;
     sweep+=(direction-sweep)*(1-Math.exp(-dt*(pivot?18:9)));
-    const wave=sin(phase)*effort,push=cos(phase)*effort*sweep;
+    // Quicker catch, slightly longer pull. Ease down to a low, relaxed
+    // two-handed carry when drifting rather than holding the paddle aloft.
+    const stroke=sin(phase);
+    const wave=stroke*(1.18-.18*stroke*stroke)*effort,push=cos(phase)*effort*sweep;
+    const rest=yacht?0:(1-effort)*(1-effort);
     const lean=Math.min(1,Math.abs(speed)/(yacht?15:2));
     steering+=(Math.max(-1,Math.min(1,turn/.64))-steering)*(1-Math.exp(-dt*8));
     const helm=boat.userData.stations?.helm;
@@ -2332,19 +2524,24 @@ function createBoatAngler(T){
     if(yacht)seat.position.set(-.135,deck+.858,1.049);
     else seat.position.set(0,.274,-.222);
     body.position.copy(seat.position);
-    body.rotation.set(-.115-.067*lean+.013*sin(2.4*time)-.028*push*push,
-      yacht?-.12*steering:-.26*push,yacht?-.083*steering:.137*wave,'YXZ');
-    head.position.set(0,.561,-.029).applyQuaternion(body.quaternion).add(body.position);
-    head.rotation.set(.065+.024*cos(2*time),-.32*steering-.05*push,-.034*steering+.047*wave,'YXZ');
+    const breath=sin(time*1.95);
+    body.position.y+=.004*breath;
+    body.rotation.set(-.089-.07*lean+.013*breath-.04*push*push,
+      yacht?-.12*steering:-.28*push-.036*rest*sin(time*.87),yacht?-.083*steering:.156*wave-.02*rest,'YXZ');
+    head.position.set(0,.586,-.031).applyQuaternion(body.quaternion).add(body.position);
+    const glance=(.17*rest+.048)*(sin(time*.72)+.34*cos(time*1.57));
+    head.rotation.set(.066+.025*cos(time*1.45)-.053*rest,-.39*steering-.084*push+glance,
+      -.04*steering+.055*wave+.024*rest*sin(time*1.8),'YXZ');
     if(!yacht){
       // Reach the low side just beyond the gunwale. The sweep reverses for
       // backing strokes. The opposite blade clears the water on recovery.
-      shaft.position.set(-.232*wave,.69-.041*wave*wave,-.695);
-      shaft.rotation.set(0,-.45*push,.614*wave,'YXZ');
+      shaft.position.set(-.286*wave*(1-.23*push*push)+.018*rest,.694-.042*wave*wave-.231*rest+.004*breath,
+        -.688+.11*rest);
+      shaft.rotation.set(.22*wave-.41*rest,-.45*push-.045*rest,.611*wave+.022*rest,'YZX');
     }
     for(const arm of arms){
       const {upper,hand,side}=arm;
-      upper.position.set(side*.204,.48,.004).applyQuaternion(body.quaternion).add(body.position);
+      upper.position.set(side*.195,.482,.004).applyQuaternion(body.quaternion).add(body.position);
       if(yacht){
         // Left hand on the tilted wheel rim; right hand around the throttle.
         const angle=2.58-.83*steering;
@@ -2363,7 +2560,7 @@ function createBoatAngler(T){
     }
   }
   function tip(side,out){
-    return out.set(side*1.34,0,0).applyQuaternion(shaft.quaternion).add(shaft.position);
+    return out.set(side*1.43,0,0).applyQuaternion(shaft.quaternion).add(shaft.position);
   }
   return {update,tip};
 }
@@ -2658,7 +2855,7 @@ uniform sampler2D uHzA;
 uniform sampler2D uHzB;
 uniform sampler2D uFullA;
 uniform sampler2D uFullB;
-uniform sampler2D uMask;
+
 uniform sampler2D uOvcA;
 uniform sampler2D uOvcB;
 uniform float uOvcK;
@@ -2823,9 +3020,27 @@ vec3 photoS(sampler2D band, sampler2D full, vec3 d, float offset){
 }
 vec3 photoPost(vec3 c, vec3 d);
 vec3 photoRelight(vec3 c, vec3 d);
+// The panorama was taken a few steps from a cliff. Use its opposite
+// mountain range behind the actual woods, for both sky and reflections.
+// Elevation is eased along the ridge. The light sources stay in world space.
+float woodedBank(vec3 d){return uPhotoPhase.x*smoothstep(-.24,.02,d.z);}
+float ridgeAzimuth(float a){return 1.52+.207*a;}
+vec3 ridgeRay(vec3 d){
+  float a=atan(d.x,d.z),bearing=ridgeAzimuth(a);
+  float height=.92+.13*sin(6.*a+.8)+.046*sin(17.*a)+.017*sin(53.*a);
+  return normalize(vec3(sin(bearing),d.y*height/max(.001,length(d.xz)),-cos(bearing)));
+}
 vec3 photoEnv(vec3 dir){
-  vec3 d = normalize(dir);
-  vec3 c=mix(photoS(uBandA, uFullA, d, uPanoOffset.x), photoS(uBandB, uFullB, d, uPanoOffset.y), uPMix);
+  vec3 d=normalize(dir);
+  float bank=woodedBank(d);
+  vec3 sampleDir=bank>.001?ridgeRay(d):d;
+  vec3 c=mix(photoS(uBandA,uFullA,sampleDir,uPanoOffset.x),photoS(uBandB,uFullB,sampleDir,uPanoOffset.y),uPMix);
+  if(bank>.001&&bank<.999){
+    vec3 openLake=mix(photoS(uBandA,uFullA,d,uPanoOffset.x),photoS(uBandB,uFullB,d,uPanoOffset.y),uPMix);
+    c=mix(openLake,c,bank);
+  }
+  float veil=bank*(1.-smoothstep(.09,.24,d.y))*uPhotoPhase.y;
+  c=mix(c,c*vec3(.46,.63,.72)+vec3(.08,.105,.146),veil);
   return photoPost(photoRelight(c,d), d);
 }
 // 遠處水面的霧色：取實拍全景地平線上方一段、左右大範圍模糊過的平均色（h.js 載入照片時算好的一條 256 格色帶）。
@@ -2833,6 +3048,11 @@ vec3 photoEnv(vec3 dir){
 vec3 photoHaze(vec3 dir){
   vec3 d = normalize(dir);
   float u = fract(atan(d.x, -d.z)*0.15915494 + uYaw);
+  float bank=woodedBank(d);
+  if(bank>.001){
+    float ridge=ridgeAzimuth(atan(d.x,d.z))*.15915494+uYaw;
+    u=mix(u,ridge,bank);
+  }
   vec3 c = mix(texture2D(uHzA, vec2(u+uPanoOffset.x, 0.5)).rgb, texture2D(uHzB, vec2(u+uPanoOffset.y, 0.5)).rgb, uPMix);
   return photoPost(photoRelight(pow(c, vec3(2.2)),d), d);
 }
@@ -2990,6 +3210,8 @@ varying float vH;
 #endif
 uniform vec4 uRip[12]; uniform float uRipCount; uniform vec4 uBoat;
 uniform float uMoonTide;
+uniform sampler2D uCoveField;
+uniform vec4 uCoveUV;
 uniform vec3 uDeep;
 uniform sampler2D uLakeBed;
 uniform sampler2D uSubmerged;
@@ -3023,12 +3245,17 @@ void main(){
   #ifndef SEAGRID
   if(length(vW.xz - cameraPosition.xz) < 139.0) discard;
   #endif
-  if(uPhoto > 0.5){ vec3 dv = normalize(vW - uEye); float ev = asin(clamp(dv.y, -1.0, 1.0));
-    if(ev > -0.2094){ float uu = fract(atan(dv.x, -dv.z)*0.15915494 + uYaw); if(texture2D(uMask, vec2(uu, clamp((ev + 0.2094)/0.2094, 0.0, 1.0))).r < 0.5) discard; } }
+  // Shore occlusion comes from the depth buffer. A panorama mask is valid
+  // only from its original tripod and punched holes in water behind the boat.
   vec2 p = vW.xz;
-  // 獨木舟船艙比水面低：船艙橢圓範圍內的水面跳過，船底就不會透出帶漣漪的水（uBoat 依序是船位置、船頭方向、是否在船上）
-  if(uBoat.w > 0.5){ vec2 d = p - uBoat.xy; float c = cos(uBoat.z), s = sin(uBoat.z); vec2 l = vec2(d.x*c - d.y*s, d.x*s + d.y*c + 0.35);
-    if((l.x*l.x)/0.1024 + (l.y*l.y)/3.61 < 1.0) discard; }
+  // 深度遮罩已貼合船舷，額外的剔除只限木船艙底。實測船首水線在原點前方 2 公尺，
+  // 先前 3.8 公尺的橢圓切穿了尖端前方的水面，露出黑色船底。
+  if(uBoat.w > .5){
+    vec2 d=p-uBoat.xy;
+    float c=cos(uBoat.z),s=sin(uBoat.z);
+    vec2 l=vec2(d.x*c-d.y*s,d.x*s+d.y*c);
+    if(l.y<1.31 && abs(l.x)<min(.32,(l.y+1.83)*.34))discard;
+  }
   float rp = length(p); float Rs = shoreR(atan(p.x, -p.y));
   float nearShore = 1.0 - smoothstep(2.0, 20.0, Rs - rp);
   float nearDock = 1.0 - smoothstep(2.5, 7.0, length(vec2(p.x*0.8, p.y - 0.5)));
@@ -3133,13 +3360,23 @@ void main(){
   vec3 refl = envRay(vW, R, false, true);
   refl = mix(refl, vec3(dot(refl, vec3(0.3, 0.59, 0.11))), 0.35*uRain*uSea);   // 雨打花的海面把天空反得糊而灰
   if(uReflOn > 0.5){
-    vec4 rp = uReflMat*vec4(vW.x, 0.0, vW.z, 1.0);
+    // Reflected hulls meet the displaced surface at the waterline, while
+    // distant trees and shores belong to the mean-height reflection plane.
+    float hullBand=0.;
+    if(uBoat.w>.5 || uSea>.5){
+      vec2 localWater=p-uBoat.xy;
+      hullBand=1.-smoothstep(mix(3.,5.,uSea),mix(7.,12.,uSea),dot(localWater,localWater));
+    }
     float reflectionReach=mix(.22,.65,uSea)*clamp(dist*.12,1.0,4.0);
-    vec4 displaced=uReflMat*vec4(vW.x+N.x*reflectionReach,0.0,vW.z+N.z*reflectionReach,1.0);
+    vec4 displaced=uReflMat*vec4(vW.x+N.x*reflectionReach,vW.y*hullBand,vW.z+N.z*reflectionReach,1.0);
     vec2 ruv=displaced.xy/max(displaced.w,.001);
-    float inReflection=step(0.0,ruv.x)*step(ruv.x,1.0)*step(0.0,ruv.y)*step(ruv.y,1.0)*step(.001,rp.w);
+    float inReflection=step(0.0,ruv.x)*step(ruv.x,1.0)*step(0.0,ruv.y)*step(ruv.y,1.0)*step(.001,displaced.w);
     vec4 rc = texture2D(uRefl, clamp(ruv, 0.002, 0.998)); rc.rgb = pow(max(rc.rgb, vec3(0.0)), vec3(2.2));
-    refl = mix(refl, TM(rc.rgb)*0.92, clamp(rc.a, 0.0, 1.0)*inReflection*(1.0 - 0.35*uRain));
+    float reflectedObject=clamp(rc.a,0.,1.)*inReflection*(1.-.35*uRain);
+    refl = mix(refl,TM(rc.rgb)*.92,reflectedObject);
+    // Only strengthen reflected geometry close to an actual hull. Preserve
+    // the existing sky Fresnel term in open water and on low graphics.
+    F+=(1.-F)*reflectedObject*hullBand*(.105+.13*(1.-NdV));
   }
   // Broaden the glint as unresolved slopes and rain scatter the reflected light.
   float sd = clamp(dot(R, normalize(uSunDir)), 0.0, 1.0);
@@ -3237,6 +3474,19 @@ void main(){
     F=clamp(F*.95+(.028+.09*gust)*(.42+.58*swell)+.11*length(N.xz),0.,.98);
     bodyD *= mix(1.0, 0.1, uNight);
   }
+  if(uSea<.5 && uCoveUV.z>0.){
+    vec2 q=(p+uCoveUV.xy)*uCoveUV.zw;
+    vec3 shore=texture2D(uCoveField,q).rgb;
+    if(shore.g>.01){
+      float depth=max(0.,vW.y-(shore.r-.5)*2.5);
+      float clay=shore.b*.65+.35*noise2(p*2.2+waveSample.xz);
+      vec3 sand=mix(vec3(.034,.023,.012),vec3(.139,.107,.056),clay);
+      float light=.32*uLightK+.68*uSunVis*csh*ndl;
+      float wash=(1.-smoothstep(.01,.75,depth))*smoothstep(.06,.76,shore.g);
+      bodyD=mix(bodyD,sand*light,clamp(wash*.86,0.,1.));
+      bodyD*=1.-shore.g*(.19+.14*clay);
+    }
+  }
   if(uSubmergedOn>.5){
     // Resolve the cross-wave and down-wave slopes relative to the viewer.
     vec2 look=V.xz/max(.001,length(V.xz));
@@ -3333,7 +3583,7 @@ const head = new T.Group(); head.rotation.x = -0.16; player.add(head); head.add(
 const V = () => new T.Vector3();
 const U = { uTime:{value:0}, uSunDir:{value:new T.Vector3(0,1,0)}, uLightCol:{value:V()}, uSunDisk:{value:new T.Vector3(0,1,0)},
   uSunCol:{value:V()}, uMoonDir:{value:new T.Vector3(0,1,0)}, uMoonCol:{value:V()}, uZenith:{value:V()}, uHorizon:{value:V()},
-  uGlow:{value:V()}, uFogCol:{value:V()}, uFogDen:{value:0.01}, uMist:{value:0.5}, uDay:{value:1}, uCloud:{value:0.45}, uOvcA:{value:null}, uOvcB:{value:null}, uOvcK:{value:0}, uSunVis:{value:1}, uEye:{value:new T.Vector3(0,2.4,0)}, uRain:{value:0},uDetail:{value:1},uWaterLOD:{value:0},uBoat:{value:new T.Vector4(0,0,0,0)}, uWind:{value:new T.Vector3(1,0,.15)}, uCloudOff:{value:new T.Vector2()}, uCShadow:{value:0}, uBandA:{value:null}, uBandB:{value:null}, uHzA:{value:null}, uHzB:{value:null}, uFullA:{value:null}, uFullB:{value:null}, uMask:{value:null}, uPMix:{value:0}, uPhoto:{value:0}, uYaw:{value:.25}, uExpo:{value:1}, uSea:{value:0}, uSeaCol:{value:new T.Vector3(.012,.075,.13)}, uReef:{value:0}, uNight:{value:0}, uNightDeep:{value:.1}, uLakeRelief:{value:null}, uHasRelief:{value:0}, uPhotoDayDir:{value:V()}, uPhotoPhase:{value:V()}, uPanoOffset:{value:V()}, uMoonK:{value:0}, uBio:{value:0}, uMoonTide:{value:0}, uLightK:{value:1} };
+  uGlow:{value:V()}, uFogCol:{value:V()}, uFogDen:{value:0.01}, uMist:{value:0.5}, uDay:{value:1}, uCloud:{value:0.45}, uOvcA:{value:null}, uOvcB:{value:null}, uOvcK:{value:0}, uSunVis:{value:1}, uEye:{value:new T.Vector3(0,2.4,0)}, uRain:{value:0},uDetail:{value:1},uWaterLOD:{value:0},uBoat:{value:new T.Vector4(0,0,0,0)}, uWind:{value:new T.Vector3(1,0,.15)}, uCloudOff:{value:new T.Vector2()}, uCShadow:{value:0}, uBandA:{value:null}, uBandB:{value:null}, uHzA:{value:null}, uHzB:{value:null}, uFullA:{value:null}, uFullB:{value:null}, uCoveField:{value:null}, uCoveUV:{value:new T.Vector4()}, uPMix:{value:0}, uPhoto:{value:0}, uYaw:{value:.25}, uExpo:{value:1}, uSea:{value:0}, uSeaCol:{value:new T.Vector3(.012,.075,.13)}, uReef:{value:0}, uNight:{value:0}, uNightDeep:{value:.1}, uLakeRelief:{value:null}, uHasRelief:{value:0}, uPhotoDayDir:{value:V()}, uPhotoPhase:{value:V()}, uPanoOffset:{value:V()}, uMoonK:{value:0}, uBio:{value:0}, uMoonTide:{value:0}, uLightK:{value:1} };
 
 // 天空球（含樹林遠景）
 const skyMat = new T.ShaderMaterial({uniforms:U, vertexShader:SH.skyVS, fragmentShader:SH.common+SH.skyFS, side:T.BackSide, depthWrite:false, depthTest:false});
@@ -3629,7 +3879,7 @@ function setWind(x,z,s){ U.uWind.value.set(x,z,s); }
 const WT={d:new T.Vector3(.010,.019,.011),s:new T.Vector3(.018,.045,.026)};
 function setWaterTint(d,s){ WT.d.set(d[0],d[1],d[2]); WT.s.set(s[0],s[1],s[2]); }
 function tintTick(dt){ const k=Math.min(1,dt*.6); WU.uDeep.value.lerp(WT.d,k); WU.uScatter.value.lerp(WT.s,k); }
-return { syncOutdoorCamera,godRays,raysOn,setEffects,prepareScene,updateEnvironment,resetGraphics,suspendEffects,invalidateEnvironment,interiorReflection,radiance,qualityTextures,setWaterDetail,optics,setShadows,submerged,setWaterTint, tintTick, setIce, setRefl, reflHide:o=>reflHide.push(o), setSea, isSea:()=>seaMode, setPhotoHook, setPhotoActive, setWind, setWeather, renderer, scene, camera, player, head, U, EYE_Y, shoreR, setTime, update, addRipple, swell, resize, setPR, getPR:()=>pr, setHeldCatch:o=>{heldCatch=o;}, render, info };
+return { syncOutdoorCamera,godRays,raysOn,setEffects,prepareScene,updateEnvironment,resetGraphics,suspendEffects,invalidateEnvironment,interiorReflection,radiance,qualityTextures,setWaterDetail,optics,setShadows,submerged,setWaterTint, tintTick, setIce, setRefl, reflHide:o=>reflHide.push(o), setSea, isSea:()=>seaMode, setPhotoHook, setPhotoActive, setWind, setWeather, renderer, scene, camera, player, head, U, EYE_Y, shoreR, lakeRadius:shoreR0, setTime, update, addRipple, swell, resize, setPR, getPR:()=>pr, setHeldCatch:o=>{heldCatch=o;}, render, info };
 }
 /* ===== 美人魚的骨架與表情（依新設定圖生成的模型，載入後在執行時自動加骨架）=====
    骨架：臀→腰→胸→頸→頭；左右肩→上臂→前臂→手；尾巴 6 節＋尾鰭；頭髮 3 節
@@ -5837,15 +6087,18 @@ function placeSnag(x,z,h){ const o=snagSrc.clone(true), g=new T.Group(); g.add(o
   const b=new T.Box3().setFromObject(o), sz=b.getSize(new T.Vector3()), long=Math.max(sz.x,sz.y,sz.z);
   if(long===sz.x) o.rotation.z=Math.PI/2; else if(long===sz.z) o.rotation.x=Math.PI/2;   // 長軸立起來
   o.updateMatrixWorld(true); const b2=new T.Box3().setFromObject(o), c=b2.getCenter(new T.Vector3()); o.position.set(-c.x,-b2.min.y,-c.z);
-  const sc=(h+1.2)/long; g.scale.setScalar(sc); g.position.set(x,-1.0,z); g.rotation.set(rand(-.35,.35),Math.random()*6.28,rand(.25,.55)*(Math.random()<.5?-1:1));
-  // 水面以下的部分裁掉（水不夠透，水下的樹幹會讓整棵樹看起來浮在半空）；水線處加深成濕木色，並不時冒出一圈漣漪
-  W.renderer.localClippingEnabled=true;
-  g.traverse(m=>{ if(m.isMesh){ m.frustumCulled=true; m.castShadow=false; const conv=mm=>{ const k=mm.clone(); k.clippingPlanes=[SNAG_CLIP]; k.clipShadows=true;
+  // Rotate around the buried root. Let the submerged pass follow the
+  // actual waves to keep the wet trunk continuous at the surface.
+  let seed=(Math.imul(31337,x)^Math.imul(40813,z))>>>0;
+  const rnd=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
+  g.scale.setScalar((h+1.4)/long);g.position.set(x,-1.22,z);
+  g.rotation.set((rnd()-.5)*.67,rnd()*6.28,(.18+rnd()*.32)*(rnd()<.5?-1:1));
+  g.traverse(m=>{ if(m.isMesh){ m.frustumCulled=true; m.castShadow=false; const conv=mm=>{ const k=mm.clone();
       k.onBeforeCompile=sh=>{ sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying float vWY;').replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvWY=(modelMatrix*vec4(transformed,1.0)).y;');
         sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying float vWY;').replace('#include <dithering_fragment>','#include <dithering_fragment>\ngl_FragColor.rgb*=mix(0.45,1.0,smoothstep(0.0,0.55,vWY));'); };
       return k; }; m.material=Array.isArray(m.material)?m.material.map(conv):conv(m.material); } });
-  g.userData.lake=true; g.visible=!(W.isSea&&W.isSea()); S.add(g);W.optics.add(g);W.submerged.add(g); W.fishingPhysics.addObject(g,()=>g.visible,"倒木"); SNAG_RIP.push([x,z]); }
-const SNAG_CLIP=new T.Plane(new T.Vector3(0,1,0),.01), SNAG_RIP=[];
+  g.userData.lake=true; g.visible=!(W.isSea&&W.isSea()); S.add(g);W.optics.add(g);W.submerged.add(g,{solid:true}); W.fishingPhysics.addObject(g,()=>g.visible,"倒木"); SNAG_RIP.push([x,z]); }
+const SNAG_RIP=[];
 if(T.GLTFLoader) new T.GLTFLoader().load('dead_tree_trunk_02.glb',gl=>{ snagSrc=gl.scene; SNAGQ.forEach(a=>placeSnag(...a)); });
 snag(-33,-30,5); snag(-22,-35,3.6); snag(-36,-17,6.5); snag(-18,-29,2.4); snag(-29,-39,4.2); snag(-40,-26,3.2);
 // 原本的圓柱浮木拿掉（像一根黑色水管）；倒木區已有實拍的倒木、樹樁、枯枝
@@ -5861,6 +6114,7 @@ canoeCollider.update=()=>{const b=ctx.base();canoeCollider.boxes[0].frame={x:b.x
 // Scatter light from the open sky into the boat, including the shaded side
 // of the planks. Keep the baked grain and the normal map in this diffuse term.
 const timberSky={value:new T.Vector3()};
+let canoeLighting=null;
 function shadeTimber(shader){
   shader.uniforms.uTimberSky=timberSky;
   shader.fragmentShader='uniform vec3 uTimberSky;\n'+shader.fragmentShader
@@ -5949,7 +6203,7 @@ if(T.GLTFLoader) new T.GLTFLoader().load('models/canoe.glb',g=>{ const o=g.scene
   cap.position.y=capHeight;
   if(!fromHull){cap.scale.set(.62,1,1.72);cap.position.z=-.35;}
   cap.renderOrder=-1; cap.frustumCulled=false; cap.userData.hullCap=true; boat.add(cap);
-  boat.children.forEach(ch=>{ if(ch!==padG&&ch!==w&&ch!==cap) ch.visible=false; }); boat.add(w,bowPainter()); });   // 只藏舊塑膠艇的船身，槳要留著
+  boat.children.forEach(ch=>{ if(ch!==padG&&ch!==w&&ch!==cap) ch.visible=false; }); boat.add(w,bowPainter()); canoeLighting=createHullLighting(T,boat,w,false); });   // 只藏舊塑膠艇的船身，槳要留著
 { const yel=new T.MeshStandardMaterial({color:0xf2b705,roughness:.32}), blk=new T.MeshStandardMaterial({color:0x151515,roughness:.6}), gry=new T.MeshStandardMaterial({color:0x33363b,metalness:.5,roughness:.4});
   const hull=new T.Mesh(new T.SphereGeometry(1,48,20),yel); hull.scale.set(.36,.22,1.95); hull.position.set(0,.02,-.15); boat.add(hull);
   const ridge=new T.Mesh(new T.SphereGeometry(1,24,10),yel); ridge.scale.set(.06,.05,1.2); ridge.position.set(0,.215,-.9); boat.add(ridge);
@@ -6176,6 +6430,7 @@ function update(dt,t){
     if(window.__PADS){ const L=window.__lastBoat||(window.__lastBoat={x:bx,z:bz}); const spd=dt>0?Math.min(4,Math.hypot(bx-L.x,bz-L.z)/dt):0; L.x=bx; L.z=bz; window.__PADS.update(dt,t,bx,bz,s.head,spd); }
     if(window.__DW){ const D=window.__DW, last=D.last; if(!last||Math.hypot(bx-last.x,bz-last.z)>.45){ D.last={x:bx,z:bz}; D.trail[D.next].set(bx,bz,t,0); D.next=(D.next+1)%D.trail.length; } } boat.rotation.set(canoe.pitch+paddleTilt.x,s.head,canoe.roll+paddleTilt.z,'YXZ');
     const driver=window.__G;
+    canoeLighting?.(driver.boatExterior);
     paddler.update({boat,dt,time:t,visible:driver.boatExterior,speed:driver.boatV,turn:driver.boatW,
       paddle:padG,phase:padPh,effort:padOn,drive:driver.boatDrive,day,exposure:W.renderer.toneMappingExposure});
     if(driver.boatExterior&&padOn>.6){
@@ -6189,7 +6444,7 @@ function update(dt,t){
       }else if(bladeW.y>water+.09)wetBlade=0;
     }else wetBlade=0;
     W.player.position.set(bx,s.eye+sw,bz); W.head.rotation.z=0; }
-  else if(s.yacht){ boat.visible=false; if(W.U.uBoat) W.U.uBoat.value.w=0; const sw=W.swell(bx,bz,t)*.9; W.player.position.set(bx,s.eye+sw,bz); W.head.rotation.z=0; }
+  else if(s.yacht){ boat.visible=false; if(W.U.uBoat) W.U.uBoat.value.set(bx,bz,s.head,0); const sw=W.swell(bx,bz,t)*.9; W.player.position.set(bx,s.eye+sw,bz); W.head.rotation.z=0; }
   else if(s.ice){ boat.visible=false; if(W.U.uBoat) W.U.uBoat.value.w=0; W.player.position.set(bx,(s.eye||2.4)+((window.__G&&window.__G.walkBob)||0),bz); W.head.rotation.z=0; }   /* 冰湖可以走動：人跟著位置移動，帶走路的起伏 */
   else { boat.visible=false; if(W.U.uBoat) W.U.uBoat.value.w=0; W.player.position.set(0,2.4,0); W.head.rotation.z=0; }
   updateWeather(dt); updateRain(dt); updateGator(dt); updateEagle(dt,t);
@@ -6451,6 +6706,332 @@ function update(dt,t){
 }
 return {update,ring};
 }
+/* The cove is a height field in world metres. The same samples drive its
+   triangles, root placement and the shallow colour seen through the water. */
+function lakeCove(T){
+  const x0=-46,z0=-18,nx=150,nz=144,step=.625,width=nx+1;
+  const sat=x=>Math.max(0,Math.min(1,x));
+  const smooth=(a,b,x)=>{const t=sat((x-a)/(b-a));return t*t*(3-2*t);};
+  // Follow the old inlet and pier. Sample distance to the curve itself:
+  // dividing by the local slope made long troughs at each steep corner.
+  const curve=x=>{
+    const side=Math.abs(x-1.05);
+    return Math.max(-12.4,2.85-15.25*Math.pow(side/11.55,6))+
+      (.73*Math.sin(.53*x)+.36*Math.sin(1.17*x+1)+.13*Math.sin(2.44*x))*smooth(1,7,side);
+  };
+  const edge=Array.from({length:2*nx+1},(_,i)=>curve(x0+i*step*.5));
+  function shoreZ(x){
+    const u=Math.max(0,Math.min(2*nx,(x-x0)*2/step)),j=Math.min(Math.floor(u),2*nx-1);
+    return edge[j]+(edge[j+1]-edge[j])*(u-j);
+  }
+  function distance(x,z){
+    const outside=z<shoreZ(x);
+    const outer=Math.min(x+43+.64*Math.sin(z*.42),45-x+.82*Math.sin(z*.34),69-z+.95*Math.sin(x*.41));
+    if(z>=15)return Math.min(outer,12);
+    let d2=144;
+    // A segment farther than the current nearest point cannot improve the bound.
+    const mid=(x-x0)*2/step;
+    for(let s=0;s<2*nx && (s*step*.5)**2<=d2;s++){
+      for(let k=0;k<2;k++){
+        const j=k?mid-s-1:mid+s;
+        if(j<0||j>=2*nx)continue;
+        const dx=step*.5,dz=edge[j+1]-edge[j],a=(mid-j)*dx,b=z-edge[j];
+        const f=sat((dx*a+dz*b)/(dx*dx+dz*dz));
+        d2=Math.min(d2,(a-f*dx)**2+(b-f*dz)**2);
+      }
+    }
+    return Math.min(outer,(outside?-1:1)*Math.sqrt(d2));
+  }
+  const g=new T.PlaneGeometry(nx*step,nz*step,nx,nz);
+  const p=g.attributes.position,uv=g.attributes.uv;
+  const colors=new Float32Array(p.count*3),field=new Uint8Array(p.count*4);
+  for(let i=0;i<p.count;i++){
+    const x=x0+i%width*step,z=z0+Math.floor(i/width)*step;
+    const d=distance(x,z);
+    const pier=1-smooth(1.35,4.2,Math.abs(x));
+    const hummock=.42*Math.sin(x*.41+z*.16)+.33*Math.sin(z*.55-x*.17)+.25*Math.cos(x*.75+z*.73);
+    const grain=.57*Math.sin(x*1.72-z*.61)+.43*Math.sin(z*2.7+x*2.95);
+    const hill=1.32+.54*Math.sin(x*.27+z*.1)+.32*Math.sin(x*.085-z*.39);
+    const rise=(.58+.32*hummock)*smooth(0,3.6,d)+hill*smooth(.5,12,d)+1.5*smooth(10,30,z)*smooth(0,9,d);
+    const lip=.16*Math.min(1.4,Math.max(-1.4,d));
+    let y=lip+rise+(.14*hummock+.058*grain)*smooth(0,1.6,d);
+    // Seat the path below the back of the planks, with open space for the chair.
+    y+=(.73*smooth(0,3,d)+.012*d-y)*pier*smooth(0,1,d)*(1-smooth(6.4,13,z));
+    y-=1.12*smooth(0,3,-d);
+    p.setXYZ(i,x,y,z);
+    uv.setXY(i,(x+.32*Math.sin(z*.74)+.25*hummock)/3.35,(z+.35*Math.sin(x*.64))/3.05);
+    const shore=smooth(-.12,.38,y),ground=smooth(.18,.94,hummock*.68+grain*.27+.44);
+    const tint=(.55+.24*hummock+.11*grain)*(.32+.68*shore);
+    colors.set([tint*(.88-.38*ground),tint*(.87+.17*ground),tint*(.76-.18*ground)],i*3);
+    field[i*4]=Math.round(255*sat(.5+y/2.5));
+    field[i*4+1]=Math.round(255*sat(1+d/5)*smooth(0,1.6,Math.min(x-x0,z-z0,x0+nx*step-x,z0+nz*step-z)));
+    field[i*4+2]=Math.round(255*sat(.5+.5*hummock));
+    field[i*4+3]=255;
+  }
+  // PlaneGeometry rows now run towards +Z and its normal points up.
+  const idx=g.index.array,tri=[];
+  for(let i=0;i<idx.length;i+=3){
+    if(Math.max(p.getY(idx[i]),p.getY(idx[i+1]),p.getY(idx[i+2]))>-.55)tri.push(idx[i],idx[i+1],idx[i+2]);
+  }
+  g.setIndex(tri);
+  g.setAttribute('color',new T.BufferAttribute(colors,3));
+  g.computeVertexNormals();g.computeBoundingBox();
+  function surface(x,z){
+    const u=(x-x0)/step,v=(z-z0)/step;
+    if(u<0||v<0||u>=nx||v>=nz)return -1.35;
+    const a=Math.floor(u),b=Math.floor(v),i=a+width*b;
+    const fx=u-a,fz=v-b;
+    // Match the lower-left / upper-right diagonal in PlaneGeometry.
+    return fx+fz<=1?p.getY(i)*(1-fx-fz)+p.getY(i+1)*fx+p.getY(i+width)*fz:
+      p.getY(i+width+1)*(fx+fz-1)+p.getY(i+1)*(1-fz)+p.getY(i+width)*(1-fx);
+  }
+  const tex=new T.DataTexture(field,width,nz+1,T.RGBAFormat);
+  tex.minFilter=tex.magFilter=T.LinearFilter;tex.needsUpdate=true;
+  const uvMap=new T.Vector4(-x0+step*.5,-z0+step*.5,1/(width*step),1/((nz+1)*step));
+  // Attenuate the skylight under rocks, shrubs and canopies once, even
+  // on devices without real-time shadow maps.
+  function shade(x,z,r,k){
+    const col=g.attributes.color;
+    const a=Math.floor((x-x0)/step),b=Math.floor((z-z0)/step),n=Math.ceil(r/step);
+    for(let j=Math.max(0,b-n);j<=Math.min(nz,b+n);j++){
+      for(let i=Math.max(0,a-n);i<=Math.min(nx,a+n);i++){
+        const h=i+width*j,dist=((x-p.getX(h))**2+(z-p.getZ(h))**2)/(r*r);
+        if(dist>=1)continue;
+        const light=1-k*(1-dist)**2;
+        col.setXYZ(h,col.getX(h)*light,col.getY(h)*light,col.getZ(h)*light);
+      }
+    }
+    col.needsUpdate=true;
+  }
+  return {geometry:g,tex,uvMap,surface,shoreZ,shade};
+}
+if(typeof module!=='undefined'&&module.exports)module.exports={lakeCove,coveSedges};
+
+// One batched fringe of curved sedges. Roots follow the triangulated bank.
+// The water depth test hides the submerged part of the lowest blades.
+function coveSedges(T,cove,U){
+  let seed=179;
+  const rnd=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
+  const vertices=[],tints=[],indices=[];
+  const geo=new T.BufferGeometry();
+  const point=(x,y,z,c,k)=>{vertices.push(x,y,z);tints.push(c[0]*k,c[1]*k,c[2]*k);};
+  for(let i=0;i<14;i++){
+    const a=i*2.4,b=.14+rnd()*.38,h=.35+rnd()*.74,r=.022+rnd()*.081;
+    const dx=Math.cos(a),dz=Math.sin(a),w=.024+rnd()*.026;
+    const c=rnd()<.25?[.36,.24,.086]:[.13+rnd()*.16,.23+rnd()*.12,.045];
+    for(let j=0;j<=3;j++){
+      const t=j/3,k=(1-.97*t)*w,reach=r+b*t*t,idx=vertices.length/3;
+      for(const side of [-1,1])point(dx*reach+side*k*dz,h*t-.24*b*t*t,dz*reach-side*k*dx,c,.17+t*.89);
+      if(j)indices.push(idx-2,idx-1,idx,idx,idx-1,idx+1);
+    }
+  }
+  geo.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+  geo.setAttribute('color',new T.Float32BufferAttribute(tints,3));
+  geo.setIndex(indices);geo.computeVertexNormals();
+  const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.93,side:T.DoubleSide,envMapIntensity:.58});
+  mat.onBeforeCompile=sh=>{
+    sh.uniforms.bankClock=U.uTime;sh.uniforms.bankWind=U.uWind;
+    sh.vertexShader='uniform float bankClock;uniform vec3 bankWind;\n'+sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+      #ifdef USE_INSTANCING
+        vec2 root=instanceMatrix[3].xz;
+        float gust=sin(dot(root,vec2(.6,.94))+bankClock*(1.35+bankWind.z));
+        // Transform a shared world breeze into each tuft's local orientation.
+        vec2 dir=vec2(dot(instanceMatrix[0].xz,bankWind.xy),dot(instanceMatrix[2].xz,bankWind.xy));
+        transformed.xz+=dir*(.08+.06*gust)*bankWind.z*position.y*position.y;
+      #endif`);
+  };
+  const mats=[],tmp=new T.Object3D();
+  for(let i=0;i<63;i++){
+    const x=-39+81*rnd(),z=cove.shoreZ(x)+rnd()*1.94-.2;
+    if(Math.abs(x)<2.2)continue;
+    const size=.42+rnd()*.94;
+    for(let j=0;j<8;j++){
+      const xx=x+(rnd()-.5)*3.3,zz=z+(rnd()-.5)*1.48,y=cove.surface(xx,zz);
+      if(y<-.1||y>1.18||Math.abs(xx)<1.85)continue;
+      tmp.position.set(xx,y-.084,zz);tmp.rotation.y=rnd()*6.28;
+      tmp.scale.setScalar(size*(.58+.59*rnd()));tmp.updateMatrix();mats.push(tmp.matrix.clone());
+    }
+  }
+  const sedges=new T.InstancedMesh(geo,mat,mats.length);
+  sedges.name='CoveSedges';sedges.frustumCulled=false;sedges.receiveShadow=true;
+  sedges.userData.lake=true;sedges.renderOrder=-2;
+  mats.forEach((m,i)=>sedges.setMatrixAt(i,m));return sedges;
+}
+
+// A cluster of fine branchlets is shared by the trees, not a flat image of
+// a tree. Each crown grows on a different set of 3D forks. Coverage in
+// distant mip levels is preserved by testing before lighting the leaf.
+function coveGrove(T,cove,U,farBank){
+  let seed=3894;
+  const rand=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
+  const cv=document.createElement('canvas');cv.width=cv.height=256;
+  const brush=cv.getContext('2d');
+  // Draw from a common stem near the bottom, with backlit tips.
+  function twig(x,y,dir,len,n){
+    const a=x+Math.sin(dir)*len,b=y-Math.cos(dir)*len;
+    brush.strokeStyle='#68523e';brush.lineWidth=.6+n*.74;
+    brush.beginPath();brush.moveTo(x,y);brush.lineTo(a,b);brush.stroke();
+    if(n){
+      for(let i=-1;i<=1;i++)twig(a,b,dir+.59*i+(rand()-.5)*.72,len*(.54+rand()*.25),n-1);
+    }else{
+      for(let i=0;i<17;i++){
+        const v=rand()*6.283,r=Math.sqrt(rand())*(13+rand()*11);
+        const light=(.45+rand()*.82)*(.69+.57*(1-b/256));
+        brush.fillStyle='rgb('+Math.round(light*108)+','+Math.round(light*126)+','+Math.round(light*69)+')';
+        brush.beginPath();brush.ellipse(a+r*Math.cos(v),b+r*Math.sin(v),1.2+rand()*1.6,2+rand()*5,v*.6,0,6.29);brush.fill();
+      }
+    }
+  }
+  for(let i=-1;i<=1;i++)twig(128,250,i*.52,54,4);
+  // Keep a broken outline even at the outermost tips of the spray.
+  brush.globalCompositeOperation='destination-in';
+  const vignette=brush.createRadialGradient(128,140,83,128,140,126);
+  vignette.addColorStop(0,'#fff');vignette.addColorStop(1,'rgba(255,255,255,0)');
+  brush.fillStyle=vignette;brush.fillRect(0,0,256,256);
+  const tex=new T.CanvasTexture(cv);tex.encoding=T.sRGBEncoding;
+  const barkP=[],barkC=[],barkI=[],leafP=[],leafC=[],leafUV=[],leafI=[];
+  const V=(x,y,z)=>new T.Vector3(x,y,z);
+  function limb(a,b,r,s){
+    const axis=b.clone().sub(a).normalize();
+    const x=V(1,0,0).cross(axis).normalize(),z=axis.clone().cross(x);
+    const base=barkP.length/3;
+    for(let i=0;i<5;i++){
+      const theta=i*Math.PI*.4,offset=x.clone().multiplyScalar(Math.cos(theta)).addScaledVector(z,Math.sin(theta));
+      const k=.38+rand()*.5;
+      for(const [v,t] of [[a,r],[b,s]]){
+        barkP.push(v.x+t*offset.x,v.y+t*offset.y,v.z+t*offset.z);
+        barkC.push(.183*k,.119*k,.074*k);
+      }
+      const curr=base+2*i,next=base+2*((i+1)%5);
+      barkI.push(curr,next,curr+1,next,next+1,curr+1);
+    }
+  }
+  function spray(root,angle,reach,hue){
+    const dx=Math.cos(angle),dz=Math.sin(angle),r=reach*(.51+.39*rand());
+    const extension=.24+rand()*.92;
+    const tip=root.clone().add(V(dx*reach*extension,reach*(.36+rand()*.72),dz*reach*extension));
+    const start=leafP.length/3;
+    for(const t of [0,1]){
+      const p=t?tip:root,l=hue*(t?1.28:.47);
+      for(const side of [-1,1]){
+        leafP.push(p.x+side*dz*r,p.y,p.z-side*dx*r);
+        leafC.push(1.12*l,l,1.46*l);leafUV.push((side+1)*.5,t);
+      }
+    }
+    leafI.push(start,start+1,start+2,start+2,start+1,start+3);
+  }
+  function tree(x,z,h,shrub){
+    const y=cove.surface(x,z);
+    if(y<.07||Math.abs(x)<2.4&&z<12)return;
+    const base=V(x,y-.05*h,z);
+    const fork=base.clone().add(V((rand()-.5)*h*.25,h*(shrub?.14:.38),(rand()-.5)*h*.12));
+    const size=h*(shrub?.034:.012);
+    limb(base,fork,size*1.53,size);
+    cove.shade(x,z,h*.5,.53);
+    const a=rand()*6.28,hue=.64+rand()*.63;
+    for(let i=0;i<(shrub?4:7);i++){
+      const angle=a+2.4*i+rand()*.78;
+      const dx=Math.cos(angle),dz=Math.sin(angle),t=i/7;
+      const d=h*(shrub?.38:.26)*(.63+rand()*.65)*(1-.68*t);
+      const start=base.clone().lerp(fork,.49+rand()*.51);
+      const knuckle=start.clone().add(V(dx*d*.62,h*(.03+rand()*.27),dz*d*(.36+rand()*.53)));
+      const tip=fork.clone().add(V(dx*d,h*(.18+rand()*.17+t*.21),dz*d));
+      limb(start,knuckle,size*.54,size*.32);limb(knuckle,tip,size*.32,size*.1);
+      for(let j=0;j<(shrub?5:8);j++){
+        const root=knuckle.clone().lerp(tip,j<3?.16+rand()*.4:.91);
+        spray(root,angle+j*2.4+rand(),h*(shrub?.61:.268)*(.68+rand()*.47),hue*(.72+t*.46));
+      }
+    }
+  }
+  // Crown clumps are irregular in both depth and height. Keep sight lines
+  // down the pier, and leave small coves of exposed wet soil in between.
+  for(let i=0;i<84;i++){
+    const x=-40+rand()*81;
+    tree(x,i<38?cove.shoreZ(x)+4.4+rand()*10:9+rand()*29,4.2+rand()*8.9,false);
+  }
+  for(let i=0;i<128;i++){
+    const x=-40+rand()*81;
+    tree(x,cove.shoreZ(x)+1+rand()*6,.52+rand()*2.42,true);
+  }
+  // The far bank shares this same draw and wind. At distance the thickets
+  // only need a few interlocking sprays, with their roots buried in the ridge.
+  for(const [x,y,z,size] of farBank){
+    const a=rand()*6.28,k=.43+.38*rand();
+    for(let j=0;j<6;j++)spray(V(x,y-.28*size,z),a+j*2.4,size*(.7+.45*rand()),k);
+  }
+  function mesh(name,coords,colors,indices,uv){
+    const geo=new T.BufferGeometry();
+    geo.setAttribute('position',new T.Float32BufferAttribute(coords,3));
+    geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+    geo.setIndex(indices);geo.computeVertexNormals();
+    const mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
+    if(uv){
+      geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));mat.map=tex;mat.alphaTest=.28;
+    }
+    // Ambient sky reaches both sides of fine foliage. Let the distant
+    // canopy scatter the same haze as the lake, even on low detail.
+    mat.onBeforeCompile=sh=>{
+      sh.uniforms.bankClock=U.uTime;sh.uniforms.bankWind=U.uWind;
+      sh.uniforms.bankLight=U.uLightK;sh.uniforms.bankSky=U.uHorizon;
+      sh.vertexShader='uniform float bankClock;uniform vec3 bankWind;varying float bankDist;\n'+sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+        #ifdef USE_MAP
+          float gust=sin(dot(position.xz,vec2(.6,.94))+bankClock*(1.35+bankWind.z));
+          transformed.xz+=bankWind.xy*(.08+.065*gust)*bankWind.z*uv.y;
+        #endif
+        bankDist=distance(cameraPosition,position);`);
+      sh.fragmentShader='uniform float bankLight;uniform vec3 bankSky;varying float bankDist;\n'+sh.fragmentShader.replace('#include <tonemapping_fragment>',`
+        #ifdef USE_MAP
+          gl_FragColor.rgb=gl_FragColor.rgb*.82+bankLight*diffuseColor.rgb*vec3(.33,.36,.42);
+        #endif
+        vec3 scatter=(vec3(.041,.069,.092)+bankSky*.18)*bankLight;
+        gl_FragColor.rgb=mix(gl_FragColor.rgb,scatter,smoothstep(4.,105.,bankDist)*.59);
+        #include <tonemapping_fragment>`);
+    };
+    const obj=new T.Mesh(geo,mat);obj.name=name;obj.renderOrder=-2;obj.userData.lake=true;
+    return obj;
+  }
+  return [mesh('CoveTrunks',barkP,barkC,barkI),mesh('CoveCanopy',leafP,leafC,leafI,leafUV)];
+}
+
+// Narrow ridges on the wooded side of the lake break up the ruler-straight
+// intersection of the infinite photographic backdrop and the water plane.
+// Keep all relief beyond the playable boundary. Both ends taper underwater.
+function distantShore(T,radius,soil,farBank){
+  const geom=new T.BufferGeometry(),points=[],uv=[],colors=[],indices=[];
+  const n=560,sections=[-1.2,1.45,3.6,8,14,27,38],w=sections.length;
+  for(let i=0;i<=n;i++){
+    const a=1.26+i/n*3.93,b=Math.atan2(Math.sin(a),Math.cos(a));
+    // Smooth the catchment across the wrapped -pi/pi heading.
+    const t=Math.max(0,Math.min(1,(a-3.04)/.21));
+    const r=radius(a)*(1-t)+radius(a-Math.PI*2)*t;
+    const fringe=Math.min(1,i/35,(n-i)/53);
+    const dune=3.4+1.22*Math.sin(a*12)+.94*Math.sin(a*21)+.72*Math.cos(a*39);
+    for(let j=0;j<w;j++){
+      const scatter=Math.sin(a*67+j*.81)*.46+Math.sin(a*139+j)*.24+Math.sin(i*4.41+j*.9)*.28;
+      const dist=r+5+sections[j]+scatter*1.2;
+      const h=[-1.35,.35,1.16,dune*.62,dune,dune*.75,-1.35][j];
+      const y=h+(j<=1?.28:1.3)*scatter-(1-fringe)*12;
+      const x=Math.sin(b)*dist,z=-Math.cos(b)*dist;
+      points.push(x,y,z);
+      if((j===4||j===2&&i%2===0)&&y>.29){
+        const size=(j===4?6.9:3.3)*(1+.42*scatter+.19*Math.sin(a*17));
+        farBank.push([x,y,z,size*fringe]);
+      }
+      uv.push(i*.3+scatter*.07,j*.74);
+      const k=(.39+.16*scatter)*(j<=1?.48:1);
+      colors.push((j>2?.64:.84)*k,k,(j>2?.82:.87)*k);
+      const m=i*w+j;
+      if(i&&j)indices.push(m-w-1,m-1,m,m-w-1,m,m-w);
+    }
+  }
+  geom.setAttribute('position',new T.Float32BufferAttribute(points,3));
+  geom.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  geom.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+  geom.setIndex(indices);geom.computeVertexNormals();
+  const shore=new T.Mesh(geom,soil);shore.userData.lake=true;
+  shore.name='FarBank';shore.renderOrder=-3;
+  return shore;
+}
 /* ===== 真實場景：360° 實拍環境、HDR 光照、掃描 3D 模型（素材：Poly Haven，CC0） ===== */
 // 湖景的日間照片拍於日出後，直接使用照片亮點會讓正午的太陽停在 5.62°。
 // 以原本的日出方位為起點，日照、天空和水面共用一條太陽軌跡。夜間另由月相控制倒影。
@@ -6467,16 +7048,16 @@ const T=THREE, U=W.U;
 const clamp=(x,a,b)=>x<a?a:x>b?b:x, sstep=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t);};
 // 同一腳架拍攝的三張湖景，依序是破曉、日出後及入夜。
 const SETS={
- lake:{pre:'env_',mask:'env_mask.png',meta:{dawn:{u:.3633,el:6.33,exp:.62,lc:[1.0,.72,.52],li:1.2,light:.7},day:{u:.3496,el:5.62,exp:1.0,lc:[1.0,.96,.90],li:2.4,light:1},night:{u:.6865,el:44.3,exp:.60,lc:[.55,.62,.85],li:.5,light:.3}}},
- ice:{pre:'ice_',mask:'ice_mask.png',meta:{dawn:{u:.6191,el:17.05,exp:.9,lc:[.9,.93,.97],li:1.4,light:.85},day:{u:.5996,el:28.3,exp:1.0,lc:[1.0,.96,.9],li:2.5,light:1},night:{u:.6191,el:17.05,exp:.9,lc:[.55,.62,.85],li:.5,light:.3}}},
- sea:{pre:'sea_',mask:'sea_mask.png',meta:{dawn:{u:.3623,el:4.92,exp:.305,lc:[1.0,.72,.5],li:1.3,light:.7},day:{u:.3447,el:48.16,exp:.568,lc:[1.0,.95,.88],li:2.6,light:1},night:{u:.3486,el:17.23,exp:1.343,lc:[.6,.68,.9],li:.45,light:.35}}}};
+ lake:{pre:'env_',meta:{dawn:{u:.3633,el:6.33,exp:.62,lc:[1.0,.72,.52],li:1.2,light:.7},day:{u:.3496,el:5.62,exp:1.0,lc:[1.0,.96,.90],li:2.4,light:1},night:{u:.6865,el:44.3,exp:.60,lc:[.55,.62,.85],li:.5,light:.3}}},
+ ice:{pre:'ice_',meta:{dawn:{u:.6191,el:17.05,exp:.9,lc:[.9,.93,.97],li:1.4,light:.85},day:{u:.5996,el:28.3,exp:1.0,lc:[1.0,.96,.9],li:2.5,light:1},night:{u:.6191,el:17.05,exp:.9,lc:[.55,.62,.85],li:.5,light:.3}}},
+ sea:{pre:'sea_',meta:{dawn:{u:.3623,el:4.92,exp:.305,lc:[1.0,.72,.5],li:1.3,light:.7},day:{u:.3447,el:48.16,exp:.568,lc:[1.0,.95,.88],li:2.6,light:1},night:{u:.3486,el:17.23,exp:1.343,lc:[.6,.68,.9],li:.45,light:.35}}}};
 let SET='', META=SETS.lake.meta, started=false, shownSet='', photoOn=1;
 const moisture={value:0};let lastWetTime=0;
 const YAW=.25; U.uYaw.value=YAW;
 const mgr=new T.LoadingManager();
 const tl=new T.TextureLoader(mgr);
 const prep=t=>{ t.generateMipmaps=false; t.minFilter=T.LinearFilter; t.magFilter=T.LinearFilter; t.wrapS=T.RepeatWrapping; t.wrapT=T.ClampToEdgeWrapping; return t; };
-const tex={}, env={}, masks={};
+const tex={}, env={};
 // 遠處水面的霧色帶：取全景照片地平線上方 0.5°～6° 那一段，每個方位取平均，再左右各模糊約 17°，做成 256×1 的色帶。
 // 照片裡遠山、樹叢剪影的邊緣不會再讓水面霧色一刀變色
 function hazeStrip(img,flipped){ const N=256, H=img.height, ya=Math.round(H*(1-.300)), yb=Math.round(H*(1-.208)), y0=flipped?H-yb:ya, y1=flipped?H-ya:yb,   /* 預先上下翻過的圖：同一段地平線在鏡像的位置 */ cv=document.createElement('canvas'); cv.width=N; cv.height=Math.max(1,y1-y0);
@@ -6528,7 +7109,7 @@ function loadEnv(k){
     env[id]=t;W.invalidateEnvironment();
   },undefined,()=>{delete env[id];envRetry[id]=Date.now()+5000;});
 }
-function useSet(name){ if(name===SET)return;SET=name; META=SETS[name].meta; if(!masks[name]) masks[name]=prep(tl.load(SETS[name].mask)); U.uMask.value=masks[name];
+function useSet(name){ if(name===SET)return;SET=name; META=SETS[name].meta;
   for(const id in tex){if(!id.startsWith(name+'_')){disposePhoto(tex[id]);delete tex[id];}}
   W.invalidateEnvironment(); }
 useSet(initialSet||'lake');
@@ -6608,8 +7189,8 @@ if(P.dockMats){ const {plankMat,postMat,beamMat}=P.dockMats;
     pm.color=new T.Color(.42,.34,.27); pm.roughness=.96; pm.metalness=0; pm.envMapIntensity=.25; pm.needsUpdate=true; } }
 
 /* ---------- 岸邊泥灘（實拍泥土落葉材質） ---------- */
-const mud={map:rep(tl.load('mud_diff.jpg'),5,5,true),normalMap:rep(tl.load('mud_nor.jpg'),5,5),roughnessMap:rep(tl.load('mud_rough.jpg'),5,5)};
-const mudMat=new T.MeshStandardMaterial(Object.assign({roughness:1},mud));
+const mud={map:rep(tl.load('mud_diff.jpg'),1.12,1.12,true),normalMap:rep(tl.load('mud_nor.jpg'),1.12,1.12),roughnessMap:rep(tl.load('mud_rough.jpg'),1.12,1.12)};
+const mudMat=new T.MeshStandardMaterial(Object.assign({roughness:1,vertexColors:true,envMapIntensity:.58},mud));
 // Rain-darkened grain and soil. Reuse texture luminance to leave a broken, glossier film
 // in the darker parts of the material. Preserve any earlier board UV randomisation.
 function rainFilm(mat){
@@ -6626,37 +7207,48 @@ function rainFilm(mat){
 }
 if(P.dockMats)for(const mat of [P.dockMats.plankMat,P.dockMats.beamMat,P.dockMats.postMat])rainFilm(mat);
 rainFilm(mudMat);
-const BANKS=[];
-function bank(cx,cz,w,d,side){ const g=new T.PlaneGeometry(w,d,60,60); g.rotateX(-Math.PI/2); const p=g.attributes.position;
-  for(let i=0;i<p.count;i++){ const x=p.getX(i), z=p.getZ(i), edge=side*x+Math.sin(z*.55)*1.1+Math.sin(z*1.7+1)*.35;
-    p.setY(i,-.45+.95*sstep(-w*.32,w*.22,-edge)+.06*Math.sin(x*2.1+z*1.3)+.04*Math.sin(x*5.3-z*3.1)); }
-  g.computeVertexNormals(); const m=new T.Mesh(g,mudMat); m.position.set(cx,0,cz); m.userData.lake=true; m.visible=!(W.isSea&&W.isSea()); W.scene.add(m); BANKS.push(m); }
-/* 碼頭周圍的岸（一整片馬蹄形）：以前左右各一塊長方形泥灘（邊緣直直切斷），碼頭尾端後面是一片水，回頭看是「漂在水上的碼頭＋遠處的照片」。
-   現在碼頭從一段真的泥岸伸出來：岸線在碼頭下方出水，到碼頭尾端剛好跟木板同高，往後升成土坡擋住後方；
-   兩側往前彎成小灣，位置跟原本左右兩塊泥灘的水線一致（上面的石頭、倒木、蕨類不用搬），外緣緩緩沒入水裡，沒有切斷的邊 */
-{ const CX=1.05, x0=-44, x1=46, z0=-17, z1=70, w=x1-x0, d=z1-z0, cx=(x0+x1)/2, cz=(z0+z1)/2, g=new T.PlaneGeometry(w,d,150,145); g.rotateX(-Math.PI/2); const p=g.attributes.position, uv=g.attributes.uv;
-  const keep=new Uint8Array(p.count);
-  W.coveShoreZ=x=>shoreZ(x);   /* 小灣的水線（給搏魚時把魚擋在水裡用） */
-  const shoreZ=x=>Math.max(-13.5,2.9-17*Math.pow(Math.abs(x-CX)/11.2,6))+Math.sin(x*.55)*.45+Math.sin(x*1.7+1)*.16;
-  for(let i=0;i<p.count;i++){ const x=p.getX(i)+cx, z=p.getZ(i)+cz, zs=shoreZ(x), sl=(shoreZ(x+.25)-shoreZ(x-.25))/.5, dist=(z-zs)/Math.sqrt(1+sl*sl);
-    const A=.95+.32*sstep(12,5,Math.abs(x-CX)), outer=sstep(0,1,Math.min((x-x0)/8,(x1-x)/8,(z1-z)/8));
-    let y=-.45+A*sstep(-2.6,3.3,dist)+2.6*sstep(8,45,dist)*sstep(2,8,z)+(.05*Math.sin(x*2.1+z*1.3)+.035*Math.sin(x*5.3-z*3.1))*sstep(0,3,dist);
-    y-=3.4*sstep(-1.2,-4.2,dist);   /* 淺灘往外很快變深，切口落在 3 公尺以下的深水裡，水色會把它蓋掉，看不到鋸齒邊 */
-    y=-3.85+(y+3.85)*outer; p.setY(i,y); keep[i]=(dist>-4.8&&outer>.02)?1:0; uv.setXY(i,uv.getX(i)*w/11,uv.getY(i)*d/13); }
-  /* 水很清，水下的地形會整片透出來像陸地：只保留岸上和離水線 2.8 公尺內的淺灘，其餘（小灣中央、外緣）的三角形直接拿掉 */
-  { const ix=g.index.array, out=[]; for(let t=0;t<ix.length;t+=3){ if(keep[ix[t]]||keep[ix[t+1]]||keep[ix[t+2]]) out.push(ix[t],ix[t+1],ix[t+2]); } g.setIndex(out); }
-  g.computeVertexNormals(); const m=new T.Mesh(g,mudMat); m.position.set(cx,0,cz); m.receiveShadow=true; m.userData.lake=true; m.visible=!(W.isSea&&W.isSea()); W.scene.add(m); BANKS.push(m);
-  if(W.fishingPhysics&&W.fishingPhysics.addBox){ const PHY=W.fishingPhysics, on=()=>m.visible; PHY.addBox({x:x0,y:-1,z:4.6},{x:x1,y:4,z:z1},on,"岸"); PHY.addBox({x:x0,y:-1,z:-12.5},{x:-10.6,y:4,z:4.6},on,"岸"); PHY.addBox({x:12.8,y:-1,z:-12.5},{x:x1,y:4,z:4.6},on,"岸"); } }
-
-// The water shader allows submerged fish through and does not write depth.
-// Draw the bank first so water hides the submerged cut edge from high angles.
-for(const shore of BANKS)shore.renderOrder=-3;
+// The bank is drawn before the lake. Only the submerged part can be hidden
+// by water. In particular, camera elevation no longer decides where land ends.
+const cove=lakeCove(T),groundY=cove.surface;
+const bank=new T.Mesh(cove.geometry,mudMat);
+bank.name='CoveBank';bank.receiveShadow=true;bank.userData.lake=true;
+bank.visible=!(W.isSea&&W.isSea());bank.renderOrder=-3;
+W.scene.add(bank);
+W.coveShoreZ=x=>x>=-43&&x<=45?cove.shoreZ(x):Infinity;
+const fringe=[],ridge=distantShore(T,W.lakeRadius,mudMat,fringe);
+for(const stand of [...coveGrove(T,cove,U,fringe),coveSedges(T,cove,U),ridge]){
+  stand.visible=bank.visible;W.scene.add(stand);
+}
+U.uCoveField.value=cove.tex;U.uCoveUV.value.copy(cove.uvMap);
+if(W.fishingPhysics){
+  const box=(l,r,z)=>W.fishingPhysics.addBox({x:l,y:-1,z},{x:r,y:4,z:69},()=>bank.visible,'岸');
+  // Keep the narrow, steep flanks of the inlet navigable.
+  box(-43,-10.6,-12.6);box(12.7,45,-12.6);
+  const cuts=[-10.6,-10,-9.45,-8.7,-7.8,-6.6,-5,1.05,7.1,8.7,9.9,10.8,11.55,12.1,12.7];
+  for(let i=1;i<cuts.length;i++){
+    const l=cuts[i-1],r=cuts[i];
+    box(l,r,cove.shoreZ((l+r)*.5)-.15);
+  }
+}
 
 /* ---------- 掃描 3D 模型 ---------- */
 if(T.GLTFLoader){
-  const gl=new T.GLTFLoader(mgr);
-  const place=(file,list)=>gl.load(file,g=>{ g.scene.traverse(o=>{ if(o.isMesh&&o.material){ o.material.envMapIntensity=1; } });
+  const gl=new T.GLTFLoader(mgr),loaded=new Map();
+  const load=(file,ready)=>{
+    if(!loaded.has(file))loaded.set(file,new Promise((resolve,reject)=>gl.load(file,resolve,undefined,reject)));
+    loaded.get(file).then(ready,error=>console.warn('Bank asset',file,error));
+  };
+  const place=(file,list)=>load(file,g=>{ g.scene.traverse(o=>{ if(o.isMesh&&o.material){ o.material.envMapIntensity=1; } });
     for(const it of list){ const c=g.scene.clone(true); c.position.set(it[0],it[1],it[2]); c.rotation.set(it[4]||0,it[3]||0,it[5]||0); c.scale.setScalar(it[6]||1); c.userData.lake=true; c.visible=!(W.isSea&&W.isSea());
+      if(/fern|shrub/.test(file)){
+        c.updateMatrixWorld(true);
+        for(const part of c.children){
+          const b=new T.Box3().setFromObject(part),pt=b.getCenter(new T.Vector3());
+          const soil=groundY(pt.x,pt.z);
+          if(soil<-.08){part.visible=false;continue;}
+          part.position.y+=(soil-b.min.y-.08)/c.scale.y;
+        }
+      }
       if(/trunk|stump|branches|rock/.test(file)){
         c.updateMatrixWorld(true);const bb=new T.Box3().setFromObject(c),height=bb.max.y-bb.min.y;
         const immersion=file.includes('branches')?.1+height*.2:file.includes('rock')?.22:Math.max(.42,height*.2);
@@ -6673,37 +7265,77 @@ if(T.GLTFLoader){
   place('dry_branches_medium_01.glb',[[-1.6,.03,-13,.4,0,0,1.6],[4.6,.03,-19,1.2,0,0,1.8],[-4.0,.03,-20,2.6,0,0,1.5],[1.2,.03,-9,2.0,0,0,1.2]]);
   place('rock_moss_set_01.glb',[[-7.2,-.25,-6,.5,0,0,.8],[-9.8,0,-10.6,2,0,0,.7],[10.2,-.2,-7,1,0,0,.75]]);
   place('fern_02.glb',[[-9.2,.36,-4.6,0,0,0,1.6],[-11.2,.42,-8.2,1,0,0,1.8],[-8.8,.28,-9.6,2,0,0,1.4],[12,.4,-6,1.5,0,0,1.6],[14,.45,-10,.3,0,0,1.7]]);
-  /* 岸邊散植（Poly Haven CC0）：每株單獨取出，射線貼地種在泥灘陸地側 */
-  const ZONES=[[-15.5,-9.5,-12.5,-1.5],[12.5,17.5,-14.5,-3.5]], BACK=[[-15.8,-14.3,-12.5,-1.5],[16,17.3,-14.5,-3.5]], rc=new T.Raycaster(), dn=new T.Vector3(0,-1,0);
-  let seed=7; const rnd=()=>{ seed=(seed*16807)%2147483647; return (seed-1)/2147483646; };
-  function groundY(x,z){ rc.set(new T.Vector3(x,6,z),dn); const h=rc.intersectObjects(BANKS,false)[0]; return h?h.point.y:null; }
-  const scatter=(file,n,hMin,hMax,zones,minY)=>gl.load(file,g=>{
-    const kinds=g.scene.children.filter(o=>{ let m=false; o.traverse(x=>{ if(x.isMesh) m=true; }); return m; }).map(o=>{
-      const w=new T.Group(); const c=o.clone(true); w.add(c); w.updateMatrixWorld(true); const b=new T.Box3().setFromObject(w), ct=b.getCenter(new T.Vector3());
-      c.position.x-=ct.x; c.position.z-=ct.z; c.position.y-=b.min.y; return {w,h:b.max.y-b.min.y}; });
-    if(!kinds.length) return;
-    // 同一種植物的所有株改用實例化：位置、大小、方向和亂數順序都跟以前一樣，只是一種一次畫完
-    const perKind=new Map(), tmp=new T.Object3D();
-    for(let i=0;i<n;i++){ const z=zones[i%zones.length], x=z[0]+rnd()*(z[1]-z[0]), zz=z[2]+rnd()*(z[3]-z[2]), y=groundY(x,zz);
-      if(y===null||y<minY) continue; const k=kinds[Math.floor(rnd()*kinds.length)];
-      tmp.scale.setScalar((hMin+rnd()*(hMax-hMin))/Math.max(k.h,1e-3)); tmp.position.set(x,y-.02,zz); tmp.rotation.set(0,rnd()*Math.PI*2,0); tmp.updateMatrix();
-      if(!perKind.has(k)) perKind.set(k,[]); perKind.get(k).push(tmp.matrix.clone()); }
-    for(const [k,mats] of perKind){ k.w.traverse(o=>{ if(o.isMesh){ o.castShadow=false; if(o.material){ o.material.envMapIntensity=.9; } } });
-      { const pts=new Float32Array(mats.length*3); mats.forEach((mx,i)=>{ pts[i*3]=mx.elements[12]; pts[i*3+1]=mx.elements[13]; pts[i*3+2]=mx.elements[14]; }); k.pts=pts; }
-      instanceCopies(T,k.w,mats).forEach(im=>{ im.userData.lake=true; im.userData.veg=true; im.userData.lodPts=k.pts;   /* 每一株的位置，給遠近切換算距離 */ im.visible=!(W.isSea&&W.isSea()); W.scene.add(im); if(window.__resourcePolicy?.mobile&&W.reflHide) W.reflHide(im); }); } });
-    // 手機上岸邊小草不畫進倒影：倒影解析度低，本來就只是一抹綠，省下整個倒影繪製的一大半
-  scatter('grass_medium_01.glb',34,.3,.6,ZONES,.12);
-  scatter('grass_medium_02.glb',14,.35,.7,ZONES,.12);
-  scatter('shrub_03.glb',10,.6,1.1,ZONES,.2);
-  scatter('fir_sapling_medium.glb',7,3.5,5.5,BACK,.25);
-  place('shrub_02.glb',[[-12.8,.46,-5.6,.5,0,0,1.2],[-13.4,.46,-11,2,0,0,1.0],[15,.46,-8,1,0,0,1.1]]);
-  /* 碼頭後方那段岸上的植物：草靠水邊、灌木在中段、小樹在坡上；碼頭正後方留一條 3 公尺寬的空地當小路 */
-  { const REAR=[[-19,-2.2,6.5,13],[2.2,19,6.5,13]], REARB=[[-20,-3,12,23],[3,20,12,23]];
-    scatter('grass_medium_01.glb',22,.3,.6,REAR,.3); scatter('grass_medium_02.glb',10,.35,.7,REAR,.3);
-    scatter('shrub_03.glb',6,.6,1.1,REARB,.6); scatter('fir_sapling_medium.glb',5,3.5,5.5,REARB,.8);
-    const gy=(x,z,d)=>{ const y=groundY(x,z); return y===null?d:y; };
-    place('shrub_02.glb',[[-6.5,gy(-6.5,10,.9),10,.8,0,0,1.1],[8,gy(8,11.5,.9),11.5,2.2,0,0,1.0]]);
-    place('fern_02.glb',[[-3.6,gy(-3.6,7.4,.8),7.4,0,0,0,1.5],[4.2,gy(4.2,8,.8),8,1.2,0,0,1.6],[-9,gy(-9,8.6,.8),8.6,2,0,0,1.4]]); }
+  // Draw a single set of instances per species. Use a repeatable seed per
+  // asset so network timing cannot move entire stands when revisiting.
+  const shoreBatch=(file,kind,count,seed)=>{
+    load(file,g=>{
+      const rnd=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
+      const rock=kind==='stone';
+      const bundles=new Map(),tmp=new T.Object3D();
+      for(let i=0;i<count;i++){
+        const side=i%5,back=side===0;
+        let x=(rnd()-.5)*81,z;
+        if(back)x=(rnd()-.5)*54;
+        if(Math.abs(x)<2.2)x+=x<0?-3:3;
+        if(side===1)x=(rnd()<.5?-1:1)*(11.5+6*rnd())+1.05;
+        const base=cove.shoreZ(x);
+        if(rock)z=base+.2+rnd()*2.38;
+        else z=back?5+rnd()*7:base+rnd()*3.4;
+        const y=groundY(x,z);if(y<(rock?-.1:.05))continue;
+        const model=g.scene.children[i%Math.min(g.scene.children.length,3)];
+        if(!model)continue;
+        if(!bundles.has(model)){
+          const clone=model.clone(true);clone.position.set(0,0,0);
+          const w=new T.Group();w.add(clone);w.updateMatrixWorld(true);
+          const bb=new T.Box3().setFromObject(w);
+          if(bb.isEmpty())continue;
+          const ct=bb.getCenter(new T.Vector3());
+          clone.position.set(-ct.x,-bb.min.y,-ct.z);
+          const h=bb.max.y-bb.min.y;
+          bundles.set(model,{w,h,mats:[],colors:[]});
+        }
+        const batch=bundles.get(model);
+        const size=rock?.33+rnd()**2*1.46:.34+rnd()*.51;
+        cove.shade(x,z,size*(rock?1.42:.86),rock?.72:.41);
+        const sc=size/Math.max(.01,batch.h);
+        tmp.position.set(x,y-(rock?.47*size:.08*size+.02),z);
+        tmp.scale.set(sc*(.85+rnd()*.42),sc,sc*(.86+rnd()*.34));
+        tmp.rotation.set(0,rnd()*Math.PI*2,0);tmp.updateMatrix();
+        batch.mats.push(tmp.matrix.clone());
+        const k=.68+rnd()*.4;
+        batch.colors.push(rock?new T.Color(.69*k,.63*k,.53*k):new T.Color(.76*k,k,.72*k));
+      }
+      for(const batch of bundles.values()){
+        for(const im of instanceCopies(T,batch.w,batch.mats)){
+          // Extra copies use the pre-decimated scans even when one plant is near.
+          im.geometry=window.__GEOLOD?.variant(im.geometry,'far')||im.geometry;
+          im.name='Bank-'+kind;
+          const m=im.material=im.material.clone();
+          m.envMapIntensity=.65;m.roughness=.94;
+          if(m.transparent){
+            // The compressed grass atlases have black margins
+            // instead of alpha. Reconstruct coverage before writing depth.
+            m.transparent=false;m.depthWrite=true;m.alphaTest=.11;
+            m.onBeforeCompile=sh=>{sh.fragmentShader=sh.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+              float leafL=max(diffuseColor.r,diffuseColor.g);
+              diffuseColor.a*=smoothstep(.001,.022,leafL);
+              diffuseColor.rgb*=mix(3.55,1.06,smoothstep(.01,.21,leafL));`);};
+            m.customProgramCacheKey=()=> 'cove-foliage';
+          }
+          batch.colors.forEach((c,i)=>im.setColorAt(i,c));
+          im.receiveShadow=true;im.renderOrder=-2;im.userData.lake=true;im.userData.veg=true;
+          im.visible=bank.visible;W.scene.add(im);
+          if(!rock&&W.reflHide)W.reflHide(im);
+        }
+      }
+    });
+  };
+  shoreBatch('rock_moss_set_01.glb','stone',24,307);
+  shoreBatch('grass_medium_01.glb','grass',68,95);
+  shoreBatch('grass_medium_02.glb','grass',50,196);
+  place('shrub_02.glb',[[-13,0,-5,.5,0,0,1.25],[15,0,-8,1.05,0,0,1.1],[-6.5,0,10,.8,0,0,1.1],[8,0,11,2.2,0,0,1]]);
+  place('fern_02.glb',[[-3.6,0,7.4,0,0,0,1.5],[4.2,0,8,1.2,0,0,1.6],[-9,0,8.6,2,0,0,1.4]]);
+
 }
 return {sched,useSet};
 }
@@ -7008,6 +7640,7 @@ function gradTex(top,bot,mid){ const d=new Uint8Array(4*64); for(let i=0;i<64;i+
 /* ---------- 遊艇（船頭甲板、柚木地板、不鏽鋼欄杆） ---------- */
 const WAKE=createBoatWake(W);
 const skipper=createBoatAngler(T);
+let scoutLighting=null;
 const yacht=new T.Group(); yacht.visible=false; S.add(yacht); yacht.userData.stations={fishing:{x:1.08,z:.5,deck:1.69,yaw:-Math.PI/2},helm:{x:0,z:.5,deck:1.69,yaw:0}};
 { const out=[[-1.6,2],[-1.6,-2],[-1.15,-4.5],[0,-6.3],[1.15,-4.5],[1.6,-2],[1.6,2]];
   const shp=new T.Shape(); out.forEach((p,i)=>i?shp.lineTo(p[0],-p[1]):shp.moveTo(p[0],-p[1]));
@@ -7271,17 +7904,19 @@ function update(dt,t){
   if(yacht.visible){
     const b=base(),v=G.boatV||0,k=Math.min(1,Math.abs(v)/22),plane=k*k*(3-2*k);
     const motion=hullMotion(yacht.userData.buoyancy??={},W.swell,b.x,b.z,G.head,t,dt,plane,false);
-    yacht.position.set(b.x,motion.y-.05-.10*plane,b.z);
-    yacht.rotation.set(motion.pitch*(1-.36*plane)+.045*plane+.016*motion.impact,
-      G.head,motion.roll*.77-(G.boatW||0)*.16*k,'YXZ');
-    if(yacht.userData.hull&&!yacht.userData.deckMasked)maskYachtDeck(T,yacht);
+    setScoutTrim(yacht,b,motion,G.head,G.boatW,k,plane);
+    if(yacht.userData.hull&&!yacht.userData.deckMasked){
+      maskYachtDeck(T,yacht);
+      scoutLighting=createHullLighting(T,yacht,yacht,true);
+    }
+    scoutLighting?.(G.boatExterior);
     const hull=yacht.userData.hull||{bow:-2.65,stern:2.65,beam:2.1};
     let slamK=0;
     if(motion.impact>.15&&!motion.hit){
       motion.hit=true;
       slamK=motion.impact;
     }else if(motion.impact<.06)motion.hit=false;
-    WAKE.update(dt,t,{on:loc==='sea',x:b.x,z:b.z,y:yacht.position.y,head:G.head,speed:v,turn:G.boatW,throttle:G.boatDrive,bow:hull.bow,stern:hull.stern,beam:hull.beam,deckBow:hull.deckBow,deckMain:hull.deckMain,slam:slamK});
+    WAKE.update(dt,t,{on:loc==='sea',x:b.x,z:b.z,y:yacht.position.y,pitch:yacht.rotation.x,roll:yacht.rotation.z,head:G.head,speed:v,turn:G.boatW,throttle:G.boatDrive,bow:hull.bow,stern:hull.stern,beam:hull.beam,deckBow:hull.deckBow,deckMain:hull.deckMain,slam:slamK});
     skipper.update({boat:yacht,yacht:true,visible:G.boatExterior,dt,time:t,speed:v,turn:G.boatW,
       day:W.U.uDay.value,exposure:W.renderer.toneMappingExposure});
     const station=yacht.userData.stations[G.boatStation==='helm'?'helm':'fishing'],pose=yachtAnglerPose(T,yacht,station);G.angler=G.angler||new T.Vector3();G.angler.copy(pose.position);G.fishingYaw=pose.yaw;W.player.position.copy(pose.position);
@@ -11149,7 +11784,7 @@ const PWA=(()=>{ let deferred=null, installed=matchMedia('(display-mode: standal
   window.addEventListener('appinstalled',()=>{ installed=true; deferred=null; });
 /* 自動偵測新版本：網頁內建這次部署的版本號，定時（開啟時、每 10 分鐘、切回畫面時）比對伺服器上的 version.json；
    有新版就在畫面上方跳出「有新版本」，玩家按下後清掉舊快取並重新載入（存檔在 localStorage，不受影響） */
-(()=>{ const APP_VER='20261222053858'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
+(()=>{ const APP_VER='20261222061912'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
   { const tag=document.createElement('div'); tag.id='verTag'; tag.textContent='版本 '+APP_VER.slice(4,8)+'-'+APP_VER.slice(8,12); tag.style.cssText='position:fixed;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 6px);z-index:95;font:11px system-ui;color:rgba(255,255,255,.45);pointer-events:none';
     document.body.appendChild(tag); const sb=document.getElementById('startBtn'); if(sb) sb.addEventListener('click',()=>setTimeout(()=>tag.remove(),400)); }   /* 標題畫面右下角顯示版本號：一眼就能確認手機上跑的是不是最新版 */
   const bar=document.createElement('div');bar.id='updateNotice'; bar.style.cssText='position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translateX(-50%);z-index:90;display:none;align-items:center;gap:10px;padding:9px 14px;border-radius:999px;background:rgba(20,30,48,.92);border:1px solid rgba(255,214,120,.6);color:#ffe3a3;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.45);font-family:sans-serif';
@@ -11946,6 +12581,157 @@ function tideSale(id,length,condition=1){
   if(TIDE_SURFACE[id])return TIDE_SURFACE[id].price+Math.round(length*400);
   return Math.round(TIDE_DIG[id].price*(.6+length*6)*condition);
 }
+// A sloping rubble core behind the last strip of sand supports all three
+// courses of armour. The playable shore ends at z=24, well before the toe.
+function tideBankToe(x){return 48+2.4*Math.sin(.064*x)+.76*Math.sin(.23*x);}
+function tideBankHeight(x,z){
+  const t=Math.max(0,Math.min(1,(z-tideBankToe(x))/9.1));
+  return t*t*(3-2*t)*(3.58+.23*Math.sin(x*.39)+.14*Math.sin(x*.87));
+}
+
+// One shared pose per complete tetrapod (including the lifting eye). Measure
+// the actual rotated feet, then bed the lowest foot into the sloping revetment.
+function tideArmour(T,src,height,random,shade){
+  const parts=[],bounds=new T.Box3().setFromObject(src),centre=bounds.getCenter(new T.Vector3());
+  const size=bounds.getSize(new T.Vector3()),scale=2.7/Math.max(size.x,size.y,size.z);
+  src.traverse(m=>{
+    if(!m.isMesh)return;
+    const geometry=m.geometry.clone().applyMatrix4(m.matrixWorld)
+      .translate(-centre.x,-centre.y,-centre.z).scale(scale,scale,scale);
+    const mat=m.material.clone();
+    mat.color.multiplyScalar(.58);mat.roughness=.91;mat.metalness=.02;mat.envMapIntensity=.16;
+    parts.push([geometry,mat]);
+  });
+  const group=new T.Group(),v=new T.Vector3(),q=new T.Quaternion(),axis=new T.Euler();
+  const transform=new T.Matrix4(),sc=new T.Vector3(),base=new T.Vector3(),tint=new T.Color();
+  const rowLength=64, count=3*rowLength;
+  // r128 does not frustum-cull InstancedMesh. Split along the bank so the
+  // several hundred thousand off-camera concrete triangles are not submitted.
+  const sectionSize=24;
+  let section,batches;
+  const up=new T.Vector3(0,1,0),slope=new T.Quaternion();
+
+  for(let i=0;i<count;i++){
+    if(i%sectionSize===0){
+      section=new T.Group();section.userData.extent=new T.Box3();group.add(section);
+      batches=parts.map(([geo,mat])=>{
+        const b=new T.InstancedMesh(geo,mat,sectionSize);
+        b.userData.tideDistant=true;
+        section.add(b);
+        return b;
+      });
+    }
+    const row=i%3, column=Math.floor(i/3);
+    const x=(column-(rowLength-1)*.5)*2.74+(row===1?1.37:0)+(random()-.5)*.62;
+    const z=tideBankToe(x)+.96+row*2.44+(random()-.5)*.76;
+    const s=.83+random()*.31;
+    const roll=random()<.46?2.3:.39;
+    q.setFromEuler(axis.set((random()-.5)*roll,random()*Math.PI*2,(random()-.5)*roll));
+    v.set(height(x-1,z)-height(x+1,z),2,height(x,z-1)-height(x,z+1)).normalize();
+    q.premultiply(slope.setFromUnitVectors(up,v));
+    sc.setScalar(s);
+    transform.compose(base.set(x,0,z),q,sc);
+    // Measure contacts against the rendered triangles, not an axis-aligned box.
+    let lift=-Infinity;
+    for(const [geometry] of parts){
+      const pos=geometry.attributes.position;
+      for(let j=0;j<pos.count;j++){
+        v.fromBufferAttribute(pos,j).applyMatrix4(transform);
+        lift=Math.max(lift,height(v.x,v.z)-v.y);
+      }
+    }
+    transform.setPosition(x,lift-.35-random()*.27,z);
+    section.userData.extent.expandByPoint(v.setFromMatrixPosition(transform));
+    shade(x,z,2.1,2.2,.63);
+    tint.setRGB(.88,.87,.81).multiplyScalar(.51+random()*.44);
+    for(const b of batches){b.setMatrixAt(i%sectionSize,transform);b.setColorAt(i%sectionSize,tint);}
+  }
+  group.name='Intertidal revetment';
+  for(const item of group.children)item.userData.extent.expandByScalar(3);
+  // Seat the feet in a belt of angular rock rather than a bare cut in the sand.
+  const rubble=new T.InstancedMesh(new T.DodecahedronGeometry(1),
+    new T.MeshStandardMaterial({roughness:.98,envMapIntensity:.14,flatShading:true}),1350);
+  for(let i=0;i<rubble.count;i++){
+    const x=(random()-.5)*170,z=tideBankToe(x)+Math.pow(random(),1.6)*8-1.15;
+    const radius=.08+Math.pow(random(),2)*.65;
+    sc.set(radius*1.23,radius*.68,radius*.9);
+    q.setFromEuler(axis.set(.3*random(),random()*6.28,.41*random()));
+    transform.compose(base.set(x,height(x,z)-radius*.13,z),q,sc);
+    rubble.setMatrixAt(i,transform);
+    rubble.setColorAt(i,tint.setRGB(.12,.106,.085).multiplyScalar(.24+random()*.96));
+    shade(x,z,radius*1.35,radius*1.24,.7);
+  }
+  rubble.name='Revetment toe';
+  rubble.userData.tideDistant=true;
+  rubble.userData.extent=new T.Box3(new T.Vector3(-90,-2,42),new T.Vector3(90,8,63));
+  group.add(rubble);
+  return group;
+}
+
+// Vertical bamboo, horizontal spars and droppers are sectioned into rafts,
+// leaving open channels to the sea. Endpoints include lean and tidal relief.
+function tideRacks(T,height,random,shade){
+  const posts=[],rails=[],drops=[];
+  const up=new T.Vector3(0,1,0),axis=new T.Vector3(),mid=new T.Vector3(),rot=new T.Quaternion(),scale=new T.Vector3();
+  function beam(batch,a,b,r,color){
+    axis.subVectors(b,a);
+    const length=axis.length();
+    rot.setFromUnitVectors(up,axis.normalize());
+    batch.push([new T.Matrix4().compose(mid.lerpVectors(a,b,.5),rot,scale.set(r,length,r)),
+      new T.Color(color).convertSRGBToLinear().multiplyScalar(.62+.48*random())]);
+  }
+  for(let row=0;row<6;row++){
+    const depth=-33-row*2.85,offset=Math.sin(row*.88)*1.25;
+    for(const [left,n] of [[-38,9],[-17,7],[3,8],[23,9]]){
+      const x0=left+offset+random()*1.18,top=1.02+random()*.31;
+      let last;
+      for(let i=0;i<n;i++){
+        const x=x0+i*1.76+(random()-.5)*.24,z=depth+.027*x+(random()-.5)*.32;
+        const lo=new T.Vector3(x,height(x,z)-.27,z);
+        const hi=new T.Vector3(x+(random()-.5)*.21,top+(random()-.5)*.13,z+(random()-.5)*.16);
+        beam(posts,lo,hi.clone().lerp(lo,-(.03+random()*.16)),.036+random()*.018,0x816949);
+        shade(x,z,.39,.46,.66);
+        if(last){
+          beam(rails,last,hi,.034,0x6f5d45);
+          for(let j=0;j<3;j++){
+            if(random()<.19)continue;
+            const a=hi.clone().lerp(last,(j+.48)/3),b=a.clone();
+            b.y=.13+random()*.35;
+            beam(drops,a,b,.03+random()*.025,0x40382a);
+          }
+        }
+        last=hi;
+      }
+    }
+  }
+  const group=new T.Group();
+  group.name='Intertidal oyster racks';
+  for(const [batch,kind] of [[posts,'piles'],[rails,'crossbars'],[drops,'cultch']]){
+    const shells=kind==='cultch',rings=shells?9:kind==='piles'?6:1;
+    const geo=new T.CylinderGeometry(.86,1,1,shells?5:7,rings,shells);
+    const p=geo.attributes.position,c=[];
+    for(let i=0;i<p.count;i++){
+      const y=p.getY(i)+.5;
+      if(shells){
+        const w=(i%6)%5;
+        const r=y>.98?.21:1+.32*Math.sin(Math.floor(i/6)*3.77)+.2*Math.cos(w*5.+y*17);
+        p.setXYZ(i,p.getX(i)*r,p.getY(i),p.getZ(i)*r);
+      }
+      const wet=kind==='piles'?.33+.67*Math.min(1,y*1.92):1;
+      const v=shells?.9+.44*Math.cos(i*3.7):wet;
+      c.push(v,v,v*.95);
+    }
+    if(shells)geo.computeVertexNormals();
+    geo.setAttribute('color',new T.Float32BufferAttribute(c,3));
+    const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.84,envMapIntensity:.12});
+    const inst=new T.InstancedMesh(geo,mat,batch.length);
+    inst.name=kind;inst.userData.tideDistant=true;
+    batch.forEach(([m,col],i)=>{inst.setMatrixAt(i,m);inst.setColorAt(i,col);});
+    group.add(inst);
+  }
+  return group;
+}
+
 function createTide(W,c){
 'use strict';
 const T=THREE, rand=(a,b)=>a+Math.random()*(b-a), clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -11953,9 +12739,60 @@ const S=new T.Scene(), cam=new T.PerspectiveCamera(58,1,.05,400);
 // The beach shares the time of day and cloud deck, without copying inland scenery.
 const sky=new T.Color(0xb9c4c8);
 S.background=sky;S.fog=new T.Fog(sky,40,260);
+// Shore-only equirectangular sky. Only request it when entering the beach,
+// not when another scene borrows the tide's animal models.
+const coast={
+  uShoreImage:{value:null},uShoreReady:{value:0},uShoreYaw:{value:0},
+  uShoreLight:{value:new T.Vector3()},uShoreDusk:{value:0},uShoreCloud:{value:0},
+  uShoreGlow:{value:new T.Vector3()},uShoreFlow:W.U.uCloudOff
+};
+let loadingSky=false;
+function loadShoreSky(){
+  if(loadingSky||coast.uShoreReady.value)return;
+  loadingSky=true;
+  new T.TextureLoader().load('sea_dawn_band.jpg',image=>{
+    image.wrapS=T.RepeatWrapping;
+    image.generateMipmaps=false;
+    image.minFilter=T.LinearFilter;
+    coast.uShoreImage.value=image;
+    coast.uShoreReady.value=1;
+    loadingSky=false;
+  },undefined,()=>{loadingSky=false;});
+}
+const shoreSkyGLSL=`
+uniform sampler2D uShoreImage;
+uniform float uShoreReady,uShoreYaw,uShoreDusk,uShoreCloud;
+uniform vec2 uShoreFlow;
+uniform vec3 uShoreLight,uShoreGlow;
+vec3 shoreSky(vec3 d){
+  vec2 drift=sin(uShoreFlow*.74)*max(0.,d.y-.09)*.21;
+  vec3 dir=normalize(vec3(d.xz+drift,max(d.y,.004)));
+  vec2 uv=vec2(fract(atan(dir.x,-dir.y)*.15915494+uShoreYaw),
+               .20+asin(min(1.,dir.z))*.95492966);
+  vec3 raw=texture2D(uShoreImage,uv).rgb;
+  vec3 c=pow(raw,vec3(2.2));
+  float y=dot(c,vec3(.299,.587,.114));
+  float low=1.-smoothstep(.0,.46,d.y);
+  vec3 blue=vec3(.53,.76,1.)*y;
+  c=mix(c,blue,low*.59*(1.-uShoreDusk));
+  c=mix(c,vec3(y)*vec3(.91,.95,1.02),uShoreCloud);
+  // The source panorama ends at +48°. Fade its upper edge into the zenith.
+  vec3 sky=mix(c,vec3(.054,.136,.314),smoothstep(.81,.998,uv.y));
+  return sky*uShoreLight+uShoreGlow*low*(.16+.84*y);
+}`;
 const tideDome=new T.Mesh(new T.SphereGeometry(300,48,24),new T.ShaderMaterial({
-  uniforms:W.U,vertexShader:SH.skyVS,
-  fragmentShader:SH.common+SH.skyFS.replace('envRay(cameraPosition, rd, true, false)','photoPost(skyBase(rd,true,false),rd)'),
+  uniforms:{...W.U,...coast},vertexShader:SH.skyVS,
+  fragmentShader:SH.common+shoreSkyGLSL+SH.skyFS.replace('vec3 col = envRay(cameraPosition, rd, true, false);',`
+    vec3 col;
+    if(uShoreReady<.5){
+      col=photoPost(skyBase(rd,true,false),rd);
+    }else{
+      col=shoreSky(rd);
+      float sd=max(0.,dot(rd,uSunDisk));
+      col+=uSunCol*uSunVis*(smoothstep(.99991,.99998,sd)*2.8+pow(sd,220.)*.092);
+      col=photoPost(col,rd);
+      if(uDay<.32)col=mix(col,skyBase(rd,true,false),.78*(1.-smoothstep(0.,.32,uDay)));
+    }`),
   side:T.BackSide,depthWrite:false,depthTest:false
 }));
 tideDome.renderOrder=-10;S.add(tideDome);
@@ -11971,22 +12808,48 @@ function hAt(x,z){ const sk=sandK(x,z);
   const rip=Math.sin(z*5.2+Math.sin(x*.6)*1.4+hn(x,z)*2)*.022*(.6+.4*sk);   // 沙紋（細波浪狀起伏）
   const und=hn(x*.35,z*.35)*.12;                                             // 大範圍的起伏
   const ch=Math.exp(-Math.pow((x-6*Math.sin(z*.045)-4)/2.6,2))*.16+Math.exp(-Math.pow((x+14+5*Math.sin(z*.06+1))/2,2))*.12;   // 兩條彎曲的潮溝
-  return und+rip-ch*(1-sk)+sk*.18; }
+  return und+rip-ch*(1-sk)+sk*.18+tideBankHeight(x,z); }
 window.__tideH=hAt;
-// 粗地面在任一點的實際高度（和地面網格一樣的雙線性插值）：挖掘面的邊緣要剛好貼齊，才不會出現鋸齒裂縫
-function gAt(x,z){ const cs=200/GN, fx=(x+100)/cs, fz=(z+100)/cs, i=Math.floor(fx), j=Math.floor(fz), u=fx-i, v=fz-j, X=k=>-100+k*cs;
-  const h00=hAt(X(i),X(j)), h10=hAt(X(i+1),X(j)), h01=hAt(X(i),X(j+1)), h11=hAt(X(i+1),X(j+1)); return (h00*(1-u)+h10*u)*(1-v)+(h01*(1-u)+h11*u)*v; }
+// Interpolate the exact two triangles of each Three PlaneGeometry cell.
+function gAt(x,z){
+  const fx=clamp((x+100)*GN/200,0,GN),fz=clamp((z+100)*GN/200,0,GN);
+  const i=Math.min(GN-1,Math.floor(fx)),j=Math.min(GN-1,Math.floor(fz));
+  const u=fx-i,v=fz-j,k=j*(GN+1)+i;
+  const b=gp.getY(k+1),c=gp.getY(k+GN+1);
+  return u+v<=1 ? gp.getY(k)*(1-u-v)+u*b+v*c : gp.getY(k+GN+2)*(u+v-1)+(1-u)*c+(1-v)*b;
+}
 const edgeK=(lx,lz)=>{ const e=Math.max(Math.abs(lx),Math.abs(lz))/(.8/2); return 1-Math.min(1,Math.max(0,(e-.7)/.3)); };   // 挖掘面中間用精細高度、邊緣過渡到粗地面高度
 const GN=220, gg=new T.PlaneGeometry(200,200,GN,GN).rotateX(-Math.PI/2), gp=gg.attributes.position;
-for(let k=0;k<gp.count;k++) gp.setY(k,hAt(gp.getX(k),gp.getZ(k)));
+for(let k=0;k<gp.count;k++){
+  const x=gp.getX(k),z=gp.getZ(k);
+  gp.setY(k,hAt(x,z));
+  gg.attributes.uv.setXY(k,x*.29,z*.29);
+}
+// The small live shadow map follows the player. Bake only static contact
+// occlusion into the mud so distant objects stay anchored at all quality tiers.
+const aoSide=512,aoPixels=new Uint8Array(aoSide*aoSide).fill(255);
+const shoreAO=new T.DataTexture(aoPixels,aoSide,aoSide,W.renderer.capabilities.isWebGL2?T.RedFormat:T.LuminanceFormat);
+shoreAO.minFilter=shoreAO.magFilter=T.LinearFilter;shoreAO.needsUpdate=true;
+function shadeShore(x,z,w,d,strength){
+  const density=aoSide/200;
+  const u=(x+100)*density,v=(z+100)*density,a=w*density,b=d*density;
+  for(let j=Math.max(0,Math.floor(v-b));j<=Math.min(aoSide-1,v+b);j++){
+    for(let i=Math.max(0,Math.floor(u-a));i<=Math.min(aoSide-1,u+a);i++){
+      const f=Math.max(0,1-((j+.5-v)/b)**2-((i+.5-u)/a)**2);
+      const idx=j*aoSide+i;
+      aoPixels[idx]=Math.min(aoPixels[idx],Math.round(255*(1-strength*f*f)));
+    }
+  }
+}
 gg.computeVertexNormals();
 const gmat=new T.MeshStandardMaterial({color:0xded9cc,map:mudT,normalMap:mudN,normalScale:new T.Vector2(.75,.75),roughness:.42,metalness:0});
 const HOLES=[]; for(let i=0;i<8;i++) HOLES.push(new T.Vector3(0,0,0));
 const GU={uHoles:{value:HOLES},uHoleOn:{value:1},uTW:{value:0},uSkyK:{value:1},uSeepY:{value:-9}}; gmat.userData.sh={uniforms:GU};   /* 地面和挖掘區共用同一組時間／天光參數 */
-gmat.onBeforeCompile=sh=>{ sh.uniforms.tSand={value:sandT}; sh.uniforms.tSandN={value:sandN}; sh.uniforms.uTW=GU.uTW; sh.uniforms.uHoles=GU.uHoles; sh.uniforms.uHoleOn=GU.uHoleOn; sh.uniforms.uSkyK=GU.uSkyK; sh.uniforms.uSeepY=GU.uSeepY;
+gmat.onBeforeCompile=sh=>{ Object.assign(sh.uniforms,coast);sh.uniforms.tContact={value:shoreAO}; sh.uniforms.tSand={value:sandT}; sh.uniforms.tSandN={value:sandN}; sh.uniforms.uTW=GU.uTW; sh.uniforms.uHoles=GU.uHoles; sh.uniforms.uHoleOn=GU.uHoleOn; sh.uniforms.uSkyK=GU.uSkyK; sh.uniforms.uSeepY=GU.uSeepY;
   sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vWP2;').replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvWP2=(modelMatrix*vec4(transformed,1.0)).xyz;');
   sh.fragmentShader=sh.fragmentShader.replace('#include <common>',`#include <common>
-uniform vec3 uHoles[8]; uniform float uHoleOn; uniform sampler2D tSand; uniform sampler2D tSandN; uniform float uTW; uniform float uSkyK; uniform float uSeepY; varying vec3 vWP2;
+${shoreSkyGLSL}
+uniform sampler2D tContact; uniform vec3 uHoles[8]; uniform float uHoleOn; uniform sampler2D tSand; uniform sampler2D tSandN; uniform float uTW; uniform float uSkyK; uniform float uSeepY; varying vec3 vWP2;
 float th(vec2 p){ return sin(p.x*.13+sin(p.y*.07)*1.7)*.5+sin(p.y*.11-p.x*.05)*.5; }
 float sandKf(vec2 p){ float e=34.+th(p*vec2(1.7,1.3))*7.+sin(p.x*.21)*2.5; return clamp((p.y-(e-4.))/8.,0.,1.); }`)
   .replace('#include <map_fragment>',`
@@ -11997,26 +12860,48 @@ float sandKf(vec2 p){ float e=34.+th(p*vec2(1.7,1.3))*7.+sin(p.x*.21)*2.5; retur
   float wet=1.-smoothstep(-.06,.06,vWP2.y+(dot(texture2D(map,vWP2.xz*1.3).rgb,vec3(.33))-.5)*.05);   // 越低越濕越暗（跟水邊一樣加上細微起伏）
   vec4 texelColor=vec4(mix(pow(mudC,vec3(1.03))*1.06*(1.-.16*wet),sandC*(.9-.1*wet),sk),1.);   // 泥比較深、對比高
   texelColor=mapTexelToLinear(texelColor); diffuseColor*=texelColor;
-  float macro=th(vWP2.xz*.4)*.5+.5; diffuseColor.rgb*=.85+.2*macro;`)
+  float macro=th(vWP2.xz*.4)*.5+.5; diffuseColor.rgb*=.81+.27*macro;
+  float ao=texture2D(tContact,vWP2.xz/200.+.5).r;
+  float toe=48.+2.4*sin(.064*vWP2.x)+.76*sin(.23*vWP2.x);
+  float rubble=smoothstep(-3.0,1.,vWP2.z-toe+.6*th(vWP2.xz*7.));
+  diffuseColor.rgb*=ao*mix(vec3(1.),vec3(.21,.205,.20),rubble);
+  `)
+  .replace('#include <normal_fragment_maps>',T.ShaderChunk.normal_fragment_maps.replace('texture2D( normalMap, vUv ).xyz','mix(texture2D(normalMap,vUv).xyz,texture2D(tSandN,vUv*1.1).xyz,sk)'))
   .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
   { float skR=clamp(sandKf(vWP2.xz),0.,1.); float wetR=1.-smoothstep(-.12,.02,vWP2.y);
-    roughnessFactor=mix(mix(.42,.27,wetR),.9,skR);   // 泥：濕亮（越靠水越像抹了一層水）；沙：乾霧
+    roughnessFactor=mix(mix(.49,.32,wetR),.9,skR);   // 泥：濕亮（越靠水越像抹了一層水）；沙：乾霧
     roughnessFactor+= (texture2D(map,vWP2.xz*1.7).r-.5)*.25; }`)
-  .replace('#include <dithering_fragment>',`#include <dithering_fragment>
-  if(uHoleOn>.5){ float micro=(dot(texture2D(map,vWP2.xz*1.3).rgb,vec3(.33))-.5)*.05+(sin(vWP2.x*9.1+sin(vWP2.z*5.3)*2.)+sin(vWP2.z*8.3-vWP2.x*3.1))*.006;
-    float wl=-.105, dep=wl-(vWP2.y+micro);   /* 水邊依細微高低差彎曲，不再沿著地形網格走直線 */   /* 只有地面算潮溝積水；挖掘洞裡的水由滲水處理 */                                            // 水深
-    if(dep>-.02&&uHoleOn>.5){ vec3 V=normalize(cameraPosition-vWP2);   /* 挖掘面不套用潮溝積水（洞底原本被當成水面、反射天空變灰白） */ 
-      vec2 p=vWP2.xz; float t=uTW; vec3 n=normalize(vec3((sin(p.x*3.1+p.y*1.3+t*1.6)+sin(p.x*7.9-p.y*6.1+t*3.3)*.4+sin(p.x*17.-p.y*13.+t*5.)*.25)*.07,1.,(cos(p.x*2.3-p.y*3.7-t*1.4)+cos(p.x*5.3+p.y*2.9+t*2.6)*.5+cos(p.x*15.+p.y*19.-t*4.)*.25)*.07));
-      float fr=.03+.97*pow(1.-max(dot(n,V),0.),5.);                            // 斜看反射多、正看透明
-      vec3 R=reflect(-V,n); float up=clamp(R.y,0.,1.); vec3 skyC=mix(vec3(.4,.43,.46),vec3(.24,.27,.31),up)*uSkyK*(.85+.3*sin(p.x*1.7+p.y*1.1+t*.4));   /* 天空倒影暗一點、有起伏，不再像一團白霧 */   // 天空反射（陰天灰）
-      vec3 under=gl_FragColor.rgb*mix(.85,.45,clamp(dep*8.,0.,1.));               // 淺水看得到泥，越深越暗
-      float a=smoothstep(-.02,.012,dep);                                           // 水邊柔和過渡，不再是鋸齒多邊形
-      float rim=smoothstep(.0,.01,dep)*(1.-smoothstep(.01,.03,dep));   /* 水邊一圈濕暗的泥線 */
-      gl_FragColor.rgb=mix(gl_FragColor.rgb*(1.-.35*rim), mix(under,skyC,fr*.7)+pow(max(dot(R,normalize(vec3(.3,.8,-.5))),0.),160.)*.18, a*(1.-.4*rim)); } }`);
+  .replace('#include <tonemapping_fragment>',`
+  if(uHoleOn>.5){
+    vec2 p=vWP2.xz;
+    float t=uTW;
+    float micro=(texture2D(map,p*1.3).r-.5)*.046+
+      (sin(p.x*9.1+sin(p.y*5.3)*2.)+sin(p.y*8.3-p.x*3.1))*.006;
+    float dep=-.105-vWP2.y-micro;
+    // Tide pools mirror the same sky as the breaking wave. Damp sand only
+    // picks up a grazing reflection, with the silt still visible beneath it.
+    float water=smoothstep(-.014,.013,dep);
+    float sheen=(1.-sk)*(.075+.35*wet);
+    if(sheen+water>.01){
+      vec3 eye=normalize(cameraPosition-vWP2);
+      vec2 drift=vec2(.036,-.057)*t;
+      vec2 small=texture2D(tSandN,p*.48+drift).xy-.5;
+      vec2 swell=vec2(sin(dot(p,vec2(2.1,1.4))+t*1.8),cos(dot(p,vec2(2.3,-3.7))-t*1.4));
+      vec2 slope=mix((texture2D(tSandN,p*.22).xy-.5)*.67,swell*.032+small*.24,water);
+      vec3 n=normalize(vec3(slope.x,1.,slope.y));
+      float fres=.028+.92*pow(1.-clamp(dot(n,eye),0.,1.),5.);
+      vec3 skyC=mix(vec3(.28,.31,.34)*uSkyK,shoreSky(reflect(-eye,n)),uShoreReady);
+      float rim=1.-smoothstep(0.,.021,abs(dep+.002));
+      gl_FragColor.rgb*=1.-.22*rim;
+      gl_FragColor.rgb=mix(gl_FragColor.rgb*(1.-water*.42),skyC*ao,
+        fres*mix(sheen,.84,water));
+    }
+  }
+  #include <tonemapping_fragment>`);
 };
 gmat.customProgramCacheKey=()=>'tideGround';
 const ground=new T.Mesh(gg,gmat); S.add(ground);
-gmat.envMapIntensity=.75;   /* 濕泥主要反射天空（陰天的大片灰白），而不是陽光的亮點 */
+gmat.envMapIntensity=.15;   /* 濕泥主要反射天空（陰天的大片灰白），而不是陽光的亮點 */
 // 積水：一片略高於最低處的水面，只在低窪地方露出來；反射天空
 const pud=new T.Mesh(new T.PlaneGeometry(200,200).rotateX(-Math.PI/2),new T.MeshStandardMaterial({color:0x9aa6a8,roughness:.04,metalness:.9,transparent:true,opacity:.75}));
 pud.position.y=-.105; pud.visible=false; S.add(pud);   /* 水改在地面著色器裡算（水邊柔和），這片平面不再顯示 */
@@ -12028,10 +12913,10 @@ const sandBand={position:new T.Vector3()};
   const NS=900, NT=260, IS=new T.InstancedMesh(shellG,shellM,NS), IT=new T.InstancedMesh(stoneG,stoneM,NT), m4=new T.Matrix4(), q=new T.Quaternion(), e=new T.Euler(), v=new T.Vector3(), sc=new T.Vector3(), col=new T.Color();
   const SH=[0xe8dccb,0xd9c3a5,0xc9b8a8,0xf0e6da,0xb89a86,0xa8a092], ST=[0x5d574f,0x7a7066,0x4a4540,0x8b8174];
   for(let i=0;i<NS;i++){ const x=(Math.random()-.5)*44, z=Math.random()*-46+22, r=.01+Math.pow(Math.random(),2.5)*.035;
-    e.set((Math.random()-.5)*.6+(Math.random()<.3?Math.PI:0),Math.random()*6.28,(Math.random()-.5)*.6); q.setFromEuler(e); v.set(x,hAt(x,z)+r*.1,z); sc.setScalar(r);
+    e.set((Math.random()-.5)*.6+(Math.random()<.3?Math.PI:0),Math.random()*6.28,(Math.random()-.5)*.6); q.setFromEuler(e); v.set(x,gAt(x,z)-r*.03,z); sc.setScalar(r);
     m4.compose(v,q,sc); IS.setMatrixAt(i,m4); IS.setColorAt(i,col.setHex(SH[i%SH.length]).multiplyScalar(.8+Math.random()*.3)); }
   for(let i=0;i<NT;i++){ const x=(Math.random()-.5)*44, z=Math.random()*-46+22, r=.012+Math.pow(Math.random(),3)*.05;
-    e.set(Math.random()*.4,Math.random()*6.28,Math.random()*.4); q.setFromEuler(e); v.set(x,hAt(x,z)+r*.2,z); sc.setScalar(r);
+    e.set(Math.random()*.4,Math.random()*6.28,Math.random()*.4); q.setFromEuler(e); v.set(x,gAt(x,z)+r*.1,z); sc.setScalar(r);
     m4.compose(v,q,sc); IT.setMatrixAt(i,m4); IT.setColorAt(i,col.setHex(ST[i%ST.length]).multiplyScalar(.85+Math.random()*.3)); }
   S.add(IS); S.add(IT); }
 // 潮溝積水：表面有細細的流水波紋（不再是靜止的鏡子）
@@ -12041,7 +12926,7 @@ pud.material.onBeforeCompile=sh=>{ sh.uniforms.uT={value:0}; pud.userData.sh=sh;
   { vec2 p=vWQ.xz; float a=sin(p.x*3.1+p.y*1.3+uT*1.6)+sin(p.x*-1.7+p.y*4.3-uT*2.1)*.7+sin(p.x*7.9-p.y*6.1+uT*3.3)*.3;
     float b=cos(p.x*2.3-p.y*3.7-uT*1.4)+cos(p.x*5.3+p.y*2.9+uT*2.6)*.5; normal=normalize(normal+vec3(a*.035,0.,b*.035)); }`); };
 pud.material.customProgramCacheKey=()=>'tidePud';   // 舊程式相容用（沙地已併入地形）
-new T.TextureLoader().load('sky_ovc_light.jpg',t=>{ t.mapping=T.EquirectangularReflectionMapping; t.encoding=T.sRGBEncoding; try{ const pm=new T.PMREMGenerator(W.renderer); const env=pm.fromEquirectangular(t).texture; gmat.envMap=env; gmat.envMapIntensity=.75; pud.material.envMap=env; pud.material.envMapIntensity=1.2; gmat.needsUpdate=pud.material.needsUpdate=true; pm.dispose(); }catch(e){} });
+new T.TextureLoader().load('sky_ovc_light.jpg',t=>{ t.mapping=T.EquirectangularReflectionMapping; t.encoding=T.sRGBEncoding; try{ const pm=new T.PMREMGenerator(W.renderer); const env=pm.fromEquirectangular(t).texture; gmat.envMap=env; gmat.envMapIntensity=.15; pud.material.envMap=env; pud.material.envMapIntensity=1.2; gmat.needsUpdate=pud.material.needsUpdate=true; pm.dispose(); }catch(e){} });
 // 海水：從遠處慢慢漲回來
 // A curved, breaking front follows the existing tide clock. World coordinates keep
 // the smaller ripples from travelling rigidly with the advancing shoreline.
@@ -12060,6 +12945,7 @@ const seaGeo=new T.PlaneGeometry(400,300,196,158).rotateX(-Math.PI/2);
 const sea=new T.Mesh(seaGeo,new T.MeshStandardMaterial({color:0x385759,roughness:.24,metalness:.08,transparent:true,opacity:.88,depthWrite:false}));
 sea.position.set(0,.143,-200);S.add(sea);
 sea.material.onBeforeCompile=sh=>{
+  Object.assign(sh.uniforms,coast);
   sh.uniforms.uBeachTime=GU.uTW;
   sh.vertexShader='uniform float uBeachTime; varying vec3 vSurf;\n'+sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
     float edge=150.-position.z;
@@ -12069,7 +12955,8 @@ sea.material.onBeforeCompile=sh=>{
     transformed.z+=runup*(1.-smoothstep(0.,15.,edge));
     transformed.y+=(.048*sin(phase)+.026*sin(.52*q.y+.16*q.x-uBeachTime))*smoothstep(0.,10.,edge);
     vSurf=vec3(q,edge);`);
-  sh.fragmentShader='uniform float uBeachTime; varying vec3 vSurf;\n'+sh.fragmentShader
+  sh.uniforms.uBeachRipple={value:sandN};
+  sh.fragmentShader=shoreSkyGLSL+'uniform sampler2D uBeachRipple; uniform float uBeachTime; varying vec3 vSurf;\n'+sh.fragmentShader
     .replace('#include <map_fragment>',`#include <map_fragment>
       vec2 qSurf=vSurf.xy;
       float curl=sin(qSurf.x*2.43+qSurf.y*3.8+uBeachTime);
@@ -12081,9 +12968,23 @@ sea.material.onBeforeCompile=sh=>{
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.67,.80,.79),foamK);
       diffuseColor.a*=smoothstep(.0,.53,lip);`)
     .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
-      vec3 rippleSlope=vec3(.065*cos(qSurf.x*2.+qSurf.y*.8-uBeachTime),0.,.10*cos(qSurf.y*3.8-uBeachTime*2.8)+.04*curl);
-      normal=normalize(normal+mat3(viewMatrix)*rippleSlope);`);
+      float nearK=1.-smoothstep(6.,47.,length(vViewPosition));
+      vec2 swell=vec2(cos(qSurf.x*.76+qSurf.y*1.32-uBeachTime),
+                      cos(qSurf.y*1.8-qSurf.x*.29-uBeachTime*1.89+curl*.25));
+      vec2 ripples=texture2D(uBeachRipple,qSurf*.37+vec2(.073,-.039)*uBeachTime).xy-.5;
+      vec2 slope=(swell*.047+ripples*.49)*(.31+.69*nearK);
+      vec3 rippleSlope=vec3(slope.x,0.,slope.y);
+      normal=normalize(normal+mat3(viewMatrix)*rippleSlope);`)
+    .replace('#include <tonemapping_fragment>',`
+      vec3 eye=normalize(vViewPosition);
+      vec3 skyRay=inverseTransformDirection(reflect(-eye,normal),viewMatrix);
+      float fres=.028+.92*pow(1.-clamp(dot(eye,normal),0.,1.),5.);
+      gl_FragColor.rgb*=.24+.72*clamp(uShoreLight.g,0.,1.);
+      gl_FragColor.rgb=mix(gl_FragColor.rgb,shoreSky(skyRay),fres*(1.-foamK)*.76*uShoreReady);
+      #include <tonemapping_fragment>`);
 };
+let breakwater;
+const shoreClip=new T.Frustum(),shoreVP=new T.Matrix4();
 /* ===== 遠景：讓泥灘像真的海邊 =====
    ・岸邊（身後）沿著海岸一長排消波塊（真實模型「Tetrapod」by Akihiko Tarutani，CC BY）
    ・往海那邊一片蚵棚：一排排插在泥裡的竹竿，竿頂架著橫竹
@@ -12091,23 +12992,51 @@ sea.material.onBeforeCompile=sh=>{
    都用真實尺寸；遠的東西在霧裡自然變淡 */
 { const GLL=T.GLTFLoader?new T.GLTFLoader():null; if(GLL&&T.DRACOLoader){ const dl=new T.DRACOLoader(); dl.setDecoderPath('vendor/draco/'); GLL.setDRACOLoader(dl); }
   const fit=(o,size,axis)=>{ const b=new T.Box3().setFromObject(o), sz=b.getSize(new T.Vector3()); o.scale.multiplyScalar(size/(axis==='len'?Math.max(sz.x,sz.z):Math.max(sz.x,sz.y,sz.z))); return o; };
-  const ground=(o,x,z,ry,tilt,sink)=>{ const g=new T.Group(); g.add(o); o.updateMatrixWorld(true); const b=new T.Box3().setFromObject(o), c=b.getCenter(new T.Vector3()); o.position.sub(new T.Vector3(c.x,b.min.y,c.z)); g.rotation.set(tilt||0,ry||0,(tilt||0)*.6); g.position.set(x,hAt(x,z)-(sink||0),z); g.traverse(m=>{ if(m.isMesh){ m.castShadow=m.receiveShadow=true; } }); S.add(g); return g; };
+  const ground=(o,x,z,ry,tilt,sink)=>{
+    const g=new T.Group();g.add(o);
+    const centre=new T.Box3().setFromObject(o).getCenter(new T.Vector3());
+    o.position.sub(centre);
+    g.rotation.set(tilt,ry,tilt*.6);
+    g.position.set(x,0,z);g.updateMatrixWorld(true);
+    const v=new T.Vector3();
+    let lift=-Infinity;
+    g.traverse(m=>{
+      if(!m.isMesh)return;
+      m.castShadow=m.receiveShadow=true;
+      m.material.envMapIntensity=.32;
+      const points=m.geometry.attributes.position;
+      for(let i=0;i<points.count;i++){
+        v.fromBufferAttribute(points,i).applyMatrix4(m.matrixWorld);
+        if(v.y<0)lift=Math.max(lift,gAt(v.x,v.z)-v.y);
+      }
+    });
+    g.position.y=lift-sink;
+    g.updateMatrixWorld(true);
+    g.traverse(m=>{
+      if(!m.isMesh)return;
+      const points=m.geometry.attributes.position;
+      for(let i=0;i<points.count;i+=4){
+        v.fromBufferAttribute(points,i).applyMatrix4(m.matrixWorld);
+        if(v.y<gAt(v.x,v.z)+.26)shadeShore(v.x,v.z,.68,.68,.82);
+      }
+    });
+    shadeShore(x,z,2.15,2.2,.73);
+    shoreAO.needsUpdate=true;
+    S.add(g);
+  };
   if(GLL){
-    GLL.load('models/tide/tetrapod.glb',gl=>{ try{ const src=gl.scene; fit(src,2.6); src.updateMatrixWorld(true); const meshes=[]; src.traverse(m=>{ if(m.isMesh) meshes.push(m); });
-      const N=240; meshes.forEach(m=>{ const geo=m.geometry.clone().applyMatrix4(m.matrixWorld), mat=m.material.clone(); mat.color&&mat.color.multiplyScalar(.85); const im=new T.InstancedMesh(geo,mat,N), q=new T.Quaternion(), e=new T.Euler(), m4=new T.Matrix4(), v=new T.Vector3(), sc=new T.Vector3(1,1,1);
-        let k=0; for(let i=0;i<N;i++){ const x=-130+i*1.1+(Math.random()-.5)*.6, row=i%3, z=58+row*1.6+Math.sin(x*.05)*3+(Math.random()-.5)*.8; e.set(Math.random()*6.28,Math.random()*6.28,Math.random()*6.28); q.setFromEuler(e); v.set(x,.9+row*.9+Math.random()*.4,z); m4.compose(v,q,sc); im.setMatrixAt(k++,m4); }
-        im.castShadow=true; im.receiveShadow=true; S.add(im); }); }catch(e){ console.warn('tetrapod',e); } });
+    GLL.load('models/tide/tetrapod.glb',gl=>{
+      try{
+        breakwater=tideArmour(T,gl.scene,gAt,Math.random,shadeShore);
+        shoreAO.needsUpdate=true;
+        S.add(breakwater);
+      }
+      catch(e){console.warn('tetrapod',e);}
+    });
     GLL.load('models/tide/sampan_blue.glb',gl=>{ try{ const o=fit(gl.scene,6.2,'len'); ground(o,-15,-6,.7,.09,.25); }catch(e){} });
     GLL.load('models/tide/rowboat_green.glb',gl=>{ try{ const o=fit(gl.scene,4.2,'len'); ground(o,13,3,-1.9,-.12,.18); }catch(e){} }); }
-  // 蚵棚：竹竿（帶節、褪成灰褐）插在泥裡，一排排往海那邊延伸；竿頂有橫竹連起來
-  const poleG=new T.CylinderGeometry(.03,.038,1.7,6); poleG.translate(0,.85,0); const railG=new T.CylinderGeometry(.022,.022,1,5); railG.rotateZ(Math.PI/2); railG.translate(.5,0,0);
-  const poleM=new T.MeshStandardMaterial({color:0x8a7d68,roughness:.85}), rows=[]; for(let r=0;r<9;r++){ const z0=-22-r*2.4, x0=-38+Math.sin(r*1.7)*4; rows.push([x0,z0]); }
-  const NP=rows.length*44, P=new T.InstancedMesh(poleG,poleM,NP), R=new T.InstancedMesh(railG,poleM,NP), m4=new T.Matrix4(), q=new T.Quaternion(), v=new T.Vector3(), sc=new T.Vector3(); let k=0;
-  rows.forEach(([x0,z0])=>{ let px=null,py=0,pz=0; for(let i=0;i<44;i++){ const x=x0+i*1.8+(Math.random()-.5)*.3, z=z0+(Math.random()-.5)*.3, y=hAt(x,z)-.25, lean=(Math.random()-.5)*.08;
-      q.setFromEuler(new T.Euler(lean,0,(Math.random()-.5)*.08)); sc.set(1,.85+Math.random()*.3,1); m4.compose(v.set(x,y,z),q,sc); P.setMatrixAt(k,m4);
-      const top=y+1.45*sc.y; if(px!==null){ const dx=x-px, dz=z-pz, L=Math.hypot(dx,dz); q.setFromEuler(new T.Euler(0,-Math.atan2(dz,dx),Math.atan2(top-py,L))); m4.compose(v.set(px,py,pz),q,sc.set(L,1,1)); R.setMatrixAt(k,m4); } else { m4.makeScale(0,0,0); R.setMatrixAt(k,m4); }
-      px=x; py=top; pz=z; k++; } });
-  P.castShadow=R.castShadow=true; S.add(P); S.add(R); }
+  S.add(tideRacks(T,gAt,Math.random,shadeShore));
+}
 // 撤離路線：竹竿＋褪色的布旗（漲潮警告時亮起），布會隨風飄
 const route=new T.Group(); S.add(route); route.visible=false; const flags=[];
 const bambooM=new T.MeshStandardMaterial({color:0xb59a62,roughness:.6}), nodeM=new T.MeshStandardMaterial({color:0x8d7444,roughness:.7});
@@ -12760,6 +13689,7 @@ function refreshRoamers(){
   spawnRoamers();shoreCrabs=createShoreCrabs(T,S,roamers);
 }
 function enter(){ const h=c.hour(), w=TIDETEST?[h,h+24]:lowWin(h); if(!w){ const n=nextLow(h); c.toast(`🌊 現在是滿潮，泥灘都在水下。下次退潮 ${String(Math.floor(n%24)).padStart(2,'0')}:${n%1?'30':'00'}`,'warn',3200); return false; }
+  loadShoreSky();
   on=true; trip++;rakeMud=0;walkHold=0;drag=null;
   ['tdHint','tdExit','tdStomp','tdCageB'].forEach(id=>{$(id).style.visibility='';}); setTimeout(tutShow,1200); ambStart(); inBucket.forEach(f=>bucketIn.remove(f.group)); inBucket.length=0; walkReq=0; walkV=0; sink=0; prints.forEach(p=>{S.remove(p.m);p.m.material.dispose();}); prints.length=0; endH=w[1]; warned=0; evac=false; bag=[]; yaw=0; pitch=-.32; pos.set(0,1.6,18); spawnSigns(); shoreSigns=createShoreSigns(T,S,signs); refreshRoamers(); bagText(); hud.style.display='block'; document.body.classList.add('attide');
   if(tutStep>=TUT.length&&endH-h>2/3)c.toast('退潮了，留意左上角的漲潮倒數。','good',2200);
@@ -12861,11 +13791,24 @@ window.addEventListener('pointerdown',e=>{ if(!on||dig) return; const t=e.target
 let t=0;
 let rspawn=0;
 function render(dt){ if(!on) return;
-  const daylight=Math.max(0,Math.min(1,W.U.uDay.value));sun.color.setRGB(W.U.uLightCol.value.x,W.U.uLightCol.value.y,W.U.uLightCol.value.z);sun.intensity=.7;sun.target.position.set(pos.x,0,pos.z);sun.position.copy(sun.target.position).addScaledVector(W.U.uSunDir.value,60);sun.target.updateMatrixWorld();tideHemi.intensity=.36+.93*daylight;
+  const daylight=Math.max(0,Math.min(1,W.U.uDay.value));
+  sun.color.setRGB(W.U.uLightCol.value.x,W.U.uLightCol.value.y,W.U.uLightCol.value.z);
+  sun.intensity=.15+.53*daylight;sun.target.position.set(pos.x,0,pos.z);sun.position.copy(sun.target.position).addScaledVector(W.U.uSunDir.value,60);sun.target.updateMatrixWorld();tideHemi.intensity=.19+.82*daylight;
   tideHemi.color.setRGB(.28+.65*daylight,.36+.60*daylight,.54+.46*daylight);
   S.environment=W.scene.environment;
-  const hz=W.U.uHorizon.value;S.fog.color.setRGB(hz.x,hz.y,hz.z);
-  if((tideLightTick-=dt)<=0){tideLightTick=1;const shadowSize=window.__gfxStatus&&window.__gfxStatus.shadow==='ultra'?4096:window.__GFX==='high'?2048:512;if(sun.shadow.mapSize.x!==shadowSize){sun.shadow.mapSize.set(shadowSize,shadowSize);if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null;}}S.traverse(o=>{if(o.isMesh){o.receiveShadow=true;if(o.geometry.type!=='PlaneGeometry'&&o.material&&o.material.isMeshStandardMaterial)o.castShadow=true;}});}
+  const u=W.U,solar=u.uSunDisk.value,cloud=clamp(u.uOvcK.value,0,1);
+  const warmth=1-T.MathUtils.smoothstep(solar.y,.10,.54);
+  coast.uShoreYaw.value=.3623-Math.atan2(solar.x,-solar.z)/(2*Math.PI);
+  coast.uShoreDusk.value=warmth;
+  coast.uShoreCloud.value=cloud*.72;
+  coast.uShoreLight.value.set(1.+warmth*.07,1.-warmth*.10,1.-warmth*.19)
+    .multiplyScalar((.025+daylight*.98)*(1.-.46*cloud));
+  coast.uShoreGlow.value.copy(u.uGlow.value).multiplyScalar(.37*warmth*daylight);
+  // Three r128 mixes fog after display encoding. Use a desaturated coastal
+  // haze, not the inland panorama's unencoded horizon colour.
+  S.fog.color.setRGB(.075+.60*daylight,.096+.62*daylight,.133+.63*daylight);
+  S.fog.near=18; S.fog.far=215-85*cloud-36*clamp(u.uMist.value,0,1);
+  if((tideLightTick-=dt)<=0){tideLightTick=1;const shadowSize=window.__gfxStatus&&window.__gfxStatus.shadow==='ultra'?4096:window.__GFX==='high'?2048:512;if(sun.shadow.mapSize.x!==shadowSize){sun.shadow.mapSize.set(shadowSize,shadowSize);if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null;}}S.traverse(o=>{if(o.isMesh){o.receiveShadow=true;if(!o.userData.tideDistant&&o.geometry.type!=='PlaneGeometry'&&o.material&&o.material.isMeshStandardMaterial)o.castShadow=true;}});}
  if(!dig) dropTick(dt); jetTick(dt); t+=dt; if(!roamers.length&&(rspawn-=dt)<=0){ rspawn=2; refreshRoamers(); } /* 模型下載好就放出泥面上的生物 */ const h=c.hour(), left=(endH-h)*60;   // 剩下幾分鐘（遊戲時間）
   $('tdClock').innerHTML=left>40?`🌊 漲潮前剩 ${Math.floor(left)} 分`:`<span style="color:#ffb39a">⚠️ 漲潮剩 ${Math.max(0,Math.floor(left))} 分</span>`;
   if(left>20&&left<=40&&warned<1){ warned=1; warnEl.innerHTML='🌊 潮水開始回漲了！<br><small>跟著地上發亮的箭頭往岸邊走</small>'; warnEl.style.display='block'; setTimeout(()=>warnEl.style.display='none',3800); vib([80,60,80]); /* 不再插旗子 */ }
@@ -12874,6 +13817,7 @@ function render(dt){ if(!on) return;
   // 海水往岸邊推進
   const k=clamp(1-left/40,0,1);
   sea.position.z=-200+k*k*86;
+  gmat.envMapIntensity=.025+.14*daylight;
   // 噴水的文蛤孔、會動的痕跡
   signs.forEach(s=>{ if(s.done||s.k!=='hardclam') return; s.spurt-=dt; if(s.spurt<=0){ s.spurt=rand(3,7); if(s.m.position.distanceTo(pos)<9&&window.__P_splash) window.__P_splash(s.m.position.x,0,s.m.position.z); } });
   // 活生物：招潮蟹橫著走、彈塗魚一跳一跳、寄居蟹慢慢爬；骨架擺動
@@ -12895,6 +13839,11 @@ function render(dt){ if(!on) return;
   // Do not apply the HDR lake panorama exposure to the mudflat and its props.
   const exposure=W.renderer.toneMappingExposure;
   tideDome.position.copy(cam.position);
+  if(breakwater){
+    cam.updateMatrixWorld();
+    shoreClip.setFromProjectionMatrix(shoreVP.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
+    for(const group of breakwater.children)group.visible=shoreClip.intersectsBox(group.userData.extent);
+  }
   try{W.renderer.toneMappingExposure=1.14-.18*daylight; W.radiance.render(S,cam);}
   finally{W.renderer.toneMappingExposure=exposure;} }
 return {makeModel:id=>{ try{ return creaModel(c.species(id)); }catch(e){ return null; } },testMat:()=>{ const d=dig; if(!d) return null; const m=d.patch.material, C=d.geo.attributes.color; let mx=0; for(let i=0;i<C.count;i++) mx=Math.max(mx,C.getX(i)); return {vis:d.patch.visible,inS:d.patch.parent===S,progs:(W.renderer.info.programs||[]).map(p=>(p.cacheKey||'').slice(-24)).filter(k=>/tide/.test(k)),props:Object.keys(W.renderer.properties.get(m)),vc:m.vertexColors,key:m.customProgramCacheKey&&m.customProgramCacheKey(),maxR:mx,same:m===gmat,prog:!!(W.renderer.properties.get(m).program),src:(W.renderer.properties.get(m).program||{}).name}; },testScrape:n=>{ const d=dig; if(!d) return 'nodig'; d.phase='dig'; for(let i=0;i<n;i++){ const a=Math.random()*6.28, r=Math.random()*.09; const p=new T.Vector3(d.c.x+Math.cos(a)*r,0,d.c.z+Math.sin(a)*r); p.y=patchY(p.x,p.z); scrape3(p,.3,new T.Vector3(Math.cos(a+1.57),0,Math.sin(a+1.57)),.008); if(d.ready) return 'ready@'+i; } return 'notyet'; },testModel:(id,dd=3,sc=.6)=>{ const f=creaModel(c.species(id)); f.group.scale.setScalar(sc); const fx=-Math.sin(yaw), fz=-Math.cos(yaw); f.group.position.set(pos.x+fx*dd,hAt(pos.x+fx*dd,pos.z+fz*dd)+.2,pos.z+fz*dd); S.add(f.group); return true; },testCatch:()=>{ const r=roamers[0]; if(!r) return 'none'; S.remove(r.g); roamers.splice(0,1); holdCatch(r.id,r.L,r); return r.id; },handInfo:()=>({ready:hand.ready,vis:hand.grp.visible,pos:hand.grp.position.toArray().map(v=>+v.toFixed(2)),s:+hand.grp.scale.x.toFixed(3),cam:cam.position.toArray().map(v=>+v.toFixed(2))}),testInfo:()=>{ const d=dig; if(!d) return null; const g=d.crea&&d.crea.group; return {depth:d.depth,k:d.k,stub:!!(d.crea&&d.crea.stub),gy:g&&g.position.y,surf:g&&patchY(g.position.x,g.position.z),hA:g&&hAt(g.position.x,g.position.z),maxD:Math.max(...d.D),found:d.found}; },testTake:()=>{ if(dig&&dig.crea){ dig.phase='dig'; dig.found=true; dig.ready=true; for(let i=0;i<dig.D.length;i++) dig.D[i]=Math.max(dig.D[i],0); takeOut(); return true; } return false; },showRoute:v=>{ route.visible=v; },testDig:k=>{ const s=signs.find(q=>q.k===k&&!q.done)||signs.find(q=>q.k); if(s) startDig(s); return !!s; },enter,exit,render,active:()=>on,low:h=>!!lowWin(h),nextLow,CR,SURF,ALL};
@@ -14072,7 +15021,10 @@ function updateFight(dt){
     // Lateral rod pressure changes the fish's path, not merely the tension number.
     want.x+=Math.cos(az)*G.rodSide*dt*1.6; want.z-=Math.sin(az)*G.rodSide*dt*1.6;
     if(G.loc!=='sea'){ const Rm=W.shoreR(Math.atan2(want.x,-want.z))-3,r=Math.hypot(want.x,want.z); if(r>Rm){want.x*=Rm/r;want.z*=Rm/r;} }
-    if((G.loc||'lake')==='lake'&&W.coveShoreZ){ const zs=W.coveShoreZ(want.x)-1.6; if(want.z>zs) want.z=zs; }   /* 碼頭周圍是真的岸：魚不能游進岸底下，擋在水線外 1.6 公尺 */
+    if((G.loc||'lake')==='lake'&&W.coveShoreZ&&old.z<69&&want.z<69){
+      const zs=W.coveShoreZ(want.x)-1.6;
+      if(want.z>zs&&old.z<zs+3)want.z=zs;
+    }   /* 碼頭周圍是真的岸：魚不能游進岸底下，擋在水線外 1.6 公尺 */
     // Depth is measured below the moving surface. A dive is a swept 3D path,
     // not just a stronger tug. Ease back toward the surface near the rail.
     const surface=W.swell(want.x,want.z,G.t);

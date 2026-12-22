@@ -38,15 +38,18 @@ function placeSnag(x,z,h){ const o=snagSrc.clone(true), g=new T.Group(); g.add(o
   const b=new T.Box3().setFromObject(o), sz=b.getSize(new T.Vector3()), long=Math.max(sz.x,sz.y,sz.z);
   if(long===sz.x) o.rotation.z=Math.PI/2; else if(long===sz.z) o.rotation.x=Math.PI/2;   // 長軸立起來
   o.updateMatrixWorld(true); const b2=new T.Box3().setFromObject(o), c=b2.getCenter(new T.Vector3()); o.position.set(-c.x,-b2.min.y,-c.z);
-  const sc=(h+1.2)/long; g.scale.setScalar(sc); g.position.set(x,-1.0,z); g.rotation.set(rand(-.35,.35),Math.random()*6.28,rand(.25,.55)*(Math.random()<.5?-1:1));
-  // 水面以下的部分裁掉（水不夠透，水下的樹幹會讓整棵樹看起來浮在半空）；水線處加深成濕木色，並不時冒出一圈漣漪
-  W.renderer.localClippingEnabled=true;
-  g.traverse(m=>{ if(m.isMesh){ m.frustumCulled=true; m.castShadow=false; const conv=mm=>{ const k=mm.clone(); k.clippingPlanes=[SNAG_CLIP]; k.clipShadows=true;
+  // Rotate around the buried root. Let the submerged pass follow the
+  // actual waves to keep the wet trunk continuous at the surface.
+  let seed=(Math.imul(31337,x)^Math.imul(40813,z))>>>0;
+  const rnd=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
+  g.scale.setScalar((h+1.4)/long);g.position.set(x,-1.22,z);
+  g.rotation.set((rnd()-.5)*.67,rnd()*6.28,(.18+rnd()*.32)*(rnd()<.5?-1:1));
+  g.traverse(m=>{ if(m.isMesh){ m.frustumCulled=true; m.castShadow=false; const conv=mm=>{ const k=mm.clone();
       k.onBeforeCompile=sh=>{ sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying float vWY;').replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvWY=(modelMatrix*vec4(transformed,1.0)).y;');
         sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying float vWY;').replace('#include <dithering_fragment>','#include <dithering_fragment>\ngl_FragColor.rgb*=mix(0.45,1.0,smoothstep(0.0,0.55,vWY));'); };
       return k; }; m.material=Array.isArray(m.material)?m.material.map(conv):conv(m.material); } });
-  g.userData.lake=true; g.visible=!(W.isSea&&W.isSea()); S.add(g);W.optics.add(g);W.submerged.add(g); W.fishingPhysics.addObject(g,()=>g.visible,"倒木"); SNAG_RIP.push([x,z]); }
-const SNAG_CLIP=new T.Plane(new T.Vector3(0,1,0),.01), SNAG_RIP=[];
+  g.userData.lake=true; g.visible=!(W.isSea&&W.isSea()); S.add(g);W.optics.add(g);W.submerged.add(g,{solid:true}); W.fishingPhysics.addObject(g,()=>g.visible,"倒木"); SNAG_RIP.push([x,z]); }
+const SNAG_RIP=[];
 if(T.GLTFLoader) new T.GLTFLoader().load('dead_tree_trunk_02.glb',gl=>{ snagSrc=gl.scene; SNAGQ.forEach(a=>placeSnag(...a)); });
 snag(-33,-30,5); snag(-22,-35,3.6); snag(-36,-17,6.5); snag(-18,-29,2.4); snag(-29,-39,4.2); snag(-40,-26,3.2);
 // 原本的圓柱浮木拿掉（像一根黑色水管）；倒木區已有實拍的倒木、樹樁、枯枝
@@ -62,6 +65,7 @@ canoeCollider.update=()=>{const b=ctx.base();canoeCollider.boxes[0].frame={x:b.x
 // Scatter light from the open sky into the boat, including the shaded side
 // of the planks. Keep the baked grain and the normal map in this diffuse term.
 const timberSky={value:new T.Vector3()};
+let canoeLighting=null;
 function shadeTimber(shader){
   shader.uniforms.uTimberSky=timberSky;
   shader.fragmentShader='uniform vec3 uTimberSky;\n'+shader.fragmentShader
@@ -150,7 +154,7 @@ if(T.GLTFLoader) new T.GLTFLoader().load('models/canoe.glb',g=>{ const o=g.scene
   cap.position.y=capHeight;
   if(!fromHull){cap.scale.set(.62,1,1.72);cap.position.z=-.35;}
   cap.renderOrder=-1; cap.frustumCulled=false; cap.userData.hullCap=true; boat.add(cap);
-  boat.children.forEach(ch=>{ if(ch!==padG&&ch!==w&&ch!==cap) ch.visible=false; }); boat.add(w,bowPainter()); });   // 只藏舊塑膠艇的船身，槳要留著
+  boat.children.forEach(ch=>{ if(ch!==padG&&ch!==w&&ch!==cap) ch.visible=false; }); boat.add(w,bowPainter()); canoeLighting=createHullLighting(T,boat,w,false); });   // 只藏舊塑膠艇的船身，槳要留著
 { const yel=new T.MeshStandardMaterial({color:0xf2b705,roughness:.32}), blk=new T.MeshStandardMaterial({color:0x151515,roughness:.6}), gry=new T.MeshStandardMaterial({color:0x33363b,metalness:.5,roughness:.4});
   const hull=new T.Mesh(new T.SphereGeometry(1,48,20),yel); hull.scale.set(.36,.22,1.95); hull.position.set(0,.02,-.15); boat.add(hull);
   const ridge=new T.Mesh(new T.SphereGeometry(1,24,10),yel); ridge.scale.set(.06,.05,1.2); ridge.position.set(0,.215,-.9); boat.add(ridge);
@@ -377,6 +381,7 @@ function update(dt,t){
     if(window.__PADS){ const L=window.__lastBoat||(window.__lastBoat={x:bx,z:bz}); const spd=dt>0?Math.min(4,Math.hypot(bx-L.x,bz-L.z)/dt):0; L.x=bx; L.z=bz; window.__PADS.update(dt,t,bx,bz,s.head,spd); }
     if(window.__DW){ const D=window.__DW, last=D.last; if(!last||Math.hypot(bx-last.x,bz-last.z)>.45){ D.last={x:bx,z:bz}; D.trail[D.next].set(bx,bz,t,0); D.next=(D.next+1)%D.trail.length; } } boat.rotation.set(canoe.pitch+paddleTilt.x,s.head,canoe.roll+paddleTilt.z,'YXZ');
     const driver=window.__G;
+    canoeLighting?.(driver.boatExterior);
     paddler.update({boat,dt,time:t,visible:driver.boatExterior,speed:driver.boatV,turn:driver.boatW,
       paddle:padG,phase:padPh,effort:padOn,drive:driver.boatDrive,day,exposure:W.renderer.toneMappingExposure});
     if(driver.boatExterior&&padOn>.6){
@@ -390,7 +395,7 @@ function update(dt,t){
       }else if(bladeW.y>water+.09)wetBlade=0;
     }else wetBlade=0;
     W.player.position.set(bx,s.eye+sw,bz); W.head.rotation.z=0; }
-  else if(s.yacht){ boat.visible=false; if(W.U.uBoat) W.U.uBoat.value.w=0; const sw=W.swell(bx,bz,t)*.9; W.player.position.set(bx,s.eye+sw,bz); W.head.rotation.z=0; }
+  else if(s.yacht){ boat.visible=false; if(W.U.uBoat) W.U.uBoat.value.set(bx,bz,s.head,0); const sw=W.swell(bx,bz,t)*.9; W.player.position.set(bx,s.eye+sw,bz); W.head.rotation.z=0; }
   else if(s.ice){ boat.visible=false; if(W.U.uBoat) W.U.uBoat.value.w=0; W.player.position.set(bx,(s.eye||2.4)+((window.__G&&window.__G.walkBob)||0),bz); W.head.rotation.z=0; }   /* 冰湖可以走動：人跟著位置移動，帶走路的起伏 */
   else { boat.visible=false; if(W.U.uBoat) W.U.uBoat.value.w=0; W.player.position.set(0,2.4,0); W.head.rotation.z=0; }
   updateWeather(dt); updateRain(dt); updateGator(dt); updateEagle(dt,t);

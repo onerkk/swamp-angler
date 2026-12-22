@@ -30,6 +30,157 @@ function tideSale(id,length,condition=1){
   if(TIDE_SURFACE[id])return TIDE_SURFACE[id].price+Math.round(length*400);
   return Math.round(TIDE_DIG[id].price*(.6+length*6)*condition);
 }
+// A sloping rubble core behind the last strip of sand supports all three
+// courses of armour. The playable shore ends at z=24, well before the toe.
+function tideBankToe(x){return 48+2.4*Math.sin(.064*x)+.76*Math.sin(.23*x);}
+function tideBankHeight(x,z){
+  const t=Math.max(0,Math.min(1,(z-tideBankToe(x))/9.1));
+  return t*t*(3-2*t)*(3.58+.23*Math.sin(x*.39)+.14*Math.sin(x*.87));
+}
+
+// One shared pose per complete tetrapod (including the lifting eye). Measure
+// the actual rotated feet, then bed the lowest foot into the sloping revetment.
+function tideArmour(T,src,height,random,shade){
+  const parts=[],bounds=new T.Box3().setFromObject(src),centre=bounds.getCenter(new T.Vector3());
+  const size=bounds.getSize(new T.Vector3()),scale=2.7/Math.max(size.x,size.y,size.z);
+  src.traverse(m=>{
+    if(!m.isMesh)return;
+    const geometry=m.geometry.clone().applyMatrix4(m.matrixWorld)
+      .translate(-centre.x,-centre.y,-centre.z).scale(scale,scale,scale);
+    const mat=m.material.clone();
+    mat.color.multiplyScalar(.58);mat.roughness=.91;mat.metalness=.02;mat.envMapIntensity=.16;
+    parts.push([geometry,mat]);
+  });
+  const group=new T.Group(),v=new T.Vector3(),q=new T.Quaternion(),axis=new T.Euler();
+  const transform=new T.Matrix4(),sc=new T.Vector3(),base=new T.Vector3(),tint=new T.Color();
+  const rowLength=64, count=3*rowLength;
+  // r128 does not frustum-cull InstancedMesh. Split along the bank so the
+  // several hundred thousand off-camera concrete triangles are not submitted.
+  const sectionSize=24;
+  let section,batches;
+  const up=new T.Vector3(0,1,0),slope=new T.Quaternion();
+
+  for(let i=0;i<count;i++){
+    if(i%sectionSize===0){
+      section=new T.Group();section.userData.extent=new T.Box3();group.add(section);
+      batches=parts.map(([geo,mat])=>{
+        const b=new T.InstancedMesh(geo,mat,sectionSize);
+        b.userData.tideDistant=true;
+        section.add(b);
+        return b;
+      });
+    }
+    const row=i%3, column=Math.floor(i/3);
+    const x=(column-(rowLength-1)*.5)*2.74+(row===1?1.37:0)+(random()-.5)*.62;
+    const z=tideBankToe(x)+.96+row*2.44+(random()-.5)*.76;
+    const s=.83+random()*.31;
+    const roll=random()<.46?2.3:.39;
+    q.setFromEuler(axis.set((random()-.5)*roll,random()*Math.PI*2,(random()-.5)*roll));
+    v.set(height(x-1,z)-height(x+1,z),2,height(x,z-1)-height(x,z+1)).normalize();
+    q.premultiply(slope.setFromUnitVectors(up,v));
+    sc.setScalar(s);
+    transform.compose(base.set(x,0,z),q,sc);
+    // Measure contacts against the rendered triangles, not an axis-aligned box.
+    let lift=-Infinity;
+    for(const [geometry] of parts){
+      const pos=geometry.attributes.position;
+      for(let j=0;j<pos.count;j++){
+        v.fromBufferAttribute(pos,j).applyMatrix4(transform);
+        lift=Math.max(lift,height(v.x,v.z)-v.y);
+      }
+    }
+    transform.setPosition(x,lift-.35-random()*.27,z);
+    section.userData.extent.expandByPoint(v.setFromMatrixPosition(transform));
+    shade(x,z,2.1,2.2,.63);
+    tint.setRGB(.88,.87,.81).multiplyScalar(.51+random()*.44);
+    for(const b of batches){b.setMatrixAt(i%sectionSize,transform);b.setColorAt(i%sectionSize,tint);}
+  }
+  group.name='Intertidal revetment';
+  for(const item of group.children)item.userData.extent.expandByScalar(3);
+  // Seat the feet in a belt of angular rock rather than a bare cut in the sand.
+  const rubble=new T.InstancedMesh(new T.DodecahedronGeometry(1),
+    new T.MeshStandardMaterial({roughness:.98,envMapIntensity:.14,flatShading:true}),1350);
+  for(let i=0;i<rubble.count;i++){
+    const x=(random()-.5)*170,z=tideBankToe(x)+Math.pow(random(),1.6)*8-1.15;
+    const radius=.08+Math.pow(random(),2)*.65;
+    sc.set(radius*1.23,radius*.68,radius*.9);
+    q.setFromEuler(axis.set(.3*random(),random()*6.28,.41*random()));
+    transform.compose(base.set(x,height(x,z)-radius*.13,z),q,sc);
+    rubble.setMatrixAt(i,transform);
+    rubble.setColorAt(i,tint.setRGB(.12,.106,.085).multiplyScalar(.24+random()*.96));
+    shade(x,z,radius*1.35,radius*1.24,.7);
+  }
+  rubble.name='Revetment toe';
+  rubble.userData.tideDistant=true;
+  rubble.userData.extent=new T.Box3(new T.Vector3(-90,-2,42),new T.Vector3(90,8,63));
+  group.add(rubble);
+  return group;
+}
+
+// Vertical bamboo, horizontal spars and droppers are sectioned into rafts,
+// leaving open channels to the sea. Endpoints include lean and tidal relief.
+function tideRacks(T,height,random,shade){
+  const posts=[],rails=[],drops=[];
+  const up=new T.Vector3(0,1,0),axis=new T.Vector3(),mid=new T.Vector3(),rot=new T.Quaternion(),scale=new T.Vector3();
+  function beam(batch,a,b,r,color){
+    axis.subVectors(b,a);
+    const length=axis.length();
+    rot.setFromUnitVectors(up,axis.normalize());
+    batch.push([new T.Matrix4().compose(mid.lerpVectors(a,b,.5),rot,scale.set(r,length,r)),
+      new T.Color(color).convertSRGBToLinear().multiplyScalar(.62+.48*random())]);
+  }
+  for(let row=0;row<6;row++){
+    const depth=-33-row*2.85,offset=Math.sin(row*.88)*1.25;
+    for(const [left,n] of [[-38,9],[-17,7],[3,8],[23,9]]){
+      const x0=left+offset+random()*1.18,top=1.02+random()*.31;
+      let last;
+      for(let i=0;i<n;i++){
+        const x=x0+i*1.76+(random()-.5)*.24,z=depth+.027*x+(random()-.5)*.32;
+        const lo=new T.Vector3(x,height(x,z)-.27,z);
+        const hi=new T.Vector3(x+(random()-.5)*.21,top+(random()-.5)*.13,z+(random()-.5)*.16);
+        beam(posts,lo,hi.clone().lerp(lo,-(.03+random()*.16)),.036+random()*.018,0x816949);
+        shade(x,z,.39,.46,.66);
+        if(last){
+          beam(rails,last,hi,.034,0x6f5d45);
+          for(let j=0;j<3;j++){
+            if(random()<.19)continue;
+            const a=hi.clone().lerp(last,(j+.48)/3),b=a.clone();
+            b.y=.13+random()*.35;
+            beam(drops,a,b,.03+random()*.025,0x40382a);
+          }
+        }
+        last=hi;
+      }
+    }
+  }
+  const group=new T.Group();
+  group.name='Intertidal oyster racks';
+  for(const [batch,kind] of [[posts,'piles'],[rails,'crossbars'],[drops,'cultch']]){
+    const shells=kind==='cultch',rings=shells?9:kind==='piles'?6:1;
+    const geo=new T.CylinderGeometry(.86,1,1,shells?5:7,rings,shells);
+    const p=geo.attributes.position,c=[];
+    for(let i=0;i<p.count;i++){
+      const y=p.getY(i)+.5;
+      if(shells){
+        const w=(i%6)%5;
+        const r=y>.98?.21:1+.32*Math.sin(Math.floor(i/6)*3.77)+.2*Math.cos(w*5.+y*17);
+        p.setXYZ(i,p.getX(i)*r,p.getY(i),p.getZ(i)*r);
+      }
+      const wet=kind==='piles'?.33+.67*Math.min(1,y*1.92):1;
+      const v=shells?.9+.44*Math.cos(i*3.7):wet;
+      c.push(v,v,v*.95);
+    }
+    if(shells)geo.computeVertexNormals();
+    geo.setAttribute('color',new T.Float32BufferAttribute(c,3));
+    const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.84,envMapIntensity:.12});
+    const inst=new T.InstancedMesh(geo,mat,batch.length);
+    inst.name=kind;inst.userData.tideDistant=true;
+    batch.forEach(([m,col],i)=>{inst.setMatrixAt(i,m);inst.setColorAt(i,col);});
+    group.add(inst);
+  }
+  return group;
+}
+
 function createTide(W,c){
 'use strict';
 const T=THREE, rand=(a,b)=>a+Math.random()*(b-a), clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -37,9 +188,60 @@ const S=new T.Scene(), cam=new T.PerspectiveCamera(58,1,.05,400);
 // The beach shares the time of day and cloud deck, without copying inland scenery.
 const sky=new T.Color(0xb9c4c8);
 S.background=sky;S.fog=new T.Fog(sky,40,260);
+// Shore-only equirectangular sky. Only request it when entering the beach,
+// not when another scene borrows the tide's animal models.
+const coast={
+  uShoreImage:{value:null},uShoreReady:{value:0},uShoreYaw:{value:0},
+  uShoreLight:{value:new T.Vector3()},uShoreDusk:{value:0},uShoreCloud:{value:0},
+  uShoreGlow:{value:new T.Vector3()},uShoreFlow:W.U.uCloudOff
+};
+let loadingSky=false;
+function loadShoreSky(){
+  if(loadingSky||coast.uShoreReady.value)return;
+  loadingSky=true;
+  new T.TextureLoader().load('sea_dawn_band.jpg',image=>{
+    image.wrapS=T.RepeatWrapping;
+    image.generateMipmaps=false;
+    image.minFilter=T.LinearFilter;
+    coast.uShoreImage.value=image;
+    coast.uShoreReady.value=1;
+    loadingSky=false;
+  },undefined,()=>{loadingSky=false;});
+}
+const shoreSkyGLSL=`
+uniform sampler2D uShoreImage;
+uniform float uShoreReady,uShoreYaw,uShoreDusk,uShoreCloud;
+uniform vec2 uShoreFlow;
+uniform vec3 uShoreLight,uShoreGlow;
+vec3 shoreSky(vec3 d){
+  vec2 drift=sin(uShoreFlow*.74)*max(0.,d.y-.09)*.21;
+  vec3 dir=normalize(vec3(d.xz+drift,max(d.y,.004)));
+  vec2 uv=vec2(fract(atan(dir.x,-dir.y)*.15915494+uShoreYaw),
+               .20+asin(min(1.,dir.z))*.95492966);
+  vec3 raw=texture2D(uShoreImage,uv).rgb;
+  vec3 c=pow(raw,vec3(2.2));
+  float y=dot(c,vec3(.299,.587,.114));
+  float low=1.-smoothstep(.0,.46,d.y);
+  vec3 blue=vec3(.53,.76,1.)*y;
+  c=mix(c,blue,low*.59*(1.-uShoreDusk));
+  c=mix(c,vec3(y)*vec3(.91,.95,1.02),uShoreCloud);
+  // The source panorama ends at +48°. Fade its upper edge into the zenith.
+  vec3 sky=mix(c,vec3(.054,.136,.314),smoothstep(.81,.998,uv.y));
+  return sky*uShoreLight+uShoreGlow*low*(.16+.84*y);
+}`;
 const tideDome=new T.Mesh(new T.SphereGeometry(300,48,24),new T.ShaderMaterial({
-  uniforms:W.U,vertexShader:SH.skyVS,
-  fragmentShader:SH.common+SH.skyFS.replace('envRay(cameraPosition, rd, true, false)','photoPost(skyBase(rd,true,false),rd)'),
+  uniforms:{...W.U,...coast},vertexShader:SH.skyVS,
+  fragmentShader:SH.common+shoreSkyGLSL+SH.skyFS.replace('vec3 col = envRay(cameraPosition, rd, true, false);',`
+    vec3 col;
+    if(uShoreReady<.5){
+      col=photoPost(skyBase(rd,true,false),rd);
+    }else{
+      col=shoreSky(rd);
+      float sd=max(0.,dot(rd,uSunDisk));
+      col+=uSunCol*uSunVis*(smoothstep(.99991,.99998,sd)*2.8+pow(sd,220.)*.092);
+      col=photoPost(col,rd);
+      if(uDay<.32)col=mix(col,skyBase(rd,true,false),.78*(1.-smoothstep(0.,.32,uDay)));
+    }`),
   side:T.BackSide,depthWrite:false,depthTest:false
 }));
 tideDome.renderOrder=-10;S.add(tideDome);
@@ -55,22 +257,48 @@ function hAt(x,z){ const sk=sandK(x,z);
   const rip=Math.sin(z*5.2+Math.sin(x*.6)*1.4+hn(x,z)*2)*.022*(.6+.4*sk);   // 沙紋（細波浪狀起伏）
   const und=hn(x*.35,z*.35)*.12;                                             // 大範圍的起伏
   const ch=Math.exp(-Math.pow((x-6*Math.sin(z*.045)-4)/2.6,2))*.16+Math.exp(-Math.pow((x+14+5*Math.sin(z*.06+1))/2,2))*.12;   // 兩條彎曲的潮溝
-  return und+rip-ch*(1-sk)+sk*.18; }
+  return und+rip-ch*(1-sk)+sk*.18+tideBankHeight(x,z); }
 window.__tideH=hAt;
-// 粗地面在任一點的實際高度（和地面網格一樣的雙線性插值）：挖掘面的邊緣要剛好貼齊，才不會出現鋸齒裂縫
-function gAt(x,z){ const cs=200/GN, fx=(x+100)/cs, fz=(z+100)/cs, i=Math.floor(fx), j=Math.floor(fz), u=fx-i, v=fz-j, X=k=>-100+k*cs;
-  const h00=hAt(X(i),X(j)), h10=hAt(X(i+1),X(j)), h01=hAt(X(i),X(j+1)), h11=hAt(X(i+1),X(j+1)); return (h00*(1-u)+h10*u)*(1-v)+(h01*(1-u)+h11*u)*v; }
+// Interpolate the exact two triangles of each Three PlaneGeometry cell.
+function gAt(x,z){
+  const fx=clamp((x+100)*GN/200,0,GN),fz=clamp((z+100)*GN/200,0,GN);
+  const i=Math.min(GN-1,Math.floor(fx)),j=Math.min(GN-1,Math.floor(fz));
+  const u=fx-i,v=fz-j,k=j*(GN+1)+i;
+  const b=gp.getY(k+1),c=gp.getY(k+GN+1);
+  return u+v<=1 ? gp.getY(k)*(1-u-v)+u*b+v*c : gp.getY(k+GN+2)*(u+v-1)+(1-u)*c+(1-v)*b;
+}
 const edgeK=(lx,lz)=>{ const e=Math.max(Math.abs(lx),Math.abs(lz))/(.8/2); return 1-Math.min(1,Math.max(0,(e-.7)/.3)); };   // 挖掘面中間用精細高度、邊緣過渡到粗地面高度
 const GN=220, gg=new T.PlaneGeometry(200,200,GN,GN).rotateX(-Math.PI/2), gp=gg.attributes.position;
-for(let k=0;k<gp.count;k++) gp.setY(k,hAt(gp.getX(k),gp.getZ(k)));
+for(let k=0;k<gp.count;k++){
+  const x=gp.getX(k),z=gp.getZ(k);
+  gp.setY(k,hAt(x,z));
+  gg.attributes.uv.setXY(k,x*.29,z*.29);
+}
+// The small live shadow map follows the player. Bake only static contact
+// occlusion into the mud so distant objects stay anchored at all quality tiers.
+const aoSide=512,aoPixels=new Uint8Array(aoSide*aoSide).fill(255);
+const shoreAO=new T.DataTexture(aoPixels,aoSide,aoSide,W.renderer.capabilities.isWebGL2?T.RedFormat:T.LuminanceFormat);
+shoreAO.minFilter=shoreAO.magFilter=T.LinearFilter;shoreAO.needsUpdate=true;
+function shadeShore(x,z,w,d,strength){
+  const density=aoSide/200;
+  const u=(x+100)*density,v=(z+100)*density,a=w*density,b=d*density;
+  for(let j=Math.max(0,Math.floor(v-b));j<=Math.min(aoSide-1,v+b);j++){
+    for(let i=Math.max(0,Math.floor(u-a));i<=Math.min(aoSide-1,u+a);i++){
+      const f=Math.max(0,1-((j+.5-v)/b)**2-((i+.5-u)/a)**2);
+      const idx=j*aoSide+i;
+      aoPixels[idx]=Math.min(aoPixels[idx],Math.round(255*(1-strength*f*f)));
+    }
+  }
+}
 gg.computeVertexNormals();
 const gmat=new T.MeshStandardMaterial({color:0xded9cc,map:mudT,normalMap:mudN,normalScale:new T.Vector2(.75,.75),roughness:.42,metalness:0});
 const HOLES=[]; for(let i=0;i<8;i++) HOLES.push(new T.Vector3(0,0,0));
 const GU={uHoles:{value:HOLES},uHoleOn:{value:1},uTW:{value:0},uSkyK:{value:1},uSeepY:{value:-9}}; gmat.userData.sh={uniforms:GU};   /* 地面和挖掘區共用同一組時間／天光參數 */
-gmat.onBeforeCompile=sh=>{ sh.uniforms.tSand={value:sandT}; sh.uniforms.tSandN={value:sandN}; sh.uniforms.uTW=GU.uTW; sh.uniforms.uHoles=GU.uHoles; sh.uniforms.uHoleOn=GU.uHoleOn; sh.uniforms.uSkyK=GU.uSkyK; sh.uniforms.uSeepY=GU.uSeepY;
+gmat.onBeforeCompile=sh=>{ Object.assign(sh.uniforms,coast);sh.uniforms.tContact={value:shoreAO}; sh.uniforms.tSand={value:sandT}; sh.uniforms.tSandN={value:sandN}; sh.uniforms.uTW=GU.uTW; sh.uniforms.uHoles=GU.uHoles; sh.uniforms.uHoleOn=GU.uHoleOn; sh.uniforms.uSkyK=GU.uSkyK; sh.uniforms.uSeepY=GU.uSeepY;
   sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vWP2;').replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvWP2=(modelMatrix*vec4(transformed,1.0)).xyz;');
   sh.fragmentShader=sh.fragmentShader.replace('#include <common>',`#include <common>
-uniform vec3 uHoles[8]; uniform float uHoleOn; uniform sampler2D tSand; uniform sampler2D tSandN; uniform float uTW; uniform float uSkyK; uniform float uSeepY; varying vec3 vWP2;
+${shoreSkyGLSL}
+uniform sampler2D tContact; uniform vec3 uHoles[8]; uniform float uHoleOn; uniform sampler2D tSand; uniform sampler2D tSandN; uniform float uTW; uniform float uSkyK; uniform float uSeepY; varying vec3 vWP2;
 float th(vec2 p){ return sin(p.x*.13+sin(p.y*.07)*1.7)*.5+sin(p.y*.11-p.x*.05)*.5; }
 float sandKf(vec2 p){ float e=34.+th(p*vec2(1.7,1.3))*7.+sin(p.x*.21)*2.5; return clamp((p.y-(e-4.))/8.,0.,1.); }`)
   .replace('#include <map_fragment>',`
@@ -81,26 +309,48 @@ float sandKf(vec2 p){ float e=34.+th(p*vec2(1.7,1.3))*7.+sin(p.x*.21)*2.5; retur
   float wet=1.-smoothstep(-.06,.06,vWP2.y+(dot(texture2D(map,vWP2.xz*1.3).rgb,vec3(.33))-.5)*.05);   // 越低越濕越暗（跟水邊一樣加上細微起伏）
   vec4 texelColor=vec4(mix(pow(mudC,vec3(1.03))*1.06*(1.-.16*wet),sandC*(.9-.1*wet),sk),1.);   // 泥比較深、對比高
   texelColor=mapTexelToLinear(texelColor); diffuseColor*=texelColor;
-  float macro=th(vWP2.xz*.4)*.5+.5; diffuseColor.rgb*=.85+.2*macro;`)
+  float macro=th(vWP2.xz*.4)*.5+.5; diffuseColor.rgb*=.81+.27*macro;
+  float ao=texture2D(tContact,vWP2.xz/200.+.5).r;
+  float toe=48.+2.4*sin(.064*vWP2.x)+.76*sin(.23*vWP2.x);
+  float rubble=smoothstep(-3.0,1.,vWP2.z-toe+.6*th(vWP2.xz*7.));
+  diffuseColor.rgb*=ao*mix(vec3(1.),vec3(.21,.205,.20),rubble);
+  `)
+  .replace('#include <normal_fragment_maps>',T.ShaderChunk.normal_fragment_maps.replace('texture2D( normalMap, vUv ).xyz','mix(texture2D(normalMap,vUv).xyz,texture2D(tSandN,vUv*1.1).xyz,sk)'))
   .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
   { float skR=clamp(sandKf(vWP2.xz),0.,1.); float wetR=1.-smoothstep(-.12,.02,vWP2.y);
-    roughnessFactor=mix(mix(.42,.27,wetR),.9,skR);   // 泥：濕亮（越靠水越像抹了一層水）；沙：乾霧
+    roughnessFactor=mix(mix(.49,.32,wetR),.9,skR);   // 泥：濕亮（越靠水越像抹了一層水）；沙：乾霧
     roughnessFactor+= (texture2D(map,vWP2.xz*1.7).r-.5)*.25; }`)
-  .replace('#include <dithering_fragment>',`#include <dithering_fragment>
-  if(uHoleOn>.5){ float micro=(dot(texture2D(map,vWP2.xz*1.3).rgb,vec3(.33))-.5)*.05+(sin(vWP2.x*9.1+sin(vWP2.z*5.3)*2.)+sin(vWP2.z*8.3-vWP2.x*3.1))*.006;
-    float wl=-.105, dep=wl-(vWP2.y+micro);   /* 水邊依細微高低差彎曲，不再沿著地形網格走直線 */   /* 只有地面算潮溝積水；挖掘洞裡的水由滲水處理 */                                            // 水深
-    if(dep>-.02&&uHoleOn>.5){ vec3 V=normalize(cameraPosition-vWP2);   /* 挖掘面不套用潮溝積水（洞底原本被當成水面、反射天空變灰白） */ 
-      vec2 p=vWP2.xz; float t=uTW; vec3 n=normalize(vec3((sin(p.x*3.1+p.y*1.3+t*1.6)+sin(p.x*7.9-p.y*6.1+t*3.3)*.4+sin(p.x*17.-p.y*13.+t*5.)*.25)*.07,1.,(cos(p.x*2.3-p.y*3.7-t*1.4)+cos(p.x*5.3+p.y*2.9+t*2.6)*.5+cos(p.x*15.+p.y*19.-t*4.)*.25)*.07));
-      float fr=.03+.97*pow(1.-max(dot(n,V),0.),5.);                            // 斜看反射多、正看透明
-      vec3 R=reflect(-V,n); float up=clamp(R.y,0.,1.); vec3 skyC=mix(vec3(.4,.43,.46),vec3(.24,.27,.31),up)*uSkyK*(.85+.3*sin(p.x*1.7+p.y*1.1+t*.4));   /* 天空倒影暗一點、有起伏，不再像一團白霧 */   // 天空反射（陰天灰）
-      vec3 under=gl_FragColor.rgb*mix(.85,.45,clamp(dep*8.,0.,1.));               // 淺水看得到泥，越深越暗
-      float a=smoothstep(-.02,.012,dep);                                           // 水邊柔和過渡，不再是鋸齒多邊形
-      float rim=smoothstep(.0,.01,dep)*(1.-smoothstep(.01,.03,dep));   /* 水邊一圈濕暗的泥線 */
-      gl_FragColor.rgb=mix(gl_FragColor.rgb*(1.-.35*rim), mix(under,skyC,fr*.7)+pow(max(dot(R,normalize(vec3(.3,.8,-.5))),0.),160.)*.18, a*(1.-.4*rim)); } }`);
+  .replace('#include <tonemapping_fragment>',`
+  if(uHoleOn>.5){
+    vec2 p=vWP2.xz;
+    float t=uTW;
+    float micro=(texture2D(map,p*1.3).r-.5)*.046+
+      (sin(p.x*9.1+sin(p.y*5.3)*2.)+sin(p.y*8.3-p.x*3.1))*.006;
+    float dep=-.105-vWP2.y-micro;
+    // Tide pools mirror the same sky as the breaking wave. Damp sand only
+    // picks up a grazing reflection, with the silt still visible beneath it.
+    float water=smoothstep(-.014,.013,dep);
+    float sheen=(1.-sk)*(.075+.35*wet);
+    if(sheen+water>.01){
+      vec3 eye=normalize(cameraPosition-vWP2);
+      vec2 drift=vec2(.036,-.057)*t;
+      vec2 small=texture2D(tSandN,p*.48+drift).xy-.5;
+      vec2 swell=vec2(sin(dot(p,vec2(2.1,1.4))+t*1.8),cos(dot(p,vec2(2.3,-3.7))-t*1.4));
+      vec2 slope=mix((texture2D(tSandN,p*.22).xy-.5)*.67,swell*.032+small*.24,water);
+      vec3 n=normalize(vec3(slope.x,1.,slope.y));
+      float fres=.028+.92*pow(1.-clamp(dot(n,eye),0.,1.),5.);
+      vec3 skyC=mix(vec3(.28,.31,.34)*uSkyK,shoreSky(reflect(-eye,n)),uShoreReady);
+      float rim=1.-smoothstep(0.,.021,abs(dep+.002));
+      gl_FragColor.rgb*=1.-.22*rim;
+      gl_FragColor.rgb=mix(gl_FragColor.rgb*(1.-water*.42),skyC*ao,
+        fres*mix(sheen,.84,water));
+    }
+  }
+  #include <tonemapping_fragment>`);
 };
 gmat.customProgramCacheKey=()=>'tideGround';
 const ground=new T.Mesh(gg,gmat); S.add(ground);
-gmat.envMapIntensity=.75;   /* 濕泥主要反射天空（陰天的大片灰白），而不是陽光的亮點 */
+gmat.envMapIntensity=.15;   /* 濕泥主要反射天空（陰天的大片灰白），而不是陽光的亮點 */
 // 積水：一片略高於最低處的水面，只在低窪地方露出來；反射天空
 const pud=new T.Mesh(new T.PlaneGeometry(200,200).rotateX(-Math.PI/2),new T.MeshStandardMaterial({color:0x9aa6a8,roughness:.04,metalness:.9,transparent:true,opacity:.75}));
 pud.position.y=-.105; pud.visible=false; S.add(pud);   /* 水改在地面著色器裡算（水邊柔和），這片平面不再顯示 */
@@ -112,10 +362,10 @@ const sandBand={position:new T.Vector3()};
   const NS=900, NT=260, IS=new T.InstancedMesh(shellG,shellM,NS), IT=new T.InstancedMesh(stoneG,stoneM,NT), m4=new T.Matrix4(), q=new T.Quaternion(), e=new T.Euler(), v=new T.Vector3(), sc=new T.Vector3(), col=new T.Color();
   const SH=[0xe8dccb,0xd9c3a5,0xc9b8a8,0xf0e6da,0xb89a86,0xa8a092], ST=[0x5d574f,0x7a7066,0x4a4540,0x8b8174];
   for(let i=0;i<NS;i++){ const x=(Math.random()-.5)*44, z=Math.random()*-46+22, r=.01+Math.pow(Math.random(),2.5)*.035;
-    e.set((Math.random()-.5)*.6+(Math.random()<.3?Math.PI:0),Math.random()*6.28,(Math.random()-.5)*.6); q.setFromEuler(e); v.set(x,hAt(x,z)+r*.1,z); sc.setScalar(r);
+    e.set((Math.random()-.5)*.6+(Math.random()<.3?Math.PI:0),Math.random()*6.28,(Math.random()-.5)*.6); q.setFromEuler(e); v.set(x,gAt(x,z)-r*.03,z); sc.setScalar(r);
     m4.compose(v,q,sc); IS.setMatrixAt(i,m4); IS.setColorAt(i,col.setHex(SH[i%SH.length]).multiplyScalar(.8+Math.random()*.3)); }
   for(let i=0;i<NT;i++){ const x=(Math.random()-.5)*44, z=Math.random()*-46+22, r=.012+Math.pow(Math.random(),3)*.05;
-    e.set(Math.random()*.4,Math.random()*6.28,Math.random()*.4); q.setFromEuler(e); v.set(x,hAt(x,z)+r*.2,z); sc.setScalar(r);
+    e.set(Math.random()*.4,Math.random()*6.28,Math.random()*.4); q.setFromEuler(e); v.set(x,gAt(x,z)+r*.1,z); sc.setScalar(r);
     m4.compose(v,q,sc); IT.setMatrixAt(i,m4); IT.setColorAt(i,col.setHex(ST[i%ST.length]).multiplyScalar(.85+Math.random()*.3)); }
   S.add(IS); S.add(IT); }
 // 潮溝積水：表面有細細的流水波紋（不再是靜止的鏡子）
@@ -125,7 +375,7 @@ pud.material.onBeforeCompile=sh=>{ sh.uniforms.uT={value:0}; pud.userData.sh=sh;
   { vec2 p=vWQ.xz; float a=sin(p.x*3.1+p.y*1.3+uT*1.6)+sin(p.x*-1.7+p.y*4.3-uT*2.1)*.7+sin(p.x*7.9-p.y*6.1+uT*3.3)*.3;
     float b=cos(p.x*2.3-p.y*3.7-uT*1.4)+cos(p.x*5.3+p.y*2.9+uT*2.6)*.5; normal=normalize(normal+vec3(a*.035,0.,b*.035)); }`); };
 pud.material.customProgramCacheKey=()=>'tidePud';   // 舊程式相容用（沙地已併入地形）
-new T.TextureLoader().load('sky_ovc_light.jpg',t=>{ t.mapping=T.EquirectangularReflectionMapping; t.encoding=T.sRGBEncoding; try{ const pm=new T.PMREMGenerator(W.renderer); const env=pm.fromEquirectangular(t).texture; gmat.envMap=env; gmat.envMapIntensity=.75; pud.material.envMap=env; pud.material.envMapIntensity=1.2; gmat.needsUpdate=pud.material.needsUpdate=true; pm.dispose(); }catch(e){} });
+new T.TextureLoader().load('sky_ovc_light.jpg',t=>{ t.mapping=T.EquirectangularReflectionMapping; t.encoding=T.sRGBEncoding; try{ const pm=new T.PMREMGenerator(W.renderer); const env=pm.fromEquirectangular(t).texture; gmat.envMap=env; gmat.envMapIntensity=.15; pud.material.envMap=env; pud.material.envMapIntensity=1.2; gmat.needsUpdate=pud.material.needsUpdate=true; pm.dispose(); }catch(e){} });
 // 海水：從遠處慢慢漲回來
 // A curved, breaking front follows the existing tide clock. World coordinates keep
 // the smaller ripples from travelling rigidly with the advancing shoreline.
@@ -144,6 +394,7 @@ const seaGeo=new T.PlaneGeometry(400,300,196,158).rotateX(-Math.PI/2);
 const sea=new T.Mesh(seaGeo,new T.MeshStandardMaterial({color:0x385759,roughness:.24,metalness:.08,transparent:true,opacity:.88,depthWrite:false}));
 sea.position.set(0,.143,-200);S.add(sea);
 sea.material.onBeforeCompile=sh=>{
+  Object.assign(sh.uniforms,coast);
   sh.uniforms.uBeachTime=GU.uTW;
   sh.vertexShader='uniform float uBeachTime; varying vec3 vSurf;\n'+sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
     float edge=150.-position.z;
@@ -153,7 +404,8 @@ sea.material.onBeforeCompile=sh=>{
     transformed.z+=runup*(1.-smoothstep(0.,15.,edge));
     transformed.y+=(.048*sin(phase)+.026*sin(.52*q.y+.16*q.x-uBeachTime))*smoothstep(0.,10.,edge);
     vSurf=vec3(q,edge);`);
-  sh.fragmentShader='uniform float uBeachTime; varying vec3 vSurf;\n'+sh.fragmentShader
+  sh.uniforms.uBeachRipple={value:sandN};
+  sh.fragmentShader=shoreSkyGLSL+'uniform sampler2D uBeachRipple; uniform float uBeachTime; varying vec3 vSurf;\n'+sh.fragmentShader
     .replace('#include <map_fragment>',`#include <map_fragment>
       vec2 qSurf=vSurf.xy;
       float curl=sin(qSurf.x*2.43+qSurf.y*3.8+uBeachTime);
@@ -165,9 +417,23 @@ sea.material.onBeforeCompile=sh=>{
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.67,.80,.79),foamK);
       diffuseColor.a*=smoothstep(.0,.53,lip);`)
     .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
-      vec3 rippleSlope=vec3(.065*cos(qSurf.x*2.+qSurf.y*.8-uBeachTime),0.,.10*cos(qSurf.y*3.8-uBeachTime*2.8)+.04*curl);
-      normal=normalize(normal+mat3(viewMatrix)*rippleSlope);`);
+      float nearK=1.-smoothstep(6.,47.,length(vViewPosition));
+      vec2 swell=vec2(cos(qSurf.x*.76+qSurf.y*1.32-uBeachTime),
+                      cos(qSurf.y*1.8-qSurf.x*.29-uBeachTime*1.89+curl*.25));
+      vec2 ripples=texture2D(uBeachRipple,qSurf*.37+vec2(.073,-.039)*uBeachTime).xy-.5;
+      vec2 slope=(swell*.047+ripples*.49)*(.31+.69*nearK);
+      vec3 rippleSlope=vec3(slope.x,0.,slope.y);
+      normal=normalize(normal+mat3(viewMatrix)*rippleSlope);`)
+    .replace('#include <tonemapping_fragment>',`
+      vec3 eye=normalize(vViewPosition);
+      vec3 skyRay=inverseTransformDirection(reflect(-eye,normal),viewMatrix);
+      float fres=.028+.92*pow(1.-clamp(dot(eye,normal),0.,1.),5.);
+      gl_FragColor.rgb*=.24+.72*clamp(uShoreLight.g,0.,1.);
+      gl_FragColor.rgb=mix(gl_FragColor.rgb,shoreSky(skyRay),fres*(1.-foamK)*.76*uShoreReady);
+      #include <tonemapping_fragment>`);
 };
+let breakwater;
+const shoreClip=new T.Frustum(),shoreVP=new T.Matrix4();
 /* ===== 遠景：讓泥灘像真的海邊 =====
    ・岸邊（身後）沿著海岸一長排消波塊（真實模型「Tetrapod」by Akihiko Tarutani，CC BY）
    ・往海那邊一片蚵棚：一排排插在泥裡的竹竿，竿頂架著橫竹
@@ -175,23 +441,51 @@ sea.material.onBeforeCompile=sh=>{
    都用真實尺寸；遠的東西在霧裡自然變淡 */
 { const GLL=T.GLTFLoader?new T.GLTFLoader():null; if(GLL&&T.DRACOLoader){ const dl=new T.DRACOLoader(); dl.setDecoderPath('vendor/draco/'); GLL.setDRACOLoader(dl); }
   const fit=(o,size,axis)=>{ const b=new T.Box3().setFromObject(o), sz=b.getSize(new T.Vector3()); o.scale.multiplyScalar(size/(axis==='len'?Math.max(sz.x,sz.z):Math.max(sz.x,sz.y,sz.z))); return o; };
-  const ground=(o,x,z,ry,tilt,sink)=>{ const g=new T.Group(); g.add(o); o.updateMatrixWorld(true); const b=new T.Box3().setFromObject(o), c=b.getCenter(new T.Vector3()); o.position.sub(new T.Vector3(c.x,b.min.y,c.z)); g.rotation.set(tilt||0,ry||0,(tilt||0)*.6); g.position.set(x,hAt(x,z)-(sink||0),z); g.traverse(m=>{ if(m.isMesh){ m.castShadow=m.receiveShadow=true; } }); S.add(g); return g; };
+  const ground=(o,x,z,ry,tilt,sink)=>{
+    const g=new T.Group();g.add(o);
+    const centre=new T.Box3().setFromObject(o).getCenter(new T.Vector3());
+    o.position.sub(centre);
+    g.rotation.set(tilt,ry,tilt*.6);
+    g.position.set(x,0,z);g.updateMatrixWorld(true);
+    const v=new T.Vector3();
+    let lift=-Infinity;
+    g.traverse(m=>{
+      if(!m.isMesh)return;
+      m.castShadow=m.receiveShadow=true;
+      m.material.envMapIntensity=.32;
+      const points=m.geometry.attributes.position;
+      for(let i=0;i<points.count;i++){
+        v.fromBufferAttribute(points,i).applyMatrix4(m.matrixWorld);
+        if(v.y<0)lift=Math.max(lift,gAt(v.x,v.z)-v.y);
+      }
+    });
+    g.position.y=lift-sink;
+    g.updateMatrixWorld(true);
+    g.traverse(m=>{
+      if(!m.isMesh)return;
+      const points=m.geometry.attributes.position;
+      for(let i=0;i<points.count;i+=4){
+        v.fromBufferAttribute(points,i).applyMatrix4(m.matrixWorld);
+        if(v.y<gAt(v.x,v.z)+.26)shadeShore(v.x,v.z,.68,.68,.82);
+      }
+    });
+    shadeShore(x,z,2.15,2.2,.73);
+    shoreAO.needsUpdate=true;
+    S.add(g);
+  };
   if(GLL){
-    GLL.load('models/tide/tetrapod.glb',gl=>{ try{ const src=gl.scene; fit(src,2.6); src.updateMatrixWorld(true); const meshes=[]; src.traverse(m=>{ if(m.isMesh) meshes.push(m); });
-      const N=240; meshes.forEach(m=>{ const geo=m.geometry.clone().applyMatrix4(m.matrixWorld), mat=m.material.clone(); mat.color&&mat.color.multiplyScalar(.85); const im=new T.InstancedMesh(geo,mat,N), q=new T.Quaternion(), e=new T.Euler(), m4=new T.Matrix4(), v=new T.Vector3(), sc=new T.Vector3(1,1,1);
-        let k=0; for(let i=0;i<N;i++){ const x=-130+i*1.1+(Math.random()-.5)*.6, row=i%3, z=58+row*1.6+Math.sin(x*.05)*3+(Math.random()-.5)*.8; e.set(Math.random()*6.28,Math.random()*6.28,Math.random()*6.28); q.setFromEuler(e); v.set(x,.9+row*.9+Math.random()*.4,z); m4.compose(v,q,sc); im.setMatrixAt(k++,m4); }
-        im.castShadow=true; im.receiveShadow=true; S.add(im); }); }catch(e){ console.warn('tetrapod',e); } });
+    GLL.load('models/tide/tetrapod.glb',gl=>{
+      try{
+        breakwater=tideArmour(T,gl.scene,gAt,Math.random,shadeShore);
+        shoreAO.needsUpdate=true;
+        S.add(breakwater);
+      }
+      catch(e){console.warn('tetrapod',e);}
+    });
     GLL.load('models/tide/sampan_blue.glb',gl=>{ try{ const o=fit(gl.scene,6.2,'len'); ground(o,-15,-6,.7,.09,.25); }catch(e){} });
     GLL.load('models/tide/rowboat_green.glb',gl=>{ try{ const o=fit(gl.scene,4.2,'len'); ground(o,13,3,-1.9,-.12,.18); }catch(e){} }); }
-  // 蚵棚：竹竿（帶節、褪成灰褐）插在泥裡，一排排往海那邊延伸；竿頂有橫竹連起來
-  const poleG=new T.CylinderGeometry(.03,.038,1.7,6); poleG.translate(0,.85,0); const railG=new T.CylinderGeometry(.022,.022,1,5); railG.rotateZ(Math.PI/2); railG.translate(.5,0,0);
-  const poleM=new T.MeshStandardMaterial({color:0x8a7d68,roughness:.85}), rows=[]; for(let r=0;r<9;r++){ const z0=-22-r*2.4, x0=-38+Math.sin(r*1.7)*4; rows.push([x0,z0]); }
-  const NP=rows.length*44, P=new T.InstancedMesh(poleG,poleM,NP), R=new T.InstancedMesh(railG,poleM,NP), m4=new T.Matrix4(), q=new T.Quaternion(), v=new T.Vector3(), sc=new T.Vector3(); let k=0;
-  rows.forEach(([x0,z0])=>{ let px=null,py=0,pz=0; for(let i=0;i<44;i++){ const x=x0+i*1.8+(Math.random()-.5)*.3, z=z0+(Math.random()-.5)*.3, y=hAt(x,z)-.25, lean=(Math.random()-.5)*.08;
-      q.setFromEuler(new T.Euler(lean,0,(Math.random()-.5)*.08)); sc.set(1,.85+Math.random()*.3,1); m4.compose(v.set(x,y,z),q,sc); P.setMatrixAt(k,m4);
-      const top=y+1.45*sc.y; if(px!==null){ const dx=x-px, dz=z-pz, L=Math.hypot(dx,dz); q.setFromEuler(new T.Euler(0,-Math.atan2(dz,dx),Math.atan2(top-py,L))); m4.compose(v.set(px,py,pz),q,sc.set(L,1,1)); R.setMatrixAt(k,m4); } else { m4.makeScale(0,0,0); R.setMatrixAt(k,m4); }
-      px=x; py=top; pz=z; k++; } });
-  P.castShadow=R.castShadow=true; S.add(P); S.add(R); }
+  S.add(tideRacks(T,gAt,Math.random,shadeShore));
+}
 // 撤離路線：竹竿＋褪色的布旗（漲潮警告時亮起），布會隨風飄
 const route=new T.Group(); S.add(route); route.visible=false; const flags=[];
 const bambooM=new T.MeshStandardMaterial({color:0xb59a62,roughness:.6}), nodeM=new T.MeshStandardMaterial({color:0x8d7444,roughness:.7});
@@ -844,6 +1138,7 @@ function refreshRoamers(){
   spawnRoamers();shoreCrabs=createShoreCrabs(T,S,roamers);
 }
 function enter(){ const h=c.hour(), w=TIDETEST?[h,h+24]:lowWin(h); if(!w){ const n=nextLow(h); c.toast(`🌊 現在是滿潮，泥灘都在水下。下次退潮 ${String(Math.floor(n%24)).padStart(2,'0')}:${n%1?'30':'00'}`,'warn',3200); return false; }
+  loadShoreSky();
   on=true; trip++;rakeMud=0;walkHold=0;drag=null;
   ['tdHint','tdExit','tdStomp','tdCageB'].forEach(id=>{$(id).style.visibility='';}); setTimeout(tutShow,1200); ambStart(); inBucket.forEach(f=>bucketIn.remove(f.group)); inBucket.length=0; walkReq=0; walkV=0; sink=0; prints.forEach(p=>{S.remove(p.m);p.m.material.dispose();}); prints.length=0; endH=w[1]; warned=0; evac=false; bag=[]; yaw=0; pitch=-.32; pos.set(0,1.6,18); spawnSigns(); shoreSigns=createShoreSigns(T,S,signs); refreshRoamers(); bagText(); hud.style.display='block'; document.body.classList.add('attide');
   if(tutStep>=TUT.length&&endH-h>2/3)c.toast('退潮了，留意左上角的漲潮倒數。','good',2200);
@@ -945,11 +1240,24 @@ window.addEventListener('pointerdown',e=>{ if(!on||dig) return; const t=e.target
 let t=0;
 let rspawn=0;
 function render(dt){ if(!on) return;
-  const daylight=Math.max(0,Math.min(1,W.U.uDay.value));sun.color.setRGB(W.U.uLightCol.value.x,W.U.uLightCol.value.y,W.U.uLightCol.value.z);sun.intensity=.7;sun.target.position.set(pos.x,0,pos.z);sun.position.copy(sun.target.position).addScaledVector(W.U.uSunDir.value,60);sun.target.updateMatrixWorld();tideHemi.intensity=.36+.93*daylight;
+  const daylight=Math.max(0,Math.min(1,W.U.uDay.value));
+  sun.color.setRGB(W.U.uLightCol.value.x,W.U.uLightCol.value.y,W.U.uLightCol.value.z);
+  sun.intensity=.15+.53*daylight;sun.target.position.set(pos.x,0,pos.z);sun.position.copy(sun.target.position).addScaledVector(W.U.uSunDir.value,60);sun.target.updateMatrixWorld();tideHemi.intensity=.19+.82*daylight;
   tideHemi.color.setRGB(.28+.65*daylight,.36+.60*daylight,.54+.46*daylight);
   S.environment=W.scene.environment;
-  const hz=W.U.uHorizon.value;S.fog.color.setRGB(hz.x,hz.y,hz.z);
-  if((tideLightTick-=dt)<=0){tideLightTick=1;const shadowSize=window.__gfxStatus&&window.__gfxStatus.shadow==='ultra'?4096:window.__GFX==='high'?2048:512;if(sun.shadow.mapSize.x!==shadowSize){sun.shadow.mapSize.set(shadowSize,shadowSize);if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null;}}S.traverse(o=>{if(o.isMesh){o.receiveShadow=true;if(o.geometry.type!=='PlaneGeometry'&&o.material&&o.material.isMeshStandardMaterial)o.castShadow=true;}});}
+  const u=W.U,solar=u.uSunDisk.value,cloud=clamp(u.uOvcK.value,0,1);
+  const warmth=1-T.MathUtils.smoothstep(solar.y,.10,.54);
+  coast.uShoreYaw.value=.3623-Math.atan2(solar.x,-solar.z)/(2*Math.PI);
+  coast.uShoreDusk.value=warmth;
+  coast.uShoreCloud.value=cloud*.72;
+  coast.uShoreLight.value.set(1.+warmth*.07,1.-warmth*.10,1.-warmth*.19)
+    .multiplyScalar((.025+daylight*.98)*(1.-.46*cloud));
+  coast.uShoreGlow.value.copy(u.uGlow.value).multiplyScalar(.37*warmth*daylight);
+  // Three r128 mixes fog after display encoding. Use a desaturated coastal
+  // haze, not the inland panorama's unencoded horizon colour.
+  S.fog.color.setRGB(.075+.60*daylight,.096+.62*daylight,.133+.63*daylight);
+  S.fog.near=18; S.fog.far=215-85*cloud-36*clamp(u.uMist.value,0,1);
+  if((tideLightTick-=dt)<=0){tideLightTick=1;const shadowSize=window.__gfxStatus&&window.__gfxStatus.shadow==='ultra'?4096:window.__GFX==='high'?2048:512;if(sun.shadow.mapSize.x!==shadowSize){sun.shadow.mapSize.set(shadowSize,shadowSize);if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null;}}S.traverse(o=>{if(o.isMesh){o.receiveShadow=true;if(!o.userData.tideDistant&&o.geometry.type!=='PlaneGeometry'&&o.material&&o.material.isMeshStandardMaterial)o.castShadow=true;}});}
  if(!dig) dropTick(dt); jetTick(dt); t+=dt; if(!roamers.length&&(rspawn-=dt)<=0){ rspawn=2; refreshRoamers(); } /* 模型下載好就放出泥面上的生物 */ const h=c.hour(), left=(endH-h)*60;   // 剩下幾分鐘（遊戲時間）
   $('tdClock').innerHTML=left>40?`🌊 漲潮前剩 ${Math.floor(left)} 分`:`<span style="color:#ffb39a">⚠️ 漲潮剩 ${Math.max(0,Math.floor(left))} 分</span>`;
   if(left>20&&left<=40&&warned<1){ warned=1; warnEl.innerHTML='🌊 潮水開始回漲了！<br><small>跟著地上發亮的箭頭往岸邊走</small>'; warnEl.style.display='block'; setTimeout(()=>warnEl.style.display='none',3800); vib([80,60,80]); /* 不再插旗子 */ }
@@ -958,6 +1266,7 @@ function render(dt){ if(!on) return;
   // 海水往岸邊推進
   const k=clamp(1-left/40,0,1);
   sea.position.z=-200+k*k*86;
+  gmat.envMapIntensity=.025+.14*daylight;
   // 噴水的文蛤孔、會動的痕跡
   signs.forEach(s=>{ if(s.done||s.k!=='hardclam') return; s.spurt-=dt; if(s.spurt<=0){ s.spurt=rand(3,7); if(s.m.position.distanceTo(pos)<9&&window.__P_splash) window.__P_splash(s.m.position.x,0,s.m.position.z); } });
   // 活生物：招潮蟹橫著走、彈塗魚一跳一跳、寄居蟹慢慢爬；骨架擺動
@@ -979,6 +1288,11 @@ function render(dt){ if(!on) return;
   // Do not apply the HDR lake panorama exposure to the mudflat and its props.
   const exposure=W.renderer.toneMappingExposure;
   tideDome.position.copy(cam.position);
+  if(breakwater){
+    cam.updateMatrixWorld();
+    shoreClip.setFromProjectionMatrix(shoreVP.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
+    for(const group of breakwater.children)group.visible=shoreClip.intersectsBox(group.userData.extent);
+  }
   try{W.renderer.toneMappingExposure=1.14-.18*daylight; W.radiance.render(S,cam);}
   finally{W.renderer.toneMappingExposure=exposure;} }
 return {makeModel:id=>{ try{ return creaModel(c.species(id)); }catch(e){ return null; } },testMat:()=>{ const d=dig; if(!d) return null; const m=d.patch.material, C=d.geo.attributes.color; let mx=0; for(let i=0;i<C.count;i++) mx=Math.max(mx,C.getX(i)); return {vis:d.patch.visible,inS:d.patch.parent===S,progs:(W.renderer.info.programs||[]).map(p=>(p.cacheKey||'').slice(-24)).filter(k=>/tide/.test(k)),props:Object.keys(W.renderer.properties.get(m)),vc:m.vertexColors,key:m.customProgramCacheKey&&m.customProgramCacheKey(),maxR:mx,same:m===gmat,prog:!!(W.renderer.properties.get(m).program),src:(W.renderer.properties.get(m).program||{}).name}; },testScrape:n=>{ const d=dig; if(!d) return 'nodig'; d.phase='dig'; for(let i=0;i<n;i++){ const a=Math.random()*6.28, r=Math.random()*.09; const p=new T.Vector3(d.c.x+Math.cos(a)*r,0,d.c.z+Math.sin(a)*r); p.y=patchY(p.x,p.z); scrape3(p,.3,new T.Vector3(Math.cos(a+1.57),0,Math.sin(a+1.57)),.008); if(d.ready) return 'ready@'+i; } return 'notyet'; },testModel:(id,dd=3,sc=.6)=>{ const f=creaModel(c.species(id)); f.group.scale.setScalar(sc); const fx=-Math.sin(yaw), fz=-Math.cos(yaw); f.group.position.set(pos.x+fx*dd,hAt(pos.x+fx*dd,pos.z+fz*dd)+.2,pos.z+fz*dd); S.add(f.group); return true; },testCatch:()=>{ const r=roamers[0]; if(!r) return 'none'; S.remove(r.g); roamers.splice(0,1); holdCatch(r.id,r.L,r); return r.id; },handInfo:()=>({ready:hand.ready,vis:hand.grp.visible,pos:hand.grp.position.toArray().map(v=>+v.toFixed(2)),s:+hand.grp.scale.x.toFixed(3),cam:cam.position.toArray().map(v=>+v.toFixed(2))}),testInfo:()=>{ const d=dig; if(!d) return null; const g=d.crea&&d.crea.group; return {depth:d.depth,k:d.k,stub:!!(d.crea&&d.crea.stub),gy:g&&g.position.y,surf:g&&patchY(g.position.x,g.position.z),hA:g&&hAt(g.position.x,g.position.z),maxD:Math.max(...d.D),found:d.found}; },testTake:()=>{ if(dig&&dig.crea){ dig.phase='dig'; dig.found=true; dig.ready=true; for(let i=0;i<dig.D.length;i++) dig.D[i]=Math.max(dig.D[i],0); takeOut(); return true; } return false; },showRoute:v=>{ route.visible=v; },testDig:k=>{ const s=signs.find(q=>q.k===k&&!q.done)||signs.find(q=>q.k); if(s) startDig(s); return !!s; },enter,exit,render,active:()=>on,low:h=>!!lowWin(h),nextLow,CR,SURF,ALL};

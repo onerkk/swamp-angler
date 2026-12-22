@@ -30,7 +30,7 @@ uniform sampler2D uHzA;
 uniform sampler2D uHzB;
 uniform sampler2D uFullA;
 uniform sampler2D uFullB;
-uniform sampler2D uMask;
+
 uniform sampler2D uOvcA;
 uniform sampler2D uOvcB;
 uniform float uOvcK;
@@ -195,9 +195,27 @@ vec3 photoS(sampler2D band, sampler2D full, vec3 d, float offset){
 }
 vec3 photoPost(vec3 c, vec3 d);
 vec3 photoRelight(vec3 c, vec3 d);
+// The panorama was taken a few steps from a cliff. Use its opposite
+// mountain range behind the actual woods, for both sky and reflections.
+// Elevation is eased along the ridge. The light sources stay in world space.
+float woodedBank(vec3 d){return uPhotoPhase.x*smoothstep(-.24,.02,d.z);}
+float ridgeAzimuth(float a){return 1.52+.207*a;}
+vec3 ridgeRay(vec3 d){
+  float a=atan(d.x,d.z),bearing=ridgeAzimuth(a);
+  float height=.92+.13*sin(6.*a+.8)+.046*sin(17.*a)+.017*sin(53.*a);
+  return normalize(vec3(sin(bearing),d.y*height/max(.001,length(d.xz)),-cos(bearing)));
+}
 vec3 photoEnv(vec3 dir){
-  vec3 d = normalize(dir);
-  vec3 c=mix(photoS(uBandA, uFullA, d, uPanoOffset.x), photoS(uBandB, uFullB, d, uPanoOffset.y), uPMix);
+  vec3 d=normalize(dir);
+  float bank=woodedBank(d);
+  vec3 sampleDir=bank>.001?ridgeRay(d):d;
+  vec3 c=mix(photoS(uBandA,uFullA,sampleDir,uPanoOffset.x),photoS(uBandB,uFullB,sampleDir,uPanoOffset.y),uPMix);
+  if(bank>.001&&bank<.999){
+    vec3 openLake=mix(photoS(uBandA,uFullA,d,uPanoOffset.x),photoS(uBandB,uFullB,d,uPanoOffset.y),uPMix);
+    c=mix(openLake,c,bank);
+  }
+  float veil=bank*(1.-smoothstep(.09,.24,d.y))*uPhotoPhase.y;
+  c=mix(c,c*vec3(.46,.63,.72)+vec3(.08,.105,.146),veil);
   return photoPost(photoRelight(c,d), d);
 }
 // 遠處水面的霧色：取實拍全景地平線上方一段、左右大範圍模糊過的平均色（h.js 載入照片時算好的一條 256 格色帶）。
@@ -205,6 +223,11 @@ vec3 photoEnv(vec3 dir){
 vec3 photoHaze(vec3 dir){
   vec3 d = normalize(dir);
   float u = fract(atan(d.x, -d.z)*0.15915494 + uYaw);
+  float bank=woodedBank(d);
+  if(bank>.001){
+    float ridge=ridgeAzimuth(atan(d.x,d.z))*.15915494+uYaw;
+    u=mix(u,ridge,bank);
+  }
   vec3 c = mix(texture2D(uHzA, vec2(u+uPanoOffset.x, 0.5)).rgb, texture2D(uHzB, vec2(u+uPanoOffset.y, 0.5)).rgb, uPMix);
   return photoPost(photoRelight(pow(c, vec3(2.2)),d), d);
 }
@@ -362,6 +385,8 @@ varying float vH;
 #endif
 uniform vec4 uRip[12]; uniform float uRipCount; uniform vec4 uBoat;
 uniform float uMoonTide;
+uniform sampler2D uCoveField;
+uniform vec4 uCoveUV;
 uniform vec3 uDeep;
 uniform sampler2D uLakeBed;
 uniform sampler2D uSubmerged;
@@ -395,12 +420,17 @@ void main(){
   #ifndef SEAGRID
   if(length(vW.xz - cameraPosition.xz) < 139.0) discard;
   #endif
-  if(uPhoto > 0.5){ vec3 dv = normalize(vW - uEye); float ev = asin(clamp(dv.y, -1.0, 1.0));
-    if(ev > -0.2094){ float uu = fract(atan(dv.x, -dv.z)*0.15915494 + uYaw); if(texture2D(uMask, vec2(uu, clamp((ev + 0.2094)/0.2094, 0.0, 1.0))).r < 0.5) discard; } }
+  // Shore occlusion comes from the depth buffer. A panorama mask is valid
+  // only from its original tripod and punched holes in water behind the boat.
   vec2 p = vW.xz;
-  // 獨木舟船艙比水面低：船艙橢圓範圍內的水面跳過，船底就不會透出帶漣漪的水（uBoat 依序是船位置、船頭方向、是否在船上）
-  if(uBoat.w > 0.5){ vec2 d = p - uBoat.xy; float c = cos(uBoat.z), s = sin(uBoat.z); vec2 l = vec2(d.x*c - d.y*s, d.x*s + d.y*c + 0.35);
-    if((l.x*l.x)/0.1024 + (l.y*l.y)/3.61 < 1.0) discard; }
+  // 深度遮罩已貼合船舷，額外的剔除只限木船艙底。實測船首水線在原點前方 2 公尺，
+  // 先前 3.8 公尺的橢圓切穿了尖端前方的水面，露出黑色船底。
+  if(uBoat.w > .5){
+    vec2 d=p-uBoat.xy;
+    float c=cos(uBoat.z),s=sin(uBoat.z);
+    vec2 l=vec2(d.x*c-d.y*s,d.x*s+d.y*c);
+    if(l.y<1.31 && abs(l.x)<min(.32,(l.y+1.83)*.34))discard;
+  }
   float rp = length(p); float Rs = shoreR(atan(p.x, -p.y));
   float nearShore = 1.0 - smoothstep(2.0, 20.0, Rs - rp);
   float nearDock = 1.0 - smoothstep(2.5, 7.0, length(vec2(p.x*0.8, p.y - 0.5)));
@@ -505,13 +535,23 @@ void main(){
   vec3 refl = envRay(vW, R, false, true);
   refl = mix(refl, vec3(dot(refl, vec3(0.3, 0.59, 0.11))), 0.35*uRain*uSea);   // 雨打花的海面把天空反得糊而灰
   if(uReflOn > 0.5){
-    vec4 rp = uReflMat*vec4(vW.x, 0.0, vW.z, 1.0);
+    // Reflected hulls meet the displaced surface at the waterline, while
+    // distant trees and shores belong to the mean-height reflection plane.
+    float hullBand=0.;
+    if(uBoat.w>.5 || uSea>.5){
+      vec2 localWater=p-uBoat.xy;
+      hullBand=1.-smoothstep(mix(3.,5.,uSea),mix(7.,12.,uSea),dot(localWater,localWater));
+    }
     float reflectionReach=mix(.22,.65,uSea)*clamp(dist*.12,1.0,4.0);
-    vec4 displaced=uReflMat*vec4(vW.x+N.x*reflectionReach,0.0,vW.z+N.z*reflectionReach,1.0);
+    vec4 displaced=uReflMat*vec4(vW.x+N.x*reflectionReach,vW.y*hullBand,vW.z+N.z*reflectionReach,1.0);
     vec2 ruv=displaced.xy/max(displaced.w,.001);
-    float inReflection=step(0.0,ruv.x)*step(ruv.x,1.0)*step(0.0,ruv.y)*step(ruv.y,1.0)*step(.001,rp.w);
+    float inReflection=step(0.0,ruv.x)*step(ruv.x,1.0)*step(0.0,ruv.y)*step(ruv.y,1.0)*step(.001,displaced.w);
     vec4 rc = texture2D(uRefl, clamp(ruv, 0.002, 0.998)); rc.rgb = pow(max(rc.rgb, vec3(0.0)), vec3(2.2));
-    refl = mix(refl, TM(rc.rgb)*0.92, clamp(rc.a, 0.0, 1.0)*inReflection*(1.0 - 0.35*uRain));
+    float reflectedObject=clamp(rc.a,0.,1.)*inReflection*(1.-.35*uRain);
+    refl = mix(refl,TM(rc.rgb)*.92,reflectedObject);
+    // Only strengthen reflected geometry close to an actual hull. Preserve
+    // the existing sky Fresnel term in open water and on low graphics.
+    F+=(1.-F)*reflectedObject*hullBand*(.105+.13*(1.-NdV));
   }
   // Broaden the glint as unresolved slopes and rain scatter the reflected light.
   float sd = clamp(dot(R, normalize(uSunDir)), 0.0, 1.0);
@@ -609,6 +649,19 @@ void main(){
     F=clamp(F*.95+(.028+.09*gust)*(.42+.58*swell)+.11*length(N.xz),0.,.98);
     bodyD *= mix(1.0, 0.1, uNight);
   }
+  if(uSea<.5 && uCoveUV.z>0.){
+    vec2 q=(p+uCoveUV.xy)*uCoveUV.zw;
+    vec3 shore=texture2D(uCoveField,q).rgb;
+    if(shore.g>.01){
+      float depth=max(0.,vW.y-(shore.r-.5)*2.5);
+      float clay=shore.b*.65+.35*noise2(p*2.2+waveSample.xz);
+      vec3 sand=mix(vec3(.034,.023,.012),vec3(.139,.107,.056),clay);
+      float light=.32*uLightK+.68*uSunVis*csh*ndl;
+      float wash=(1.-smoothstep(.01,.75,depth))*smoothstep(.06,.76,shore.g);
+      bodyD=mix(bodyD,sand*light,clamp(wash*.86,0.,1.));
+      bodyD*=1.-shore.g*(.19+.14*clay);
+    }
+  }
   if(uSubmergedOn>.5){
     // Resolve the cross-wave and down-wave slopes relative to the viewer.
     vec2 look=V.xz/max(.001,length(V.xz));
@@ -705,7 +758,7 @@ const head = new T.Group(); head.rotation.x = -0.16; player.add(head); head.add(
 const V = () => new T.Vector3();
 const U = { uTime:{value:0}, uSunDir:{value:new T.Vector3(0,1,0)}, uLightCol:{value:V()}, uSunDisk:{value:new T.Vector3(0,1,0)},
   uSunCol:{value:V()}, uMoonDir:{value:new T.Vector3(0,1,0)}, uMoonCol:{value:V()}, uZenith:{value:V()}, uHorizon:{value:V()},
-  uGlow:{value:V()}, uFogCol:{value:V()}, uFogDen:{value:0.01}, uMist:{value:0.5}, uDay:{value:1}, uCloud:{value:0.45}, uOvcA:{value:null}, uOvcB:{value:null}, uOvcK:{value:0}, uSunVis:{value:1}, uEye:{value:new T.Vector3(0,2.4,0)}, uRain:{value:0},uDetail:{value:1},uWaterLOD:{value:0},uBoat:{value:new T.Vector4(0,0,0,0)}, uWind:{value:new T.Vector3(1,0,.15)}, uCloudOff:{value:new T.Vector2()}, uCShadow:{value:0}, uBandA:{value:null}, uBandB:{value:null}, uHzA:{value:null}, uHzB:{value:null}, uFullA:{value:null}, uFullB:{value:null}, uMask:{value:null}, uPMix:{value:0}, uPhoto:{value:0}, uYaw:{value:.25}, uExpo:{value:1}, uSea:{value:0}, uSeaCol:{value:new T.Vector3(.012,.075,.13)}, uReef:{value:0}, uNight:{value:0}, uNightDeep:{value:.1}, uLakeRelief:{value:null}, uHasRelief:{value:0}, uPhotoDayDir:{value:V()}, uPhotoPhase:{value:V()}, uPanoOffset:{value:V()}, uMoonK:{value:0}, uBio:{value:0}, uMoonTide:{value:0}, uLightK:{value:1} };
+  uGlow:{value:V()}, uFogCol:{value:V()}, uFogDen:{value:0.01}, uMist:{value:0.5}, uDay:{value:1}, uCloud:{value:0.45}, uOvcA:{value:null}, uOvcB:{value:null}, uOvcK:{value:0}, uSunVis:{value:1}, uEye:{value:new T.Vector3(0,2.4,0)}, uRain:{value:0},uDetail:{value:1},uWaterLOD:{value:0},uBoat:{value:new T.Vector4(0,0,0,0)}, uWind:{value:new T.Vector3(1,0,.15)}, uCloudOff:{value:new T.Vector2()}, uCShadow:{value:0}, uBandA:{value:null}, uBandB:{value:null}, uHzA:{value:null}, uHzB:{value:null}, uFullA:{value:null}, uFullB:{value:null}, uCoveField:{value:null}, uCoveUV:{value:new T.Vector4()}, uPMix:{value:0}, uPhoto:{value:0}, uYaw:{value:.25}, uExpo:{value:1}, uSea:{value:0}, uSeaCol:{value:new T.Vector3(.012,.075,.13)}, uReef:{value:0}, uNight:{value:0}, uNightDeep:{value:.1}, uLakeRelief:{value:null}, uHasRelief:{value:0}, uPhotoDayDir:{value:V()}, uPhotoPhase:{value:V()}, uPanoOffset:{value:V()}, uMoonK:{value:0}, uBio:{value:0}, uMoonTide:{value:0}, uLightK:{value:1} };
 
 // 天空球（含樹林遠景）
 const skyMat = new T.ShaderMaterial({uniforms:U, vertexShader:SH.skyVS, fragmentShader:SH.common+SH.skyFS, side:T.BackSide, depthWrite:false, depthTest:false});
@@ -1001,5 +1054,5 @@ function setWind(x,z,s){ U.uWind.value.set(x,z,s); }
 const WT={d:new T.Vector3(.010,.019,.011),s:new T.Vector3(.018,.045,.026)};
 function setWaterTint(d,s){ WT.d.set(d[0],d[1],d[2]); WT.s.set(s[0],s[1],s[2]); }
 function tintTick(dt){ const k=Math.min(1,dt*.6); WU.uDeep.value.lerp(WT.d,k); WU.uScatter.value.lerp(WT.s,k); }
-return { syncOutdoorCamera,godRays,raysOn,setEffects,prepareScene,updateEnvironment,resetGraphics,suspendEffects,invalidateEnvironment,interiorReflection,radiance,qualityTextures,setWaterDetail,optics,setShadows,submerged,setWaterTint, tintTick, setIce, setRefl, reflHide:o=>reflHide.push(o), setSea, isSea:()=>seaMode, setPhotoHook, setPhotoActive, setWind, setWeather, renderer, scene, camera, player, head, U, EYE_Y, shoreR, setTime, update, addRipple, swell, resize, setPR, getPR:()=>pr, setHeldCatch:o=>{heldCatch=o;}, render, info };
+return { syncOutdoorCamera,godRays,raysOn,setEffects,prepareScene,updateEnvironment,resetGraphics,suspendEffects,invalidateEnvironment,interiorReflection,radiance,qualityTextures,setWaterDetail,optics,setShadows,submerged,setWaterTint, tintTick, setIce, setRefl, reflHide:o=>reflHide.push(o), setSea, isSea:()=>seaMode, setPhotoHook, setPhotoActive, setWind, setWeather, renderer, scene, camera, player, head, U, EYE_Y, shoreR, lakeRadius:shoreR0, setTime, update, addRipple, swell, resize, setPR, getPR:()=>pr, setHeldCatch:o=>{heldCatch=o;}, render, info };
 }

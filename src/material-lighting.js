@@ -3,8 +3,9 @@ function photoProbeFragment(SH){return SH.common+`
 uniform sampler2D uRadianceA,uRadianceB;uniform float uRadianceReady;
 vec3 probeHDR(sampler2D image,vec3 d,float offset){vec2 uv=vec2(fract(atan(d.x,-d.z)*0.15915494+uYaw+offset),asin(clamp(d.y,-1.0,1.0))*0.31830989+0.5);vec4 rgbe=texture2D(image,uv);return rgbe.rgb*exp2(rgbe.a*255.0-128.0);}
 `+SH.skyFS.replace('gl_FragColor = vec4(col, 1.0);',`if(uPhoto>0.5&&uRadianceReady>0.5){
- vec3 rawPhoto=mix(photoS(uBandA,uFullA,rd,uPanoOffset.x),photoS(uBandB,uFullB,rd,uPanoOffset.y),uPMix);
- vec3 hdr=mix(probeHDR(uRadianceA,rd,uPanoOffset.x),probeHDR(uRadianceB,rd,uPanoOffset.y),uPMix);
+ vec3 probeDir=woodedBank(rd)>.5?ridgeRay(rd):rd;
+ vec3 rawPhoto=mix(photoS(uBandA,uFullA,probeDir,uPanoOffset.x),photoS(uBandB,uFullB,probeDir,uPanoOffset.y),uPMix);
+ vec3 hdr=mix(probeHDR(uRadianceA,probeDir,uPanoOffset.x),probeHDR(uRadianceB,probeDir,uPanoOffset.y),uPMix);
  col=hdr*clamp(col/max(rawPhoto,vec3(0.004)),vec3(0.0),vec3(2.0));
  }
  gl_FragColor=vec4(col,1.0);`);}

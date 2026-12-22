@@ -47,7 +47,7 @@ gentex=f('glGenTextures',None,[C.c_int,C.POINTER(C.c_uint)]);activetex=f('glActi
 def texture(unit,file):
  im=Image.open(file).convert('RGBA') if file else Image.new('RGBA',(16,4),(255,255,255,255));im.thumbnail((2048,1024));im=im.transpose(Image.Transpose.FLIP_TOP_BOTTOM);a=np.array(im);activetex(0x84C0+unit);bindtex(0x0DE1,tex[unit]);texImage(0x0DE1,0,0x1908,im.width,im.height,0,0x1908,0x1401,a.ctypes.data)
  for key,v in [(0x2801,0x2601),(0x2800,0x2601),(0x2802,0x2901),(0x2803,0x812F)]:param(0x0DE1,key,v)
-for n,unit in [('uBandA',0),('uBandB',0),('uFullA',1),('uFullB',1),('uMask',2),('uLakeBed',3),('uSubmerged',4)]:ui(loc(program,n.encode()),unit)
+for n,unit in [('uBandA',0),('uBandB',0),('uFullA',1),('uFullB',1),('uCoveField',2),('uLakeBed',3),('uSubmerged',4)]:ui(loc(program,n.encode()),unit)
 viewport=f('glViewport',None,[C.c_int]*4);clearColor=f('glClearColor',None,[C.c_float]*4);clear=f('glClear',None,[C.c_uint]);draw=f('glDrawElements',None,[C.c_uint,C.c_int,C.c_uint,C.c_void_p]);read=f('glReadPixels',None,[C.c_int,C.c_int,C.c_int,C.c_int,C.c_uint,C.c_uint,C.c_void_p]);finish=f('glFinish',None,[]);viewport(0,0,512,384)
 texture(3,'models/home/clean_pebbles_Diffuse.jpg')
 # Match the camera aspect and render the production displacement and fragment shaders.
@@ -207,3 +207,43 @@ for sea in [0,1]:
   assert (brighter & outside).sum()>100,'moon tide not visible on exposed lake water'
   assert np.array_equal(masked_lit[outside],lit[outside]),'boat masked moon tide outside its footprint'
   print('moon tide lake detail',detail,'brighter pixels',int((brighter & outside).sum()),'protected cockpit pixels',int(cabin.sum()))
+
+# Top-down five-metre crop aligned to the canoe. In the old elliptical
+# cut-out, the black boat bottom extended 17 cm in front of the actual
+# submerged bow. Cover both the dry cabin and the water in front of it.
+uniform('uSea',0)
+uniform('viewMatrix',np.linalg.inv(pose).T.ravel().tolist())
+overhead=np.array([[.5,0,0,0],[0,0,-.4,-1.6],[0,-.025,0,0],[0,0,0,1]])
+uniform('projectionMatrix',overhead.T.ravel().tolist())
+for detail in [0,1]:
+ uniform('uDetail',detail)
+ frame=tide_frame(.55,True)
+ assert np.all(frame[185:199,242:270,3]==0),'water through canoe bench'
+ assert np.all(frame[353:364,252:260,3]==255),'water cut out beyond the canoe bow'
+ print('canoe bench protected and bow water continuous',detail)
+
+# The bank field can tint shallow water, never punch holes in it. Use a
+# deliberately abrupt depth change underneath the entire rendered footprint.
+cove_loc=loc(program,b'uCoveUV')
+assert cove_loc>=0 and loc(program,b'uCoveField')>=0
+uniform('uNight',0);uniform('uLightK',1);uniform('uSunVis',1)
+uniform('uPhotoPhase',[1,1,0])
+texture(0,'env_day_band.jpg');texture(1,'env_day_full.jpg')
+field=np.zeros((4,4,4),np.uint8)
+field[:,:,:]=[0,0,125,255]
+field[:,2:,:]=[120,255,100,255]
+activetex(0x84C2);bindtex(0x0DE1,tex[2])
+texImage(0x0DE1,0,0x1908,4,4,0,0x1908,0x1401,field.ctypes.data)
+for detail in [0,1]:
+ uniform('uDetail',detail)
+ for sea in [0,1]:
+  uniform('uSea',sea)
+  u4(cove_loc,0.,0.,0.,0.)
+  reference=tide_frame(0)
+  u4(cove_loc,4-boat_x,4-boat_z,.125,.125)
+  bank=tide_frame(0)
+  assert np.array_equal(reference[:,:,3],bank[:,:,3]),'shore clipped out part of the water'
+  delta=(np.abs(reference[:,:,:3].astype(np.int16)-bank[:,:,:3])>2).any(axis=2)
+  if sea:assert not delta.any(),'cove appeared in the ocean'
+  else:assert delta.sum()>900,'nearshore shading missing'
+  print('bank coverage preserved, detail',detail,'sea',sea,'tinted pixels',delta.sum())

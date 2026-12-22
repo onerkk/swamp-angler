@@ -135,6 +135,24 @@ def check(browser, url):
     tap("boatMenu")
     assert not page.locator("#bLog").is_visible()
     print("Rowing, orbit, pinch, centering, navigation menus and first person passed")
+    # Reverse the camera toward the pier from Moon Bay. The former
+    # photo mask used the camera direction to cut holes in the lake.
+    page.evaluate('() => {__G.base.set(-10,0,-40);__G.head=20*Math.PI/180;}')
+    advance(40)
+    touch("touchStart", (327, 340))
+    touch("touchMove", (48, 377))
+    touch("touchEnd")
+    advance(48)
+    assert page.locator("#boatHeading").text_content() == "340°"
+    assert page.evaluate('''() => {
+      const W=__W, view=W.camera.getWorldDirection(new THREE.Vector3());
+      return view.z>.79 && W.U.uCoveField.value.isDataTexture && W.U.uCoveUV.value.z>0 &&
+        ['CoveBank','CoveTrunks','CoveCanopy','FarBank','CoveSedges'].every(name=>
+          W.scene.getObjectByName(name)?.visible);
+    }''')
+    tap("boatCenter")
+    advance(36)
+    print("Moon Bay, looking back toward the 3D shore at heading 340 passed")
     # A completed save used to add a second 80 m square above the hull.
     # Hold a full moon at the reported 250 degree heading in the timber zone.
     page.evaluate("""()=>{
@@ -165,6 +183,8 @@ def check(browser, url):
     first_person()
     assert page.evaluate("!__G.voyaging && __G.boatV===0")
     assert page.evaluate("__W.U.uMoonTide.value===0 && __W.U.uBoat.value.w===0")
+    assert page.evaluate("""['CoveBank','CoveCanopy','FarBank','CoveSedges'].every(name=>
+      __W.scene.getObjectByName(name)?.visible===false)""")
     page.evaluate("__MOONPH.fix(null)")
     tap("boatStation")
     drive()

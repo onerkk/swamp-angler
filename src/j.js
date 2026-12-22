@@ -31,6 +31,7 @@ function gradTex(top,bot,mid){ const d=new Uint8Array(4*64); for(let i=0;i<64;i+
 /* ---------- 遊艇（船頭甲板、柚木地板、不鏽鋼欄杆） ---------- */
 const WAKE=createBoatWake(W);
 const skipper=createBoatAngler(T);
+let scoutLighting=null;
 const yacht=new T.Group(); yacht.visible=false; S.add(yacht); yacht.userData.stations={fishing:{x:1.08,z:.5,deck:1.69,yaw:-Math.PI/2},helm:{x:0,z:.5,deck:1.69,yaw:0}};
 { const out=[[-1.6,2],[-1.6,-2],[-1.15,-4.5],[0,-6.3],[1.15,-4.5],[1.6,-2],[1.6,2]];
   const shp=new T.Shape(); out.forEach((p,i)=>i?shp.lineTo(p[0],-p[1]):shp.moveTo(p[0],-p[1]));
@@ -294,17 +295,19 @@ function update(dt,t){
   if(yacht.visible){
     const b=base(),v=G.boatV||0,k=Math.min(1,Math.abs(v)/22),plane=k*k*(3-2*k);
     const motion=hullMotion(yacht.userData.buoyancy??={},W.swell,b.x,b.z,G.head,t,dt,plane,false);
-    yacht.position.set(b.x,motion.y-.05-.10*plane,b.z);
-    yacht.rotation.set(motion.pitch*(1-.36*plane)+.045*plane+.016*motion.impact,
-      G.head,motion.roll*.77-(G.boatW||0)*.16*k,'YXZ');
-    if(yacht.userData.hull&&!yacht.userData.deckMasked)maskYachtDeck(T,yacht);
+    setScoutTrim(yacht,b,motion,G.head,G.boatW,k,plane);
+    if(yacht.userData.hull&&!yacht.userData.deckMasked){
+      maskYachtDeck(T,yacht);
+      scoutLighting=createHullLighting(T,yacht,yacht,true);
+    }
+    scoutLighting?.(G.boatExterior);
     const hull=yacht.userData.hull||{bow:-2.65,stern:2.65,beam:2.1};
     let slamK=0;
     if(motion.impact>.15&&!motion.hit){
       motion.hit=true;
       slamK=motion.impact;
     }else if(motion.impact<.06)motion.hit=false;
-    WAKE.update(dt,t,{on:loc==='sea',x:b.x,z:b.z,y:yacht.position.y,head:G.head,speed:v,turn:G.boatW,throttle:G.boatDrive,bow:hull.bow,stern:hull.stern,beam:hull.beam,deckBow:hull.deckBow,deckMain:hull.deckMain,slam:slamK});
+    WAKE.update(dt,t,{on:loc==='sea',x:b.x,z:b.z,y:yacht.position.y,pitch:yacht.rotation.x,roll:yacht.rotation.z,head:G.head,speed:v,turn:G.boatW,throttle:G.boatDrive,bow:hull.bow,stern:hull.stern,beam:hull.beam,deckBow:hull.deckBow,deckMain:hull.deckMain,slam:slamK});
     skipper.update({boat:yacht,yacht:true,visible:G.boatExterior,dt,time:t,speed:v,turn:G.boatW,
       day:W.U.uDay.value,exposure:W.renderer.toneMappingExposure});
     const station=yacht.userData.stations[G.boatStation==='helm'?'helm':'fishing'],pose=yachtAnglerPose(T,yacht,station);G.angler=G.angler||new T.Vector3();G.angler.copy(pose.position);G.fishingYaw=pose.yaw;W.player.position.copy(pose.position);

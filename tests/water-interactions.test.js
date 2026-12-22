@@ -106,3 +106,82 @@ test('late models fill their own slots, not duplicates, and residents flee a nea
   advance(360);assert(fish.position.y>before.y-.15);
   life.clear();assert.equal(removed,6);
 });
+test('loaded hull profiles have pointed bows, flat transoms and a separate outboard',()=>{
+  const {waterlineDistance:d}=require('../src/wake.js');
+  for(const [canoe,beam] of [[true,.67],[false,.92]]){
+    const edge=(x,z)=>d(x,z,canoe,beam);
+    assert(edge(0,-2.22)>0 && edge(0,-1.81)<0);
+    assert(edge(.3,-1.8)>0 && edge(.3,.4)<0);
+    assert(edge(beam*1.05,.6)>0);
+    for(let i=-22;i<30;i++)assert.equal(edge(.52,i*.1),edge(-.52,i*.1));
+  }
+  assert(d(.48,1.49,true,.67)<0 && d(.48,1.6,true,.67)>0);
+  assert(d(0,2.72,false,.92)<0 && d(.22,2.72,false,.92)>0);
+});
+
+test('rotating the hull changes shadow direction without allocating another waterline',()=>{
+  const W=world(),wake=createBoatWake(W);
+  W.U.uSunDir={value:new T.Vector3(.8,.6,0)};
+  W.U.uSunVis={value:.75};
+  const o={on:true,x:5,z:4,y:-.09,pitch:.05,roll:.03,head:0,speed:0,bow:-3,stern:3,beam:.92};
+  wake.update(.03,0,o);
+  const line=W.scene.getObjectByName('waterline');
+  const uniforms=line.material.uniforms,sun=uniforms.uShadow.value;
+  const gradient=line.geometry.attributes.aOut;
+  assert(sun.x<0&&Math.abs(sun.y)<.001&&sun.z>.2);
+  assert(gradient.array.every(Number.isFinite));
+  const version=gradient.version;
+  assert(Math.abs(uniforms.uTrim.value.x+.04)<1e-6);
+  assert.equal(uniforms.uTrim.value.y,o.pitch);
+  assert.equal(uniforms.uTrim.value.z,o.roll);
+  o.head=Math.PI;
+  wake.update(.03,.03,o);
+  assert(sun.x>0&&Math.abs(sun.y)<.001);
+  assert.equal(gradient.version,version);
+  W.U.uSunVis.value=0;wake.update(.03,.06,o);
+  assert.equal(sun.z,0);
+  assert.equal(W.scene.children.filter(o=>o.name==='waterline').length,1);
+});
+
+test('deck shading follows the boat frame and clears seat shadows in first person',()=>{
+  const {createHullLighting}=require('../src/wake.js');
+  for(const scout of [true,false]){
+    const root=new T.Group(),deck=new T.MeshStandardMaterial();
+    deck.name=scout?'Scout_Base':'wood';
+    const glass=new T.MeshStandardMaterial({transparent:true});
+    let calls=0;
+    deck.onBeforeCompile=()=>calls++;
+    for(const m of [deck,deck,glass])root.add(new T.Mesh(new T.PlaneGeometry(),m));
+    const update=createHullLighting(T,root,root,scout);
+    const shader={...T.ShaderLib.physical,uniforms:{}};
+    deck.onBeforeCompile(shader);
+    assert.equal(calls,1);
+    assert(root.children[0].receiveShadow && root.children[1].receiveShadow);
+    assert(!root.children[2].receiveShadow);
+    root.position.set(27,.03,-12);
+    root.rotation.set(.04,-2.4,.2,'YXZ');
+    update(true);
+    const frame=shader.uniforms.uFrame.value;
+    const p=new T.Vector3(.47,.22,-1);
+    assert(p.clone().applyMatrix4(root.matrixWorld).applyMatrix4(frame).distanceTo(p)<1e-6);
+    assert.equal(shader.uniforms.uOccupant.value,1);
+    update(false);
+    assert.equal(shader.uniforms.uOccupant.value,0);
+  }
+});
+test('planing progressively lifts the Scout and keeps its 114 mm aft deck above calm water',()=>{
+  const {setScoutTrim}=require('../src/wake.js');
+  const boat=new T.Group(),motion={y:.24,pitch:0,roll:0,impact:0};
+  let previous=-Infinity;
+  for(let i=0;i<=20;i++){
+    const speed=i/20;
+    setScoutTrim(boat,{x:19,z:-34},motion,.7,0,speed,speed*speed*(3-2*speed));
+    boat.updateMatrixWorld(true);
+    const deck=boat.localToWorld(new T.Vector3(0,.114,2.15));
+    const keel=boat.localToWorld(new T.Vector3(0,-.113,2.15));
+    assert(deck.y>motion.y,'aft deck intersects the water');
+    assert(keel.y<motion.y,'stern lifted free of the surface');
+    assert(boat.position.y>previous);
+    previous=boat.position.y;
+  }
+});

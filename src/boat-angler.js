@@ -10,12 +10,12 @@ function createBoatAngler(T){
     side,upper:bone(name+'Shoulder'),lower:bone(name+'Elbow'),hand:bone(name+'Grip')
   };});
   const pos=[],rgb=[],indices=[],skin=[],weights=[];
-  const jacket=0x40545a,navy=0x20333f,coal=0x17202a,web=0x2c3031,leather=0x5f4230;
-  const vest=0xbe5327,seam=0x7e351e,trim=0xd8d4ae,skinTone=0xb87f59,hat=0xb79d70;
+  const jacket=0x3f555e,navy=0x203341,coal=0x131e24,web=0x292c2b,leather=0x5f4230;
+  const vest=0xbc4923,seam=0x80311c,trim=0xd8d6ba,skinTone=0xda986c,hat=0xb49a69;
   // Tapered cross sections. Ring entries give the height, lateral radius,
   // depth, fore/aft offset and ambient occlusion tint. Use the same topology
   // for a turned cuff, soft clothing folds and the brim of the sun hat.
-  function loft(joint,color,rows,{x=0,z=0,n=14,shape=1,ripple=0,warp}={}){
+  function loft(joint,color,rows,{x=0,z=0,n=12,shape=1,ripple=0,open=false,warp,tone}={}){
     const tint=new T.Color(color).convertSRGBToLinear(),id=joints.indexOf(joint);
     const start=pos.length/3;
     const rounded=v=>Math.sign(v)*Math.pow(Math.abs(v),shape);
@@ -27,9 +27,17 @@ function createBoatAngler(T){
         if(warp)warp(p,a,k);
         pos.push(p.x,p.y,p.z);
         // Narrow recesses between seams, at the cuffs, and under the hat.
-        const occlusion=joint===seat&&p.y<0?.76:joint===head&&p.y<.13?.63:1;
+        let occlusion=1;
+        if(joint===seat){
+          // Darken the inside of the knees and the upper thigh under the vest.
+          const inner=Math.max(0,1-Math.abs(p.x)*9);
+          occlusion=(p.y<0?.82:1)*(1-.35*inner)*(p.y>0&&p.z>-.19?.61:1);
+        }else if(joint===head){
+          occlusion=1-.33*Math.max(0,Math.min(1,(p.y-.063)*14))*(p.y<.144?1:0);
+        }
         const t=occlusion*shade*(1+ripple*(sin(a*7+k*2)*2+cos(a*4-k*3)));
-        rgb.push(tint.r*t,tint.g*t,tint.b*t);
+        const dye=tone?tone(p,a,k,tint):tint;
+        rgb.push(dye.r*t,dye.g*t,dye.b*t);
         skin.push(id,0,0,0);weights.push(1,0,0,0);
         if(k){
           const i=start+(k-1)*n+j,b=start+(k-1)*n+(j+1)%n;
@@ -37,139 +45,206 @@ function createBoatAngler(T){
         }
       }
     }
+    if(open)return;
     const end=start+(rows.length-1)*n;
     for(let i=1;i<n-1;i++)indices.push(start,start+i+1,start+i,end,end+i,end+i+1);
   }
-  function pad(joint,c,x,y,z,w,h,d,shape=.7,tilt=0){
+  function pad(joint,c,x,y,z,w,h,d,shape=.58,tilt=0,n=6){
     loft(joint,c,[[y-h,w*.78,d*.73,0,.6],[y-h*.65,w,d],[y+h*.65,w,d],[y+h,w*.78,d*.73]],
-      {x,z,shape,n:8,warp:p=>{p.x+=(p.y-y)*tilt;}});
+      {x,z,shape,n,warp:p=>{p.x+=(p.y-y)*tilt;}});
   }
   function torso(){
     // Wind shell, separate reinforced hems, storm collar and life jacket.
     loft(body,jacket,[
-      [-.034,.166,.136,0,.58],[.012,.193,.147],[.044,.179,.14,0,.68],
-      [.061,.19,.155],[.084,.196,.149],[.101,.182,.133,0,.59],
-      [.14,.182,.147],[.29,.169,.127],[.419,.205,.141],[.495,.21,.127],
-      [.538,.19,.11],[.566,.104,.086]],{ripple:.045,n:20});
-    loft(body,navy,[[.492,.133,.111],[.534,.142,.114],[.591,.115,.099],[.606,.117,.095]],
-      {ripple:.035,warp:(p,a)=>{p.y+=.025*cos(a);}});
+      [.032,.173,.146,0,.44],[.055,.18,.145,0,.71],[.065,.169,.139,0,.48],
+      [.076,.186,.146],[.099,.167,.139,0,.52],[.119,.179,.137],[.151,.158,.118,0,.61],
+      [.312,.148,.114],[.456,.193,.125],[.501,.187,.104],[.539,.137,.088],[.557,.09,.077]],
+      {ripple:.032,n:16,shape:.75,warp:(p,a,k)=>{if(k<7)p.y+=.009*sin(3*a+k*.27);}});
+    // Neck gaiter and rolled collar sit below the jaw, rising behind the neck.
+    loft(body,navy,[[.49,.111,.103],[.54,.124,.103],[.565,.115,.094,0,.44],
+      [.581,.105,.093],[.598,.109,.092],[.607,.099,.09]],
+      {ripple:.035,warp:(p,a)=>{p.y+=.037*cos(a);}});
     loft(body,vest,[
-      [.111,.169,.135,0,.48],[.132,.198,.161],[.218,.194,.155],
-      [.232,.191,.15,0,.76],[.246,.192,.157],[.34,.199,.161],
-      [.437,.208,.156],[.496,.191,.141],[.544,.153,.108],[.554,.116,.101,0,.78]
-    ],{n:24,shape:.78,ripple:.013});
+      [.117,.152,.126,0,.4],[.141,.179,.149],[.213,.179,.143],
+      [.23,.173,.14,0,.67],[.25,.18,.145],[.336,.193,.157],
+      [.425,.195,.156],[.483,.169,.138],[.532,.142,.112],[.554,.108,.091,0,.73]
+    ],{n:20,shape:.77,ripple:.013,warp:(p,a,k)=>{
+      // Shape the cut-outs at the neck and under the arms.
+      if(k>5)p.y-=Math.pow(Math.max(0,-cos(a)),9)*.02*(k-5);
+    }});
     for(const side of [-1,1]){
-      // Shoulder straps and reflective tape follow the curved PFD back.
-      const band={x:side*.116,n:10,shape:.45};
-      loft(body,seam,[[.422,.04,.009,.14],[.48,.041,.013,.13],
-        [.528,.04,.027,.101],[.566,.043,.072],[.573,.039,.052]],band);
-      pad(body,trim,side*.118,.447,.154,.028,.037,.006,.44,-side*.07);
-      pad(body,trim,side*.118,.494,.143,.028,.007,.006,.44);
-      pad(body,seam,side*.082,.318,.153,.073,.068,.014);
-      pad(body,0xc95d29,side*.082,.323,.159,.069,.059,.014);
-      pad(body,web,side*.082,.359,.175,.058,.004,.002);
-      pad(body,leather,side*.127,.349,.179,.006,.015,.002);
-      pad(body,web,side*.141,.321,.167,.006,.017,.003);
-      pad(body,0xc4602c,side*.092,.326,-.156,.075,.081,.023);
-      pad(body,seam,side*.092,.344,-.18,.061,.006,.004);
-      pad(body,web,side*.092,.375,-.169,.065,.006,.004);
+      const band={x:side*.113,n:8,shape:.4};
+      loft(body,seam,[[.418,.038,.01,.139],[.486,.041,.012,.118],
+        [.528,.041,.021,.086],[.553,.037,.072],[.566,.032,.046]],band);
+      pad(body,trim,side*.115,.45,.145,.025,.034,.007,.45,-side*.07);
+      pad(body,trim,side*.115,.492,.127,.024,.006,.007,.45);
+      pad(body,seam,side*.078,.312,.15,.069,.06,.014);
+      pad(body,0xbc4c23,side*.078,.314,.157,.062,.052,.014);
+      pad(body,web,side*.078,.354,.172,.057,.004,.002);
+      pad(body,leather,side*.122,.345,.176,.006,.015,.002);
+      // Front reflective shoulder tapes curve around the chest onto the shoulders.
+      loft(body,seam,[[.403,.041,.013,-.144],[.464,.041,.014,-.126],
+        [.522,.039,.02,-.098],[.554,.037,.042,-.041]],band);
+      loft(body,trim,[[.418,.025,.004,-.159],[.451,.025,.004,-.149],
+        [.484,.025,.004,-.133]],{...band,n:6});
+      pad(body,seam,side*.09,.315,-.155,.072,.08,.026);
+      pad(body,0xc95324,side*.09,.311,-.163,.069,.067,.026);
+      pad(body,web,side*.092,.355,-.19,.061,.006,.004);
+      pad(body,trim,side*.133,.345,-.193,.006,.013,.002);
     }
-    for(const [y,w,d] of [[.181,.203,.166],[.233,.199,.163],[.399,.211,.165]]){
-      loft(body,web,[[y-.014,w,d,0,.65],[y-.011,w+.002,d+.002],[y+.013,w,d]],
-        {shape:.78,n:22});
-      pad(body,coal,0,y,-d,.036,.018,.009);
+    for(const [y,w,d] of [[.171,.184,.152],[.226,.182,.15],[.397,.2,.164]]){
+      loft(body,web,[[y-.014,w,d,0,.56],[y-.011,w+.002,d+.002],[y+.013,w,d]],
+        {shape:.77,n:20,open:true});
+      pad(body,coal,0,y,-d,.044,.018,.012);
+      pad(body,0x536060,0,y,-d-.012,.022,.012,.003,.39);
     }
-    pad(body,web,0,.356,-.164,.01,.176,.009);
-    pad(body,navy,0,.451,.16,.045,.024,.007);
-    pad(body,trim,0,.45,.167,.029,.006,.003);
+    loft(body,web,[[.134,.011,.004,-.15],[.228,.01,.005,-.15],[.369,.01,.005,-.165],
+      [.42,.01,.005,-.157],[.47,.011,.004,-.133]],{n:6,shape:.5});
+    pad(body,navy,0,.453,.156,.041,.021,.006);
+    pad(body,trim,0,.452,.164,.025,.005,.003);
   }
   function face(){
+    // Continuous cheek, jaw and chin. Keep the stubble in the skin surface
+    // so the chin follows the jaw in profile rather than intersecting it.
+    const beard=new T.Color(0x694635).convertSRGBToLinear();
+    const shade=new T.Color(0x986147).convertSRGBToLinear();
     loft(head,skinTone,[
-      [-.08,.064,.062,.016],[.021,.059,.063,.011],[.041,.062,.083,-.021],
-      [.076,.081,.094,-.011],[.115,.084,.108],[.175,.078,.091]
-    ]);
-    loft(head,0x342a25,[[.051,.066,.045,.054],[.094,.091,.065,.041],
-      [.137,.089,.103,.007],[.199,.078,.081]],{ripple:.07});
-    loft(head,0x5c4033,[[.017,.03,.022,-.065],[.031,.06,.059,-.049],[.058,.071,.073,-.035],
-      [.078,.078,.063,-.031]],{ripple:.08});
-    pad(head,skinTone,0,.079,-.105,.014,.02,.019);
-    pad(head,0x543029,0,.057,-.11,.025,.004,.004);
-    pad(head,coal,0,.111,-.113,.012,.003,.003);
+      [-.076,.062,.056,.012,.62],[-.002,.055,.056,.012,.83],
+      [.012,.035,.049,-.057,.54],[.023,.051,.072,-.042],[.039,.065,.085,-.028],
+      [.055,.073,.088,-.019],[.074,.078,.094,-.012],[.088,.081,.096,-.008],
+      [.108,.081,.09,-.006,.89],[.124,.083,.097,-.004],[.158,.084,.102],
+      [.203,.073,.091]
+    ],{n:24,warp:(p,a,k)=>{
+      if(k>=3&&k<=7)p.y+=.007*(1+cos(a));
+      if(k>=5&&k<=9)p.z-=.006*Math.pow(Math.sin(2*a),2);
+    },tone:(p,a,k,skin)=>{
+      if(k<2)return shade;
+      const side=Math.abs(p.x);
+      if(k<=3||(k<=4&&side>.015)||(k<=5&&side>.045))return beard;
+      return k===4||side>.077?shade:skin;
+    }});
+    loft(head,0x352922,[[.033,.066,.042,.052],[.068,.09,.057,.049],
+      [.128,.09,.088,.022],[.194,.083,.088]],{ripple:.037,n:14});
+    // Tapered bridge, tip, mouth and a narrow contrasting moustache.
+    loft(head,skinTone,[[.059,.007,.008,-.107,.55],[.065,.016,.012,-.111,.92],
+      [.073,.012,.016,-.116],[.097,.009,.008,-.103],[.116,.008,.006,-.098]],{n:8});
+    loft(head,0x64392c,[[.04,.009,.003,-.111],[.043,.023,.004,-.112],
+      [.046,.018,.004,-.11]],{n:8});
+    loft(head,0x704536,[[.046,.021,.006,-.108,.7],[.05,.028,.006,-.108],[.056,.014,.006,-.108]],
+      {n:10,warp:p=>{p.y-=.005*Math.abs(p.x)/.028;}});
     for(const side of [-1,1]){
-      pad(head,skinTone,side*.083,.082,.006,.012,.023,.017);
-      pad(head,coal,side*.039,.106,-.099,.038,.019,.011);
-      pad(head,web,side*.079,.108,-.039,.006,.006,.059);
+      pad(head,skinTone,side*.084,.081,.003,.012,.025,.015);
+      pad(head,0x995e42,side*.093,.082,.003,.003,.013,.009);
+      // Wraparound sunglasses. The brighter top edge reflects the sky.
+      const lens={x:side*.041,z:-.106,shape:.71,n:8,
+        warp:p=>{p.z+=.33*(Math.abs(p.x)-.041);}};
+      loft(head,coal,[[.08,.018,.006],[.09,.034,.007],[.112,.039,.008],
+        [.117,.034,.006]],lens);
+      loft(head,0x477882,[[.084,.016,.004,-.005,.16],[.092,.029,.004,-.008,.22],
+        [.106,.034,.005,-.008,.67],[.113,.032,.004,-.006,1.4]],lens);
+      pad(head,web,side*.078,.108,-.04,.005,.005,.049);
+      pad(head,trim,side*.083,.109,-.07,.002,.002,.008);
     }
-    // Drooped canvas brim, stitched edge, tapered crown, vents and band.
-    const brim=(p,a)=>{p.y+=.012*sin(2*a)-.014*cos(2*a)+.004*sin(5*a);};
-    loft(head,hat,[[.13,.166,.171,0,.42],[.136,.168,.173,0,.56],[.14,.167,.173],[.155,.106,.116]],
-      {warp:brim,n:32});
-    loft(head,hat,[[.14,.107,.119],[.18,.103,.115],[.216,.096,.112],
-      [.234,.088,.102],[.236,.065,.085],[.226,.042,.064,0,.85]],{ripple:.02,n:24});
-    loft(head,0x5a573f,[[.151,.108,.121],[.158,.109,.12],[.183,.105,.118]],
-      {n:24});
+    pad(head,coal,0,.105,-.116,.012,.004,.003);
+    // A soft brim shading the back of the neck, turned up in front.
+    const brim=(p,a)=>{p.y+=.009*sin(2*a)-.017*cos(a)+.003*sin(4*a);};
+    loft(head,hat,[[.127,.145,.159,0,.44],[.133,.154,.165,0,.72],
+      [.14,.153,.165],[.156,.105,.115]],{warp:brim,n:24});
+    loft(head,hat,[[.146,.103,.115],[.182,.101,.114],[.217,.094,.108],
+      [.233,.083,.101],[.235,.063,.081],[.225,.042,.062,0,.82]],{ripple:.022,n:20});
+    loft(head,0x534836,[[.158,.108,.12],[.161,.109,.119],[.184,.106,.118]],
+      {n:20,open:true});
     for(const side of [-1,1]){
-      pad(head,leather,side*.103,.17,0,.009,.022,.013);
-      for(const z of [-.028,.006])pad(head,web,side*.098,.202,z,.004,.005,.006);
+      pad(head,leather,side*.103,.17,0,.009,.019,.012);
+      for(const z of [-.028,.006])pad(head,web,side*.097,.202,z,.004,.005,.006);
     }
   }
   function sleeves(){
     for(const {side,upper,lower,hand} of arms){
       // The shoulder cap and gusset overlap the elbow throughout the stroke.
-      loft(upper,jacket,[[-.068,.041],[-.045,.073],[.012,.083],[.081,.078],
-        [.128,.071],[.152,.077],[.17,.069],[.204,.068],[.247,.061],
-        [.267,.068],[.291,.063],[.318,.069],[.35,.056],[.369,.033]],
-        {ripple:.058,n:14});
-      loft(upper,navy,[[.038,.083],[.095,.082],[.106,.075]]);
-      loft(upper,trim,[[.092,.082],[.1,.081]]);
-      loft(upper,0x35454d,[[.268,.068],[.295,.067],[.321,.068],[.34,.062]],{ripple:.05});
-      loft(lower,jacket,[[-.043,.045],[-.015,.064],[.022,.061],[.056,.066],
-        [.085,.061],[.128,.061],[.169,.053],[.192,.057],[.217,.048],
-        [.235,.053],[.252,.046]],{n:14,ripple:.059});
-      loft(lower,navy,[[.234,.051],[.262,.048],[.271,.041],[.306,.033]]);
-      loft(lower,web,[[.244,.055],[.262,.052]]);
-      pad(hand,coal,0,.008,.006,.044,.037,.037);
-      for(let i=-1.5;i<=1.5;i++)pad(hand,0x384046,i*.019,0,-.017,.009,.024,.013);
-      pad(hand,leather,-side*.033,-.016,.007,.018,.017,.03);
+      const folds=(p,a,k)=>{p.y+=.013*sin(a*2+k*.62)+.005*sin(a*3-k*.27);};
+      loft(upper,jacket,[[-.058,.032],[-.036,.065],[.012,.075],[.079,.066],
+        [.126,.07],[.147,.058,.054,0,.59],[.17,.071],[.204,.064],[.238,.057,.051,0,.6],
+        [.259,.063],[.28,.057],[.303,.065],[.335,.057],[.363,.039]],
+        {ripple:.044,n:12,warp:folds});
+      loft(upper,navy,[[.049,.076],[.083,.075],[.108,.072]]);
+      loft(upper,trim,[[.089,.076],[.096,.075]],{open:true});
+      loft(upper,0x35454d,[[.27,.059],[.293,.067],[.315,.068],[.33,.062]],{ripple:.037});
+      loft(lower,jacket,[[-.048,.037],[-.025,.056],[.014,.061],[.051,.063],
+        [.086,.053,.053,0,.59],[.112,.062],[.145,.056],[.168,.045,.05,0,.72],
+        [.189,.058],[.216,.045],[.233,.05],[.252,.042]],
+        {n:12,ripple:.047,warp:folds});
+      loft(lower,navy,[[.224,.046],[.249,.047],[.267,.039],[.318,.032]]);
+      loft(lower,web,[[.236,.051],[.257,.049]]);
+      // Palm above the shaft. Gloved fingers curl down the outer side,
+      // leaving the heel of the hand and thumb behind the shaft.
+      pad(hand,coal,0,.017,.009,.048,.025,.035);
+      for(let i=-1.5;i<=1.5;i++){
+        const dy=.004*(i*side+.5);
+        loft(hand,0x313a3d,[[-.021+dy,.008,.008,-.011],[-.014+dy,.009,.009,-.022],
+          [.012,.009,.009,-.027],[.024,.01,.013,-.018]],{x:i*.02,n:6});
+      }
+      pad(hand,leather,-side*.034,-.01,.013,.015,.019,.023,.69,side*.42);
+      pad(hand,web,0,.04,.008,.032,.004,.017);
     }
   }
   function trousers(yacht){
-    pad(seat,navy,0,.017,0,.176,.107,.136);
+    pad(seat,navy,0,.011,0,.161,yacht?.114:.107,.127,.7,0,10);
     for(const s of [-1,1]){
       const x=s*.113;
-      // Knees ahead of the seat, feet braced on the sole or console step.
-      loft(seat,navy,[[0,.087,.101,0,.5],[.056,.102,.108],[.177,.09,.094],
-        [.292,.077,.08],[.326,.083,.084],[.369,.076,.084],[.408,.069,.07]],
-        {x,shape:.86,ripple:.04,warp:p=>{
-          const t=p.y;p.y=p.z+t*(yacht?-.34:.12);p.z=-t;
+      // Splay the knees slightly and keep the boots planted.
+      const spread=yacht?.006:.042;
+      loft(seat,navy,[[0,.086,.096,0,.45],[.052,.096,.102],[.17,.085,.087],
+        [.254,.077,.075],[.276,.069,.071,0,.6],[.295,.077,.079],
+        [.325,.081,.083],[.346,.073,.074,0,.65],[.37,.075,.078],[.407,.069,.069]],
+        {x,shape:.9,ripple:.043,warp:(p,a,k)=>{
+          const t=p.y;p.y=p.z+t*(yacht?-.42:.12);p.z=-t;
+          p.x+=s*((spread+.024)*t/.407-.024);
+          if(k>2&&k<8)p.z+=.013*sin(a+k*.51);
         }});
-      const ankle=yacht?-.651:-.357;
-      const knee=yacht?-.135:.049;
-      loft(seat,0x36444a,[[ankle,.054],[ankle+.065,.065],[ankle+.091,.057],
-        [ankle+.146,.065],[knee-.133,.071],[knee-.068,.064],[knee-.039,.074],[knee,.08],[knee+.061,.057]],
-        {x,z:-.386,ripple:.049,warp:p=>{p.z+=(p.y-knee)*(yacht?-.10:.58);}});
+      // The sole is 60 mm below the ankle. Match the surveyed deck
+      // (.106 m) and sole boards (-.183 m) relative to each seat pivot.
+      const ankle=yacht?-.692:-.397;
+      const knee=yacht?-.17:.049;
+      const shin=p=>{p.z+=(p.y-knee)*(yacht?-.10:.52);p.x+=s*spread*(p.y-ankle)/(knee-ankle);};
+      loft(seat,navy,[[ankle,.052],[ankle+.071,.068],[ankle+.117,.053,.052,0,.46],
+        [ankle+.146,.066],[ankle+.178,.058],[knee-.133,.071],[knee-.078,.063,.063,0,.54],
+        [knee-.056,.074],[knee-.028,.065,.062,0,.57],[knee,.079],[knee+.041,.067],[knee+.07,.051]],
+        {x,z:-.386,ripple:.041,warp:(p,a,k)=>{
+          if(k<8)p.y+=.013*sin(2*a-k*.34);
+          shin(p);
+        }});
       const z=yacht?-.36:-.672;
-      loft(seat,web,[[ankle,.055],[ankle+.097,.066],[ankle+.115,.069]],{
-        x,z:-.386,warp:p=>{p.z+=(p.y-knee)*(yacht?-.10:.58);}});
-      pad(seat,coal,x,ankle,z,.067,.053,.126);
-      pad(seat,web,x,ankle-.043,z,.07,.014,.135);
+      loft(seat,web,[[ankle,.055],[ankle+.075,.064],[ankle+.096,.07],[ankle+.101,.068]],
+        {x,z:-.386,warp:shin});
+      loft(seat,coal,[[ankle-.043,.066,.133],[ankle+.011,.068,.128],
+        [ankle+.027,.064,.114,.009],[ankle+.066,.058,.065,.045]],
+        {x,z,n:10,shape:.72});
+      pad(seat,web,x,ankle-.045,z,.07,.015,.136,.61,0,10);
     }
   }
   function paddleWood(paddle){
     // Use the same shaft, blade profiles and dimensions as the first-person
     // paddle. Feather the blade into the water and pick out the laminate.
-    const p=V(),id=joints.indexOf(shaft);
+    const p=V(),axis=V(1,0,0),id=joints.indexOf(shaft);
     for(const m of paddle.children){
       const {attributes:{position:a},index}=m.geometry,offset=pos.length/3;
       const blade=m.geometry.type==='SphereGeometry';
-      const c=new T.Color(blade?0x97572c:0xb07a44).convertSRGBToLinear();
+      const c=new T.Color(blade?0x97572c:0x9b683b).convertSRGBToLinear();
       m.updateMatrix();
       for(let i=0;i<a.count;i++){
         p.fromBufferAttribute(a,i).applyMatrix4(m.matrix);
-        const stripe=blade&&Math.abs(p.z)<.024;
-        if(blade)p.applyAxisAngle(V(1,0,0),1.14);
+        const u=Math.abs(p.x);
+        let t=.96+.08*sin(180*p.z+24*p.x);
+        if(blade){
+          // Laminate, darker end grain and a broad tip tapering into the throat.
+          const span=Math.abs(p.z);
+          const width=Math.max(-1,Math.min(1,(u-1.22)/.24));
+          t*=u>1.431?.36:span<.014?1.76:span>.06?.61:1;
+          p.z*=1+width*.39;
+          p.applyAxisAngle(axis,1.19);
+        }
         pos.push(p.x,p.y,p.z);
-        const t=stripe?1.72:1;
         rgb.push(c.r*t,c.g*t,c.b*t);
         skin.push(id,0,0,0);weights.push(1,0,0,0);
       }
@@ -185,7 +260,7 @@ function createBoatAngler(T){
       seed=seed*16807%2147483647;
       const a=x*2*pi/n,b=y*2*pi/n,i=(x+y*n)*4;
       const grain=17*sin(32*(a-b))*cos(16*(a+b))+45*(seed/2147483647-.5);
-      const folds=13*sin(6*b+2*sin(a*3))+11*cos(7*a+5*b);
+      const folds=19*sin(5*b+2*sin(a*3))+13*cos(6*a+4*b);
       data[i]=data[i+1]=data[i+2]=213+grain+folds;data[i+3]=255;
     }
     const map=new T.DataTexture(new Uint8Array(data.buffer),n,n);
@@ -252,7 +327,11 @@ function createBoatAngler(T){
     const pivot=Math.abs(drive)<.05&&Math.abs(turn)>.035;
     const direction=pivot?Math.tanh(4*sin(phase)*Math.sign(turn)):Math.sign(drive)||1;
     sweep+=(direction-sweep)*(1-Math.exp(-dt*(pivot?18:9)));
-    const wave=sin(phase)*effort,push=cos(phase)*effort*sweep;
+    // Quicker catch, slightly longer pull. Ease down to a low, relaxed
+    // two-handed carry when drifting rather than holding the paddle aloft.
+    const stroke=sin(phase);
+    const wave=stroke*(1.18-.18*stroke*stroke)*effort,push=cos(phase)*effort*sweep;
+    const rest=yacht?0:(1-effort)*(1-effort);
     const lean=Math.min(1,Math.abs(speed)/(yacht?15:2));
     steering+=(Math.max(-1,Math.min(1,turn/.64))-steering)*(1-Math.exp(-dt*8));
     const helm=boat.userData.stations?.helm;
@@ -262,19 +341,24 @@ function createBoatAngler(T){
     if(yacht)seat.position.set(-.135,deck+.858,1.049);
     else seat.position.set(0,.274,-.222);
     body.position.copy(seat.position);
-    body.rotation.set(-.115-.067*lean+.013*sin(2.4*time)-.028*push*push,
-      yacht?-.12*steering:-.26*push,yacht?-.083*steering:.137*wave,'YXZ');
-    head.position.set(0,.561,-.029).applyQuaternion(body.quaternion).add(body.position);
-    head.rotation.set(.065+.024*cos(2*time),-.32*steering-.05*push,-.034*steering+.047*wave,'YXZ');
+    const breath=sin(time*1.95);
+    body.position.y+=.004*breath;
+    body.rotation.set(-.089-.07*lean+.013*breath-.04*push*push,
+      yacht?-.12*steering:-.28*push-.036*rest*sin(time*.87),yacht?-.083*steering:.156*wave-.02*rest,'YXZ');
+    head.position.set(0,.586,-.031).applyQuaternion(body.quaternion).add(body.position);
+    const glance=(.17*rest+.048)*(sin(time*.72)+.34*cos(time*1.57));
+    head.rotation.set(.066+.025*cos(time*1.45)-.053*rest,-.39*steering-.084*push+glance,
+      -.04*steering+.055*wave+.024*rest*sin(time*1.8),'YXZ');
     if(!yacht){
       // Reach the low side just beyond the gunwale. The sweep reverses for
       // backing strokes. The opposite blade clears the water on recovery.
-      shaft.position.set(-.232*wave,.69-.041*wave*wave,-.695);
-      shaft.rotation.set(0,-.45*push,.614*wave,'YXZ');
+      shaft.position.set(-.286*wave*(1-.23*push*push)+.018*rest,.694-.042*wave*wave-.231*rest+.004*breath,
+        -.688+.11*rest);
+      shaft.rotation.set(.22*wave-.41*rest,-.45*push-.045*rest,.611*wave+.022*rest,'YZX');
     }
     for(const arm of arms){
       const {upper,hand,side}=arm;
-      upper.position.set(side*.204,.48,.004).applyQuaternion(body.quaternion).add(body.position);
+      upper.position.set(side*.195,.482,.004).applyQuaternion(body.quaternion).add(body.position);
       if(yacht){
         // Left hand on the tilted wheel rim; right hand around the throttle.
         const angle=2.58-.83*steering;
@@ -293,7 +377,7 @@ function createBoatAngler(T){
     }
   }
   function tip(side,out){
-    return out.set(side*1.34,0,0).applyQuaternion(shaft.quaternion).add(shaft.position);
+    return out.set(side*1.43,0,0).applyQuaternion(shaft.quaternion).add(shaft.position);
   }
   return {update,tip};
 }

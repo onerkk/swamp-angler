@@ -1,17 +1,110 @@
 /* Hull contact, spreading wakes and spray share the lake/sea wave clock.
    History is kept in metres in world space, including while backing or coasting. */
+// Half-breadths in metres from the normalized hulls at their loaded draft.
+// Keep the aft edge square, unlike the pointed bow. The outboard is a
+// separate, narrow submerged shape, not an extension of the whole transom.
+const canoeSections=[[-2.08,0],[-1.8,.18],[-1.4,.37],[-1,.51],[-.6,.59],[-.2,.64],[.4,.67],[.8,.65],[1.2,.61],[1.53,.55]];
+const scoutSections=[[-2.04,0],[-1.8,.105],[-1.4,.245],[-.85,.365],[-.42,.51],[-.16,.665],[.24,.71],[1.1,.725],[2.38,.73]];
+function waterlineDistance(x,z,canoe,beam){
+  const rows=canoe?canoeSections:scoutSections;
+  const last=rows.length-1;
+  let i=1;
+  while(i<last&&z>rows[i][0])i++;
+  const a=rows[i-1],b=rows[i],scale=beam/(canoe?.67:.92);
+  const t=Math.min(1,Math.max(0,(z-a[0])/(b[0]-a[0])));
+  const dx=Math.abs(x)-(a[1]+(b[1]-a[1])*t)*scale;
+  const dz=Math.max(rows[0][0]-z,z-rows[last][0]);
+  const distance=Math.min(0,Math.max(dx,dz))+Math.hypot(Math.max(dx,0),Math.max(dz,0));
+  return canoe?distance:Math.min(distance,Math.hypot(x*1.75,z-2.72)-.188);
+}
+// The 114 mm aft deck must stay above calm water when the bow rises.
+// Lift the loaded hull progressively while retaining filtered swell motion.
+function setScoutTrim(yacht,b,motion,head,turn,speed,plane){
+  yacht.position.set(b.x,motion.y-.06+.055*plane,b.z);
+  yacht.rotation.set(motion.pitch*(1-.36*plane)+.045*plane+.016*motion.impact,
+    head,motion.roll*.77-(turn||0)*.16*speed,'YXZ');
+}
+// Shade the scan in metres in its own loaded frame. The seats and shoes
+// are small enough that a mobile shadow map alone can leave an air gap.
+function createHullLighting(T,boat,root,scout){
+  const inverse={value:new T.Matrix4()},occupied={value:0},seen=new Set();
+  root.traverseVisible(o=>{
+    if(!o.isMesh||o.isSkinnedMesh)return;
+    const m=o.material;
+    if(!m?.isMeshStandardMaterial||m.transparent||scout&&!/^Scout_(Base|Other)/.test(m.name))return;
+    o.receiveShadow=true;
+    if(seen.has(m))return;
+    seen.add(m);
+    const previous=m.onBeforeCompile,key=m.customProgramCacheKey();
+    m.customProgramCacheKey=()=>key+(scout?'|scout-contact':'|wood-contact');
+    m.onBeforeCompile=function(sh,r){
+      previous.call(this,sh,r);
+      sh.uniforms.uFrame=inverse;sh.uniforms.uOccupant=occupied;
+      sh.vertexShader='uniform mat4 uFrame; varying vec3 vHullSpace;\n'+sh.vertexShader.replace(
+        '#include <project_vertex>',`#include <project_vertex>
+        vHullSpace=(uFrame*(modelMatrix*vec4(transformed,1.))).xyz;`);
+      sh.fragmentShader='uniform float uOccupant; varying vec3 vHullSpace;\n'+sh.fragmentShader.replace(
+        '#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+        vec3 q=vHullSpace;
+        ${scout?`
+          vec3 feet=q-vec3(-.135,.106,.689);
+          vec3 seat=q-vec3(-.135,.755,1.049);
+          // The white gelcoat receives less sky below the rails and near
+          // the console. Its outer face picks up reflected sea light.
+          float floorBand=1.-smoothstep(.13,.34,q.y);
+          vec2 base=max(abs(vec2(q.x,q.z+.12))-vec2(.35,.59),vec2(0.));
+          float pocket=1.-smoothstep(.01,.31,length(base));
+          float rail=smoothstep(.46,.79,abs(q.x));
+          diffuseColor.rgb*=vec3(.76,.795,.82)*(1.-floorBand*(.30*pocket+.19*rail));
+          float wet=(1.-smoothstep(.04,.20,q.y))*max(rail,smoothstep(1.6,2.2,abs(q.z)));
+          diffuseColor.rgb*=mix(vec3(1.),vec3(.50,.72,.79),wet);
+        `:`
+          vec3 feet=q-vec3(0.,-.183,-.894);
+          vec3 seat=q-vec3(0.,.178,-.222);
+          // Water-darkened planks just above the draft. Keep the inside
+          // dry and retain the grain and original tangent-space normals.
+          float wet=max(smoothstep(.36,.56,abs(q.x)),smoothstep(1.24,1.6,abs(q.z)))
+            *(1.-smoothstep(.018,.102,q.y))*smoothstep(-.13,-.024,q.y);
+          diffuseColor.rgb*=1.-.47*wet;
+        `}
+        roughnessFactor=mix(roughnessFactor,.29,.72*wet);
+        feet.x=abs(feet.x)-.113;
+        feet*=vec3(8.,16.,4.5);
+        seat*=vec3(3.5,16.,4.);
+        float contactShade=max(1.-smoothstep(.06,1.,dot(feet,feet)),1.-smoothstep(.06,1.,dot(seat,seat)));
+        diffuseColor.rgb*=1.-.65*contactShade*uOccupant;`);
+    };
+    m.needsUpdate=true;
+  });
+  return visible=>{
+    boat.updateWorldMatrix(true,false);
+    inverse.value.copy(boat.matrixWorld).invert();
+    occupied.value=visible?1:0;
+  };
+}
 function createBoatWake(W){
 'use strict';
 const T=THREE, S=W.scene, KELVIN=Math.tan(19.5*Math.PI/180);
 const VS=`attribute vec2 aUv; attribute float aA; varying vec2 vUv; varying float vA; varying vec3 vW;
 uniform vec3 uWind;
 uniform float uTime, uSea;
+#ifdef WATERLINE
+attribute vec2 aOut;
+uniform vec3 uShadow, uTrim;
+varying float vShade;
+#endif
 ${waterWaveGLSL()}
 void main(){
   vUv=aUv; vA=aA;
   vec4 w=modelMatrix*vec4(position,1.0);
   float edge=1.0-smoothstep(118.0,149.0,length(w.xz-cameraPosition.xz));
   w.y+=waterSample(w.xz,uTime,uWind,uSea).y*edge;
+  #ifdef WATERLINE
+  // How much of the hull is wet here, given the pitch/roll and local wave?
+  float water=w.y-.004-uTrim.x+uTrim.y*position.z-uTrim.z*position.x;
+  vA-=clamp(water,-.16,.16)*mix(.38,.76,uSea);
+  vShade=max(0.,dot(aOut,uShadow.xy));
+  #endif
   vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w;
 }`;
 const NOISE=`float h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
@@ -109,30 +202,44 @@ const pts=new T.Mesh(qg,pm); pts.frustumCulled=false; pts.renderOrder=4; pts.use
 // A water-following contact mesh. The depth test leaves the exposed hull
 // alone but darkens the water under the rails and obscures the submerged
 // outboard. Distances are measured from each GLB's waterline in metres.
-const contactGeo=new T.PlaneGeometry(2,2,18,32).rotateX(-Math.PI/2);
+const contactGeo=new T.PlaneGeometry(2,2,28,46).rotateX(-Math.PI/2);
 const cp=contactGeo.attributes.position;
 const ca=new T.BufferAttribute(new Float32Array(cp.count),1);
 const cu=new T.BufferAttribute(new Float32Array(cp.count*2),2);
-contactGeo.setAttribute('aA',ca);contactGeo.setAttribute('aUv',cu);
-const contactMat=new T.ShaderMaterial({uniforms:{...U,uDrive:{value:new T.Vector3()}},vertexShader:VS,
+const outward=new T.BufferAttribute(new Float32Array(cp.count*2),2);
+contactGeo.setAttribute('aOut',outward);contactGeo.setAttribute('aA',ca);contactGeo.setAttribute('aUv',cu);
+const shadow=new T.Vector3(),trim=new T.Vector3();
+const contactMat=new T.ShaderMaterial({
+  uniforms:{...U,uDrive:{value:new T.Vector3()},uShadow:{value:shadow},uTrim:{value:trim}},
+  vertexShader:'\n#define WATERLINE\n'+VS,
   transparent:true,depthWrite:false,side:T.DoubleSide,
-  fragmentShader:`uniform float uTime,uLight,uSea;uniform vec3 uDrive;
-  varying vec2 vUv; varying float vA; varying vec3 vW;
+  fragmentShader:`uniform float uTime,uLight,uSea;uniform vec3 uDrive,uShadow;
+  varying vec2 vUv; varying float vA,vShade; varying vec3 vW;
   ${NOISE}
   void main(){
     float d=vA;
-    if(d>.82)discard;
+    if(d>.91)discard;
     float n=bubbles(vW.xz,uTime);
     float side=vUv.y;
     float aft=mix(vUv.x,1.-vUv.x,uDrive.z);
     float push=clamp(uDrive.x-side*uDrive.y*.22,0.,1.);
     float flow=smoothstep(-.08,.17,aft)*(1.-smoothstep(.66,1.08,aft));
-    float seam=1.-smoothstep(.024,.15+.09*uSea,abs(d-.045-(n-.5)*.26));
-    float fizz=smoothstep(.32,.69,n)*seam*push*flow;
-    float shadow=.63*exp(-max(0.,d)*4.1)+.33*(1.-smoothstep(-.29,.0,d));
-    vec3 shade=mix(vec3(.027,.12,.10),vec3(.03,.16,.205),uSea);
-    vec3 col=mix(shade,vec3(.82,.93,.95),fizz);
-    gl_FragColor=vec4(col*(.14+.86*uLight),max(shadow,.85*fizz));
+    float offset=d-.025-(n-.5)*(.083+.22*push);
+    float seam=1.-smoothstep(.012,.115+.105*uSea,abs(offset));
+    float fizz=smoothstep(.37,.68,n)*seam*push*flow;
+    // Calm water laps against the timbers. Keep a broken glint at rest,
+    // rather than foaming all the way round a stationary boat.
+    float glisten=(1.-smoothstep(.004,.039,abs(offset)))*smoothstep(.46,.74,n);
+    float shadeWidth=min(.65,vShade);
+    float castShadow=(1.-smoothstep(shadeWidth-.08,shadeWidth+.22,d))*uShadow.z;
+    float ambient=.72*exp(-max(0.,d)*5.3);
+    float occlusion=1.-(1.-ambient)*(1.-castShadow);
+    float froth=clamp(fizz*.94+glisten*.21,0.,1.);
+    float opacity=max(occlusion*(1.-smoothstep(.76,.91,d)),froth);
+    if(opacity<.007)discard;
+    vec3 shade=mix(vec3(.018,.074,.065),vec3(.019,.109,.152),uSea);
+    vec3 col=mix(shade,vec3(.78,.90,.91),froth/max(.24,opacity));
+    gl_FragColor=vec4(col*(.14+.86*uLight),opacity);
   }`});
 const contact=new T.Mesh(contactGeo,contactMat);
 contact.name='waterline';contact.frustumCulled=false;contact.renderOrder=2;
@@ -140,21 +247,19 @@ contact.userData.flatOnWater=true;contact.visible=false;S.add(contact);
 if(W.reflHide)for(const mesh of [contact,pts,...all.map(r=>r.m)])W.reflHide(mesh);
 let canoe=false;
 function setContact(o){
-  const bow=canoe?-2.08:o.bow+.71,stern=canoe?1.57:o.stern-.72;
-  const beam=canoe?.67:o.beam*.84;
-  // Rows run from bow to stern. Round the bow, leave a squared transom
-  // and a narrower submerged motor behind the transom.
+  const bow=canoe?-2.08:-2.04,stern=canoe?1.53:2.38;
+  const distance=(x,z)=>waterlineDistance(x,z,canoe,o.beam);
+  // Rebuild only when the model changes. Distance and its gradient give the
+  // contact edge and outward normal for the moving sun shadow in one pass.
   for(let i=0;i<cp.count;i++){
-    const x=(contactGeo.attributes.uv.getX(i)*2-1)*(beam+.86);
-    const z=bow-.84+(1-contactGeo.attributes.uv.getY(i))*(stern-bow+(canoe?1.68:2.39));
-    const u=(z-bow)/(stern-bow),q=Math.min(1,Math.max(0,u));
-    const width=beam*(canoe?Math.min(1,1.91*Math.sqrt(q)*(.76+.24*q))*(1-.2*Math.max(0,5*q-4)**2):Math.min(1,1.6*Math.sqrt(q)));
-    const dx=Math.abs(x)-width,dz=Math.max(bow-z,z-stern);
-    let d=Math.min(0,Math.max(dx,dz))+Math.hypot(Math.max(dx,0),Math.max(dz,0));
-    if(!canoe)d=Math.min(d,Math.hypot(x*1.8,z-stern-.31)-.48);
-    cp.setXYZ(i,x,.004,z);ca.setX(i,d);cu.setXY(i,u,Math.sign(x));
+    const x=(contactGeo.attributes.uv.getX(i)*2-1)*(o.beam+1.12);
+    const z=bow-1.12+(1-contactGeo.attributes.uv.getY(i))*(stern-bow+(canoe?2.24:2.84));
+    const dx=distance(x+.02,z)-distance(x-.02,z),dz=distance(x,z+.02)-distance(x,z-.02);
+    const norm=Math.max(.0001,Math.hypot(dx,dz));
+    outward.setXY(i,dx/norm,dz/norm);
+    cp.setXYZ(i,x,.004,z);ca.setX(i,distance(x,z));cu.setXY(i,(z-bow)/(stern-bow),Math.sign(x));
   }
-  cp.needsUpdate=ca.needsUpdate=cu.needsUpdate=true;
+  outward.needsUpdate=cp.needsUpdate=ca.needsUpdate=cu.needsUpdate=true;
 }
 let active=0,emitAcc=0,tailAcc=0,sampleT=0,wasOn=false,lastX=0,lastZ=0,lastTime=-1,lastDir=0,lastBeam=0;
 function put(x,y,z,vx,vy,vz,life,size,type){
@@ -228,6 +333,13 @@ function update(dt,t,o){
   const turn=dir*Math.max(-1,Math.min(1,(o.turn||0)*1.3));
   const speed=Math.min(1,s/(canoe?2.15:12)),power=Math.sqrt(speed);
   U.uBoatV.value.set(fx*o.speed,0,fz*o.speed);
+  const sun=W.U.uSunDir?.value;
+  if(sun){
+    const reach=(canoe?.42:.72)/Math.max(.42,sun.y);
+    const direct=(W.U.uSunVis?.value??1)*(W.U.uDay?.value??1)*Math.max(0,Math.min(1,sun.y*6));
+    shadow.set(-(sun.x*rx+sun.z*rz)*reach,(sun.x*fx+sun.z*fz)*reach,.33*direct);
+  }
+  trim.set((o.y??W.swell(o.x,o.z,t))+(canoe?0:.05),o.pitch||0,o.roll||0);
   contact.position.set(o.x,0,o.z);contact.rotation.y=o.head;contact.visible=true;
   contactMat.uniforms.uDrive.value.set(Math.max(power,.25*Math.abs(turn)),turn,dir<0?1:0);
   sampleT-=dt;
@@ -295,4 +407,4 @@ function update(dt,t,o){
 }
 return {update,clear,stats:()=>({ribbons:all.map(r=>({n:r.pts.length,vis:r.m.visible})),spray:active,ptsVis:pts.visible})};
 }
-if(typeof module!=='undefined'&&module.exports) module.exports={createBoatWake};
+if(typeof module!=='undefined'&&module.exports) module.exports={createBoatWake,waterlineDistance,createHullLighting,setScoutTrim};

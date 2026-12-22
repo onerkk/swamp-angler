@@ -1171,7 +1171,10 @@ function updateFight(dt){
     // Lateral rod pressure changes the fish's path, not merely the tension number.
     want.x+=Math.cos(az)*G.rodSide*dt*1.6; want.z-=Math.sin(az)*G.rodSide*dt*1.6;
     if(G.loc!=='sea'){ const Rm=W.shoreR(Math.atan2(want.x,-want.z))-3,r=Math.hypot(want.x,want.z); if(r>Rm){want.x*=Rm/r;want.z*=Rm/r;} }
-    if((G.loc||'lake')==='lake'&&W.coveShoreZ){ const zs=W.coveShoreZ(want.x)-1.6; if(want.z>zs) want.z=zs; }   /* 碼頭周圍是真的岸：魚不能游進岸底下，擋在水線外 1.6 公尺 */
+    if((G.loc||'lake')==='lake'&&W.coveShoreZ&&old.z<69&&want.z<69){
+      const zs=W.coveShoreZ(want.x)-1.6;
+      if(want.z>zs&&old.z<zs+3)want.z=zs;
+    }   /* 碼頭周圍是真的岸：魚不能游進岸底下，擋在水線外 1.6 公尺 */
     // Depth is measured below the moving surface. A dive is a swept 3D path,
     // not just a stronger tug. Ease back toward the surface near the rail.
     const surface=W.swell(want.x,want.z,G.t);
