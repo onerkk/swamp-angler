@@ -518,6 +518,7 @@ body #top3 #storyBtn{background:#12292c!important;border-radius:13px}
 }
 @media(orientation:portrait){
   body:not(.athome,.attide) #fpsDisplay{bottom:auto!important;top:calc(env(safe-area-inset-top,0px) + 111px);left:auto!important;right:max(10px,env(safe-area-inset-right,0px))}
+  body:not(.athome,.attide):has(#dockPractice:not(.hidden)) #fpsDisplay{top:calc(var(--hudY,105px) + 90px)}
   body.toolsOpen #fpsDisplay{visibility:hidden}
 }
 @media(max-width:455px){
