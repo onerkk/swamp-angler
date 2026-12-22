@@ -40,7 +40,10 @@ uniform float uYaw;
 uniform float uExpo;
 uniform float uNight;
 uniform float uNightDeep;
+uniform sampler2D uLakeRelief;
+uniform float uHasRelief;
 uniform vec3 uPhotoDayDir;
+uniform vec3 uPanoOffset; // phase A, phase B, exposure used for relief
 uniform vec3 uPhotoPhase; // lake, daytime photo blend, night photo blend
 uniform float uMoonK;
 uniform float uBio;
@@ -183,8 +186,8 @@ vec3 envRayProc(vec3 P, vec3 dir, bool disks, bool lite){
   col = mix(col, nl.rgb, nl.a);
   return col;
 }
-vec3 photoS(sampler2D band, sampler2D full, vec3 d){
-  float u = fract(atan(d.x, -d.z)*0.15915494 + uYaw);
+vec3 photoS(sampler2D band, sampler2D full, vec3 d, float offset){
+  float u = fract(atan(d.x, -d.z)*0.15915494 + uYaw + offset);
   float e = asin(clamp(d.y, -1.0, 1.0));
   float vb = (e + 0.2094395)/1.0471976;
   vec3 c = (vb > 0.003 && vb < 0.997) ? texture2D(band, vec2(u, vb)).rgb : texture2D(full, vec2(u, e*0.31830989 + 0.5)).rgb;
@@ -194,7 +197,7 @@ vec3 photoPost(vec3 c, vec3 d);
 vec3 photoRelight(vec3 c, vec3 d);
 vec3 photoEnv(vec3 dir){
   vec3 d = normalize(dir);
-  vec3 c=mix(photoS(uBandA, uFullA, d), photoS(uBandB, uFullB, d), uPMix);
+  vec3 c=mix(photoS(uBandA, uFullA, d, uPanoOffset.x), photoS(uBandB, uFullB, d, uPanoOffset.y), uPMix);
   return photoPost(photoRelight(c,d), d);
 }
 // 遠處水面的霧色：取實拍全景地平線上方一段、左右大範圍模糊過的平均色（h.js 載入照片時算好的一條 256 格色帶）。
@@ -202,7 +205,7 @@ vec3 photoEnv(vec3 dir){
 vec3 photoHaze(vec3 dir){
   vec3 d = normalize(dir);
   float u = fract(atan(d.x, -d.z)*0.15915494 + uYaw);
-  vec3 c = mix(texture2D(uHzA, vec2(u, 0.5)).rgb, texture2D(uHzB, vec2(u, 0.5)).rgb, uPMix);
+  vec3 c = mix(texture2D(uHzA, vec2(u+uPanoOffset.x, 0.5)).rgb, texture2D(uHzB, vec2(u+uPanoOffset.y, 0.5)).rgb, uPMix);
   return photoPost(photoRelight(pow(c, vec3(2.2)),d), d);
 }
 vec3 photoRelight(vec3 c, vec3 d){
@@ -216,6 +219,11 @@ vec3 photoRelight(vec3 c, vec3 d){
     float baked=day*smoothstep(.83,.993,dot(d,uPhotoDayDir))*(1.0-smoothstep(.080,.145,d.y));
     float core=smoothstep(.975,.998,dot(d,uPhotoDayDir));
     float sky=mix(smoothstep(.14,.52,g),smoothstep(.78+.115*core,.91+.032*core,c.g),baked)*smoothstep(-.04,.016,d.y);
+    // Ochre soil and sunlit foliage can be as bright as the sky. Preserve
+    // the red-blue contrast of land outside the baked sunrise.
+    float ochre=smoothstep(.065,.29,c.r-c.b)*(1.0-smoothstep(.44,.76,c.b));
+    float land=ochre*(1.0-smoothstep(.68,.82,d.y))*(1.0-baked);
+    sky*=1.0-land*day;
     float alt=max(0.0,d.y);
     float facing=clamp(dot(d,uSunDisk),0.0,1.0);
     vec3 horizon=mix(uHorizon*vec3(1.2,.89,.88),vec3(.46,.65,.82),day);
@@ -235,8 +243,37 @@ vec3 photoRelight(vec3 c, vec3 d){
     air+=vec3(1.0,.91,.74)*sun*smoothstep(.99991,.99999,facing);
     // Reduce glare on the banks while preserving their local contrast.
     c*=mix(vec3(.68,.69,.73),vec3(.68,.78,.86),day);
-    c=mix(c,vec3(.205,.27,.345)*min(1.0,g*2.2),baked);
+    vec3 shade=mix(vec3(.45,.64,.88),vec3(.76,.96,1.03),smoothstep(.13,.68,g));
+    c=mix(c,c*shade+vec3(.016,.028,.044),land*day);
+    // Recover the same mountains from the unflared exposure. The day photo
+    // supplies the silhouette and a small amount of warm grazing light.
+    if(baked>.001){
+      vec3 rock=c*vec3(.46,.63,.9);
+      if(uHasRelief>.5){
+        vec2 uv=vec2(fract(atan(d.x,-d.z)*.15915494+uYaw+uPanoOffset.z),asin(clamp(d.y,-1.0,1.0))*.31830989+.5);
+        vec3 detail=pow(texture2D(uLakeRelief,uv).rgb,vec3(2.2));
+        float tone=dot(detail,vec3(.3,.59,.11));
+        rock=max(vec3(.012,.018,.034),vec3(-.035,-.009,.018)+detail*vec3(1.03,1.34,1.39));
+        // Keep the sharply resolved branches from the high-resolution band.
+        vec3 canopy=mix(c*vec3(.60,.79,.96),air,smoothstep(.46,.79,g));
+        rock=mix(rock,canopy,smoothstep(.32,.57,tone));
+        // The flare bleaches the sky just over the ridgeline. Use the
+        // aligned, lower exposure to recover the silhouette and fine limbs.
+        float clearAir=smoothstep(.35,.65,tone)*smoothstep(.40,.76,c.g);
+        sky=mix(sky,clearAir,baked*smoothstep(.003,.02,d.y));
+      }
+      c=mix(c,rock,baked);
+    }
     c=mix(c,air*(.85+.17*g),sky*(1.0-night)*.98);
+  }else if(uSea>.5){
+    // Keep the photographed maritime cloud detail while warming its illuminated
+    // faces in low sun. The same directional sky is sampled by the waves.
+    float late=smoothstep(.04,.38,uHorizon.r-uHorizon.b);
+    float low=max(.62*late,1.0-smoothstep(.05,.69,uSunDisk.y))*(1.0-uPhotoPhase.z);
+    float glow=max(0.,dot(d,uSunDisk));
+    float haze=exp(-abs(d.y)*4.4);
+    c*=mix(vec3(.93,.99,1.025),vec3(1.04,.91,.83),low*(.28+.72*haze));
+    c+=vec3(.18,.072,.024)*glow*glow*haze*low*uSunVis;
   }
   return c;
 }
@@ -380,7 +417,7 @@ void main(){
   vec3 waveSample=waterSample(p,uTime,uWind,uSea);
   // At grazing angles a pixel spans several wave periods. Attenuate the
   // unresolved normal before reflection to avoid horizontal black or white bars.
-  float unresolved=smoothstep(.14,1.55,footprint)*(1.0-uSea);
+  float unresolved=smoothstep(.14,1.55,footprint)*(1.0-.64*uSea);
   vec2 g=waveSample.xz*(1.0-.70*unresolved);
   float agitation=0.0;
   #ifdef SEAGRID
@@ -423,7 +460,9 @@ void main(){
     gd += noised(p*nf + drift).yz*nf*na*fade*(1.0-smoothstep(.24,.8,nf*footprint));
     nf *= 2.2; na *= 0.5; drift = vec2(-drift.y, drift.x)*1.3;
   }
-  g += gd*amp;
+  // Short wind-driven wavelets ride on the swells. Avoid mirror-smooth patches
+  // in light wind, and filter them out well before the horizon.
+  g += gd*mix(amp,.92+amp*.8,uSea);
   if(uRain > 0.01){
     // 雨打在水面：湖上是一圈圈擴散的漣漪；海上有風有浪，雨點只留下密密麻麻的小凹點，漣漪還沒擴散就被浪打散
     float rf = uRain*(1.0 - smoothstep(mix(8.0, 4.0, uSea), mix(30.0, 16.0, uSea), dist))*(1.0 - 0.8*dw)*(1.0 - 0.45*uSea);
@@ -451,6 +490,12 @@ void main(){
       float m0 = noise2(pq2), mx = noise2(pq2 + vec2(e, 0.0)), mz = noise2(pq2 + vec2(0.0, e));
       g += (vec2(nx - n0, nz - n0)*0.55 + vec2(mx - m0, mz - m0)*0.45)/e*0.06*pf; }
   }
+  }
+  // Keep one low-cost layer on mobile even when the larger noise stack is disabled.
+  if(uSea>.5 && footprint<.31){
+    vec2 f=vec2(dot(p,wd),dot(p,vec2(-wd.y,wd.x)))*vec2(5.4,2.1);
+    vec2 ng=noised(f-vec2(.55,.08)*uTime+waveSample.xz*2.0).yz;
+    g+=(ng.x*wd+.45*ng.y*vec2(-wd.y,wd.x))*(.024+.052*uWind.z)*(.7+gust)*(1.0-smoothstep(.05,.31,footprint));
   }
   vec3 N = normalize(vec3(-g.x, 1.0, -g.y));
   float NdV = max(dot(N, V), 0.0);
@@ -503,34 +548,52 @@ void main(){
     bodyD=mix(bodyD,transmitted,clearWater*.92);
   }
   if(uSea > 0.5){
-    float lk = 0.22 + 0.78*uLightK;
-    vec3 deepC = uSeaCol*lk*(0.72 + 0.56*clamp(dot(N, normalize(vec3(uSunDir.x, 0.6, uSunDir.z))), 0.0, 1.0));
-    deepC *= 1.0 - 0.38*uRain - 0.15*(1.0 - uSunVis);
-    deepC = mix(deepC, vec3(dot(deepC, vec3(0.3, 0.55, 0.15)))*vec3(0.9, 1.0, 1.02), clamp(0.55*uRain + 0.3*(1.0 - uSunVis), 0.0, 0.7));   // 去掉晴天的飽和藍，偏鉛灰   // 下雨、陰天的海是暗沉的鉛灰藍，不是晴天的亮藍
-    bodyD = deepC;
-    if(uReef > 0.01&&uDetail>.5){
-      vec3 Vr = refract(-V, N, 0.75);
-      float iy = 1.0/max(-Vr.y, 0.12);
-      vec2 b0 = vW.xz + Vr.xz*4.0*iy;
-      float rf_ = noise2(b0*0.08)*0.6 + noise2(b0*0.23 + 3.1)*0.4;
-      float reefK = smoothstep(0.50, 0.60, rf_), grass = smoothstep(0.40, 0.48, rf_)*(1.0 - reefK);
-      // 熱帶淺海：沙洲淺（約 2 公尺）、溝槽深（約 8 公尺），淺處透出碧綠、深處轉成藍，水面因此一塊亮一塊深
-      float depthN = noise2(b0*0.035 + 7.3)*0.7 + noise2(b0*0.11 + 1.7)*0.3;
-      float Dd = mix(1.8, 8.0, smoothstep(0.30, 0.75, depthN)) - 1.2*reefK, Lp = Dd*iy;
-      vec2 bp = vW.xz + Vr.xz*Lp;
-      float cs = 0.0;if(uDetail>.5)cs = (causF(bp, uTime) + 0.6*causF(bp*1.7 + 9.0, uTime*1.2))*mix(0.15, 1.0, uSunVis)*(1.0 - 0.7*uRain)*1.45;   // 陰天下雨沒有陽光，海底不會有亮晶晶的光紋；晴天淺沙上的光紋特別亮
-      // 白沙上有被水流推出的細沙紋
-      float sr = sin(dot(bp, vec2(0.8, 0.6))*9.0 + noise2(bp*1.3)*4.0)*0.5 + 0.5;
-      vec3 sand = vec3(0.93, 0.89, 0.76)*(0.86 + 0.14*sr)*(0.9 + 0.2*noise2(bp*2.7));
-      vec3 rk = mix(vec3(0.10, 0.13, 0.11), vec3(0.04, 0.06, 0.06), noise2(bp*0.9));
-      vec3 bed = mix(mix(sand, vec3(0.45, 0.50, 0.35), grass*0.6), rk, reefK);
-      bed *= lk*(0.62 + 1.05*cs*uLightK*(0.35 + 0.65*uSunVis)*(1.0 - 0.6*reefK)*(1.0 - smoothstep(8.0, 50.0, dist)));
-      vec3 Tr = exp(-vec3(0.36, 0.065, 0.045)*(Lp + Dd));
-      vec3 inS = mix(vec3(0.06, 0.52, 0.56), vec3(0.02, 0.24, 0.40), smoothstep(2.5, 8.0, Dd))*lk;
-      vec3 shal = bed*Tr + inS*(1.0 - Tr);
-      shal = mix(shal, vec3(dot(shal, vec3(0.3, 0.55, 0.15)))*vec3(0.85, 1.0, 1.0), 0.45*(1.0 - uSunVis) + 0.3*uRain);
-      shal *= 1.0 - 0.45*uRain;   // 下雨：雲厚光弱、水面被雨打花，淺海明顯暗下來   // 陰天：淺水的藍綠色變得灰而柔和
-      bodyD = mix(deepC, shal, uReef*(1.0 - smoothstep(20.0, 160.0, dist)));
+    // Off-shore light is dominated by sky scattering at grazing angles, with
+    // a much darker blue-green return from below in the troughs.
+    float solar=max(0.,uSunDir.y)*uSunVis*csh;
+    float lk=(.14+.86*uLightK)*(.64+.36*solar);
+    float exposure=lk*(1.0-.42*uRain);
+    float slope=dot(N,normalize(vec3(uSunDir.x,.42,uSunDir.z)));
+    float currentBand=noise2(p*.047+wd*uTime*.012);
+    float swell=clamp(.48+waveSample.y*.68+.34*(slope-.48)+.32*(currentBand-.5),0.,1.);
+    float clarity=.74+.40*swell+.12*gust;
+    vec3 offshore=uSeaCol*vec3(.52,.57,.85);
+    vec3 deepC=mix(offshore,vec3(.009,.080,.115),uReef)*exposure*clarity;
+    deepC+=vec3(.006,.036,.040)*swell*swell*solar;
+    float grey=dot(deepC,vec3(.26,.59,.15));
+    deepC=mix(deepC,grey*vec3(.83,.96,1.10),clamp(.5*uRain+.3*(1.-uSunVis),0.,.85));
+    bodyD=deepC;
+    if(uReef>.01 && dist<125.0){
+      // A coarse bathymetry lookup locates channels in world space, even on
+      // mobile. A second refracted ray resolves sand, weed and coral rubble.
+      vec3 ray=refract(-V,N,.75);
+      float invCos=1.0/max(-ray.y,.35);
+      vec2 probe=p+ray.xz*4.8*invCos;
+      float shelf=.67*noise2(probe*.072+7.3)+.33*noise2(probe*.23+vec2(1.7,-.8));
+      float bank=.62*noise2(probe*.31)+.38*noise2(probe*.97+3.1);
+      float coral=smoothstep(.46,.69,bank);
+      float depth=mix(2.35,9.6,smoothstep(.30,.76,shelf))-.94*coral;
+      float path=depth*invCos;
+      vec2 bedPoint=p+ray.xz*path;
+      float grass=smoothstep(.33,.60,bank)*(1.0-coral);
+      vec3 bed=mix(vec3(.68,.63,.49),vec3(.17,.19,.091),grass);
+      bed=mix(bed,vec3(.084,.073,.058),coral);
+      float ripple=0.0;
+      if(uDetail>.5 && dist<36.0){
+        vec3 rubble=texture2D(uLakeBed,bedPoint*.38).rgb;
+        vec3 coarse=texture2D(uLakeBed,mat2(.21,-.14,.14,.21)*bedPoint).rgb;
+        float grain=dot(mix(rubble,coarse,currentBand),vec3(.33,.38,.29));
+        bed*=mix(1.,clamp(.06+2.13*grain,.50,1.44),1.-smoothstep(12.,36.,dist));
+        // Caustics are focused incident light, attenuated on both paths.
+        vec2 focus=bedPoint+depth*uSunDir.xz*.69;
+        float caustic=causF(focus*.82,uTime)+.54*causF(focus*1.6+9.,uTime*1.12);
+        ripple=(caustic-.12)*solar*(1.-smoothstep(.04,.21,footprint))*(1.-smoothstep(12.,36.,dist));
+      }
+      vec3 transmittance=exp(-vec3(.47,.139,.127)*(path+depth*.70));
+      vec3 floorLight=bed*exposure*(.45+.47*solar+.73*ripple);
+      vec3 scatter=mix(vec3(.012,.191,.179),deepC/max(exposure,.02),smoothstep(2.8,10.,depth))*exposure;
+      vec3 shallow=transmittance*floorLight+(1.-transmittance)*scatter;
+      bodyD=mix(deepC,shallow,uReef*(1.0-smoothstep(28.,125.,dist)));
     }
     #ifdef SEAGRID
     bodyD += vec3(0.04, 0.24, 0.26)*smoothstep(-0.1, 0.9, vH)*uLightK*(0.4 + 0.6*clamp(dot(N, normalize(vec3(uSunDir.x, 0.25, uSunDir.z))), 0.0, 1.0));
@@ -540,7 +603,9 @@ void main(){
       wc *= smoothstep(0.45, 0.8, noise2(vW.xz*0.06 + vec2(uTime*0.02, 0.0)))*smoothstep(0.3, 0.7, noise2(vW.xz*1.7 + vec2(uTime*.15,-uTime*.11)));   // 白沫零星成塊，不會沿著浪的等高線連成一條條白線
       bodyD = mix(bodyD, vec3(0.82, 0.86, 0.88)*(0.35 + 0.65*uLightK), wc*0.6); }
     #endif
-    refl *= vec3(0.74, 0.88, 1.0); F *= 0.82;
+    refl*=mix(vec3(.80,.92,1.),vec3(1.),1.-uPhotoPhase.y);
+    // Unresolved facets broaden the sky return across wind-ruffled crests.
+    F=clamp(F*.95+(.028+.09*gust)*(.42+.58*swell)+.11*length(N.xz),0.,.98);
     bodyD *= mix(1.0, 0.1, uNight);
   }
   if(uSubmergedOn>.5){
@@ -630,7 +695,7 @@ const head = new T.Group(); head.rotation.x = -0.16; player.add(head); head.add(
 const V = () => new T.Vector3();
 const U = { uTime:{value:0}, uSunDir:{value:new T.Vector3(0,1,0)}, uLightCol:{value:V()}, uSunDisk:{value:new T.Vector3(0,1,0)},
   uSunCol:{value:V()}, uMoonDir:{value:new T.Vector3(0,1,0)}, uMoonCol:{value:V()}, uZenith:{value:V()}, uHorizon:{value:V()},
-  uGlow:{value:V()}, uFogCol:{value:V()}, uFogDen:{value:0.01}, uMist:{value:0.5}, uDay:{value:1}, uCloud:{value:0.45}, uOvcA:{value:null}, uOvcB:{value:null}, uOvcK:{value:0}, uSunVis:{value:1}, uEye:{value:new T.Vector3(0,2.4,0)}, uRain:{value:0},uDetail:{value:1},uWaterLOD:{value:0},uBoat:{value:new T.Vector4(0,0,0,0)}, uWind:{value:new T.Vector3(1,0,.15)}, uCloudOff:{value:new T.Vector2()}, uCShadow:{value:0}, uBandA:{value:null}, uBandB:{value:null}, uHzA:{value:null}, uHzB:{value:null}, uFullA:{value:null}, uFullB:{value:null}, uMask:{value:null}, uPMix:{value:0}, uPhoto:{value:0}, uYaw:{value:.25}, uExpo:{value:1}, uSea:{value:0}, uSeaCol:{value:new T.Vector3(.012,.075,.13)}, uReef:{value:0}, uNight:{value:0}, uNightDeep:{value:.1}, uPhotoDayDir:{value:V()}, uPhotoPhase:{value:V()}, uMoonK:{value:0}, uBio:{value:0}, uLightK:{value:1} };
+  uGlow:{value:V()}, uFogCol:{value:V()}, uFogDen:{value:0.01}, uMist:{value:0.5}, uDay:{value:1}, uCloud:{value:0.45}, uOvcA:{value:null}, uOvcB:{value:null}, uOvcK:{value:0}, uSunVis:{value:1}, uEye:{value:new T.Vector3(0,2.4,0)}, uRain:{value:0},uDetail:{value:1},uWaterLOD:{value:0},uBoat:{value:new T.Vector4(0,0,0,0)}, uWind:{value:new T.Vector3(1,0,.15)}, uCloudOff:{value:new T.Vector2()}, uCShadow:{value:0}, uBandA:{value:null}, uBandB:{value:null}, uHzA:{value:null}, uHzB:{value:null}, uFullA:{value:null}, uFullB:{value:null}, uMask:{value:null}, uPMix:{value:0}, uPhoto:{value:0}, uYaw:{value:.25}, uExpo:{value:1}, uSea:{value:0}, uSeaCol:{value:new T.Vector3(.012,.075,.13)}, uReef:{value:0}, uNight:{value:0}, uNightDeep:{value:.1}, uLakeRelief:{value:null}, uHasRelief:{value:0}, uPhotoDayDir:{value:V()}, uPhotoPhase:{value:V()}, uPanoOffset:{value:V()}, uMoonK:{value:0}, uBio:{value:0}, uLightK:{value:1} };
 
 // 天空球（含樹林遠景）
 const skyMat = new T.ShaderMaterial({uniforms:U, vertexShader:SH.skyVS, fragmentShader:SH.common+SH.skyFS, side:T.BackSide, depthWrite:false, depthTest:false});
@@ -640,6 +705,7 @@ sky.renderOrder = -10; sky.frustumCulled = false; sky.position.set(0, EYE_Y, 0);
 // 水面：形狀貼合岸線的圓盤
 const rip = []; for(let i=0;i<12;i++) rip.push(new T.Vector4(0,0,0,0));
 const bedTex=new T.TextureLoader().load('models/home/clean_pebbles_Diffuse.jpg');
+let reefBedTex=null;
 bedTex.wrapS=bedTex.wrapT=T.RepeatWrapping; bedTex.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
 const WU = Object.assign({}, U, {uLakeBed:{value:bedTex}, uRip:{value:rip}, uRipCount:{value:0}, uDeep:{value:new T.Vector3(0.010,0.019,0.011)}, uScatter:{value:new T.Vector3(0.018,0.045,0.026)}, uWave:{value:1.0} });
 const waterMat = new T.ShaderMaterial({uniforms:WU, vertexShader:SH.waterVS, fragmentShader:SH.common+SH.waterFS, extensions:{derivatives:true}, depthWrite:false});
@@ -774,10 +840,19 @@ function swell(x,z,t){return sampleWaterHeight(x,z,t,U.uWind.value,seaMode);}
 // 環境光探針依畫質放慢更新頻率（不關閉），把每秒的工作量壓低
 let envAcc=0;function envTick(dt){const hz=window.__effectBudget?.probeHz??15;if(!hz)return;envAcc+=dt;if(envAcc<1/hz)return;envAcc=0;envJobs.update(dt);}
 function updateEnvironment(dt,t){U.uTime.value=t;U.uLightK.value=Math.min(1,Math.max(0,info.light));envTick(window.__frameSeconds||dt);const w=U.uWind.value,k=(.002+.01*w.z)*dt;U.uCloudOff.value.x+=w.x*k;U.uCloudOff.value.y+=w.y*k;}
+// Tie both water meshes and the panorama to the final lens position.
+// At sea the playable radius exceeds the radius of the sky dome.
+function syncOutdoorCamera(){
+  const eye=U.uEye.value;
+  eye.setFromMatrixPosition(camera.matrixWorld);
+  sky.position.copy(eye);
+  water.position.set(eye.x,0,eye.z);
+  seaGrid.position.copy(water.position);
+}
 function update(dt, t){
   {const target=new T.Vector3();camera.getWorldPosition(target);target.y=0;sunLight.target.position.copy(target);sunLight.position.copy(target).addScaledVector(U.uSunDir.value,60);sunLight.target.updateMatrixWorld();}
   envTick(window.__frameSeconds||dt);optics.update();U.uTime.value = t; camera.getWorldPosition(U.uEye.value); U.uLightK.value = Math.min(1, Math.max(0, info.light));
-  if(seaGrid.visible) seaGrid.position.set(U.uEye.value.x,0,U.uEye.value.z);
+  syncOutdoorCamera();
   { const w=U.uWind.value, k=(.002+.01*w.z)*dt; U.uCloudOff.value.x+=w.x*k; U.uCloudOff.value.y+=w.y*k; }
   WU.uRipCount.value=ripS.tick(dt,rip,U.uDetail.value>.5?12:4);
 }
@@ -899,7 +974,14 @@ function pass(name,fn){const info=renderer.info,c0=info.render.calls,t0=info.ren
 function suspendEffects(){if(typeof godRays!=='undefined')godRays.release();if(typeof taa!=='undefined')taa.release();if(typeof frameGrab!=='undefined')frameGrab.release();releaseSceneGPU(scene);if(sunLight.shadow.map){sunLight.shadow.map.dispose();sunLight.shadow.map=null;}lastShadow=-Infinity;reflRT.setSize(4,4);WU.uReflOn.value=0;submerged.target.setSize(4,4);WU.uSubmergedOn.value=0;radiance.release();}
 function resetGraphics(){suspendEffects();if(envRT){envRT.dispose();envRT=null;scene.environment=null;}envJobs.reset();invalidateEnvironment();}
 function setIce(on){if(on)ripS.clear();water.visible=!on;seaGrid.visible=!on;}
-function setSea(on){ if(!!on!==!!seaMode)ripS.clear(); seaMode=on; U.uSea.value=on?1:0; seaGrid.visible=water.visible; if(on){ WU.uDeep.value.set(.006,.03,.06); WU.uScatter.value.set(.02,.10,.12); } else { WU.uDeep.value.set(.010,.019,.011); WU.uScatter.value.set(.018,.045,.026); } }
+function setSea(on){
+  if(on&&!reefBedTex){
+    reefBedTex=new T.TextureLoader().load('models/home/coral_gravel_Diffuse.jpg');
+    reefBedTex.wrapS=reefBedTex.wrapT=T.RepeatWrapping;
+    reefBedTex.anisotropy=Math.min(4,bedTex.anisotropy);
+  }
+  WU.uLakeBed.value=on?reefBedTex:bedTex;
+  if(!!on!==!!seaMode)ripS.clear(); seaMode=on; U.uSea.value=on?1:0; seaGrid.visible=water.visible; if(on){ WU.uDeep.value.set(.006,.03,.06); WU.uScatter.value.set(.02,.10,.12); } else { WU.uDeep.value.set(.010,.019,.011); WU.uScatter.value.set(.018,.045,.026); } }
 let photoHook=null;
 function invalidateEnvironment(){wxDirty=true;}
 function setPhotoHook(f){ photoHook=f;wxDirty=true; }
@@ -909,5 +991,5 @@ function setWind(x,z,s){ U.uWind.value.set(x,z,s); }
 const WT={d:new T.Vector3(.010,.019,.011),s:new T.Vector3(.018,.045,.026)};
 function setWaterTint(d,s){ WT.d.set(d[0],d[1],d[2]); WT.s.set(s[0],s[1],s[2]); }
 function tintTick(dt){ const k=Math.min(1,dt*.6); WU.uDeep.value.lerp(WT.d,k); WU.uScatter.value.lerp(WT.s,k); }
-return { godRays,raysOn,setEffects,prepareScene,updateEnvironment,resetGraphics,suspendEffects,invalidateEnvironment,interiorReflection,radiance,qualityTextures,setWaterDetail,optics,setShadows,submerged,setWaterTint, tintTick, setIce, setRefl, reflHide:o=>reflHide.push(o), setSea, isSea:()=>seaMode, setPhotoHook, setPhotoActive, setWind, setWeather, renderer, scene, camera, player, head, U, EYE_Y, shoreR, setTime, update, addRipple, swell, resize, setPR, getPR:()=>pr, setHeldCatch:o=>{heldCatch=o;}, render, info };
+return { syncOutdoorCamera,godRays,raysOn,setEffects,prepareScene,updateEnvironment,resetGraphics,suspendEffects,invalidateEnvironment,interiorReflection,radiance,qualityTextures,setWaterDetail,optics,setShadows,submerged,setWaterTint, tintTick, setIce, setRefl, reflHide:o=>reflHide.push(o), setSea, isSea:()=>seaMode, setPhotoHook, setPhotoActive, setWind, setWeather, renderer, scene, camera, player, head, U, EYE_Y, shoreR, setTime, update, addRipple, swell, resize, setPR, getPR:()=>pr, setHeldCatch:o=>{heldCatch=o;}, render, info };
 }

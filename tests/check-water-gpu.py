@@ -107,11 +107,11 @@ global.waterWaveGLSL=waterWaveGLSL;
 const W={U:{uWind:{value:new T.Vector3()},uTime:{value:0},uSea:{value:1}},scene:new T.Scene()};
 createWakeRings(W,T,28);
 require('./src/wake.js').createBoatWake(W);
-process.stdout.write(JSON.stringify([0,1,4].map(i=>{
+process.stdout.write(JSON.stringify([0,1,4,5].map(i=>{
  const m=W.scene.children[i].material;return [m.vertexShader,m.fragmentShader];
 })));
 """],cwd=root))
-for name,pair in zip(['rings','bow','spray'],effects):
+for name,pair in zip(['rings','bow','spray','waterline'],effects):
  for index,code in enumerate(pair):
   vertex=index==0
   kind=0x8B31 if vertex else 0x8B30
@@ -133,3 +133,24 @@ for detail in [0,1]:
  active=int(np.sum(delta>4))
  print('20m impact detail',detail,'changed pixels',active)
  assert active>3 and np.max(delta[:,:170])==0,'distant cast was filtered away'
+
+# Bright noon sand should remain distinguishable from pelagic water. Low sun
+# reduces the transmitted light instead of leaving a luminous caustic grid.
+texture(0,'sea_day_band.jpg');texture(1,'sea_day_full.jpg')
+texture(3,'models/home/coral_gravel_Diffuse.jpg')
+uniform('uSea',1);uniform('uRain',0);uniform('uRipCount',0);uniform('uPhotoPhase',[0,1,0])
+uniform('uWind',[.95,.31,.19]);uniform('uTime',1.5)
+for detail in [0,1]:
+ uniform('uDetail',detail)
+ samples={}
+ for kind,reef,light,sun in [('offshore',0,1,[.37,.75,-.55]),('reef',1,1,[.37,.75,-.55]),('dusk',1,.7,[.64,.086,-.76])]:
+  uniform('uReef',reef);uniform('uLightK',light);uniform('uSunDir',sun);uniform('uSunDisk',sun)
+  uniform('uSeaCol',[.02,.30,.40] if reef else [.008,.065,.115])
+  clear(0x4000);draw(0x0004,len(ix),0x1405,None);finish()
+  frame=np.zeros((384,512,4),np.uint8);read(0,0,512,384,0x1908,0x1401,frame.ctypes.data)
+  samples[kind]=np.flipud(frame)[260:,:,:3].astype(float)
+ near=samples['reef'];deep=samples['offshore'];dusk=samples['dusk']
+ print('reef RGB, offshore RGB, low sun RGB',detail,*[np.round(x.mean(axis=(0,1)),2) for x in (near,deep,dusk)])
+ assert np.mean(near[:,:,1]-deep[:,:,1])>3,'reef lost its shallow shelf'
+ assert np.mean(near-dusk)>3,'low sun no longer attenuates the sea floor'
+ assert np.percentile(near[:,:,1],99)<180,'caustic highlights returned to near-white'

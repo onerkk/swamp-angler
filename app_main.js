@@ -1,4 +1,4 @@
-/*APPV:20261222045515*/
+/*APPV:20261222052823*/
 // A restored species may be known without a measured catch. Keep this state
 // separate from zero, from an undiscovered species and from a measured record.
 const CatchRecords=(()=>{
@@ -1466,62 +1466,88 @@ function createTAA({renderer:R,grab}){
   return {begin,resolve,release};
 }
 if(typeof module!=='undefined'&&module.exports) module.exports={createTAA};
-/* ===== 遊艇航行的水：船頭兩側往外散開的 V 形艏浪（克爾文尾跡角約 19.5°）、船尾螺旋槳翻起的白色航跡、高速時船頭甩出的水花 =====
-   泡沫留在水裡（記錄在世界座標），船開走後才會一邊往外散、一邊慢慢消散；轉彎時尾跡跟著船走過的路彎曲，不是黏在船上的貼圖 */
+/* Hull contact, spreading wakes and spray share the lake/sea wave clock.
+   History is kept in metres in world space, including while backing or coasting. */
 function createBoatWake(W){
 'use strict';
 const T=THREE, S=W.scene, KELVIN=Math.tan(19.5*Math.PI/180);
 const VS=`attribute vec2 aUv; attribute float aA; varying vec2 vUv; varying float vA; varying vec3 vW;
 uniform vec3 uWind;
-uniform float uTime;
+uniform float uTime, uSea;
 ${waterWaveGLSL()}
 void main(){
   vUv=aUv; vA=aA;
   vec4 w=modelMatrix*vec4(position,1.0);
   float edge=1.0-smoothstep(118.0,149.0,length(w.xz-cameraPosition.xz));
-  w.y+=waterSample(w.xz,uTime,uWind,1.0).y*edge;
+  w.y+=waterSample(w.xz,uTime,uWind,uSea).y*edge;
   vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w;
 }`;
 const NOISE=`float h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y); }
-float fb(vec2 p){ return vn(p)*.55+vn(p*2.13+7.1)*.3+vn(p*4.7+3.3)*.15; }`;
-// 泡沫：用世界座標取雜訊，所以泡沫的紋理留在水上不跟著船跑；越靠近帶子中央越密，越老越破碎稀疏
-const FS=`uniform float uTime, uLight; uniform vec3 uCam; varying vec2 vUv; varying float vA; varying vec3 vW;
+// Different scales move at different rates. Keep most of the foam still in
+// world space instead of scrolling a texture with the transom.
+float bubbles(vec2 p,float t){
+  return .48*vn(p*3.1+vec2(.14*t,0.))+.33*vn(p*10.7-.23*t)+.19*vn(p*31.+.18*t);
+}`;
+const FS=`uniform float uTime,uLight,uSea,uWash; uniform vec3 uCam;
+varying vec2 vUv; varying float vA; varying vec3 vW;
 ${NOISE}
-void main(){ float across=1.0-abs(vUv.y), age=vUv.x;
-  float n=fb(vW.xz*1.7+vec2(uTime*.05,-uTime*.03)), n2=fb(vW.xz*5.3-vec2(uTime*.11,uTime*.07));
-  float body=smoothstep(.0,.55,across);
-  float lace=smoothstep(.42+.3*age,.7+.2*age,n*.75+n2*.35+body*.25);
-  float a=lace*body*vA*(1.0-smoothstep(160.0,320.0,distance(vW,uCam)));
-  if(a<.01) discard;
-  vec3 c=vec3(.86,.92,.96)*(.18+.82*uLight)+vec3(.05,.07,.08);
-  gl_FragColor=vec4(c,a); }`;
-// Sample the centre of each strip as well as both edges, including in a turn.
-// The vertex shader follows the same moving sea as the main surface.
-const cols=typeof window!=='undefined'&&window.__resourcePolicy?.mobile?3:5;
-function trail(n,life,spreadK,w0,grow,alpha){
+void main(){
+  float age=vUv.x;
+  float n=bubbles(vW.xz,uTime);
+  float phase=age*39.+vUv.y*1.7+n*2.;
+  float roll=sin(phase);
+  float stripe=vUv.y+(n-.5)*(.52+.62*age)+roll*.13*uWash;
+  float w=abs(stripe);
+  float edge=1.-smoothstep(.60,1.,abs(vUv.y));
+  float crest=1.-smoothstep(.03,.37,w);
+  float secondary=1.-smoothstep(.02,.18,abs(stripe+.53));
+  // The pressure trough is darker than the unbroken water. Broad prop wash
+  // aerates the centre, while the quiet canoe leaves two thin curling eddies.
+  float whirl=abs(w-(.34+.22*sin(phase*1.7)));
+  float churn=1.-smoothstep(.20,.95,w);
+  churn*=.88+.12*sin(phase+uTime*1.1+w*14.);
+  float wash=mix(1.-smoothstep(.04,.4,whirl),churn,uSea);
+  float peak=mix(crest+.35*secondary,wash,uWash);
+  float froth=smoothstep(.57+.13*age,.8+.12*age,n+.225*peak);
+  float aerated=peak*(.16+.38*n)+froth*(.54+.17*peak);
+  aerated*=mix(.87-.22*uWash,1.,uSea);
+  float alpha=vA*edge*clamp(.21+.68*aerated,0.,.94);
+  alpha*=1.-smoothstep(48.,110.,distance(vW,uCam));
+  alpha*=mix(1.,.68+.32*smoothstep(.24,.68,n),uWash*(1.-uSea));
+  if(alpha<.006) discard;
+  vec3 water=mix(vec3(.035,.19,.16),vec3(.045,.24,.33),uSea);
+  vec3 foam=mix(vec3(.73,.85,.81),vec3(.85,.93,.96),uSea);
+  vec3 c=mix(water,foam,clamp(aerated,0.,1.))*(.12+.88*uLight);
+  gl_FragColor=vec4(c,alpha);
+}`;
+const mobile=typeof window!=='undefined'&&window.__resourcePolicy?.mobile;
+const cols=mobile?5:7;
+function trail(n,life,side){
   const pos=new Float32Array(n*cols*3), uv=new Float32Array(n*cols*2), al=new Float32Array(n*cols), idx=[];
   for(let i=0;i<n-1;i++)for(let e=0;e<cols-1;e++){
     const a=i*cols+e,b=a+1,c=a+cols,d=c+1;idx.push(a,b,c,b,d,c);
   }
   const g=new T.BufferGeometry(); g.setAttribute('position',new T.BufferAttribute(pos,3)); g.setAttribute('aUv',new T.BufferAttribute(uv,2)); g.setAttribute('aA',new T.BufferAttribute(al,1)); g.setIndex(idx);
   g.boundingSphere=new T.Sphere(new T.Vector3(),1e5);
-  const m=new T.Mesh(g,mat); m.frustumCulled=false; m.renderOrder=3; m.userData.flatOnWater=true; m.visible=false; S.add(m);
-  return {m,g,pos,uv,al,n,life,spreadK,w0,grow,alpha,pts:[]}; }
-const U={uWind:W.U.uWind,uTime:{value:0},uLight:{value:1},uCam:{value:new T.Vector3()},uBoatV:{value:new T.Vector3()}};
+  for(const attr of Object.values(g.attributes)) attr.setUsage(T.DynamicDrawUsage);
+  const m=new T.Mesh(g,side?mat:washMat);m.name=side?'bowWave':'sternWash'; m.frustumCulled=false; m.renderOrder=3; m.userData.flatOnWater=true; m.visible=false; S.add(m);
+  return {m,g,pos,uv,al,n,life,side,attributes:Object.values(g.attributes),pts:[]}; }
+const U={uSea:W.U.uSea,uWash:{value:0},uWind:W.U.uWind,uTime:{value:0},uLight:{value:1},uCam:{value:new T.Vector3()},uBoatV:{value:new T.Vector3()}};
 const mat=new T.ShaderMaterial({uniforms:U,vertexShader:VS,fragmentShader:FS,transparent:true,depthWrite:false,side:T.DoubleSide});
-// 左右艏浪：散開速度依克爾文角；船尾航跡：散得慢、寬、留得久
-const arms=[trail(150,11,1,1.1,.32,1),trail(150,11,1,1.1,.32,1)], wash=trail(170,16,.12,1.8,.6,.95);
+const washMat=new T.ShaderMaterial({uniforms:{...U,uWash:{value:1}},vertexShader:VS,fragmentShader:FS,transparent:true,depthWrite:false,side:T.DoubleSide});
+const arms=[trail(138,9,-1),trail(138,9,1)],wash=trail(180,13,0);
 const all=[...arms,wash];
 /* 船頭水花：兩種粒子
    1. 水滴：很小（3～9 公分），沿著飛行方向拉成細長的動態模糊線條、半透明，大量成串——真實的浪花是一束束細水絲，不是棉花團
-   2. 水霧：大而淡的霧團（0.5～1.5 公尺），被風吹散、慢慢變大變淡，留在空中讓船從旁邊穿過
+   2. 水霧：大而淡的霧團，被風吹散、慢慢變大變淡，留在空中讓船從旁邊穿過
    每顆粒子是一片朝向鏡頭、沿速度方向拉長的四邊形（實例化繪製），大小用真實公尺 */
-const NP=2600, sp=new Float32Array(NP*3), sv=new Float32Array(NP*3), sl=new Float32Array(NP), ssz=new Float32Array(NP), sty=new Float32Array(NP), sl0=new Float32Array(NP); sl.fill(-1);
+const NP=mobile?510:1024, sp=new Float32Array(NP*3), sv=new Float32Array(NP*3), sl=new Float32Array(NP), ssz=new Float32Array(NP), sty=new Float32Array(NP), sl0=new Float32Array(NP); sl.fill(-1);
 const qg=new T.InstancedBufferGeometry(); qg.setAttribute('position',new T.BufferAttribute(new Float32Array([-1,-1,0, 1,-1,0, 1,1,0, -1,1,0]),3)); qg.setIndex([0,1,2,0,2,3]);
 const iP=new T.InstancedBufferAttribute(sp,3), iV=new T.InstancedBufferAttribute(sv,3), iL=new T.InstancedBufferAttribute(sl,1), iS=new T.InstancedBufferAttribute(ssz,1), iT=new T.InstancedBufferAttribute(sty,1), iL0=new T.InstancedBufferAttribute(sl0,1);
-[iP,iV,iL,iS,iT,iL0].forEach(a=>a.setUsage(T.DynamicDrawUsage));
-qg.setAttribute('iP',iP); qg.setAttribute('iV',iV); qg.setAttribute('iL',iL); qg.setAttribute('iS',iS); qg.setAttribute('iT',iT); qg.setAttribute('iL0',iL0); qg.instanceCount=NP; qg.boundingSphere=new T.Sphere(new T.Vector3(),1e5);
+const sprayAttributes=[iP,iV,iL,iS,iT,iL0];
+sprayAttributes.forEach(a=>a.setUsage(T.DynamicDrawUsage));
+qg.setAttribute('iP',iP); qg.setAttribute('iV',iV); qg.setAttribute('iL',iL); qg.setAttribute('iS',iS); qg.setAttribute('iT',iT); qg.setAttribute('iL0',iL0); qg.instanceCount=0; qg.boundingSphere=new T.Sphere(new T.Vector3(),1e5);
 const pm=new T.ShaderMaterial({uniforms:U,transparent:true,depthWrite:false,
   vertexShader:`uniform vec3 uBoatV; attribute vec3 iP; attribute vec3 iV; attribute float iL; attribute float iS; attribute float iT; attribute float iL0; varying vec2 vQ; varying float vA; varying float vT; varying float vSeed;
   void main(){ vQ=position.xy; vT=iT; if(iL<0.0){ gl_Position=vec4(2.0,2.0,2.0,1.0); vA=0.0; return; }
@@ -1530,12 +1556,12 @@ const pm=new T.ShaderMaterial({uniforms:U,transparent:true,depthWrite:false,
     /* 動態模糊要看「相對於你（在船上）」的速度：以前用世界速度，船以每秒十幾公尺前進時，幾乎靜止在空中的水全被拉成一條條發亮的長線 */
     vec4 c=viewMatrix*vec4(iP,1.0); vec3 vv=(viewMatrix*vec4(iV-uBoatV,0.0)).xyz; vec2 d=vv.xy; float sp=length(d);
     vec2 ax=sp>.05?d/sp:vec2(0.0,1.0), ay=vec2(-ax.y,ax.x);
-    float size=iS*(iT>.5?(1.0+age*1.8):1.0);
+    float size=iS*(iT>.5?(1.0+age*.72):1.0);
     // 水滴：沿速度方向拉長（相當於約 1/25 秒的動態模糊），寬度就是水滴大小；水霧：圓而大
     float len=iT>.5?size:min(size*2.2,size+sp*.012), wid=iT>.5?size:size*.75;
     c.xy+=ax*position.x*len+ay*position.y*wid;
     gl_Position=projectionMatrix*c;
-    vA=(iT>.5?.3*(1.0-age):.75)*smoothstep(0.0,.08,iL)*(1.0-smoothstep(.85,1.0,age)); }`,
+    vA=(iT>.5?.11*(1.0-age):.62)*smoothstep(0.0,.08,iL)*(1.0-smoothstep(.85,1.0,age)); }`,
   fragmentShader:`uniform float uLight; varying vec2 vQ; varying float vA; varying float vT; varying float vSeed;
   float hh(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
   float nn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(hh(i),hh(i+vec2(1,0)),f.x),mix(hh(i+vec2(0,1)),hh(i+vec2(1,1)),f.x),f.y); }
@@ -1545,81 +1571,197 @@ const pm=new T.ShaderMaterial({uniforms:U,transparent:true,depthWrite:false,
     float edge=smoothstep(.15,.85,n+(1.0-r)*.75-.35);
     float a=vA*(vT>.5?exp(-r*2.0)*(.55+.45*n):edge*(1.0-r*.6));
     // 水本身是透明的：亮處是天光的反射，水滴帶一點海水的藍綠
-    vec3 col=mix(vec3(.80,.90,.95),vec3(.97,.99,1.0),vT)*(.3+.8*uLight);
+    vec3 col=mix(vec3(.80,.90,.95),vec3(.97,.99,1.0),vT)*(.12+.87*uLight);
     gl_FragColor=vec4(col,a); }`});
 const pts=new T.Mesh(qg,pm); pts.frustumCulled=false; pts.renderOrder=4; pts.userData.flatOnWater=true; pts.visible=false; S.add(pts);
-let pHead=0, curtainAcc=0, emitAcc=0, tailAcc=0, sampleT=0, wasOn=false;
-// 船殼在水線的半寬：船頭尖、往後 8 公尺內漸寬到最寬
-const hullHalf=(o,lz)=>o.beam*Math.min(1,.35+(lz-o.bow)/Math.max(1.5,(o.stern-o.bow)*.31));
-function put(x,y,z,vx,vy,vz,life,size,type){ const i=pHead; pHead=(pHead+1)%NP; sp[i*3]=x; sp[i*3+1]=y; sp[i*3+2]=z; sv[i*3]=vx; sv[i*3+1]=vy; sv[i*3+2]=vz; sl[i]=life; sl0[i]=life; ssz[i]=size; sty[i]=type; }
-function emit(x,y,z,vx,vy,vz,life,size){
-  if(size>.25){ put(x,y,z,vx*.6,vy*.6,vz*.6,life*1.3,size*1.1,1);
-    for(let k=0;k<3;k++){ const j=.15; put(x,y,z,vx*(1+(Math.random()-.5)*j),vy*(1+(Math.random()-.5)*j),vz*(1+(Math.random()-.5)*j),life*.8,.03+Math.random()*.05,0); } }
-  else put(x,y,z,vx,vy,vz,life,.025+Math.random()*.05,0); }
-function clear(){ all.forEach(r=>{ r.pts.length=0; r.m.visible=false; }); sl.fill(-1); pts.visible=false; pHead=curtainAcc=emitAcc=tailAcc=sampleT=0; }
-function build(r,t){ const n=Math.min(r.pts.length,r.n); if(n<2){ r.m.visible=false; return; }
-  for(let k=0;k<n;k++){ const p=r.pts[r.pts.length-1-k], a=t-p.t0, fade=Math.exp(-a/(r.life*.45))*Math.min(1,a*4+.25);
-    const cx=p.x+p.nx*p.s*KELVIN*r.spreadK*a, cz=p.z+p.nz*p.s*KELVIN*r.spreadK*a, hw=(r.w0+a*r.grow)*(.6+.4*Math.min(1,p.s/12));
-    // 帶子的寬度方向：艏浪沿外推方向攤開；船尾航跡垂直於船走的方向
-    const wx=r===wash?-p.fz:p.nx, wz=r===wash?p.fx:p.nz;
-    for(let e=0;e<cols;e++){ const sg=e*2/(cols-1)-1, x=cx+wx*hw*sg, z=cz+wz*hw*sg, j=k*cols+e;
-      r.pos[j*3]=x; r.pos[j*3+1]=.018; r.pos[j*3+2]=z; r.uv[j*2]=Math.min(1,a/r.life); r.uv[j*2+1]=sg; r.al[j]=fade*r.alpha*p.k; } }
+// A water-following contact mesh. The depth test leaves the exposed hull
+// alone but darkens the water under the rails and obscures the submerged
+// outboard. Distances are measured from each GLB's waterline in metres.
+const contactGeo=new T.PlaneGeometry(2,2,18,32).rotateX(-Math.PI/2);
+const cp=contactGeo.attributes.position;
+const ca=new T.BufferAttribute(new Float32Array(cp.count),1);
+const cu=new T.BufferAttribute(new Float32Array(cp.count*2),2);
+contactGeo.setAttribute('aA',ca);contactGeo.setAttribute('aUv',cu);
+const contactMat=new T.ShaderMaterial({uniforms:{...U,uDrive:{value:new T.Vector3()}},vertexShader:VS,
+  transparent:true,depthWrite:false,side:T.DoubleSide,
+  fragmentShader:`uniform float uTime,uLight,uSea;uniform vec3 uDrive;
+  varying vec2 vUv; varying float vA; varying vec3 vW;
+  ${NOISE}
+  void main(){
+    float d=vA;
+    if(d>.82)discard;
+    float n=bubbles(vW.xz,uTime);
+    float side=vUv.y;
+    float aft=mix(vUv.x,1.-vUv.x,uDrive.z);
+    float push=clamp(uDrive.x-side*uDrive.y*.22,0.,1.);
+    float flow=smoothstep(-.08,.17,aft)*(1.-smoothstep(.66,1.08,aft));
+    float seam=1.-smoothstep(.024,.15+.09*uSea,abs(d-.045-(n-.5)*.26));
+    float fizz=smoothstep(.32,.69,n)*seam*push*flow;
+    float shadow=.63*exp(-max(0.,d)*4.1)+.33*(1.-smoothstep(-.29,.0,d));
+    vec3 shade=mix(vec3(.027,.12,.10),vec3(.03,.16,.205),uSea);
+    vec3 col=mix(shade,vec3(.82,.93,.95),fizz);
+    gl_FragColor=vec4(col*(.14+.86*uLight),max(shadow,.85*fizz));
+  }`});
+const contact=new T.Mesh(contactGeo,contactMat);
+contact.name='waterline';contact.frustumCulled=false;contact.renderOrder=2;
+contact.userData.flatOnWater=true;contact.visible=false;S.add(contact);
+if(W.reflHide)for(const mesh of [contact,pts,...all.map(r=>r.m)])W.reflHide(mesh);
+let canoe=false;
+function setContact(o){
+  const bow=canoe?-2.08:o.bow+.71,stern=canoe?1.57:o.stern-.72;
+  const beam=canoe?.67:o.beam*.84;
+  // Rows run from bow to stern. Round the bow, leave a squared transom
+  // and a narrower submerged motor behind the transom.
+  for(let i=0;i<cp.count;i++){
+    const x=(contactGeo.attributes.uv.getX(i)*2-1)*(beam+.86);
+    const z=bow-.84+(1-contactGeo.attributes.uv.getY(i))*(stern-bow+(canoe?1.68:2.39));
+    const u=(z-bow)/(stern-bow),q=Math.min(1,Math.max(0,u));
+    const width=beam*(canoe?Math.min(1,1.91*Math.sqrt(q)*(.76+.24*q))*(1-.2*Math.max(0,5*q-4)**2):Math.min(1,1.6*Math.sqrt(q)));
+    const dx=Math.abs(x)-width,dz=Math.max(bow-z,z-stern);
+    let d=Math.min(0,Math.max(dx,dz))+Math.hypot(Math.max(dx,0),Math.max(dz,0));
+    if(!canoe)d=Math.min(d,Math.hypot(x*1.8,z-stern-.31)-.48);
+    cp.setXYZ(i,x,.004,z);ca.setX(i,d);cu.setXY(i,u,Math.sign(x));
+  }
+  cp.needsUpdate=ca.needsUpdate=cu.needsUpdate=true;
+}
+let active=0,emitAcc=0,tailAcc=0,sampleT=0,wasOn=false,lastX=0,lastZ=0,lastTime=-1,lastDir=0,lastBeam=0;
+function put(x,y,z,vx,vy,vz,life,size,type){
+  if(active>=NP)return;
+  const i=active++;sp[i*3]=x;sp[i*3+1]=y;sp[i*3+2]=z;sv[i*3]=vx;sv[i*3+1]=vy;sv[i*3+2]=vz;
+  sl[i]=sl0[i]=life;ssz[i]=size;sty[i]=type;
+}
+function clear(){
+  for(const r of all){r.pts.length=0;r.m.visible=false;}
+  contact.visible=pts.visible=wasOn=false;
+  qg.instanceCount=active=emitAcc=tailAcc=sampleT=lastDir=0;
+}
+// A provisional head follows the boat every frame. Only seal it into the
+// history periodically. Avoid bridging the old bow and new stern in reverse.
+function sample(r,t,o,fx,fz,s,dir,turn,power,seal){
+  const sg=r.side,beam=o.beam,rev=dir<0;
+  const lead=canoe?(rev?1.50:-1.63):(rev?o.stern-.72:o.bow+1.32);
+  const tail=canoe?(rev?-2.04:1.49):o.stern-.08;
+  const along=sg?lead:tail;
+  const across=sg*beam*(rev?.82:canoe?.47:.56);
+  const list=r.pts, prev=list[list.length-1];
+  const split=prev&&(dir!==lastDir||t-prev.t>.35);
+  if(split)prev.k=0;
+  let p=prev;
+  if(!prev||seal||split){
+    p=list.length>=r.n?list.shift():{};list.push(p);
+    p.cut=split;
+  }
+  p.x=o.x-fz*across-fx*along;p.z=o.z+fx*across-fz*along;
+  p.rx=-fz;p.rz=fx;p.s=s;p.t=t;p.dir=dir;
+  p.k=p.cut?0:power*(sg?1-sg*turn*.25:1);
+  p.turn=turn;
+}
+function build(r,t){
+  const list=r.pts;
+  while(list.length&&t-list[0].t>r.life)list.shift();
+  const n=list.length,sg=r.side;
+  if(n<2){r.m.visible=false;return;}
+  for(let k=0;k<n;k++){
+    const p=list[n-1-k],a=t-p.t;
+    const fade=Math.exp(-a/(r.life*.43))*Math.min(1,(r.life-a)*1.6)*Math.min(1,(n-1-k)*.55);
+    const spread=sg*p.s*KELVIN*a/(1+.11*a);
+    const jet=sg||canoe?0:p.dir*Math.min(1.6,p.s*.13)*(1-Math.exp(-a*2));
+    const outward=spread+p.turn*(sg?0:.24)*Math.min(1,a);
+    const cx=p.x+p.rx*outward-p.rz*jet,cz=p.z+p.rz*outward+p.rx*jet;
+    const hw=sg?(canoe?.25+.09*a:.64+.27*a):
+      (canoe?.54+.12*a:.66+1.18*Math.sqrt(a));
+    const gain=p.k*fade*(canoe?(sg?.77:.68):(sg?.93:1));
+    for(let e=0;e<cols;e++){
+      const side=e*2/(cols-1)-1,off=side*hw*(sg||1),j=k*cols+e;
+      r.pos[j*3]=cx+p.rx*off;r.pos[j*3+2]=cz+p.rz*off;
+      r.pos[j*3+1]=.006+gain*(1-side*side)*(canoe?.033:sg?.135:.079);
+      r.uv[j*2]=a/r.life;r.uv[j*2+1]=side;r.al[j]=gain;
+    }
+  }
   r.g.setDrawRange(0,(n-1)*(cols-1)*6);
-  r.g.attributes.position.needsUpdate=true; r.g.attributes.aUv.needsUpdate=true; r.g.attributes.aA.needsUpdate=true; r.m.visible=true; }
-/* o：{on, x, z, head（船頭朝向，前方 = (-sin, -cos)）, speed（公尺/秒）, bow, stern（船首、船尾離原點的前後距離，船首為負）, beam（半寬）, water（吃水線高度）} */
+  for(const attr of r.attributes){attr.updateRange.count=n*cols*attr.itemSize;attr.needsUpdate=true;}
+  r.m.visible=true;
+}
 function update(dt,t,o){
-  U.uTime.value=t; U.uLight.value=Math.max(.06,Math.min(1,W.info?W.info.light:1)); W.camera.getWorldPosition(U.uCam.value);
-  if(!o||!o.on){ if(wasOn) clear(); wasOn=false; return; } wasOn=true;
-  const fx=-Math.sin(o.head), fz=-Math.cos(o.head), rx=-fz, rz=fx, s=Math.max(0,o.speed); U.uBoatV.value.set(fx*s,0,fz*s);
-  /* 船的大小：以 26 公尺遊艇為 1。小船的水花矮、窄、量少——17 呎中控台艇滑行時，水是從船頭後方約三分之一處的船舷兩側被壓出來、
-     往外貼著水面甩成兩片低低的水簾（約 1 公尺高），不會高過船頭；船尾船外機翻起一條窄的白水，高速時噴出一小道雞尾巴水柱 */
-  const Lb=Math.max(3,o.stern-o.bow), sc=Math.min(1,Lb/26), small=sc<.5, hs=Math.sqrt(sc);
-  arms.forEach(r=>{ r.w0=small?.42:1.1; r.grow=small?.2:.32; }); wash.w0=small?.38:1.8; wash.grow=small?.42:.6;
-  const at=(lx,lz)=>[o.x+rx*lx-fx*lz, o.z+rz*lx-fz*lz];
-  // 每 0.1 秒在水上留一個泡沫點：船頭兩肩（左右艏浪）與船尾中央（螺旋槳翻起的白水）
-  sampleT-=dt; if(sampleT<=0&&s>1.2){ sampleT=.1; const k=Math.min(1,(s-1.2)/9);
-    const sh=o.bow+Math.min(3.5,(o.stern-o.bow)*(small?.08:.14));
-    for(const [r,sg] of [[arms[0],-1],[arms[1],1]]){ const [x,z]=at(sg*o.beam*.42,sh); const nx=rx*sg*.94-fx*.34, nz=rz*sg*.94-fz*.34, l=Math.hypot(nx,nz);
-      r.pts.push({x,z,nx:nx/l,nz:nz/l,fx,fz,s,t0:t,k}); if(r.pts.length>r.n) r.pts.shift(); }
-    const [x,z]=at(0,o.stern+(small?.15:.6)); wash.pts.push({x,z,nx:0,nz:0,fx,fz,s,t0:t,k:Math.min(1,s/6)}); if(wash.pts.length>wash.n) wash.pts.shift(); }
-  all.forEach(r=>{ while(r.pts.length&&t-r.pts[0].t0>r.life) r.pts.shift(); build(r,t); });
-  // 船頭水花：時速超過約 9 節開始被船頭劈開往兩側上方甩
-  if(s>4.5){ const k=Math.min(1,(s-4.5)/14); emitAcc+=dt*(40+260*k*k)*(small?.55:1); const sh=o.bow+Math.min(2.6,Lb*(small?.22:.1)), span=small?Lb*.22:3.5;
-    while(emitAcc>=1){ emitAcc-=1; const sg=Math.random()<.5?-1:1, along=Math.random(), [x,z]=at(sg*(hullHalf(o,sh+along*span)+.05),sh+along*span), out=(1.5+Math.random()*2.5+s*.12*(1-along*.5))*(small?.8:1), up=(.8+Math.random()*1.4)*(1+2.2*k)*(1-along*.5)*(small?.75:1), fwd=s*(.04+Math.random()*.1);
-      // 大顆的是被劈開往外翻的水團，小顆的是被風吹散的細霧
-      const big=Math.random()<.35; emit(x,o.water+(small?.05:.2),z,rx*sg*out+fx*fwd,up,rz*sg*out+fz*fwd,(big?.8:1.4)+Math.random()*.6,(big?.28+Math.random()*.3:.08+Math.random()*.12)*(small?.9:1)); } }
-  // 船頭兩側的白水幕：時速約 18 節以上，船頭把海水劈成兩片往外上方翻起，高過船頭欄杆，
-  // 水幾乎留在原地、船衝過去，從駕駛座看是兩片白水沿著船舷兩側往後飛過
-  if(s>9){ curtainAcc+=dt*(s-9)*(small?52:48);
-    while(curtainAcc>=1){ curtainAcc-=1; const sg=Math.random()<.5?-1:1, along=Math.random();
-      if(small){ const lz=o.bow+Lb*(.28+along*.25), [x,z]=at(sg*(hullHalf(o,lz)+.04),lz), out=3+Math.random()*3+(s-9)*.18, up=1.5+Math.random()*1.9+(s-9)*.1, fwd=s*(.55+Math.random()*.2);
-        emit(x,o.water+.02,z,rx*sg*out+fx*fwd,up,rz*sg*out+fz*fwd,.8+Math.random()*.6,.2+Math.random()*.35); }
-      else { const [x,z]=at(sg*(hullHalf(o,o.bow+1.2+along*4)+.15),o.bow+1.2+along*4), out=2.2+Math.random()*2.6, up=5+Math.random()*3+(s-9)*.16, fwd=s*(.18+Math.random()*.22);
-        emit(x,o.water+.3,z,rx*sg*out+fx*fwd,up,rz*sg*out+fz*fwd,1.3+Math.random()*.9,.3+Math.random()*.6); } } }
-  /* 船外機：滑行時螺旋槳在船尾翻起一道往後上方噴的雞尾巴水柱（小船才有，約 1～2 公尺高） */
-  if(small&&s>6){ tailAcc+=dt*(s-6)*22; while(tailAcc>=1){ tailAcc-=1; const [x,z]=at((Math.random()-.5)*.25,o.stern+.25), back=s*(.45+Math.random()*.25), up=1.6+Math.random()*1.8+(s-6)*.06, side=(Math.random()-.5)*1.4;
-      emit(x,o.water,z,fx*(s-back)+rx*side,up,fz*(s-back)+rz*side,.8+Math.random()*.5,.1+Math.random()*.2); } }
-  // 破浪：船頭撞進浪裡的瞬間，整片白水被往上掀到甲板以上；水本身幾乎留在原地，船以二十幾公尺的秒速衝過去，
-  // 所以從駕駛座看是一片水花越過船頭往你迎面打來，落在甲板上就散掉
-  if(o.slam>0&&s>7){ const n=Math.round((50+90*o.slam)*Math.min(1,(s-7)/10)*(small?.6:1));
-    for(let i=0;i<n;i++){ const sg=Math.random()<.5?-1:1, lz0=o.bow+.5+Math.random()*2.5, lx=sg*(hullHalf(o,lz0)+.1), [x,z]=at(lx,lz0), up=(4.5+Math.random()*4.5)*(.7+.5*o.slam)*(small?.65:1), fwd=s*(.3+Math.random()*.32), side=sg*(.4+Math.random()*1.8);
-      emit(x,o.water+.4+Math.random()*.6,z,fx*fwd+rx*side,up,fz*fwd+rz*side,1.6+Math.random()*1.1,Math.random()<.45?.6+Math.random()*.7:.18+Math.random()*.25); } }
+  if(!o||!o.on){if(wasOn)clear();return;}
+  if(wasOn&&(canoe!==!!o.canoe||t<lastTime||Math.hypot(o.x-lastX,o.z-lastZ)>4))clear();
+  canoe=!!o.canoe;
+  if(!wasOn||lastBeam!==o.beam)setContact(o);
+  wasOn=true;lastX=o.x;lastZ=o.z;lastTime=t;lastBeam=o.beam;
+  dt=Math.min(dt,.1);
+  U.uTime.value=t;U.uLight.value=Math.max(.025,Math.min(1,W.info?W.info.light:1));
+  W.camera.getWorldPosition(U.uCam.value);
+  const fx=-Math.sin(o.head),fz=-Math.cos(o.head),rx=-fz,rz=fx;
+  const s=Math.abs(o.speed),dir=o.speed<0?-1:1;
+  const turn=dir*Math.max(-1,Math.min(1,(o.turn||0)*1.3));
+  const speed=Math.min(1,s/(canoe?2.15:12)),power=Math.sqrt(speed);
+  U.uBoatV.value.set(fx*o.speed,0,fz*o.speed);
+  contact.position.set(o.x,0,o.z);contact.rotation.y=o.head;contact.visible=true;
+  contactMat.uniforms.uDrive.value.set(Math.max(power,.25*Math.abs(turn)),turn,dir<0?1:0);
+  sampleT-=dt;
+  if(s>(canoe?.13:.35)){
+    const seal=sampleT<=0;
+    if(seal)sampleT=Math.min(.13,1/Math.max(1,s));
+    for(const r of all){
+      r.life=canoe?4.7:r.side?9:13;
+      const gain=!canoe&&!r.side?power*(.64+.36*Math.abs(o.throttle??1)):power;
+      sample(r,t,o,fx,fz,s,dir,turn,gain,seal);
+    }
+    lastDir=dir;
+  }
+  for(const r of all)build(r,t);
+  // Emit from the actual sea level at each rail and the outboard. Sparse
+  // droplets at canoe speeds; low outward fans and a frothy jet on plane.
+  const Lb=o.stern-o.bow;
+  const hullHalf=(o,lz)=>o.beam*Math.min(1,.4+1.5*(lz-o.bow)/Lb);
+  if(s>(canoe?1.2:2.2)){
+    const budget=mobile?.68:1;
+    emitAcc+=dt*(canoe?21:300)*speed*budget+(o.slam||0)*42;
+    if(!canoe)tailAcc+=dt*258*speed*budget*Math.abs(o.throttle??1);
+    for(let pass=0;pass<2;pass++){
+      const tail=pass===1,count=Math.floor(tail?tailAcc:emitAcc);
+      if(tail)tailAcc-=count;else emitAcc-=count;
+      for(let i=0;i<count;i++){
+        const sg=Math.random()<.5?-1:1,along=Math.random();
+        const lz=tail?o.stern-.10:dir<0?o.stern-(canoe?.15:.82)-along*.56:o.bow+Lb*(.23+.24*along);
+        const lx=tail?sg*Math.random()*.17:sg*hullHalf(o,lz);
+        const x=o.x+rx*lx-fx*lz,z=o.z+rz*lx-fz*lz;
+        const mist=!canoe&&Math.random()<(tail?.35:.27);
+        const side=sg*(tail?.27+Math.random()*.95:canoe?.32+Math.random()*.52:1.2+Math.random()*2.5)*(1-turn*sg*.22);
+        const up=(canoe?.6+Math.random()*.48:.65+Math.random()*(tail?2.25:2.75)+3*(o.slam||0))*power;
+        const fwd=tail?-dir*(1+Math.random()*2):o.speed*(.17+Math.random()*.36);
+        const size=canoe?.009+Math.random()*.013:mist?.11+Math.random()*.16:.013+Math.random()*.032;
+        put(x,W.swell(x,z,t)+.022,z,rx*side+fx*fwd,up,rz*side+fz*fwd,mist?.3+Math.random()*.27:.64+Math.random()*.36,size,mist?1:0);
+      }
+    }
+  }
   const wind=U.uWind.value;
   const windX=wind.x*wind.z*8,windZ=wind.y*wind.z*8;
-  let live=0;
-  const halfAt=lz=>hullHalf(o,lz);
-  const deckAt=lz=>(lz<o.bow+Lb*.35?(o.deckBow||2.6):(o.deckMain||2.0))+(o.y||0)+(small?.75:0);
+
+  const deckAt=lz=>(lz<o.bow+Lb*.35?(o.deckBow??.28):(o.deckMain??.15))+(o.y||0);
   const mistDrag=1-Math.exp(-2.2*dt),dropDrag=1-Math.exp(-.3*dt);
-  for(let i=0;i<NP;i++){ if(sl[i]<0) continue; sl[i]-=dt; sv[i*3+1]-=9.8*dt; { const drag=sty[i]>.5?mistDrag:dropDrag;
+  for(let i=active-1;i>=0;i--){ sl[i]-=dt; sv[i*3+1]-=9.8*dt; { const drag=sty[i]>.5?mistDrag:dropDrag;
       sv[i*3]+=(windX-sv[i*3])*drag;sv[i*3+2]+=(windZ-sv[i*3+2])*drag;
       if(sty[i]>.5) sv[i*3+1]=sv[i*3+1]*(1-dt*1.8)+9.8*dt*.85; } sp[i*3]+=sv[i*3]*dt; sp[i*3+1]+=sv[i*3+1]*dt; sp[i*3+2]+=sv[i*3+2]*dt;
     // 落到船身範圍內、低於甲板：打在甲板上散掉（不會穿過船身）
     const dx=sp[i*3]-o.x, dz=sp[i*3+2]-o.z, lz=-(dx*fx+dz*fz), lx=dx*rx+dz*rz;
     // 只有往下掉、剛好落到甲板高度的才算打在甲板上（從船邊水面剛甩起來、還在往上飛的不算，否則一出生就被消掉）
-    const onDeck=sv[i*3+1]<0&&lz>o.bow&&lz<o.stern&&Math.abs(lx)<halfAt(lz)&&sp[i*3+1]<deckAt(lz)&&sp[i*3+1]>deckAt(lz)-1.2;
-    if(sl[i]<=0||onDeck||(sv[i*3+1]<0&&sp[i*3+1]<W.swell(sp[i*3],sp[i*3+2],t)-.05)) sl[i]=-1; else live++; }
-  pts.visible=live>0; if(live){ iP.needsUpdate=true; iV.needsUpdate=true; iL.needsUpdate=true; iS.needsUpdate=true; iT.needsUpdate=true; iL0.needsUpdate=true; } }
-return {update,clear,stats:()=>({ribbons:all.map(r=>({n:r.pts.length,vis:r.m.visible})),spray:sl.reduce((n,v)=>n+(v>=0?1:0),0),ptsVis:pts.visible})};
+    const onDeck=sv[i*3+1]<0&&lz>o.bow&&lz<o.stern-(canoe?0:.7)&&Math.abs(lx)<hullHalf(o,lz)&&sp[i*3+1]<deckAt(lz);
+    if(sl[i]<=0||onDeck||(sv[i*3+1]<0&&sp[i*3+1]<W.swell(sp[i*3],sp[i*3+2],t)-.015)){
+      // Keep active instances contiguous so phones upload and draw only live spray.
+      const j=--active;
+      if(i!==j){
+        for(let q=0;q<3;q++){sp[i*3+q]=sp[j*3+q];sv[i*3+q]=sv[j*3+q];}
+        sl[i]=sl[j];ssz[i]=ssz[j];sty[i]=sty[j];sl0[i]=sl0[j];
+      }
+    }
+  }
+  pts.visible=active>0;qg.instanceCount=active;
+  if(active)for(const attr of sprayAttributes){
+    attr.updateRange.count=active*attr.itemSize;attr.needsUpdate=true;
+  }
+}
+return {update,clear,stats:()=>({ribbons:all.map(r=>({n:r.pts.length,vis:r.m.visible})),spray:active,ptsVis:pts.visible})};
 }
 if(typeof module!=='undefined'&&module.exports) module.exports={createBoatWake};
 /* Near-surface residents live in world space. The fishing camera can pan past
@@ -1782,10 +1924,10 @@ if(typeof module!=='undefined'&&module.exports)module.exports={TACKLE_FINISHES,t
 /* Capture HDR radiance with the same panorama rotation and weather as the visible sky. */
 function photoProbeFragment(SH){return SH.common+`
 uniform sampler2D uRadianceA,uRadianceB;uniform float uRadianceReady;
-vec3 probeHDR(sampler2D image,vec3 d){vec2 uv=vec2(fract(atan(d.x,-d.z)*0.15915494+uYaw),asin(clamp(d.y,-1.0,1.0))*0.31830989+0.5);vec4 rgbe=texture2D(image,uv);return rgbe.rgb*exp2(rgbe.a*255.0-128.0);}
+vec3 probeHDR(sampler2D image,vec3 d,float offset){vec2 uv=vec2(fract(atan(d.x,-d.z)*0.15915494+uYaw+offset),asin(clamp(d.y,-1.0,1.0))*0.31830989+0.5);vec4 rgbe=texture2D(image,uv);return rgbe.rgb*exp2(rgbe.a*255.0-128.0);}
 `+SH.skyFS.replace('gl_FragColor = vec4(col, 1.0);',`if(uPhoto>0.5&&uRadianceReady>0.5){
- vec3 rawPhoto=mix(photoS(uBandA,uFullA,rd),photoS(uBandB,uFullB,rd),uPMix);
- vec3 hdr=mix(probeHDR(uRadianceA,rd),probeHDR(uRadianceB,rd),uPMix);
+ vec3 rawPhoto=mix(photoS(uBandA,uFullA,rd,uPanoOffset.x),photoS(uBandB,uFullB,rd,uPanoOffset.y),uPMix);
+ vec3 hdr=mix(probeHDR(uRadianceA,rd,uPanoOffset.x),probeHDR(uRadianceB,rd,uPanoOffset.y),uPMix);
  col=hdr*clamp(col/max(rawPhoto,vec3(0.004)),vec3(0.0),vec3(2.0));
  }
  gl_FragColor=vec4(col,1.0);`);}
@@ -1926,6 +2068,553 @@ function yachtDeckHeight(T,root,x,z,fallback,top){
 function yachtStations(T,root){return{fishing:{x:0,z:2.15,deck:yachtDeckHeight(T,root,0,2.15,.1),yaw:-Math.PI/2},helm:{x:0,z:.72,deck:yachtDeckHeight(T,root,0,.72,.1,.6),yaw:0}};}
 function yachtAnglerPose(T,boat,station){boat.updateMatrixWorld(true);return{position:boat.localToWorld(new T.Vector3(station.x,station.deck+1.62,station.z)),yaw:station.yaw};}
 if(typeof module!=='undefined'&&module.exports)module.exports={yachtDeckHeight,yachtStations,yachtAnglerPose};
+/* Third-person boat crew. The boat frame is in metres, -Z towards the bow.
+   Each rigid panel is modelled in its bone's bind frame. Gathering the panels
+   into one skinned mesh keeps the character and paddle to one draw per pass. */
+function createBoatAngler(T){
+  const V=(x,y,z)=>new T.Vector3(x,y,z),up=V(0,1,0);
+  const pi=Math.PI,sin=Math.sin,cos=Math.cos;
+  const joints=[],bone=name=>{const b=new T.Bone();b.name=name;joints.push(b);return b;};
+  const body=bone('Jacket'),head=bone('Hat'),seat=bone('Seat'),shaft=bone('Paddle');
+  const arms=[-1,1].map(side=>{const name=side<0?'Left':'Right';return {
+    side,upper:bone(name+'Shoulder'),lower:bone(name+'Elbow'),hand:bone(name+'Grip')
+  };});
+  const pos=[],rgb=[],indices=[],skin=[],weights=[];
+  const jacket=0x40545a,navy=0x20333f,coal=0x17202a,web=0x2c3031,leather=0x5f4230;
+  const vest=0xbe5327,seam=0x7e351e,trim=0xd8d4ae,skinTone=0xb87f59,hat=0xb79d70;
+  // Tapered cross sections. Ring entries give the height, lateral radius,
+  // depth, fore/aft offset and ambient occlusion tint. Use the same topology
+  // for a turned cuff, soft clothing folds and the brim of the sun hat.
+  function loft(joint,color,rows,{x=0,z=0,n=14,shape=1,ripple=0,warp}={}){
+    const tint=new T.Color(color).convertSRGBToLinear(),id=joints.indexOf(joint);
+    const start=pos.length/3;
+    const rounded=v=>Math.sign(v)*Math.pow(Math.abs(v),shape);
+    for(let k=0;k<rows.length;k++){
+      const [y,w,d=w,dz=0,shade=1]=rows[k];
+      for(let j=0;j<n;j++){
+        const a=j*2*pi/n,f=1+ripple*(.6*sin(5*a+k)+.4*cos(3*a-k*.5));
+        const p=V(x+w*rounded(sin(a))*f,y,z+dz+d*rounded(cos(a))*f);
+        if(warp)warp(p,a,k);
+        pos.push(p.x,p.y,p.z);
+        // Narrow recesses between seams, at the cuffs, and under the hat.
+        const occlusion=joint===seat&&p.y<0?.76:joint===head&&p.y<.13?.63:1;
+        const t=occlusion*shade*(1+ripple*(sin(a*7+k*2)*2+cos(a*4-k*3)));
+        rgb.push(tint.r*t,tint.g*t,tint.b*t);
+        skin.push(id,0,0,0);weights.push(1,0,0,0);
+        if(k){
+          const i=start+(k-1)*n+j,b=start+(k-1)*n+(j+1)%n;
+          indices.push(i,b,i+n,b,b+n,i+n);
+        }
+      }
+    }
+    const end=start+(rows.length-1)*n;
+    for(let i=1;i<n-1;i++)indices.push(start,start+i+1,start+i,end,end+i,end+i+1);
+  }
+  function pad(joint,c,x,y,z,w,h,d,shape=.7,tilt=0){
+    loft(joint,c,[[y-h,w*.78,d*.73,0,.6],[y-h*.65,w,d],[y+h*.65,w,d],[y+h,w*.78,d*.73]],
+      {x,z,shape,n:8,warp:p=>{p.x+=(p.y-y)*tilt;}});
+  }
+  function torso(){
+    // Wind shell, separate reinforced hems, storm collar and life jacket.
+    loft(body,jacket,[
+      [-.034,.166,.136,0,.58],[.012,.193,.147],[.044,.179,.14,0,.68],
+      [.061,.19,.155],[.084,.196,.149],[.101,.182,.133,0,.59],
+      [.14,.182,.147],[.29,.169,.127],[.419,.205,.141],[.495,.21,.127],
+      [.538,.19,.11],[.566,.104,.086]],{ripple:.045,n:20});
+    loft(body,navy,[[.492,.133,.111],[.534,.142,.114],[.591,.115,.099],[.606,.117,.095]],
+      {ripple:.035,warp:(p,a)=>{p.y+=.025*cos(a);}});
+    loft(body,vest,[
+      [.111,.169,.135,0,.48],[.132,.198,.161],[.218,.194,.155],
+      [.232,.191,.15,0,.76],[.246,.192,.157],[.34,.199,.161],
+      [.437,.208,.156],[.496,.191,.141],[.544,.153,.108],[.554,.116,.101,0,.78]
+    ],{n:24,shape:.78,ripple:.013});
+    for(const side of [-1,1]){
+      // Shoulder straps and reflective tape follow the curved PFD back.
+      const band={x:side*.116,n:10,shape:.45};
+      loft(body,seam,[[.422,.04,.009,.14],[.48,.041,.013,.13],
+        [.528,.04,.027,.101],[.566,.043,.072],[.573,.039,.052]],band);
+      pad(body,trim,side*.118,.447,.154,.028,.037,.006,.44,-side*.07);
+      pad(body,trim,side*.118,.494,.143,.028,.007,.006,.44);
+      pad(body,seam,side*.082,.318,.153,.073,.068,.014);
+      pad(body,0xc95d29,side*.082,.323,.159,.069,.059,.014);
+      pad(body,web,side*.082,.359,.175,.058,.004,.002);
+      pad(body,leather,side*.127,.349,.179,.006,.015,.002);
+      pad(body,web,side*.141,.321,.167,.006,.017,.003);
+      pad(body,0xc4602c,side*.092,.326,-.156,.075,.081,.023);
+      pad(body,seam,side*.092,.344,-.18,.061,.006,.004);
+      pad(body,web,side*.092,.375,-.169,.065,.006,.004);
+    }
+    for(const [y,w,d] of [[.181,.203,.166],[.233,.199,.163],[.399,.211,.165]]){
+      loft(body,web,[[y-.014,w,d,0,.65],[y-.011,w+.002,d+.002],[y+.013,w,d]],
+        {shape:.78,n:22});
+      pad(body,coal,0,y,-d,.036,.018,.009);
+    }
+    pad(body,web,0,.356,-.164,.01,.176,.009);
+    pad(body,navy,0,.451,.16,.045,.024,.007);
+    pad(body,trim,0,.45,.167,.029,.006,.003);
+  }
+  function face(){
+    loft(head,skinTone,[
+      [-.08,.064,.062,.016],[.021,.059,.063,.011],[.041,.062,.083,-.021],
+      [.076,.081,.094,-.011],[.115,.084,.108],[.175,.078,.091]
+    ]);
+    loft(head,0x342a25,[[.051,.066,.045,.054],[.094,.091,.065,.041],
+      [.137,.089,.103,.007],[.199,.078,.081]],{ripple:.07});
+    loft(head,0x5c4033,[[.017,.03,.022,-.065],[.031,.06,.059,-.049],[.058,.071,.073,-.035],
+      [.078,.078,.063,-.031]],{ripple:.08});
+    pad(head,skinTone,0,.079,-.105,.014,.02,.019);
+    pad(head,0x543029,0,.057,-.11,.025,.004,.004);
+    pad(head,coal,0,.111,-.113,.012,.003,.003);
+    for(const side of [-1,1]){
+      pad(head,skinTone,side*.083,.082,.006,.012,.023,.017);
+      pad(head,coal,side*.039,.106,-.099,.038,.019,.011);
+      pad(head,web,side*.079,.108,-.039,.006,.006,.059);
+    }
+    // Drooped canvas brim, stitched edge, tapered crown, vents and band.
+    const brim=(p,a)=>{p.y+=.012*sin(2*a)-.014*cos(2*a)+.004*sin(5*a);};
+    loft(head,hat,[[.13,.166,.171,0,.42],[.136,.168,.173,0,.56],[.14,.167,.173],[.155,.106,.116]],
+      {warp:brim,n:32});
+    loft(head,hat,[[.14,.107,.119],[.18,.103,.115],[.216,.096,.112],
+      [.234,.088,.102],[.236,.065,.085],[.226,.042,.064,0,.85]],{ripple:.02,n:24});
+    loft(head,0x5a573f,[[.151,.108,.121],[.158,.109,.12],[.183,.105,.118]],
+      {n:24});
+    for(const side of [-1,1]){
+      pad(head,leather,side*.103,.17,0,.009,.022,.013);
+      for(const z of [-.028,.006])pad(head,web,side*.098,.202,z,.004,.005,.006);
+    }
+  }
+  function sleeves(){
+    for(const {side,upper,lower,hand} of arms){
+      // The shoulder cap and gusset overlap the elbow throughout the stroke.
+      loft(upper,jacket,[[-.068,.041],[-.045,.073],[.012,.083],[.081,.078],
+        [.128,.071],[.152,.077],[.17,.069],[.204,.068],[.247,.061],
+        [.267,.068],[.291,.063],[.318,.069],[.35,.056],[.369,.033]],
+        {ripple:.058,n:14});
+      loft(upper,navy,[[.038,.083],[.095,.082],[.106,.075]]);
+      loft(upper,trim,[[.092,.082],[.1,.081]]);
+      loft(upper,0x35454d,[[.268,.068],[.295,.067],[.321,.068],[.34,.062]],{ripple:.05});
+      loft(lower,jacket,[[-.043,.045],[-.015,.064],[.022,.061],[.056,.066],
+        [.085,.061],[.128,.061],[.169,.053],[.192,.057],[.217,.048],
+        [.235,.053],[.252,.046]],{n:14,ripple:.059});
+      loft(lower,navy,[[.234,.051],[.262,.048],[.271,.041],[.306,.033]]);
+      loft(lower,web,[[.244,.055],[.262,.052]]);
+      pad(hand,coal,0,.008,.006,.044,.037,.037);
+      for(let i=-1.5;i<=1.5;i++)pad(hand,0x384046,i*.019,0,-.017,.009,.024,.013);
+      pad(hand,leather,-side*.033,-.016,.007,.018,.017,.03);
+    }
+  }
+  function trousers(yacht){
+    pad(seat,navy,0,.017,0,.176,.107,.136);
+    for(const s of [-1,1]){
+      const x=s*.113;
+      // Knees ahead of the seat, feet braced on the sole or console step.
+      loft(seat,navy,[[0,.087,.101,0,.5],[.056,.102,.108],[.177,.09,.094],
+        [.292,.077,.08],[.326,.083,.084],[.369,.076,.084],[.408,.069,.07]],
+        {x,shape:.86,ripple:.04,warp:p=>{
+          const t=p.y;p.y=p.z+t*(yacht?-.34:.12);p.z=-t;
+        }});
+      const ankle=yacht?-.651:-.357;
+      const knee=yacht?-.135:.049;
+      loft(seat,0x36444a,[[ankle,.054],[ankle+.065,.065],[ankle+.091,.057],
+        [ankle+.146,.065],[knee-.133,.071],[knee-.068,.064],[knee-.039,.074],[knee,.08],[knee+.061,.057]],
+        {x,z:-.386,ripple:.049,warp:p=>{p.z+=(p.y-knee)*(yacht?-.10:.58);}});
+      const z=yacht?-.36:-.672;
+      loft(seat,web,[[ankle,.055],[ankle+.097,.066],[ankle+.115,.069]],{
+        x,z:-.386,warp:p=>{p.z+=(p.y-knee)*(yacht?-.10:.58);}});
+      pad(seat,coal,x,ankle,z,.067,.053,.126);
+      pad(seat,web,x,ankle-.043,z,.07,.014,.135);
+    }
+  }
+  function paddleWood(paddle){
+    // Use the same shaft, blade profiles and dimensions as the first-person
+    // paddle. Feather the blade into the water and pick out the laminate.
+    const p=V(),id=joints.indexOf(shaft);
+    for(const m of paddle.children){
+      const {attributes:{position:a},index}=m.geometry,offset=pos.length/3;
+      const blade=m.geometry.type==='SphereGeometry';
+      const c=new T.Color(blade?0x97572c:0xb07a44).convertSRGBToLinear();
+      m.updateMatrix();
+      for(let i=0;i<a.count;i++){
+        p.fromBufferAttribute(a,i).applyMatrix4(m.matrix);
+        const stripe=blade&&Math.abs(p.z)<.024;
+        if(blade)p.applyAxisAngle(V(1,0,0),1.14);
+        pos.push(p.x,p.y,p.z);
+        const t=stripe?1.72:1;
+        rgb.push(c.r*t,c.g*t,c.b*t);
+        skin.push(id,0,0,0);weights.push(1,0,0,0);
+      }
+      for(let i=0;i<index.count;i++)indices.push(offset+index.getX(i));
+    }
+  }
+  // A small mipmapped textile detail map stays fixed in each panel's bind
+  // coordinates. Filtering keeps the twill from flickering at chase distance.
+  function clothTexture(geometry){
+    const n=128,data=new Uint8ClampedArray(n*n*4);
+    let seed=879;
+    for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+      seed=seed*16807%2147483647;
+      const a=x*2*pi/n,b=y*2*pi/n,i=(x+y*n)*4;
+      const grain=17*sin(32*(a-b))*cos(16*(a+b))+45*(seed/2147483647-.5);
+      const folds=13*sin(6*b+2*sin(a*3))+11*cos(7*a+5*b);
+      data[i]=data[i+1]=data[i+2]=213+grain+folds;data[i+3]=255;
+    }
+    const map=new T.DataTexture(new Uint8Array(data.buffer),n,n);
+    map.wrapS=map.wrapT=T.RepeatWrapping;
+    map.minFilter=T.LinearMipmapLinearFilter;map.magFilter=T.LinearFilter;
+    map.generateMipmaps=true;map.needsUpdate=true;
+    const uv=[];
+    for(let i=0;i<pos.length;i+=3)uv.push(4*pos[i]+1.7*pos[i+2],4*pos[i+1]+1.5*pos[i+2]);
+    geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+    return map;
+  }
+  const fill={value:new T.Vector3()};
+  let mesh;
+  function build(yacht,paddle){
+    torso();face();sleeves();trousers(yacht);
+    if(!yacht&&paddle)paddleWood(paddle);
+    const geometry=new T.BufferGeometry();
+    geometry.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+    geometry.setAttribute('color',new T.Float32BufferAttribute(rgb,3));
+    geometry.setAttribute('skinIndex',new T.Uint16BufferAttribute(skin,4));
+    geometry.setAttribute('skinWeight',new T.Float32BufferAttribute(weights,4));
+    geometry.setIndex(indices);geometry.computeVertexNormals();
+    const map=clothTexture(geometry);
+    pos.length=rgb.length=indices.length=skin.length=weights.length=0;
+    const material=new T.MeshStandardMaterial({map,vertexColors:true,roughness:.92,skinning:true});
+    material.onBeforeCompile=shader=>{
+      shader.uniforms.uCrewSky=fill;
+      shader.fragmentShader='uniform vec3 uCrewSky;\n'+shader.fragmentShader.replace(
+        '#include <lights_fragment_end>',`#include <lights_fragment_end>
+        float skylight=.58+.42*inverseTransformDirection(normal,viewMatrix).y;
+        reflectedLight.indirectDiffuse+=diffuseColor.rgb*uCrewSky*skylight;`);
+    };
+    mesh=new T.SkinnedMesh(geometry,material);mesh.name='BoatAngler';
+    // Render boots and lower legs before either boat writes its depth mask.
+    mesh.frustumCulled=false;mesh.renderOrder=-2;
+    mesh.add(...joints);mesh.bind(new T.Skeleton(joints));
+    mesh.castShadow=mesh.receiveShadow=true;
+  }
+  // Two-bone inverse kinematics. The hand is the end effector, never a
+  // separately interpolated point. Preserve the pole direction outside the
+  // ribs even as the blade crosses the upper side of a stroke.
+  const delta=V(),pole=V(),tangent=V();
+  function reach({side,upper,lower,hand}){
+    const shoulder=upper.position,elbow=lower.position;
+    const distance=delta.subVectors(hand.position,shoulder).length();
+    delta.normalize();
+    pole.set(side*.78,-1,.39);
+    pole.addScaledVector(delta,-pole.dot(delta)).normalize();
+    const arm=.315,forearm=.329;
+    const along=(distance*distance+arm*arm-forearm*forearm)/(2*Math.max(.001,distance));
+    elbow.copy(shoulder).addScaledVector(delta,along).addScaledVector(pole,Math.sqrt(Math.max(0,arm*arm-along*along)));
+    upper.quaternion.setFromUnitVectors(up,tangent.subVectors(elbow,shoulder).normalize());
+    lower.quaternion.setFromUnitVectors(up,tangent.subVectors(hand.position,elbow).normalize());
+  }
+  let steering=0,sweep=1;
+  function update({boat,yacht=false,visible,dt,time,speed=0,turn=0,paddle,phase=0,effort=0,drive=1,day=1,exposure=1}){
+    if(!visible){if(mesh)mesh.visible=false;return;}
+    if(!mesh)build(yacht,paddle);
+    if(mesh.parent!==boat)boat.add(mesh);
+    mesh.visible=true;
+    fill.value.set(.33+.26*day,.44+.12*day,.63-.12*day).multiplyScalar(.56/Math.max(.15,exposure));
+    // A pivot uses a forward stroke on one side and a backing stroke on
+    // the other. Ease the sweep across the recovery instead of teleporting.
+    const pivot=Math.abs(drive)<.05&&Math.abs(turn)>.035;
+    const direction=pivot?Math.tanh(4*sin(phase)*Math.sign(turn)):Math.sign(drive)||1;
+    sweep+=(direction-sweep)*(1-Math.exp(-dt*(pivot?18:9)));
+    const wave=sin(phase)*effort,push=cos(phase)*effort*sweep;
+    const lean=Math.min(1,Math.abs(speed)/(yacht?15:2));
+    steering+=(Math.max(-1,Math.min(1,turn/.64))-steering)*(1-Math.exp(-dt*8));
+    const helm=boat.userData.stations?.helm;
+    // Scout cushion at y=.755 m, wheel centre at (-.192,1.044,.516).
+    // While the GLB loads, align the whole pose to the temporary deck.
+    const deck=yacht?(helm?.deck??.106)-.106:0;
+    if(yacht)seat.position.set(-.135,deck+.858,1.049);
+    else seat.position.set(0,.274,-.222);
+    body.position.copy(seat.position);
+    body.rotation.set(-.115-.067*lean+.013*sin(2.4*time)-.028*push*push,
+      yacht?-.12*steering:-.26*push,yacht?-.083*steering:.137*wave,'YXZ');
+    head.position.set(0,.561,-.029).applyQuaternion(body.quaternion).add(body.position);
+    head.rotation.set(.065+.024*cos(2*time),-.32*steering-.05*push,-.034*steering+.047*wave,'YXZ');
+    if(!yacht){
+      // Reach the low side just beyond the gunwale. The sweep reverses for
+      // backing strokes. The opposite blade clears the water on recovery.
+      shaft.position.set(-.232*wave,.69-.041*wave*wave,-.695);
+      shaft.rotation.set(0,-.45*push,.614*wave,'YXZ');
+    }
+    for(const arm of arms){
+      const {upper,hand,side}=arm;
+      upper.position.set(side*.204,.48,.004).applyQuaternion(body.quaternion).add(body.position);
+      if(yacht){
+        // Left hand on the tilted wheel rim; right hand around the throttle.
+        const angle=2.58-.83*steering;
+        if(side<0){
+          hand.position.set(-.192+.132*cos(angle),deck+1.044+.101*sin(angle),.516-.09*sin(angle));
+          hand.rotation.set(-.73,0,angle-pi*.5,'XYZ');
+        }else{
+          hand.position.set(.124,deck+1.056,.571);
+          hand.rotation.set(0,.14,.12);
+        }
+      }else{
+        hand.position.set(side*.28,0,0).applyQuaternion(shaft.quaternion).add(shaft.position);
+        hand.quaternion.copy(shaft.quaternion);
+      }
+      reach(arm);
+    }
+  }
+  function tip(side,out){
+    return out.set(side*1.34,0,0).applyQuaternion(shaft.quaternion).add(shaft.position);
+  }
+  return {update,tip};
+}
+if(typeof module!=='undefined'&&module.exports)module.exports={createBoatAngler};
+/* Chase camera. The origin is the hull, not the driver's eyes. Boat coordinates
+   use metres, +X starboard, -Z bow. A drag or pinch only changes the camera. */
+function createBoatCamera(T,camera,physics){
+  const clamp=(x,min,max)=>Math.min(max,Math.max(x,min));
+  const wrap=r=>Math.atan2(Math.sin(r),Math.cos(r));
+  const origin=new T.Vector3(),eye=new T.Vector3(),rot=new T.Quaternion();
+  const worldRotation=new T.Euler(0,0,0,'YXZ');
+  const fingers=new Map();
+  const clear=b=>b.label!=='船體'&&b.label!=='睡蓮葉';
+  let dragging=false,span=0,startZoom=1;
+  let yaw=0,tilt=0,zoom=1,heading=0,arm=0,above=0,lift=0;
+  let azimuth=0,elevation=0,requestedZoom=1,active=false;
+  const limits={};
+  // Fit the projected near and far corners independently. The minimum
+  // distance varies substantially between stern-on and beam-on in portrait.
+  function fit(x,y,z){
+    const side=x*limits.cos-z*limits.sin,along=x*limits.sin+z*limits.cos;
+    const up=y*limits.cp-along*limits.sp,near=y*limits.sp+along*limits.cp;
+    limits.distance=Math.max(limits.distance,
+      (Math.abs(side)/limits.width+near)/limits.ca,
+      (up+limits.top*near)/(limits.top*limits.ca+limits.sa),
+      (limits.bottom*near-up)/(limits.bottom*limits.ca-limits.sa));
+  }
+  function band(x,y,z){fit(x,y,z);fit(-x,y,z);}
+  function layout(yacht,h,delta,pitch,lead,speed){
+    const v=Math.tan(camera.fov*Math.PI/360),wide=camera.aspect>=1;
+    limits.sin=Math.sin(delta);limits.cos=Math.cos(delta);
+    limits.cp=Math.cos(pitch);limits.sp=Math.sin(pitch);
+    limits.ca=Math.cos(lead);limits.sa=Math.sin(lead);
+    limits.width=v*camera.aspect*(wide?.72:.83);
+    limits.top=v*(wide?.60:.66);limits.bottom=v*(wide?.67:.58);
+    limits.distance=(yacht?6.3:4.15)*(1+.085*speed);
+    if(yacht){
+      const len=(h.HZ1-h.HZ0)/2,beam=h.HX;
+      const tall=len>3.6?2.65:1.1;
+      for(const s of [-1,1]){
+        const w=s>0?beam:beam*.36;
+        band(w,-.63,len*s);band(w,tall-.63,len*s);
+        band(beam,-.63,len*s*.72);band(beam,tall-.63,len*s*.72);
+      }
+      band(.46,len>3.6?2.95:1.55,.7-(h.HZ1+h.HZ0)/2);
+    }else{
+      for(const s of [-1,1]){
+        band(.19,-.39,s*2);band(.72,-.37,s*1.35);band(.71,.08,s*1.55);
+        band(1.36,.48,s*.54);band(1.36,-.28,s*.54);
+      }
+      // The wooden skiff has a transom, not a second pointed bow.
+      band(.64,-.37,2);band(.67,.10,2);band(.41,1.02,.7);
+    }
+    return limits.distance;
+  }
+  function rebase(){
+    if(fingers.size===2){
+      const [a,b]=fingers.values();
+      span=Math.max(8,Math.hypot(a.x-b.x,a.y-b.y));startZoom=requestedZoom;
+    }
+  }
+  function down(id,x,y){
+    if(fingers.size>=2)return;
+    fingers.set(id,{x,y});rebase();
+  }
+  function move(id,x,y,width,height){
+    const f=fingers.get(id);if(!f)return;
+    const dx=x-f.x,dy=y-f.y;f.x=x;f.y=y;
+    if(fingers.size===2){
+      const [a,b]=fingers.values();
+      requestedZoom=clamp(startZoom*span/Math.max(8,Math.hypot(a.x-b.x,a.y-b.y)),1,1.85);
+    }else{
+      azimuth=wrap(azimuth-dx*4.1/Math.max(290,width));
+      elevation=clamp(elevation+dy*1.55/Math.max(300,height),-.26,.59);
+    }
+    dragging=true;
+  }
+  function up(id){fingers.delete(id);}
+  function center(){fingers.clear();azimuth=elevation=0;requestedZoom=1;dragging=false;}
+  function reset(){
+    center();yaw=tilt=arm=lift=0;zoom=1;
+    if(!active)return;
+    active=false;camera.position.set(0,0,0);camera.quaternion.identity();
+    camera.updateWorldMatrix(true,false);
+  }
+  function update(dt,base,head,v,yacht,hull,waterHeight){
+    const smooth=k=>1-Math.exp(-k*dt);
+    heading=active?heading+wrap(head-heading)*smooth(5.7):head;
+    yaw=wrap(yaw+wrap(azimuth-yaw)*smooth(13));
+    tilt+=(elevation-tilt)*smooth(12);zoom+=(requestedZoom-zoom)*smooth(11);
+    const speed=clamp(Math.abs(v)/(yacht?16.5:2.3),0,1);
+    const theta=heading+yaw+(yacht?.29:-.385),c=Math.cos(theta),s=Math.sin(theta);
+    const cz=yacht?(hull.HZ1+hull.HZ0)*.5:-.35;
+    above=active?above+(waterHeight-above)*smooth(3.7):waterHeight;
+    origin.set(base.x+Math.sin(head)*cz,above+(yacht?.63:.39),base.z+Math.cos(head)*cz);
+    const lead=(camera.aspect<1?.095:.038)+.016*speed;
+    // Dampen heave, keep the horizon level and look over dock posts and logs.
+    const baseAngle=(camera.aspect<1?.407:.295)+tilt;
+    let angle=baseAngle;
+    for(let i=0;i<4;i++){
+      const distance=layout(yacht,hull,theta-head,angle-lead,lead,speed)*zoom;
+      const radius=Math.cos(angle)*distance;
+      eye.set(origin.x+radius*s,origin.y+distance*Math.sin(angle),origin.z+radius*c);
+      if(!physics||!physics.hit(origin,eye,.17,clear))break;
+      angle=Math.min(1.23,angle+.245);
+    }
+    const avoid=angle-baseAngle;
+    lift=avoid>lift?avoid:lift+(avoid-lift)*smooth(2.7);
+    angle=Math.min(1.24,baseAngle+lift);
+    const need=layout(yacht,hull,theta-head,angle-lead,lead,speed)*zoom;
+    arm=need>=arm?need:arm+(need-arm)*smooth(5.5);
+    const radius=Math.cos(angle)*arm;
+    eye.set(origin.x+radius*s,origin.y+arm*Math.sin(angle),origin.z+radius*c);
+    // Keep the game player and angler where the physics simulation put them.
+    // Only the camera travels. Resolve the final parent transform each frame.
+    camera.parent.updateWorldMatrix(true,false);
+    camera.parent.worldToLocal(camera.position.copy(eye));
+    camera.parent.getWorldQuaternion(rot).invert();
+    camera.quaternion.setFromEuler(worldRotation.set(lead-angle,theta,0)).premultiply(rot);
+    camera.updateWorldMatrix(true,false);
+    active=true;
+  }
+  return {down,move,up,center,reset,update,cancel:()=>fingers.clear(),free:()=>dragging,
+    rotate:step=>{azimuth=wrap(azimuth-step);dragging=true;},
+    wheel:step=>{requestedZoom=clamp(requestedZoom+step*.001,1,1.85);dragging=true;}};
+}
+if(typeof module!=='undefined'&&module.exports)module.exports={createBoatCamera};
+/* Hull coordinates are metres, +X starboard and -Z towards the bow.
+   Positive steering decreases heading. Speeds are signed metres per second. */
+function stepBoatMotion(boat,throttle,turn,yacht,dt){
+  if(!(dt>0))return boat;
+  const thrust=Math.max(-1,Math.min(1,throttle));
+  const rudder=Math.max(-1,Math.min(1,turn));
+  const maxSpeed=yacht?16.5:2.3,reverse=yacht?3.6:1.45;
+  const target=thrust*(thrust<0?reverse:maxSpeed);
+  // Decelerate through neutral before applying power in the other direction.
+  // Integrate the first-order response analytically, including the zero crossing.
+  let v=boat.v,remaining=dt;
+  if(v*target<0){
+    const brake=yacht?1.35:2.4;
+    const stop=Math.log1p(Math.abs(v/target))/brake;
+    if(stop>=dt){v=target+(v-target)*Math.exp(-brake*dt);remaining=0;}
+    else{v=0;remaining-=stop;}
+  }
+  const response=thrust===0?(yacht?.72:1.04):yacht?.60:1.06;
+  v=target+(v-target)*Math.exp(-response*remaining);
+  boat.v=Math.max(-reverse,Math.min(maxSpeed,!thrust&&Math.abs(v)<.012?0:v));
+  // A paddle can pivot the boat in place. A swivelling outboard still steers
+  // at low speed, but its turning radius grows as the boat planes.
+  const speed=Math.abs(boat.v);
+  const yaw=yacht?.26+.59*(1-Math.exp(-speed*.72))/(1+.045*speed):1.08-.22*speed/maxSpeed;
+  boat.w+=(rudder*yaw-boat.w)*(-Math.expm1(-(yacht?3.6:5.5)*dt));
+  if(!rudder&&Math.abs(boat.w)<.001)boat.w=0;
+  return boat;
+}
+
+// Sweep a tapered hull against the active obstruction bounds. The physics
+// registry remains unchanged and available to the fishing line throughout.
+function moveBoatHull(physics,base,headBefore,headAfter,nx,nz,yacht,hull){
+  const bow=yacht?(hull?.HZ0??hull?.bow??-3):-2.35;
+  const stern=yacht?(hull?.HZ1??hull?.stern??3):1.65;
+  const beam=yacht?(hull?.HX??hull?.beam??.93):.76;
+  const reach=Math.hypot(Math.max(-bow,stern),beam)+.02;
+  // A diagonal impact may redirect the rest of a long move beyond the
+  // straight-line bounding box. Sliding never adds distance.
+  const range=reach+Math.hypot(nx-base.x,nz-base.z);
+  const nearby=[];
+  for(const b of physics.boxes){
+    if(b.label==='船體'||b.label==='睡蓮葉')continue;
+    if(b.max.y<(yacht?-.61:-.23)||b.min.y>(yacht?1.55:.5))continue;
+    if(!b.frame&&(b.min.x>base.x+range||b.max.x<base.x-range||
+      b.min.z>base.z+range||b.max.z<base.z-range))continue;
+    nearby.push(b);
+  }
+  if(!nearby.length)return {x:nx,z:nz,head:headAfter,speedScale:1};
+  const tip=.22*beam,shoulder=bow+(stern-bow)*.31;
+  const len=Math.hypot(shoulder-bow,beam-tip),ax=(shoulder-bow)/len,az=(tip-beam)/len;
+  let x=base.x,z=base.z,head=headBefore,hitX=0,hitZ=0,hitT=1;
+  // Continuous separating-axis test. Project the hull, box and requested
+  // travel onto the two box axes and four distinct hull edge normals.
+  // Return current penetration for the rotation test, and the earliest
+  // entering time/normal for the translational slide.
+  function probe(b,angle,dx,dz){
+    const c=Math.cos(angle),s=Math.sin(angle),frame=b.frame;
+    const bx=frame?Math.cos(frame.head):1,bz=frame?-Math.sin(frame.head):0;
+    const mx=(b.min.x+b.max.x)*.5,mz=(b.min.z+b.max.z)*.5;
+    const cx=(frame?frame.x+bx*mx-bz*mz:mx)-x;
+    const cz=(frame?frame.z+bz*mx+bx*mz:mz)-z;
+    const hx=(b.max.x-b.min.x)*.5,hz=(b.max.z-b.min.z)*.5;
+    let enter=-Infinity,exit=Infinity,depth=Infinity,ex=0,ez=0,px=0,pz=0;
+    for(let i=0;i<6;i++){
+      let u,v;
+      if(i===0){u=bx;v=bz;}
+      else if(i===1){u=-bz;v=bx;}
+      else if(i===2){u=c;v=-s;}
+      else if(i===3){u=s;v=c;}
+      else{const a=i===4?ax:-ax;u=a*c+az*s;v=-a*s+az*c;}
+      const side=Math.abs(u*c-v*s),back=u*s+v*c;
+      const radius=Math.abs(u*bx+v*bz)*hx+Math.abs(v*bx-u*bz)*hz;
+      const mid=cx*u+cz*v;
+      const low=mid-radius-Math.max(bow*back+tip*side,shoulder*back+beam*side,stern*back+beam*side);
+      const high=mid+radius-Math.min(bow*back-tip*side,shoulder*back-beam*side,stern*back-beam*side);
+      if(-low<depth){depth=-low;px=-u;pz=-v;}
+      if(high<depth){depth=high;px=u;pz=v;}
+      const speed=dx*u+dz*v;
+      if(Math.abs(speed)<1e-10){if(low>0||high<0)return 0;continue;}
+      const start=(speed>0?low:high)/speed;
+      if(start>enter){enter=start;ex=speed>0?-u:u;ez=speed>0?-v:v;}
+      exit=Math.min(exit,(speed>0?high:low)/speed);
+      if(enter>exit||exit<0||enter>1)return 0;
+    }
+    // A model can load while already overlapping the hull. Always permit
+    // separating or tangential travel, including backing away at the dock.
+    if(depth>=0){
+      if(dx*px+dz*pz< -1e-9){hitT=0;hitX=px;hitZ=pz;}
+      return depth;
+    }
+    if(enter>=0&&enter<hitT){hitT=enter;hitX=ex;hitZ=ez;}
+    return 0;
+  }
+  const yaw=Math.atan2(Math.sin(headAfter-headBefore),Math.cos(headAfter-headBefore));
+  const steps=Math.max(1,Math.ceil(Math.abs(yaw)*reach/.045));
+  const sx=(nx-x)/steps,sz=(nz-z)/steps;
+  let speedScale=1;
+  for(let k=0;k<steps;k++){
+    // Limit the tip arc independently from translation. A blocked turn
+    // must not prevent the helmsman from moving away from the obstacle.
+    if(yaw){
+      const requested=head+yaw/steps;
+      let clear=true;
+      for(const b of nearby){
+        const depth=probe(b,requested,0,0);
+        if(depth>0&&depth>probe(b,head,0,0)+1e-8){clear=false;break;}
+      }
+      if(clear)head=requested;
+    }
+    let dx=sx,dz=sz;
+    for(let pass=0;pass<3&&(Math.abs(dx)+Math.abs(dz)>1e-9);pass++){
+      hitT=1;
+      for(const b of nearby)probe(b,head,dx,dz);
+      if(hitT>=1){x+=dx;z+=dz;break;}
+      const dist=Math.hypot(dx,dz),t=Math.max(0,hitT-.002/dist);
+      x+=dx*t;z+=dz*t;
+      const along=dx*hitX+dz*hitZ;
+      speedScale=Math.min(speedScale,Math.max(0,1-(along/dist)**2));
+      dx=(dx-hitX*along)*(1-t);dz=(dz-hitZ*along)*(1-t);
+    }
+  }
+  return {x,z,head,speedScale};
+}
+if(typeof module!=='undefined'&&module.exports)module.exports={stepBoatMotion,moveBoatHull};
 /* Single beauty pass. Expensive screen-space ray marching has been removed. */
 function radianceReflector(m){return !!(m&&(m.isMeshStandardMaterial||m.isMeshPhysicalMaterial)&&(!m.transparent||m.opacity>.85)&&(m.roughness<.32||m.metalness>.45||m.clearcoat>.6||(m.userData&&m.userData.screenReflection)));}
 function createSceneRadiance(T,R,prepare=()=>{}){
@@ -1979,7 +2668,10 @@ uniform float uYaw;
 uniform float uExpo;
 uniform float uNight;
 uniform float uNightDeep;
+uniform sampler2D uLakeRelief;
+uniform float uHasRelief;
 uniform vec3 uPhotoDayDir;
+uniform vec3 uPanoOffset; // phase A, phase B, exposure used for relief
 uniform vec3 uPhotoPhase; // lake, daytime photo blend, night photo blend
 uniform float uMoonK;
 uniform float uBio;
@@ -2122,8 +2814,8 @@ vec3 envRayProc(vec3 P, vec3 dir, bool disks, bool lite){
   col = mix(col, nl.rgb, nl.a);
   return col;
 }
-vec3 photoS(sampler2D band, sampler2D full, vec3 d){
-  float u = fract(atan(d.x, -d.z)*0.15915494 + uYaw);
+vec3 photoS(sampler2D band, sampler2D full, vec3 d, float offset){
+  float u = fract(atan(d.x, -d.z)*0.15915494 + uYaw + offset);
   float e = asin(clamp(d.y, -1.0, 1.0));
   float vb = (e + 0.2094395)/1.0471976;
   vec3 c = (vb > 0.003 && vb < 0.997) ? texture2D(band, vec2(u, vb)).rgb : texture2D(full, vec2(u, e*0.31830989 + 0.5)).rgb;
@@ -2133,7 +2825,7 @@ vec3 photoPost(vec3 c, vec3 d);
 vec3 photoRelight(vec3 c, vec3 d);
 vec3 photoEnv(vec3 dir){
   vec3 d = normalize(dir);
-  vec3 c=mix(photoS(uBandA, uFullA, d), photoS(uBandB, uFullB, d), uPMix);
+  vec3 c=mix(photoS(uBandA, uFullA, d, uPanoOffset.x), photoS(uBandB, uFullB, d, uPanoOffset.y), uPMix);
   return photoPost(photoRelight(c,d), d);
 }
 // 遠處水面的霧色：取實拍全景地平線上方一段、左右大範圍模糊過的平均色（h.js 載入照片時算好的一條 256 格色帶）。
@@ -2141,7 +2833,7 @@ vec3 photoEnv(vec3 dir){
 vec3 photoHaze(vec3 dir){
   vec3 d = normalize(dir);
   float u = fract(atan(d.x, -d.z)*0.15915494 + uYaw);
-  vec3 c = mix(texture2D(uHzA, vec2(u, 0.5)).rgb, texture2D(uHzB, vec2(u, 0.5)).rgb, uPMix);
+  vec3 c = mix(texture2D(uHzA, vec2(u+uPanoOffset.x, 0.5)).rgb, texture2D(uHzB, vec2(u+uPanoOffset.y, 0.5)).rgb, uPMix);
   return photoPost(photoRelight(pow(c, vec3(2.2)),d), d);
 }
 vec3 photoRelight(vec3 c, vec3 d){
@@ -2155,6 +2847,11 @@ vec3 photoRelight(vec3 c, vec3 d){
     float baked=day*smoothstep(.83,.993,dot(d,uPhotoDayDir))*(1.0-smoothstep(.080,.145,d.y));
     float core=smoothstep(.975,.998,dot(d,uPhotoDayDir));
     float sky=mix(smoothstep(.14,.52,g),smoothstep(.78+.115*core,.91+.032*core,c.g),baked)*smoothstep(-.04,.016,d.y);
+    // Ochre soil and sunlit foliage can be as bright as the sky. Preserve
+    // the red-blue contrast of land outside the baked sunrise.
+    float ochre=smoothstep(.065,.29,c.r-c.b)*(1.0-smoothstep(.44,.76,c.b));
+    float land=ochre*(1.0-smoothstep(.68,.82,d.y))*(1.0-baked);
+    sky*=1.0-land*day;
     float alt=max(0.0,d.y);
     float facing=clamp(dot(d,uSunDisk),0.0,1.0);
     vec3 horizon=mix(uHorizon*vec3(1.2,.89,.88),vec3(.46,.65,.82),day);
@@ -2174,8 +2871,37 @@ vec3 photoRelight(vec3 c, vec3 d){
     air+=vec3(1.0,.91,.74)*sun*smoothstep(.99991,.99999,facing);
     // Reduce glare on the banks while preserving their local contrast.
     c*=mix(vec3(.68,.69,.73),vec3(.68,.78,.86),day);
-    c=mix(c,vec3(.205,.27,.345)*min(1.0,g*2.2),baked);
+    vec3 shade=mix(vec3(.45,.64,.88),vec3(.76,.96,1.03),smoothstep(.13,.68,g));
+    c=mix(c,c*shade+vec3(.016,.028,.044),land*day);
+    // Recover the same mountains from the unflared exposure. The day photo
+    // supplies the silhouette and a small amount of warm grazing light.
+    if(baked>.001){
+      vec3 rock=c*vec3(.46,.63,.9);
+      if(uHasRelief>.5){
+        vec2 uv=vec2(fract(atan(d.x,-d.z)*.15915494+uYaw+uPanoOffset.z),asin(clamp(d.y,-1.0,1.0))*.31830989+.5);
+        vec3 detail=pow(texture2D(uLakeRelief,uv).rgb,vec3(2.2));
+        float tone=dot(detail,vec3(.3,.59,.11));
+        rock=max(vec3(.012,.018,.034),vec3(-.035,-.009,.018)+detail*vec3(1.03,1.34,1.39));
+        // Keep the sharply resolved branches from the high-resolution band.
+        vec3 canopy=mix(c*vec3(.60,.79,.96),air,smoothstep(.46,.79,g));
+        rock=mix(rock,canopy,smoothstep(.32,.57,tone));
+        // The flare bleaches the sky just over the ridgeline. Use the
+        // aligned, lower exposure to recover the silhouette and fine limbs.
+        float clearAir=smoothstep(.35,.65,tone)*smoothstep(.40,.76,c.g);
+        sky=mix(sky,clearAir,baked*smoothstep(.003,.02,d.y));
+      }
+      c=mix(c,rock,baked);
+    }
     c=mix(c,air*(.85+.17*g),sky*(1.0-night)*.98);
+  }else if(uSea>.5){
+    // Keep the photographed maritime cloud detail while warming its illuminated
+    // faces in low sun. The same directional sky is sampled by the waves.
+    float late=smoothstep(.04,.38,uHorizon.r-uHorizon.b);
+    float low=max(.62*late,1.0-smoothstep(.05,.69,uSunDisk.y))*(1.0-uPhotoPhase.z);
+    float glow=max(0.,dot(d,uSunDisk));
+    float haze=exp(-abs(d.y)*4.4);
+    c*=mix(vec3(.93,.99,1.025),vec3(1.04,.91,.83),low*(.28+.72*haze));
+    c+=vec3(.18,.072,.024)*glow*glow*haze*low*uSunVis;
   }
   return c;
 }
@@ -2319,7 +3045,7 @@ void main(){
   vec3 waveSample=waterSample(p,uTime,uWind,uSea);
   // At grazing angles a pixel spans several wave periods. Attenuate the
   // unresolved normal before reflection to avoid horizontal black or white bars.
-  float unresolved=smoothstep(.14,1.55,footprint)*(1.0-uSea);
+  float unresolved=smoothstep(.14,1.55,footprint)*(1.0-.64*uSea);
   vec2 g=waveSample.xz*(1.0-.70*unresolved);
   float agitation=0.0;
   #ifdef SEAGRID
@@ -2362,7 +3088,9 @@ void main(){
     gd += noised(p*nf + drift).yz*nf*na*fade*(1.0-smoothstep(.24,.8,nf*footprint));
     nf *= 2.2; na *= 0.5; drift = vec2(-drift.y, drift.x)*1.3;
   }
-  g += gd*amp;
+  // Short wind-driven wavelets ride on the swells. Avoid mirror-smooth patches
+  // in light wind, and filter them out well before the horizon.
+  g += gd*mix(amp,.92+amp*.8,uSea);
   if(uRain > 0.01){
     // 雨打在水面：湖上是一圈圈擴散的漣漪；海上有風有浪，雨點只留下密密麻麻的小凹點，漣漪還沒擴散就被浪打散
     float rf = uRain*(1.0 - smoothstep(mix(8.0, 4.0, uSea), mix(30.0, 16.0, uSea), dist))*(1.0 - 0.8*dw)*(1.0 - 0.45*uSea);
@@ -2390,6 +3118,12 @@ void main(){
       float m0 = noise2(pq2), mx = noise2(pq2 + vec2(e, 0.0)), mz = noise2(pq2 + vec2(0.0, e));
       g += (vec2(nx - n0, nz - n0)*0.55 + vec2(mx - m0, mz - m0)*0.45)/e*0.06*pf; }
   }
+  }
+  // Keep one low-cost layer on mobile even when the larger noise stack is disabled.
+  if(uSea>.5 && footprint<.31){
+    vec2 f=vec2(dot(p,wd),dot(p,vec2(-wd.y,wd.x)))*vec2(5.4,2.1);
+    vec2 ng=noised(f-vec2(.55,.08)*uTime+waveSample.xz*2.0).yz;
+    g+=(ng.x*wd+.45*ng.y*vec2(-wd.y,wd.x))*(.024+.052*uWind.z)*(.7+gust)*(1.0-smoothstep(.05,.31,footprint));
   }
   vec3 N = normalize(vec3(-g.x, 1.0, -g.y));
   float NdV = max(dot(N, V), 0.0);
@@ -2442,34 +3176,52 @@ void main(){
     bodyD=mix(bodyD,transmitted,clearWater*.92);
   }
   if(uSea > 0.5){
-    float lk = 0.22 + 0.78*uLightK;
-    vec3 deepC = uSeaCol*lk*(0.72 + 0.56*clamp(dot(N, normalize(vec3(uSunDir.x, 0.6, uSunDir.z))), 0.0, 1.0));
-    deepC *= 1.0 - 0.38*uRain - 0.15*(1.0 - uSunVis);
-    deepC = mix(deepC, vec3(dot(deepC, vec3(0.3, 0.55, 0.15)))*vec3(0.9, 1.0, 1.02), clamp(0.55*uRain + 0.3*(1.0 - uSunVis), 0.0, 0.7));   // 去掉晴天的飽和藍，偏鉛灰   // 下雨、陰天的海是暗沉的鉛灰藍，不是晴天的亮藍
-    bodyD = deepC;
-    if(uReef > 0.01&&uDetail>.5){
-      vec3 Vr = refract(-V, N, 0.75);
-      float iy = 1.0/max(-Vr.y, 0.12);
-      vec2 b0 = vW.xz + Vr.xz*4.0*iy;
-      float rf_ = noise2(b0*0.08)*0.6 + noise2(b0*0.23 + 3.1)*0.4;
-      float reefK = smoothstep(0.50, 0.60, rf_), grass = smoothstep(0.40, 0.48, rf_)*(1.0 - reefK);
-      // 熱帶淺海：沙洲淺（約 2 公尺）、溝槽深（約 8 公尺），淺處透出碧綠、深處轉成藍，水面因此一塊亮一塊深
-      float depthN = noise2(b0*0.035 + 7.3)*0.7 + noise2(b0*0.11 + 1.7)*0.3;
-      float Dd = mix(1.8, 8.0, smoothstep(0.30, 0.75, depthN)) - 1.2*reefK, Lp = Dd*iy;
-      vec2 bp = vW.xz + Vr.xz*Lp;
-      float cs = 0.0;if(uDetail>.5)cs = (causF(bp, uTime) + 0.6*causF(bp*1.7 + 9.0, uTime*1.2))*mix(0.15, 1.0, uSunVis)*(1.0 - 0.7*uRain)*1.45;   // 陰天下雨沒有陽光，海底不會有亮晶晶的光紋；晴天淺沙上的光紋特別亮
-      // 白沙上有被水流推出的細沙紋
-      float sr = sin(dot(bp, vec2(0.8, 0.6))*9.0 + noise2(bp*1.3)*4.0)*0.5 + 0.5;
-      vec3 sand = vec3(0.93, 0.89, 0.76)*(0.86 + 0.14*sr)*(0.9 + 0.2*noise2(bp*2.7));
-      vec3 rk = mix(vec3(0.10, 0.13, 0.11), vec3(0.04, 0.06, 0.06), noise2(bp*0.9));
-      vec3 bed = mix(mix(sand, vec3(0.45, 0.50, 0.35), grass*0.6), rk, reefK);
-      bed *= lk*(0.62 + 1.05*cs*uLightK*(0.35 + 0.65*uSunVis)*(1.0 - 0.6*reefK)*(1.0 - smoothstep(8.0, 50.0, dist)));
-      vec3 Tr = exp(-vec3(0.36, 0.065, 0.045)*(Lp + Dd));
-      vec3 inS = mix(vec3(0.06, 0.52, 0.56), vec3(0.02, 0.24, 0.40), smoothstep(2.5, 8.0, Dd))*lk;
-      vec3 shal = bed*Tr + inS*(1.0 - Tr);
-      shal = mix(shal, vec3(dot(shal, vec3(0.3, 0.55, 0.15)))*vec3(0.85, 1.0, 1.0), 0.45*(1.0 - uSunVis) + 0.3*uRain);
-      shal *= 1.0 - 0.45*uRain;   // 下雨：雲厚光弱、水面被雨打花，淺海明顯暗下來   // 陰天：淺水的藍綠色變得灰而柔和
-      bodyD = mix(deepC, shal, uReef*(1.0 - smoothstep(20.0, 160.0, dist)));
+    // Off-shore light is dominated by sky scattering at grazing angles, with
+    // a much darker blue-green return from below in the troughs.
+    float solar=max(0.,uSunDir.y)*uSunVis*csh;
+    float lk=(.14+.86*uLightK)*(.64+.36*solar);
+    float exposure=lk*(1.0-.42*uRain);
+    float slope=dot(N,normalize(vec3(uSunDir.x,.42,uSunDir.z)));
+    float currentBand=noise2(p*.047+wd*uTime*.012);
+    float swell=clamp(.48+waveSample.y*.68+.34*(slope-.48)+.32*(currentBand-.5),0.,1.);
+    float clarity=.74+.40*swell+.12*gust;
+    vec3 offshore=uSeaCol*vec3(.52,.57,.85);
+    vec3 deepC=mix(offshore,vec3(.009,.080,.115),uReef)*exposure*clarity;
+    deepC+=vec3(.006,.036,.040)*swell*swell*solar;
+    float grey=dot(deepC,vec3(.26,.59,.15));
+    deepC=mix(deepC,grey*vec3(.83,.96,1.10),clamp(.5*uRain+.3*(1.-uSunVis),0.,.85));
+    bodyD=deepC;
+    if(uReef>.01 && dist<125.0){
+      // A coarse bathymetry lookup locates channels in world space, even on
+      // mobile. A second refracted ray resolves sand, weed and coral rubble.
+      vec3 ray=refract(-V,N,.75);
+      float invCos=1.0/max(-ray.y,.35);
+      vec2 probe=p+ray.xz*4.8*invCos;
+      float shelf=.67*noise2(probe*.072+7.3)+.33*noise2(probe*.23+vec2(1.7,-.8));
+      float bank=.62*noise2(probe*.31)+.38*noise2(probe*.97+3.1);
+      float coral=smoothstep(.46,.69,bank);
+      float depth=mix(2.35,9.6,smoothstep(.30,.76,shelf))-.94*coral;
+      float path=depth*invCos;
+      vec2 bedPoint=p+ray.xz*path;
+      float grass=smoothstep(.33,.60,bank)*(1.0-coral);
+      vec3 bed=mix(vec3(.68,.63,.49),vec3(.17,.19,.091),grass);
+      bed=mix(bed,vec3(.084,.073,.058),coral);
+      float ripple=0.0;
+      if(uDetail>.5 && dist<36.0){
+        vec3 rubble=texture2D(uLakeBed,bedPoint*.38).rgb;
+        vec3 coarse=texture2D(uLakeBed,mat2(.21,-.14,.14,.21)*bedPoint).rgb;
+        float grain=dot(mix(rubble,coarse,currentBand),vec3(.33,.38,.29));
+        bed*=mix(1.,clamp(.06+2.13*grain,.50,1.44),1.-smoothstep(12.,36.,dist));
+        // Caustics are focused incident light, attenuated on both paths.
+        vec2 focus=bedPoint+depth*uSunDir.xz*.69;
+        float caustic=causF(focus*.82,uTime)+.54*causF(focus*1.6+9.,uTime*1.12);
+        ripple=(caustic-.12)*solar*(1.-smoothstep(.04,.21,footprint))*(1.-smoothstep(12.,36.,dist));
+      }
+      vec3 transmittance=exp(-vec3(.47,.139,.127)*(path+depth*.70));
+      vec3 floorLight=bed*exposure*(.45+.47*solar+.73*ripple);
+      vec3 scatter=mix(vec3(.012,.191,.179),deepC/max(exposure,.02),smoothstep(2.8,10.,depth))*exposure;
+      vec3 shallow=transmittance*floorLight+(1.-transmittance)*scatter;
+      bodyD=mix(deepC,shallow,uReef*(1.0-smoothstep(28.,125.,dist)));
     }
     #ifdef SEAGRID
     bodyD += vec3(0.04, 0.24, 0.26)*smoothstep(-0.1, 0.9, vH)*uLightK*(0.4 + 0.6*clamp(dot(N, normalize(vec3(uSunDir.x, 0.25, uSunDir.z))), 0.0, 1.0));
@@ -2479,7 +3231,9 @@ void main(){
       wc *= smoothstep(0.45, 0.8, noise2(vW.xz*0.06 + vec2(uTime*0.02, 0.0)))*smoothstep(0.3, 0.7, noise2(vW.xz*1.7 + vec2(uTime*.15,-uTime*.11)));   // 白沫零星成塊，不會沿著浪的等高線連成一條條白線
       bodyD = mix(bodyD, vec3(0.82, 0.86, 0.88)*(0.35 + 0.65*uLightK), wc*0.6); }
     #endif
-    refl *= vec3(0.74, 0.88, 1.0); F *= 0.82;
+    refl*=mix(vec3(.80,.92,1.),vec3(1.),1.-uPhotoPhase.y);
+    // Unresolved facets broaden the sky return across wind-ruffled crests.
+    F=clamp(F*.95+(.028+.09*gust)*(.42+.58*swell)+.11*length(N.xz),0.,.98);
     bodyD *= mix(1.0, 0.1, uNight);
   }
   if(uSubmergedOn>.5){
@@ -2569,7 +3323,7 @@ const head = new T.Group(); head.rotation.x = -0.16; player.add(head); head.add(
 const V = () => new T.Vector3();
 const U = { uTime:{value:0}, uSunDir:{value:new T.Vector3(0,1,0)}, uLightCol:{value:V()}, uSunDisk:{value:new T.Vector3(0,1,0)},
   uSunCol:{value:V()}, uMoonDir:{value:new T.Vector3(0,1,0)}, uMoonCol:{value:V()}, uZenith:{value:V()}, uHorizon:{value:V()},
-  uGlow:{value:V()}, uFogCol:{value:V()}, uFogDen:{value:0.01}, uMist:{value:0.5}, uDay:{value:1}, uCloud:{value:0.45}, uOvcA:{value:null}, uOvcB:{value:null}, uOvcK:{value:0}, uSunVis:{value:1}, uEye:{value:new T.Vector3(0,2.4,0)}, uRain:{value:0},uDetail:{value:1},uWaterLOD:{value:0},uBoat:{value:new T.Vector4(0,0,0,0)}, uWind:{value:new T.Vector3(1,0,.15)}, uCloudOff:{value:new T.Vector2()}, uCShadow:{value:0}, uBandA:{value:null}, uBandB:{value:null}, uHzA:{value:null}, uHzB:{value:null}, uFullA:{value:null}, uFullB:{value:null}, uMask:{value:null}, uPMix:{value:0}, uPhoto:{value:0}, uYaw:{value:.25}, uExpo:{value:1}, uSea:{value:0}, uSeaCol:{value:new T.Vector3(.012,.075,.13)}, uReef:{value:0}, uNight:{value:0}, uNightDeep:{value:.1}, uPhotoDayDir:{value:V()}, uPhotoPhase:{value:V()}, uMoonK:{value:0}, uBio:{value:0}, uLightK:{value:1} };
+  uGlow:{value:V()}, uFogCol:{value:V()}, uFogDen:{value:0.01}, uMist:{value:0.5}, uDay:{value:1}, uCloud:{value:0.45}, uOvcA:{value:null}, uOvcB:{value:null}, uOvcK:{value:0}, uSunVis:{value:1}, uEye:{value:new T.Vector3(0,2.4,0)}, uRain:{value:0},uDetail:{value:1},uWaterLOD:{value:0},uBoat:{value:new T.Vector4(0,0,0,0)}, uWind:{value:new T.Vector3(1,0,.15)}, uCloudOff:{value:new T.Vector2()}, uCShadow:{value:0}, uBandA:{value:null}, uBandB:{value:null}, uHzA:{value:null}, uHzB:{value:null}, uFullA:{value:null}, uFullB:{value:null}, uMask:{value:null}, uPMix:{value:0}, uPhoto:{value:0}, uYaw:{value:.25}, uExpo:{value:1}, uSea:{value:0}, uSeaCol:{value:new T.Vector3(.012,.075,.13)}, uReef:{value:0}, uNight:{value:0}, uNightDeep:{value:.1}, uLakeRelief:{value:null}, uHasRelief:{value:0}, uPhotoDayDir:{value:V()}, uPhotoPhase:{value:V()}, uPanoOffset:{value:V()}, uMoonK:{value:0}, uBio:{value:0}, uLightK:{value:1} };
 
 // 天空球（含樹林遠景）
 const skyMat = new T.ShaderMaterial({uniforms:U, vertexShader:SH.skyVS, fragmentShader:SH.common+SH.skyFS, side:T.BackSide, depthWrite:false, depthTest:false});
@@ -2579,6 +3333,7 @@ sky.renderOrder = -10; sky.frustumCulled = false; sky.position.set(0, EYE_Y, 0);
 // 水面：形狀貼合岸線的圓盤
 const rip = []; for(let i=0;i<12;i++) rip.push(new T.Vector4(0,0,0,0));
 const bedTex=new T.TextureLoader().load('models/home/clean_pebbles_Diffuse.jpg');
+let reefBedTex=null;
 bedTex.wrapS=bedTex.wrapT=T.RepeatWrapping; bedTex.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
 const WU = Object.assign({}, U, {uLakeBed:{value:bedTex}, uRip:{value:rip}, uRipCount:{value:0}, uDeep:{value:new T.Vector3(0.010,0.019,0.011)}, uScatter:{value:new T.Vector3(0.018,0.045,0.026)}, uWave:{value:1.0} });
 const waterMat = new T.ShaderMaterial({uniforms:WU, vertexShader:SH.waterVS, fragmentShader:SH.common+SH.waterFS, extensions:{derivatives:true}, depthWrite:false});
@@ -2713,10 +3468,19 @@ function swell(x,z,t){return sampleWaterHeight(x,z,t,U.uWind.value,seaMode);}
 // 環境光探針依畫質放慢更新頻率（不關閉），把每秒的工作量壓低
 let envAcc=0;function envTick(dt){const hz=window.__effectBudget?.probeHz??15;if(!hz)return;envAcc+=dt;if(envAcc<1/hz)return;envAcc=0;envJobs.update(dt);}
 function updateEnvironment(dt,t){U.uTime.value=t;U.uLightK.value=Math.min(1,Math.max(0,info.light));envTick(window.__frameSeconds||dt);const w=U.uWind.value,k=(.002+.01*w.z)*dt;U.uCloudOff.value.x+=w.x*k;U.uCloudOff.value.y+=w.y*k;}
+// Tie both water meshes and the panorama to the final lens position.
+// At sea the playable radius exceeds the radius of the sky dome.
+function syncOutdoorCamera(){
+  const eye=U.uEye.value;
+  eye.setFromMatrixPosition(camera.matrixWorld);
+  sky.position.copy(eye);
+  water.position.set(eye.x,0,eye.z);
+  seaGrid.position.copy(water.position);
+}
 function update(dt, t){
   {const target=new T.Vector3();camera.getWorldPosition(target);target.y=0;sunLight.target.position.copy(target);sunLight.position.copy(target).addScaledVector(U.uSunDir.value,60);sunLight.target.updateMatrixWorld();}
   envTick(window.__frameSeconds||dt);optics.update();U.uTime.value = t; camera.getWorldPosition(U.uEye.value); U.uLightK.value = Math.min(1, Math.max(0, info.light));
-  if(seaGrid.visible) seaGrid.position.set(U.uEye.value.x,0,U.uEye.value.z);
+  syncOutdoorCamera();
   { const w=U.uWind.value, k=(.002+.01*w.z)*dt; U.uCloudOff.value.x+=w.x*k; U.uCloudOff.value.y+=w.y*k; }
   WU.uRipCount.value=ripS.tick(dt,rip,U.uDetail.value>.5?12:4);
 }
@@ -2838,7 +3602,14 @@ function pass(name,fn){const info=renderer.info,c0=info.render.calls,t0=info.ren
 function suspendEffects(){if(typeof godRays!=='undefined')godRays.release();if(typeof taa!=='undefined')taa.release();if(typeof frameGrab!=='undefined')frameGrab.release();releaseSceneGPU(scene);if(sunLight.shadow.map){sunLight.shadow.map.dispose();sunLight.shadow.map=null;}lastShadow=-Infinity;reflRT.setSize(4,4);WU.uReflOn.value=0;submerged.target.setSize(4,4);WU.uSubmergedOn.value=0;radiance.release();}
 function resetGraphics(){suspendEffects();if(envRT){envRT.dispose();envRT=null;scene.environment=null;}envJobs.reset();invalidateEnvironment();}
 function setIce(on){if(on)ripS.clear();water.visible=!on;seaGrid.visible=!on;}
-function setSea(on){ if(!!on!==!!seaMode)ripS.clear(); seaMode=on; U.uSea.value=on?1:0; seaGrid.visible=water.visible; if(on){ WU.uDeep.value.set(.006,.03,.06); WU.uScatter.value.set(.02,.10,.12); } else { WU.uDeep.value.set(.010,.019,.011); WU.uScatter.value.set(.018,.045,.026); } }
+function setSea(on){
+  if(on&&!reefBedTex){
+    reefBedTex=new T.TextureLoader().load('models/home/coral_gravel_Diffuse.jpg');
+    reefBedTex.wrapS=reefBedTex.wrapT=T.RepeatWrapping;
+    reefBedTex.anisotropy=Math.min(4,bedTex.anisotropy);
+  }
+  WU.uLakeBed.value=on?reefBedTex:bedTex;
+  if(!!on!==!!seaMode)ripS.clear(); seaMode=on; U.uSea.value=on?1:0; seaGrid.visible=water.visible; if(on){ WU.uDeep.value.set(.006,.03,.06); WU.uScatter.value.set(.02,.10,.12); } else { WU.uDeep.value.set(.010,.019,.011); WU.uScatter.value.set(.018,.045,.026); } }
 let photoHook=null;
 function invalidateEnvironment(){wxDirty=true;}
 function setPhotoHook(f){ photoHook=f;wxDirty=true; }
@@ -2848,7 +3619,7 @@ function setWind(x,z,s){ U.uWind.value.set(x,z,s); }
 const WT={d:new T.Vector3(.010,.019,.011),s:new T.Vector3(.018,.045,.026)};
 function setWaterTint(d,s){ WT.d.set(d[0],d[1],d[2]); WT.s.set(s[0],s[1],s[2]); }
 function tintTick(dt){ const k=Math.min(1,dt*.6); WU.uDeep.value.lerp(WT.d,k); WU.uScatter.value.lerp(WT.s,k); }
-return { godRays,raysOn,setEffects,prepareScene,updateEnvironment,resetGraphics,suspendEffects,invalidateEnvironment,interiorReflection,radiance,qualityTextures,setWaterDetail,optics,setShadows,submerged,setWaterTint, tintTick, setIce, setRefl, reflHide:o=>reflHide.push(o), setSea, isSea:()=>seaMode, setPhotoHook, setPhotoActive, setWind, setWeather, renderer, scene, camera, player, head, U, EYE_Y, shoreR, setTime, update, addRipple, swell, resize, setPR, getPR:()=>pr, setHeldCatch:o=>{heldCatch=o;}, render, info };
+return { syncOutdoorCamera,godRays,raysOn,setEffects,prepareScene,updateEnvironment,resetGraphics,suspendEffects,invalidateEnvironment,interiorReflection,radiance,qualityTextures,setWaterDetail,optics,setShadows,submerged,setWaterTint, tintTick, setIce, setRefl, reflHide:o=>reflHide.push(o), setSea, isSea:()=>seaMode, setPhotoHook, setPhotoActive, setWind, setWeather, renderer, scene, camera, player, head, U, EYE_Y, shoreR, setTime, update, addRipple, swell, resize, setPR, getPR:()=>pr, setHeldCatch:o=>{heldCatch=o;}, render, info };
 }
 /* ===== 美人魚的骨架與表情（依新設定圖生成的模型，載入後在執行時自動加骨架）=====
    骨架：臀→腰→胸→頸→頭；左右肩→上臂→前臂→手；尾巴 6 節＋尾鰭；頭髮 3 節
@@ -5368,13 +6139,16 @@ let padPh=0; const bladeW=new T.Vector3();
 // 到了某個釣點（含划獨木舟進入該區域）才下載這裡的專屬魚模型，不在一開始全部下載
 function wantSpot(i){ const id=SPOTS[i]&&SPOTS[i].id; if(!id||!window.__MDL||!window.__MDL.want) return;
   P.SPECIES.forEach(sp=>{ if(sp.spots&&sp.spots.includes(id)) window.__MDL.want(sp.id); }); }
+const paddler=createBoatAngler(T);
+let paddleRing=null,wetBlade=0;
 function paddle(dt,k,ringFn){
+  paddleRing=ringFn;
   if(!padG) return;
-  padOn+=((k>.05?1:0)-padOn)*Math.min(1,dt*(k>.05?5:2.2)); padG.visible=padOn>.01;
+  padOn+=((k>.05?1:0)-padOn)*Math.min(1,dt*(k>.05?5:2.2)); padG.visible=padOn>.01&&!window.__G?.boatExterior;
   const low=(1-padOn)*.6;   // 還沒完全握好時槳在畫面下方
-  if(k>.05){ const prev=Math.sin(padPh); padPh+=dt*(4.5+k*2.5); const sn=Math.sin(padPh);
+  if(k>.05){ const prev=Math.sin(padPh); padPh+=dt*(3.4+k*1.55); const sn=Math.sin(padPh);
     padG.rotation.z=sn*.4; padG.rotation.y=Math.cos(padPh)*.3; padG.position.y=PAD_Y-low+.04-Math.abs(sn)*.05; paddleTilt.z=sn*.025*k; paddleTilt.x=-.01*k;
-    if(padOn>.6&&((prev<.85&&sn>=.85)||(prev>-.85&&sn<=-.85))){ bladeW.set(sn>0?-1.25:1.25,-.25,0); padG.localToWorld(bladeW);
+    if(padG.visible&&padOn>.6&&((prev<.85&&sn>=.85)||(prev>-.85&&sn<=-.85))){ bladeW.set(sn>0?-1.25:1.25,-.25,0); padG.localToWorld(bladeW);
       P.splash(bladeW.x,0,bladeW.z,6,.45); if(ringFn) ringFn(bladeW.x,bladeW.z,.2); Snd.paddle(); } }
   else { padG.rotation.z*=.9; padG.rotation.y*=.9; padG.position.y+=(PAD_Y-low-padG.position.y)*.15; paddleTilt.z*=.9; paddleTilt.x*=.9; }
 }
@@ -5391,6 +6165,19 @@ function update(dt,t){
     // 船每前進約半公尺就在浮萍的水道記錄裡加一個點
     if(window.__PADS){ const L=window.__lastBoat||(window.__lastBoat={x:bx,z:bz}); const spd=dt>0?Math.min(4,Math.hypot(bx-L.x,bz-L.z)/dt):0; L.x=bx; L.z=bz; window.__PADS.update(dt,t,bx,bz,s.head,spd); }
     if(window.__DW){ const D=window.__DW, last=D.last; if(!last||Math.hypot(bx-last.x,bz-last.z)>.45){ D.last={x:bx,z:bz}; D.trail[D.next].set(bx,bz,t,0); D.next=(D.next+1)%D.trail.length; } } boat.rotation.set(canoe.pitch+paddleTilt.x,s.head,canoe.roll+paddleTilt.z,'YXZ');
+    const driver=window.__G;
+    paddler.update({boat,dt,time:t,visible:driver.boatExterior,speed:driver.boatV,turn:driver.boatW,
+      paddle:padG,phase:padPh,effort:padOn,drive:driver.boatDrive,day,exposure:W.renderer.toneMappingExposure});
+    if(driver.boatExterior&&padOn>.6){
+      const side=Math.sin(padPh)>0?-1:1;
+      boat.localToWorld(paddler.tip(side,bladeW));
+      const water=W.swell(bladeW.x,bladeW.z,t);
+      if(bladeW.y<=water&&wetBlade!==side){
+        P.splash(bladeW.x,water,bladeW.z,6,.45);
+        if(paddleRing)paddleRing(bladeW.x,bladeW.z,.2);
+        Snd.paddle();wetBlade=side;
+      }else if(bladeW.y>water+.09)wetBlade=0;
+    }else wetBlade=0;
     W.player.position.set(bx,s.eye+sw,bz); W.head.rotation.z=0; }
   else if(s.yacht){ boat.visible=false; if(W.U.uBoat) W.U.uBoat.value.w=0; const sw=W.swell(bx,bz,t)*.9; W.player.position.set(bx,s.eye+sw,bz); W.head.rotation.z=0; }
   else if(s.ice){ boat.visible=false; if(W.U.uBoat) W.U.uBoat.value.w=0; W.player.position.set(bx,(s.eye||2.4)+((window.__G&&window.__G.walkBob)||0),bz); W.head.rotation.z=0; }   /* 冰湖可以走動：人跟著位置移動，帶走路的起伏 */
@@ -5703,19 +6490,24 @@ function panoLoad(url,onLoad,onErr){
     .catch(()=>{ end(); tl.load(url,x=>{ t.image=x.image; t.flipY=true; t.preFlipped=false; t.needsUpdate=true; if(onLoad) onLoad(t); },undefined,onErr); });
   return t; }
 function disposePhoto(photo){photo.band?.dispose();photo.full?.dispose();photo.hz?.dispose();}
-function loadKey(k){
+function loadKey(k,fullOnly=false){
   const id=SET+'_'+k,previous=tex[id];
-  if(previous&&(!previous.retryAt||Date.now()<previous.retryAt))return;
-  if(previous)disposePhoto(previous);
-  const photo=tex[id]={ready:false,n:0},prefix=SETS[SET].pre;
+  if(previous?.retryAt){
+    if(Date.now()<previous.retryAt)return;
+    disposePhoto(previous);
+  }else if(previous&&(fullOnly||previous.band))return;
+  // A midday lake needs only the compact dawn dome for the clipped mountain detail.
+  // Reuse that texture when the normal transition later requests the large band.
+  const photo=tex[id]=previous&&!previous.retryAt?previous:{ready:false,n:0},prefix=SETS[SET].pre;
   const failed=()=>{if(tex[id]===photo)photo.retryAt=Date.now()+5000;};
   const done=()=>{if(++photo.n===2)photo.ready=true;};
+  if(!photo.full)photo.full=prep(panoLoad(prefix+k+'_full.jpg',done,failed));
+  if(fullOnly)return;
   photo.band=prep(panoLoad(prefix+k+'_band.jpg',t=>{
     if(tex[id]!==photo)return;
     try{photo.hz=hazeStrip(t.image,!!t.preFlipped);}catch(error){console.warn('haze strip',error);}
     done();
   },failed));
-  photo.full=prep(panoLoad(prefix+k+'_full.jpg',done,failed));
 }
 const envRetry={};
 function loadEnv(k){
@@ -5753,6 +6545,10 @@ W.setPhotoHook((h,wx)=>{
   { const k=Math.min(1,Math.max(0,(wx.cloud-.35)/.4)+wx.rain*.6); U.uOvcK.value+=(k-U.uOvcK.value)*.08; }
   const [a,b,m]=sched(h);
   loadKey(a);loadKey(b);
+  if(SET==='lake'&&(a==='day'||b==='day'))loadKey('dawn',true);
+  const relief=tex.lake_dawn?.full;
+  U.uLakeRelief.value=relief?.image?relief:null;
+  U.uHasRelief.value=U.uLakeRelief.value?1:0;
   if(window.__effectBudget?.environment!==false){loadEnv(a);loadEnv(b);}
   const A=tex[SET+'_'+a], B=tex[SET+'_'+b];
   /* 新地點的實拍照片還沒下載好：以前直接沿用上一個地點的照片，所以剛到海上會看到湖邊的樹林（還被拉得糊糊的）。
@@ -5770,6 +6566,10 @@ W.setPhotoHook((h,wx)=>{
   const night=L(+(a==='night'),+(b==='night')), day=L(+(a==='day'),+(b==='day'));
   sunDir(META.day,U.uPhotoDayDir.value);
   U.uPhotoPhase.value.set(+(SET==='lake'),day,night);
+  // The near snag is at column 2751 by day and 2714 at dawn. Register
+  // the two exposures before blending the shore, its reflection and haze.
+  const dawnOffset=SET==='lake'?-37/8192:0;
+  U.uPanoOffset.value.set(a==='dawn'?dawnOffset:0,b==='dawn'?dawnOffset:0,dawnOffset);
   let sunVisibility=1-night;
   if(SET==='lake'){
     const {bearing,elevation,visibility}=lakeSolarPath(H,(META.dawn.u-YAW)*Math.PI*2);
@@ -5838,6 +6638,10 @@ function bank(cx,cz,w,d,side){ const g=new T.PlaneGeometry(w,d,60,60); g.rotateX
   g.computeVertexNormals(); const m=new T.Mesh(g,mudMat); m.position.set(cx,0,cz); m.receiveShadow=true; m.userData.lake=true; m.visible=!(W.isSea&&W.isSea()); W.scene.add(m); BANKS.push(m);
   if(W.fishingPhysics&&W.fishingPhysics.addBox){ const PHY=W.fishingPhysics, on=()=>m.visible; PHY.addBox({x:x0,y:-1,z:4.6},{x:x1,y:4,z:z1},on,"岸"); PHY.addBox({x:x0,y:-1,z:-12.5},{x:-10.6,y:4,z:4.6},on,"岸"); PHY.addBox({x:12.8,y:-1,z:-12.5},{x:x1,y:4,z:4.6},on,"岸"); } }
 
+// The water shader allows submerged fish through and does not write depth.
+// Draw the bank first so water hides the submerged cut edge from high angles.
+for(const shore of BANKS)shore.renderOrder=-3;
+
 /* ---------- 掃描 3D 模型 ---------- */
 if(T.GLTFLoader){
   const gl=new T.GLTFLoader(mgr);
@@ -5856,7 +6660,7 @@ if(T.GLTFLoader){
   place('dead_tree_trunk_02.glb',[[-5.8,-.2,-9.5,.6,0,.05,1.1],[7.5,-.25,-16,-1.1,0,0,1.0],[-13,-.15,-22,2.2,0,0,1.2],[2,-.3,-26,.2,0,0,1.3]]);
   place('tree_stump_01.glb',[[3.9,-.14,-7.6,1,0,0,1.0],[-8.2,-.12,-14,2,0,0,1.3],[10,-.18,-24,0,0,0,1.4],[-3,-.2,-30,1.2,0,0,1.5]]);
   place('tree_stump_02.glb',[[-3.4,-.12,-5.2,.4,0,0,.8],[12.5,-.12,-11,1.7,0,0,1.1],[5.5,-.15,-34,2.5,0,0,1.6]]);
-  place('dry_branches_medium_01.glb',[[-1.6,.03,-13,.4,0,0,1.6],[4.6,.03,-19,1.2,0,0,1.8],[-6.8,.03,-20,2.6,0,0,1.5],[1.2,.03,-9,2.0,0,0,1.2]]);
+  place('dry_branches_medium_01.glb',[[-1.6,.03,-13,.4,0,0,1.6],[4.6,.03,-19,1.2,0,0,1.8],[-4.0,.03,-20,2.6,0,0,1.5],[1.2,.03,-9,2.0,0,0,1.2]]);
   place('rock_moss_set_01.glb',[[-7.2,-.25,-6,.5,0,0,.8],[-9.8,0,-10.6,2,0,0,.7],[10.2,-.2,-7,1,0,0,.75]]);
   place('fern_02.glb',[[-9.2,.36,-4.6,0,0,0,1.6],[-11.2,.42,-8.2,1,0,0,1.8],[-8.8,.28,-9.6,2,0,0,1.4],[12,.4,-6,1.5,0,0,1.6],[14,.45,-10,.3,0,0,1.7]]);
   /* 岸邊散植（Poly Haven CC0）：每株單獨取出，射線貼地種在泥灘陸地側 */
@@ -6163,6 +6967,24 @@ return {hotHit,items:ITEMS,spawnHot,goalsDot,merMeet,ITEM_SP,hookStart,hookPress
 }
 /* ===== 出海與美景：遊艇、海豚、鯨魚、鯊魚、飛魚、彩虹、鳥群、流星雨、黃金時刻 ===== */
 const SCENES={rainbow:'彩虹',flock:'歸鳥成群',meteor:'流星雨',golden:'黃金時刻',dolphin:'海豚群',whale:'鯨魚',shark:'鯊魚巡游',flyfish:'飛魚掠海'};
+// The Scout deck is only 11 cm above the model waterline. When the stern
+// squats, ordinary depth testing draws ocean waves through the cockpit.
+// Widths measured inside the gunwales of the normalized six-metre hull.
+function maskYachtDeck(T,yacht){
+  const rail=[[-2.06,.48],[-1.82,.652],[-1.54,.7],[-.8,.758],[.15,.78],[1.1,.807],[2.31,.807],[2.4,.688]];
+  const edge=[];
+  for(const [z,x] of rail)edge.push(new T.Vector2(x,z));
+  for(const [z,x] of rail.reverse())edge.push(new T.Vector2(-x,z));
+  const geo=new T.ShapeGeometry(new T.Shape(edge)).rotateX(Math.PI/2);
+  const mask=new T.Mesh(geo,new T.MeshBasicMaterial({colorWrite:false,depthWrite:true,side:T.DoubleSide}));
+  mask.name='ScoutDeckMask';mask.position.y=.468;
+  // Opaque hull and the driver draw before the depth mask. Ocean, wake,
+  // transparent windscreen and all other surfaces keep their normal order.
+  yacht.traverse(o=>{if(o.isMesh&&!o.material.transparent)o.renderOrder=-2;});
+  mask.renderOrder=-1;
+  yacht.add(mask);
+  yacht.userData.deckMasked=true;
+}
 function createSea(W,P,AT,c){
 'use strict';
 const T=THREE, S=W.scene, G=c.G, $=id=>document.getElementById(id);
@@ -6175,6 +6997,7 @@ function gradTex(top,bot,mid){ const d=new Uint8Array(4*64); for(let i=0;i<64;i+
 
 /* ---------- 遊艇（船頭甲板、柚木地板、不鏽鋼欄杆） ---------- */
 const WAKE=createBoatWake(W);
+const skipper=createBoatAngler(T);
 const yacht=new T.Group(); yacht.visible=false; S.add(yacht); yacht.userData.stations={fishing:{x:1.08,z:.5,deck:1.69,yaw:-Math.PI/2},helm:{x:0,z:.5,deck:1.69,yaw:0}};
 { const out=[[-1.6,2],[-1.6,-2],[-1.15,-4.5],[0,-6.3],[1.15,-4.5],[1.6,-2],[1.6,2]];
   const shp=new T.Shape(); out.forEach((p,i)=>i?shp.lineTo(p[0],-p[1]):shp.moveTo(p[0],-p[1]));
@@ -6438,19 +7261,25 @@ function update(dt,t){
   if(yacht.visible){
     const b=base(),v=G.boatV||0,k=Math.min(1,Math.abs(v)/22),plane=k*k*(3-2*k);
     const motion=hullMotion(yacht.userData.buoyancy??={},W.swell,b.x,b.z,G.head,t,dt,plane,false);
-    const h0=W.swell(b.x,b.z,t);
     yacht.position.set(b.x,motion.y-.05-.10*plane,b.z);
     yacht.rotation.set(motion.pitch*(1-.36*plane)+.045*plane+.016*motion.impact,
       G.head,motion.roll*.77-(G.boatW||0)*.16*k,'YXZ');
+    if(yacht.userData.hull&&!yacht.userData.deckMasked)maskYachtDeck(T,yacht);
     const hull=yacht.userData.hull||{bow:-2.65,stern:2.65,beam:2.1};
     let slamK=0;
     if(motion.impact>.15&&!motion.hit){
       motion.hit=true;
       slamK=motion.impact;
     }else if(motion.impact<.06)motion.hit=false;
-    WAKE.update(dt,t,{on:loc==='sea',x:b.x,z:b.z,y:yacht.position.y,head:G.head,speed:Math.abs(v),bow:hull.bow,stern:hull.stern,beam:hull.beam,water:h0,deckBow:hull.deckBow,deckMain:hull.deckMain,slam:slamK});
+    WAKE.update(dt,t,{on:loc==='sea',x:b.x,z:b.z,y:yacht.position.y,head:G.head,speed:v,turn:G.boatW,throttle:G.boatDrive,bow:hull.bow,stern:hull.stern,beam:hull.beam,deckBow:hull.deckBow,deckMain:hull.deckMain,slam:slamK});
+    skipper.update({boat:yacht,yacht:true,visible:G.boatExterior,dt,time:t,speed:v,turn:G.boatW,
+      day:W.U.uDay.value,exposure:W.renderer.toneMappingExposure});
     const station=yacht.userData.stations[G.boatStation==='helm'?'helm':'fishing'],pose=yachtAnglerPose(T,yacht,station);G.angler=G.angler||new T.Vector3();G.angler.copy(pose.position);G.fishingYaw=pose.yaw;W.player.position.copy(pose.position);
-  }else{if(yacht.userData.buoyancy)yacht.userData.buoyancy.ready=false;G.angler=null;G.fishingYaw=0;WAKE.update(dt,t,null);}
+  }else{if(yacht.userData.buoyancy)yacht.userData.buoyancy.ready=false;G.angler=null;G.fishingYaw=0;
+    const rowing=loc==='lake'&&SPOTS[G.spot]?.kayak;
+    WAKE.update(dt,t,rowing?{on:true,canoe:true,x:G.base.x,z:G.base.z,head:G.head,
+      speed:G.boatV||0,turn:G.boatW,bow:-2.35,stern:1.65,beam:.67}:null);
+  }
 }
 return {recordPhoto,photoTarget,hullClear,hullOut,hullDims:()=>({HX,HZ0,HZ1}),setLoc,update,onHook,endChase,stolen:()=>{ const v=stolenF; stolenF=false; return v; },loc:()=>loc};
 }
@@ -8035,7 +8864,7 @@ function createIce(W,c){
 'use strict';
 const T=THREE, tl=new T.TextureLoader(), rep=(t,n)=>{ t.wrapS=t.wrapT=T.RepeatWrapping; t.repeat.set(n,n); t.anisotropy=4; return t; };
 const col=rep(tl.load('snow_Diffuse.jpg'),90); col.encoding=T.sRGBEncoding;
-const mat=new T.MeshStandardMaterial({map:col,roughnessMap:rep(tl.load('snow_Rough.jpg'),90),roughness:.82,metalness:0,color:0xffffff,envMapIntensity:1.6,normalScale:new T.Vector2(.45,.45)});mat.userData.screenReflection=true;
+const mat=new T.MeshStandardMaterial({map:col,roughnessMap:rep(tl.load('snow_Rough.jpg'),90),roughness:.82,metalness:0,color:0xffffff,envMapIntensity:1.6,normalMap:rep(tl.load('snow_nor_gl.jpg'),90),normalScale:new T.Vector2(.93,.93)});mat.userData.screenReflection=true;
 // 真實結冰湖面：風吹乾淨的地方是深色透明冰（ambientCG Ice003，CC0，裂紋網），其他地方是積雪；用大範圍雜訊自然混合
 const iceC=rep(tl.load('ice_Color.jpg'),60); iceC.encoding=T.sRGBEncoding;
 // 湖面與洞緣從同一個世界座標取樣；移動／轉頭不會讓裂紋在洞口斷開。
@@ -8051,17 +8880,38 @@ function iceSurfaceShader(sh,cut){
   if(iceHole.z>0.0 && distance(vIceWorld.xz,iceHole.xy)<iceHole.z) discard;`);
   sh.fragmentShader='uniform sampler2D iceMap;\nfloat hh_(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }\nfloat vn_(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(hh_(i),hh_(i+vec2(1,0)),f.x),mix(hh_(i+vec2(0,1)),hh_(i+vec2(1,1)),f.x),f.y); }\n'+sh.fragmentShader;
   sh.fragmentShader=sh.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
-  vec4 t2_=mapTexelToLinear(texture2D(map,vUv*0.27+vec2(0.31,0.17)));
-  diffuseColor.rgb=mix(diffuseColor.rgb,t2_.rgb*diffuse,0.45);
-  vec2 q_=vUv*1.2; float n_=vn_(q_)*0.6+vn_(q_*2.7+3.1)*0.3+vn_(q_*7.3+8.2)*0.1;
-  float iceK=smoothstep(0.47,0.62,n_);
-  vec3 ic_=mapTexelToLinear(texture2D(iceMap,vUv*1.5)).rgb*vec3(0.78,0.9,0.95);
-  float edge_=smoothstep(0.47,0.53,n_)*(1.0-smoothstep(0.53,0.6,n_));
-  diffuseColor.rgb=mix(diffuseColor.rgb,ic_,iceK)+vec3(0.18,0.2,0.22)*edge_*0.6;`);
-  sh.fragmentShader=sh.fragmentShader.replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\n  roughnessFactor=mix(roughnessFactor,0.12,iceK);');
+  // Fine wind-packed snow and broad drifts share world coordinates with the hole.
+  vec3 driftSnow=mapTexelToLinear(texture2D(map,vUv*.31+vec2(.31,.17))).rgb;
+  vec2 grainUV=mat2(.82,.57,-.57,.82)*vUv*3.35+vec2(.2,.4);
+  grainUV+=.13*vec2(vn_(vUv*4.),vn_(vUv*3.1+1.5));
+  vec3 grains=mapTexelToLinear(texture2D(map,grainUV)).rgb;
+  vec3 snow=mix(diffuseColor.rgb,driftSnow*diffuse,.32);
+  snow*=clamp(.64+grains*1.02,vec3(.57),vec3(1.35));
+  vec2 q_=vUv*1.2;
+  vec2 drift=mat2(.78,.63,-.63,.78)*q_;
+  float n_=vn_(q_)*.54+vn_(q_*2.7+3.1)*.28+vn_(q_*7.3+8.2)*.10;
+  n_+=vn_(drift*vec2(5.,29.))*.08+(grains.g-.38)*.23;
+  float iceK=smoothstep(.445,.57,n_);
+  vec3 glaze=mapTexelToLinear(texture2D(iceMap,vUv*1.5)).rgb;
+  float fracture=smoothstep(.14,.41,glaze.g);
+  vec3 ic_=glaze*vec3(.57,.89,1.08)+fracture*vec3(.085,.10,.11);
+  float ridge=smoothstep(.422,.47,n_)*(1.-smoothstep(.47,.53,n_));
+  diffuseColor.rgb=mix(snow,ic_,iceK)+snow*ridge*.13;`);
+  sh.fragmentShader=sh.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+  roughnessFactor=mix(max(.66,roughnessFactor),.18+.24*fracture,iceK);`);
+  sh.fragmentShader=sh.fragmentShader.replace('#include <normal_fragment_maps>',`
+  #ifdef TANGENTSPACE_NORMALMAP
+    // The scan has a slight X/Y bias. Remove it before scaling the grain,
+    // reducing the fine relief where the wind has exposed polished ice.
+    vec3 packedSnow=texture2D(normalMap,grainUV).xyz*2.-1.;
+    packedSnow.xy=mat2(.82,-.57,.57,.82)*(packedSnow.xy-.15)*normalScale*mix(1.,.11+.34*fracture,iceK);
+    normal=perturbNormal2Arb(-vViewPosition,normal,packedSnow,faceDirection);
+  #else
+    #include <normal_fragment_maps>
+  #endif`);
 }
 mat.onBeforeCompile=sh=>iceSurfaceShader(sh,true);
-mat.customProgramCacheKey=()=> 'ice-world-sheet-v2';
+mat.customProgramCacheKey=()=> 'ice-world-sheet-v3';
 // 夜裡雪地反射月光與星光，呈藍灰色，不會全黑：依環境亮度補一點自發光
 mat.emissive=new T.Color(0x3a4a62); mat.emissiveIntensity=0;
 const g=new T.Group(); g.visible=false; W.scene.add(g);
@@ -8085,7 +8935,7 @@ rimM.onBeforeCompile=sh=>{ iceSurfaceShader(sh,false);
   float wetCut=1.0-smoothstep(0.175,0.225,distance(vIceWorld.xz,iceHole.xy));
   roughnessFactor=mix(roughnessFactor,0.16,wetCut*0.8);`);
 };
-rimM.customProgramCacheKey=()=> 'ice-world-rim-v2';
+rimM.customProgramCacheKey=()=> 'ice-world-rim-v3';
 { const rg=new T.RingGeometry(.17,.285,64,8).rotateX(-Math.PI/2), pp=rg.attributes.position;
   for(let i=0;i<pp.count;i++){ const x=pp.getX(i), z=pp.getZ(i), r=Math.hypot(x,z), a=Math.atan2(z,x);
     const k=Math.max(0,1-(r-.17)/.115), chipped=.65+.2*Math.sin(a*9+.4)+.15*Math.sin(a*17+2);
@@ -10289,7 +11139,7 @@ const PWA=(()=>{ let deferred=null, installed=matchMedia('(display-mode: standal
   window.addEventListener('appinstalled',()=>{ installed=true; deferred=null; });
 /* 自動偵測新版本：網頁內建這次部署的版本號，定時（開啟時、每 10 分鐘、切回畫面時）比對伺服器上的 version.json；
    有新版就在畫面上方跳出「有新版本」，玩家按下後清掉舊快取並重新載入（存檔在 localStorage，不受影響） */
-(()=>{ const APP_VER='20261222045515'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
+(()=>{ const APP_VER='20261222052823'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
   { const tag=document.createElement('div'); tag.id='verTag'; tag.textContent='版本 '+APP_VER.slice(4,8)+'-'+APP_VER.slice(8,12); tag.style.cssText='position:fixed;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 6px);z-index:95;font:11px system-ui;color:rgba(255,255,255,.45);pointer-events:none';
     document.body.appendChild(tag); const sb=document.getElementById('startBtn'); if(sb) sb.addEventListener('click',()=>setTimeout(()=>tag.remove(),400)); }   /* 標題畫面右下角顯示版本號：一眼就能確認手機上跑的是不是最新版 */
   const bar=document.createElement('div');bar.id='updateNotice'; bar.style.cssText='position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translateX(-50%);z-index:90;display:none;align-items:center;gap:10px;padding:9px 14px;border-radius:999px;background:rgba(20,30,48,.92);border:1px solid rgba(255,214,120,.6);color:#ffe3a3;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.45);font-family:sans-serif';
@@ -12231,7 +13081,7 @@ function setAct(lbl,sub,hot){ if(lbl!==lastLbl){ ui.actLbl.innerHTML=lbl; lastLb
 function setPower(p){ ui.pw.setAttribute('stroke-dashoffset',(301.6*(1-p)).toFixed(1)); }
 
 /* ---------- 狀態 ---------- */
-const G={state:'intro',t:0,hour:7.1,yaw:0,yawT:0,power:0,chargeT:0,rodSide:0,rodSideT:0,luck:0,held:false,
+const G={state:'intro',boatV:0,boatW:0,boatDrive:0,voyaging:false,boatExterior:false,boatStation:'fishing',t:0,hour:7.1,yaw:0,yawT:0,power:0,chargeT:0,rodSide:0,rodSideT:0,luck:0,held:false,
   to:new T.Vector3(),from:new T.Vector3(),castT:0,castDur:1,apex:1,castDist:0,delay:0,timer:0,nib:0,dip:0,approach:0,biteT:0,
   sp:null,fd:null,f:null,fish:null,stT:0,landFrom:new T.Vector3(),landQ:new T.Quaternion(),snapped:false,endV:new T.Vector3(),base:new T.Vector3(),head:0,spot:0,chaseV:new T.Vector3()};
 const tv=new T.Vector3(), tv2=new T.Vector3(), tq=new T.Quaternion(), te=new T.Euler(0,0,0,'YZX');
@@ -12312,7 +13162,7 @@ function snagTick(dt){
     else G.snagEase=0;
   }
 }
-function startCharge(){ if(SPOTS[G.spot].yacht&&G.boatStation==='helm'){switchBoatStation();return;} if(G.scareT>0){ toast('驚魂未定，等一下再拋竿…','warn',1400); return; } G.state='charge'; G.power=0; G.chargeT=0; G.aimYawCast=G.yawT; }
+function startCharge(){ if(SPOTS[G.spot].yacht&&G.boatStation==='helm'){switchBoatStation();return;} if(G.scareT>0){ toast('驚魂未定，等一下再拋竿…','warn',1400); return; } if(G.voyaging)stopVoyage(); G.state='charge'; G.power=0; G.chargeT=0; G.aimYawCast=G.yawT; }
 function cast(){
   G.practiceCast=practice.active();
   G.snag=false; G.snagHit=null; G.snagOnce=false; G.bottom=false; G.baitUsed=G.practiceCast?BAITS[0]:META.useBait(); G.noBait=false; LURE.bobberVis(!(G.baitUsed&&G.baitUsed.lure));
@@ -12734,11 +13584,16 @@ const actRel=e=>{ if(e.pointerId!==actPtr) return; actPtr=null; actUp(); if(drag
 ui.act.addEventListener('pointerup',actRel); ui.act.addEventListener('pointercancel',actRel);
 ui.act.addEventListener('contextmenu',e=>e.preventDefault());
 const cv=W.renderer.domElement;
-cv.addEventListener('pointerdown',e=>{ if(dragPtr!==null) return; dragPtr=e.pointerId; dragX0=e.clientX; yaw0=G.yawT; dragY0=e.clientY; pitch0=G.pitchT||0; try{ cv.setPointerCapture(e.pointerId); }catch(_){} });
-cv.addEventListener('pointermove',e=>{ if(e.pointerId!==dragPtr) return; const dx=e.clientX-dragX0;
+cv.addEventListener('pointerdown',e=>{ if(G.boatExterior){
+  try{cv.setPointerCapture(e.pointerId);}catch(_){}
+  chase.down(e.pointerId,e.clientX,e.clientY);return;
+} if(dragPtr!==null) return; dragPtr=e.pointerId; dragX0=e.clientX; yaw0=G.yawT; dragY0=e.clientY; pitch0=G.pitchT||0; try{ cv.setPointerCapture(e.pointerId); }catch(_){} });
+cv.addEventListener('pointermove',e=>{ if(G.boatExterior){chase.move(e.pointerId,e.clientX,e.clientY,innerWidth,innerHeight);return;}
+  if(e.pointerId!==dragPtr) return; const dx=e.clientX-dragX0;
   if(G.state==='fight') G.rodSideT=clamp(dx/70,-1,1); else if(G.state==='idle'||G.state==='charge'||G.state==='wait'||G.state==='bite'||G.state==='lure') G.yawT=clamp(yaw0-dx*.005,-.95,.95);   // 拋竿後（等魚、咬餌、路亞）也能自由轉視角
   if(G.state==='idle'||G.state==='wait') G.pitchT=clamp(pitch0-(e.clientY-dragY0)*.004,-.4,.72); });   // 向上滑抬頭、向下滑低頭，與小屋鏡頭方向一致
-const dragRel=e=>{ if(e.pointerId!==dragPtr) return; dragPtr=null; if(actPtr===null) G.rodSideT=0; };
+cv.addEventListener('wheel',e=>{if(G.boatExterior){e.preventDefault();chase.wheel(e.deltaY);}},{passive:false});
+const dragRel=e=>{ chase.up(e.pointerId); if(e.pointerId!==dragPtr) return; dragPtr=null; if(actPtr===null) G.rodSideT=0; };
 cv.addEventListener('pointerup',dragRel); cv.addEventListener('pointercancel',dragRel); cv.addEventListener('lostpointercapture',dragRel);
 ui.act.addEventListener('lostpointercapture',actRel);
 // 保險：手機瀏覽器偶爾會漏掉「放開」事件，讓按鈕／拖曳／搖桿永遠卡住。視窗層級再接一次，螢幕上沒有手指時全部清掉
@@ -12746,11 +13601,15 @@ function releaseAll(){ if(actPtr!==null){ actPtr=null; actUp(); } dragPtr=null; 
 window.addEventListener('pointerup',e=>{ if(e.pointerId===dragPtr) dragRel(e); if(e.pointerId===actPtr) actRel(e); if(typeof KY!=='undefined'&&e.pointerId===KY.ptr) joyEnd(e); },true);
 window.addEventListener('pointercancel',e=>{ if(e.pointerId===dragPtr) dragRel(e); if(e.pointerId===actPtr) actRel(e); if(typeof KY!=='undefined'&&e.pointerId===KY.ptr) joyEnd(e); },true);
 window.addEventListener('touchend',e=>{ if(e.touches.length===0) setTimeout(()=>{ if(!(navigator.maxTouchPoints>0&&(dragPtr!==null||actPtr!==null))) return; releaseAll(); },120); },{passive:true});
-document.addEventListener('visibilitychange',()=>{ if(document.hidden) releaseAll(); });
+document.addEventListener('visibilitychange',()=>{ if(document.hidden){releaseAll();chase.cancel();} });
 let dragY0=0, pitch0=0;
 const keys={};
-window.addEventListener('keydown',e=>{ if(e.repeat||document.querySelector('[data-photo-preview]')) return; keys[e.code]=true; if(e.code==='Space'&&G.state!=='intro'&&G.state!=='catch'){ e.preventDefault(); actDown(); } });
-window.addEventListener('keyup',e=>{ keys[e.code]=false; if(e.code==='Space'){ e.preventDefault(); actUp(); } });
+window.addEventListener('blur',()=>{for(const k in keys)keys[k]=false;releaseAll();chase.cancel();});
+window.addEventListener('keydown',e=>{ if(e.repeat||document.querySelector('[data-photo-preview]')) return;
+  if(e.code==='KeyV'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!document.body.classList.contains('sheetOn')&&!$('boatView').hidden){$('boatView').click();return;}
+  if(e.code==='Space'&&e.target.closest?.('#boatTools,#voyageBar'))return;
+  keys[e.code]=true; if(e.code==='Space'&&G.state!=='intro'&&G.state!=='catch'){ e.preventDefault(); actDown(); } });
+window.addEventListener('keyup',e=>{ keys[e.code]=false; if(e.code==='Space'&&G.held){ e.preventDefault(); actUp(); } });
 
 $('startBtn').addEventListener('click',()=>{ if(/[?&]ending=1/.test(location.search)) setTimeout(function endT(){ if(G.state==='idle'&&window.__STORY&&window.__STORY.showEnding) window.__STORY.showEnding(); else setTimeout(endT,800); },2500);   /* 測試：?ending=1 按開始後直接播結局動畫 */ Snd.init(); $('intro').classList.add('hidden'); G.state='idle';if(window.__DIAG)window.__DIAG.start();
   // 預覽結局：網址帶 ending 參數時，開始後直接播放結局（測試與重看用）
@@ -12927,7 +13786,7 @@ const FUN=createFun(W,P,AT,{G,save,persist,toast,Snd,vib,RAR,setCoins,D,SPN:SPEC
 const SEA=createSea(W,P,AT,{G,save,persist,toast,Snd,vib,setCoins,period:()=>period(G.hour),wx:()=>WL.wx(),underwater:()=>UW.active()});
 const KK=createThrill(W,P,AT,{G,toast,Snd,vib,underwater:()=>UW.active(),hullDims:()=>SEA.hullDims(),hullClear:(p,m)=>SEA.hullClear(p,m),hullOut:(p,o)=>SEA.hullOut(p,o)}); window.__KK=KK;
 G.saveRef=save;
-window.__STORY=createStory({save,persist,toast,Snd,vib,goSpot:i=>goSpot(i),curSpot:()=>G.spot,practice:practice.active,idle:()=>G.state==='idle'&&!uiBusy(),pan:on=>{ G.cinePan=on; if(!on) G.yawT=0; },addXP:x=>META.addXP(x),setCoins:()=>setCoins(),syncHUD:()=>META.syncHUD()});
+window.__STORY=createStory({save,persist,toast,Snd,vib,goSpot:i=>goSpot(i),curSpot:()=>G.spot,practice:practice.active,idle:()=>G.state==='idle'&&!G.voyaging&&!uiBusy(),pan:on=>{ G.cinePan=on; if(!on) G.yawT=0; },addXP:x=>META.addXP(x),setCoins:()=>setCoins(),syncHUD:()=>META.syncHUD()});
 const SKY=createNightSky(W,G); window.__SKY=SKY;
 /* Adaptive profiles change resolution, reflection, shadow and effect budgets together. */
 window.__gfxCap=()=>{const w=Math.max(1,window.innerWidth),h=Math.max(1,window.innerHeight),limit=W.renderer.capabilities.maxTextureSize||4096;const px=window.__resourcePolicy?.mobile?2200000:12000000;
@@ -12954,33 +13813,128 @@ window.__TAL=createTalents({save,persist,toast,Snd,vib,setCoins,addXP:x=>META.ad
 function goSpot(i){ if(G.state==='home'){ leaveHome(()=>goSpot(i)); return; }   // 在小屋裡選了釣點：先出門再過去
   if(G.state!=='idle'){ toast('先收線再移動','warn'); return; } { const lk=window.__STORY&&window.__STORY.lock(i); if(lk){ toast('🔒 '+lk,'warn',2400); return; } }
   // 上一行：所有入口共用的開放檢查
-  const s=SPOTS[i]; if(i!==0)practice.finish();G.state='travel'; fadeEl.classList.add('on'); Snd.paddle(); setTimeout(()=>Snd.paddle(),380);
+  const s=SPOTS[i]; stopVoyage(); if(i!==0)practice.finish();G.state='travel'; fadeEl.classList.add('on'); Snd.paddle(); setTimeout(()=>Snd.paddle(),380);
   setTimeout(()=>{ G.spot=i; G.base.set(s.pos[0],0,s.pos[1]); G.head=s.head;G.boatStation='fishing';G.angler=null;G.fishingYaw=0; G.yaw=G.yawT=0; save.spot=i; persist(); WL.setSpot(i); if((s.loc||'lake')!==SEA.loc()) SEA.setLoc(s.loc||'lake'); fadeOutWhenReady(); G.state='idle'; toast('抵達'+s.name); if(s.id==='moon'&&!save.lagoonPg){ save.lagoonPg=1; persist(); setTimeout(()=>{ if(window.__STORY&&window.__STORY.page) window.__STORY.page('手記・附頁：月光灣的秘密','月光灣不是普通的湖灣。<br><br>灣底有一條很深的石縫，一路通到外海。平常潮水進不來，可是每逢月圓、大潮漲到最高的那幾夜，海水就會從石縫湧進灣裡。<br><br>那幾夜，我在這裡釣過小丑魚、藍色的刺尾鯛、拖著長絲的鰺……都是海裡才有的魚。月亮越圓，牠們越多。<br><br>霜汐說，她就是順著那條水道游進來的。<br><br>還有一件事，我只敢寫在這裡：有一年滿月的深夜，我看見一隻長著鹿角的海馬，比我的船還長，在月光下慢慢游過灣口。'); },1600); }; },750); }
-const KY={v:0,w:0,thr:0,turn:0,wake:0,ptr:null,x0:0,y0:0,zone:-1};
+const KY={v:0,w:0,thr:0,turn:0,ptr:null,x0:0,y0:0,zone:-1};
 const joy=$('joy'), joyK=$('joyK');
 function joyMove(e){ if(e.pointerId!==KY.ptr) return; let dx=(e.clientX-KY.x0)/45, dy=(e.clientY-KY.y0)/45; const L=Math.hypot(dx,dy); if(L>1){ dx/=L; dy/=L; }
   KY.thr=-dy; KY.turn=dx; joyK.style.transform=`translate(${(dx*34).toFixed(0)}px,${(dy*34).toFixed(0)}px)`; }
 joy.addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation(); Snd.init(); try{ joy.setPointerCapture(e.pointerId); }catch(_){} KY.ptr=e.pointerId; const r=joy.getBoundingClientRect(); KY.x0=r.left+r.width/2; KY.y0=r.top+r.height/2; joyMove(e); });
 joy.addEventListener('pointermove',joyMove);
 const joyEnd=e=>{ if(e.pointerId!==KY.ptr) return; KY.ptr=null; KY.thr=0; KY.turn=0; joyK.style.transform=''; };
-joy.addEventListener('pointerup',joyEnd); joy.addEventListener('pointercancel',joyEnd);
-function zoneOf(x,z){ let best=G.spot, bd=22; for(let i=1;i<SPOTS.length;i++){ const s=SPOTS[i]; if(s.loc==='sea') continue; if(s.req==='mer1'&&!(save.mer&&save.mer.n>=1)) continue; const d=Math.hypot(x-s.pos[0],z-s.pos[1]); if(d<bd){ bd=d; best=i; } } return best; }
+joy.addEventListener('pointerup',joyEnd); joy.addEventListener('pointercancel',joyEnd);joy.addEventListener('lostpointercapture',joyEnd);
+function zoneOf(x,z){ let best=G.spot, bd=22; for(let i=1;i<SPOTS.length;i++){ const s=SPOTS[i]; if(!s.kayak) continue; if(s.req==='mer1'&&!(save.mer&&save.mer.n>=1)) continue; const d=Math.hypot(x-s.pos[0],z-s.pos[1]); if(d<bd){ bd=d; best=i; } } return best; }
 // 握槳時把竿子降低、竿尖朝前放倒在船裡（pk＝握槳程度 0～1）
 function stowRod(pk){ P.rodGroup.position.set(0,-.55*pk,.1*pk); P.rodGroup.rotation.x=-.75*pk; }
-const boatStationButton=document.createElement('button');boatStationButton.id='boatStation';boatStationButton.hidden=true;boatStationButton.className='btn';boatStationButton.style.cssText='position:fixed;right:16px;bottom:calc(210px + env(safe-area-inset-bottom));z-index:25;padding:12px 16px;border-radius:22px;background:#163b37;color:#fff;border:1px solid #c6ab6c;font:600 14px sans-serif';document.body.appendChild(boatStationButton);
-function switchBoatStation(){if(!SPOTS[G.spot].yacht||G.state!=='idle')return;G.boatStation=G.boatStation==='helm'?'fishing':'helm';KY.v=KY.w=KY.thr=KY.turn=0;G.yaw=G.yawT=0;toast(G.boatStation==='helm'?'駕駛座：搖桿控制航行，停船後返回側舷釣位':'船艉側舷釣位：已停船，向船外拋竿');}
-boatStationButton.addEventListener('click',switchBoatStation);
+const chase=createBoatCamera(T,W.camera,PH);
+const boatView=$('boatView'),boatCenter=$('boatCenter'),boatMenu=$('boatMenu');
+const boatStationButton=$('boatStation'),voyageBar=$('voyageBar'),viewLabel=boatView.querySelector('span');
+let readoutAt=0;
+function showBoatMenu(open){
+  document.body.classList.toggle('navOpen',open);
+  boatMenu.setAttribute('aria-expanded',String(open));
+  boatMenu.setAttribute('aria-label',open?'收起選單':'展開選單');
+  $('boatMenuGlyph').setAttribute('d',open?'M5 5l14 14M5 19 19 5':'M4 6h16M4 12h16M4 18h16');
+}
+function exterior(on){
+  G.boatExterior=on;
+  dragPtr=null;
+  if(!on)chase.reset();else chase.center();
+  viewLabel.textContent=on?'第一人稱':'第三人稱';
+  boatView.setAttribute('aria-label','切換至'+viewLabel.textContent);
+  boatView.setAttribute('aria-pressed',String(on));
+  boatCenter.hidden=true;
+}
+function beginVoyage(){
+  G.voyaging=true;
+  exterior(true);
+  readoutAt=0;
+  showBoatMenu(false);
+  document.body.classList.add('voyaging');
+  voyageBar.hidden=false;
+}
+function stopVoyage(){
+  if(KY.ptr!==null)joyEnd({pointerId:KY.ptr});
+  KY.v=KY.w=KY.thr=KY.turn=0;
+  G.boatV=G.boatW=G.boatDrive=0;
+  G.voyaging=false;
+  if(G.boatExterior)exterior(false);
+  showBoatMenu(false);
+  document.body.classList.remove('voyaging');
+  voyageBar.hidden=boatStationButton.hidden=boatView.hidden=boatCenter.hidden=true;
+  if(G.boatStation==='helm')G.boatStation='fishing';
+}
+function switchBoatStation(){
+  if(!SPOTS[G.spot].yacht||G.state!=='idle')return;
+  const boarding=G.boatStation!=='helm';
+  stopVoyage();
+  G.yaw=G.yawT=G.pitch=G.pitchT=0;
+  if(boarding){G.boatStation='helm';beginVoyage();}
+  else G.fishingYaw=-Math.PI/2;
+}
+// Chromium can suppress a compatibility click after a two-finger gesture.
+// Commit on a clean touch release. Keep native mouse and keyboard activation
+// and ignore the synthetic click if the browser also sends one.
+function bindBoatButton(button,action){
+  let touch=null,lastTap=-Infinity;
+  // Opening the tool row moves this button. A delayed mouse click at
+  // its previous screen coordinates would activate the control below.
+  button.addEventListener('touchend',e=>{if(e.cancelable)e.preventDefault();},{passive:false});
+  button.addEventListener('pointerdown',e=>{
+    if(e.pointerType==='touch'&&touch===null)touch={id:e.pointerId,x:e.clientX,y:e.clientY};
+  });
+  const cancel=e=>{if(touch?.id===e.pointerId)touch=null;};
+  button.addEventListener('pointercancel',cancel);
+  button.addEventListener('lostpointercapture',cancel);
+  button.addEventListener('pointerup',e=>{
+    if(touch?.id!==e.pointerId)return;
+    const start=touch;touch=null;
+    if(Math.hypot(e.clientX-start.x,e.clientY-start.y)>16)return;
+    lastTap=performance.now();
+    action();
+  });
+  button.addEventListener('click',e=>{
+    if(e.detail>0&&performance.now()-lastTap<700)return;
+    action();
+  });
+}
+bindBoatButton(boatStationButton,switchBoatStation);
+bindBoatButton(boatView,()=>{
+  if(G.state!=='idle'||boatView.hidden)return;
+  if(G.voyaging)exterior(!G.boatExterior);else beginVoyage();
+});
+bindBoatButton(boatMenu,()=>showBoatMenu(!document.body.classList.contains('navOpen')));
+bindBoatButton(boatCenter,()=>{chase.center();boatCenter.hidden=true;});
+function navReadout(s,zone){
+  const centered=!G.boatExterior||!chase.free();
+  if(boatCenter.hidden!==centered)boatCenter.hidden=centered;
+  if(G.t<readoutAt)return;
+  readoutAt=G.t+.12;
+  const bearing=((Math.round(-G.head*180/Math.PI)%360)+360)%360;
+  const k=G.boatV*(s.yacht?3600/1852:3.6);
+  const set=(id,label)=>{const n=$(id);if(n.textContent!==label)n.textContent=label;};
+  set('boatHeading',String(bearing).padStart(3,'0')+'°');
+  set('boatSpeed',(Math.abs(k)<.05?0:k).toFixed(1));
+  set('boatRegion',SPOTS[zone].name);
+  set('boatUnits',s.yacht?'節':'km/h');
+  $('boatNeedle').setAttribute('transform','rotate('+bearing+')');
+}
 const iceWalk=window.WalkFeel?window.WalkFeel({stride:.7,vol:.5}):{update:()=>({dy:0})};
 function updateKayak(dt){
-  if(HOME3D.active()){ boatStationButton.hidden=true;joy.classList.remove('hidden'); Snd.engine(false,0,0); return; }
+  if(HOME3D.active()){ if(G.voyaging)stopVoyage();boatStationButton.hidden=boatView.hidden=true;joy.classList.remove('hidden'); Snd.engine(false,0,0); return; }
   const s=SPOTS[G.spot], onIce=s.loc==='ice', can=(s.kayak||onIce||(s.yacht&&G.boatStation==='helm'))&&G.state==='idle'&&!document.body.classList.contains('catching');
-  { const lb=joy.querySelector('span'); if(lb){ const t=onIce?'走動':'划船'; if(lb.textContent!==t) lb.textContent=t; } }
+  { const lb=joy.querySelector('span'); if(lb){ const t=onIce?'走動':s.yacht?'駕駛':'划船'; if(lb.textContent!==t){lb.textContent=t;joy.setAttribute('aria-label',t+'搖桿');} } }
   joy.classList.toggle('hidden',!can);
   const z=s.kayak?zoneOf(G.base.x,G.base.z):G.spot; if(z!==KY.zone){ KY.zone=z; WL.setZone(z); }
-  boatStationButton.hidden=!(s.yacht&&G.state==='idle'&&!HOME3D.active());boatStationButton.textContent=G.boatStation==='helm'?'🎣 返回釣位':'🚤 前往駕駛座';
+  if(G.voyaging&&(!can||onIce))stopVoyage();
+  boatStationButton.hidden=!(s.yacht&&G.state==='idle'&&G.boatStation!=='helm');
+  boatView.hidden=!(can&&!onIce);
   let thr=KY.thr, turn=KY.turn;
-  if(keys.KeyW) thr=1; if(keys.KeyS) thr=-.6; if(keys.KeyA) turn=-1; if(keys.KeyD) turn=1;
+  if(keys.KeyW) thr=1; if(keys.KeyS) thr=onIce?-.6:-1; if(keys.KeyA) turn=-1; if(keys.KeyD) turn=1;
   if(!can){ thr=0; turn=0; if(s.yacht){KY.v=0;KY.w=0;} }
+  if(s.kayak&&can&&!G.voyaging&&(Math.abs(thr)>.08||Math.abs(turn)>.08))beginVoyage();
+  if(G.voyaging)navReadout(s,z);
+  G.boatDrive=can&&!onIce?thr:0;
   Snd.engine(!!s.yacht&&G.boatStation==='helm'&&G.state!=='travel',Math.abs(KY.v)/16.5,Math.abs(thr));   /* 遊艇引擎聲：站上駕駛座發動，船速越快越響 */
   /* 冰湖：用搖桿在冰面上走動找釣點（前後走、左右轉身）。走到新位置要重新鑿冰洞；只能在沒放線時走。
      步行速度約每秒 1.5 公尺，起步、停下有慣性；活動範圍是營地周圍 90 公尺 */
@@ -12990,24 +13944,23 @@ function updateKayak(dt){
       G.base.x=nx; G.base.z=nz; }
     const wf=iceWalk.update(dt,Math.hypot(G.base.x-px,G.base.z-pz),'snow'); G.walkBob=wf.dy; return; }
   if(!s.kayak&&!s.yacht){ KY.v=0; KY.w=0; G.boatV=0; G.boatW=0; WL.paddle(dt,0); stowRod(WL.padOn()); return; }
-  KY.v+=(thr*(s.yacht?9.9:1.5)-KY.v*(s.yacht?.6:.65))*dt;   /* 17 呎中控台釣魚艇＋90 匹船外機：極速約每秒 16.5 公尺（約 32 節），約 4 秒衝到八成 */   /* 遊艇雙引擎全速約每秒 22 公尺（約 43 節，運動型釣魚遊艇的極速），約 4 秒內衝到八成；獨木舟約 2.3 公尺 */ KY.w+=(turn*.55*(.4+Math.min(1,Math.abs(KY.v)))-KY.w)*Math.min(1,dt*3);
+  stepBoatMotion(KY,thr,turn,s.yacht,dt);
   WL.paddle(dt,s.yacht?0:clamp(Math.max(Math.abs(thr),Math.abs(turn)*.7),0,1),AT.ring);   // 遊艇靠引擎，不划槳
   stowRod(s.yacht&&G.boatStation==='helm'?1:WL.padOn());
   G.boatV=KY.v; G.boatW=KY.w;   /* 遊艇的姿態（抬頭、轉彎側傾）與艏浪、航跡依船速計算 */
   if(Math.abs(KY.v)<.002&&Math.abs(KY.w)<.002) return;
-  G.head-=KY.w*dt;
-  const fx=-Math.sin(G.head), fz=-Math.cos(G.head);
+  const heading=G.head-KY.w*dt;
+  const fx=-Math.sin(heading), fz=-Math.cos(heading);
   let nx=G.base.x+fx*KY.v*dt, nz=G.base.z+fz*KY.v*dt;
   const r=Math.hypot(nx,nz), Rm=W.shoreR(Math.atan2(nx,-nz))-5; if(r>Rm){ nx*=Rm/r; nz*=Rm/r; KY.v*=-.2; }
   if(G.loc!=='sea'&&Math.abs(nx)<2.2&&nz>-4.6&&nz<7){ if(2.2-Math.abs(nx)<nz+4.6){ nx=nx<0?-2.2:2.2; } else nz=-4.6; KY.v*=.3; }
-  // Sweep the boat through the same visible structures, excluding its own hull.
-  const boxes=PH.boxes; PH.boxes=boxes.filter(b=>b.label!=='船體'&&b.label!=='睡蓮葉');
-  const boatHit=PH.move({x:G.base.x,y:0,z:G.base.z},{x:nx,y:0,z:nz},s.yacht?1.8:.55);
-  PH.boxes=boxes; nx=boatHit.pos.x; nz=boatHit.pos.z; if(boatHit.contact) KY.v*=.4;
-  G.base.x=nx; G.base.z=nz;
-  if(Math.abs(thr)>.1) G.yawT+=(0-G.yawT)*Math.min(1,dt*1.5);
-  KY.wake-=dt; const spd=Math.abs(KY.v);
-  if(!s.yacht&&spd>.25&&KY.wake<=0){   /* 遊艇的艏浪與航跡由 wake.js 畫（留在水上、往外散開），這裡的水圈只給獨木舟 */ KY.wake=.4; AT.ring(G.base.x-fx*1.9,G.base.z-fz*1.9,.6+spd*.5); AT.ring(G.base.x+fx*1.8,G.base.z+fz*1.8,.3+spd*.3); if(spd>.9) P.splash(G.base.x+fx*1.9,0,G.base.z+fz*1.9,3,.3); }
+  const moved=moveBoatHull(PH,G.base,G.head,heading,nx,nz,s.yacht,s.yacht?SEA.hullDims():null);
+  G.base.x=moved.x; G.base.z=moved.z;
+  G.boatW=dt>0?(G.head-moved.head)/dt:0;
+  G.head=moved.head;
+  KY.v*=moved.speedScale;
+  if(Math.abs(thr)>.1&&dragPtr===null) G.yawT+=(0-G.yawT)*Math.min(1,dt*1.5);
+  G.boatV=KY.v; // Use post-collision velocity for the wake and speedometer.
 }
 // 任何一個面板（釣具店、手記、天賦與挑戰、霜汐對話、故事）打開時，主畫面上浮著的按鈕（拍照、駕駛座、距離標記）都要收起來，不能蓋在面板上
 { const st=document.createElement('style'); st.textContent='body.sheetOn #boatStation{display:none!important}'; document.head.appendChild(st);
@@ -13227,9 +14180,9 @@ function update(dt,elapsed=dt){
   if(G.state==='fight'&&G.prevSt!=='fight') G.aimYaw=G.aimYawCast!=null?G.aimYawCast:G.yawT; G.prevSt=G.state;
   G.t+=elapsed; if(G.state!=='intro')G.hour+=elapsed/(G.state==='tide'?240:40);   // 在泥灘上時間放慢 6 倍
   G.hSave=(G.hSave||0)+(G.state==='intro'?0:elapsed); if(G.hSave>10){ G.hSave=0; save.hour=((G.hour%24)+24)%24; persist(); }
-  const info=W.setTime(G.hour);if(G.state==='tide'){W.updateEnvironment(dt,G.t);return;}
+  const info=W.setTime(G.hour);if(G.state==='tide'){if(G.voyaging)stopVoyage();W.updateEnvironment(dt,G.t);return;}
   if(G.state==='home'){W.updateEnvironment(dt,G.t);updateKayak(dt);return;}W.update(dt,G.t); updateKayak(dt);
-  if(keys.ArrowLeft||keys.ArrowRight){ const k=(keys.ArrowRight?1:0)-(keys.ArrowLeft?1:0); if(G.state==='fight') G.rodSideT=k; else if(G.state==='idle'||G.state==='charge'||G.state==='wait'||G.state==='bite'||G.state==='lure') G.yawT=clamp(G.yawT-k*dt*1.2,-.95,.95); }
+  if(keys.ArrowLeft||keys.ArrowRight){ const k=(keys.ArrowRight?1:0)-(keys.ArrowLeft?1:0); if(G.boatExterior)chase.rotate(k*dt*1.5);else if(G.state==='fight') G.rodSideT=k; else if(G.state==='idle'||G.state==='charge'||G.state==='wait'||G.state==='bite'||G.state==='lure') G.yawT=clamp(G.yawT-k*dt*1.2,-.95,.95); }
   G.rodSide+=(G.rodSideT-G.rodSide)*Math.min(1,dt*8);
   if(G.state!=='fight')rod.side=G.rodSide;
   rod.wind=G.loc==='ice'?null:WL.wind();
@@ -13245,7 +14198,7 @@ function update(dt,elapsed=dt){
         if(Math.abs(side)>2)hint=side>0?'風往右吹，可稍向左瞄準':'風往左吹，可稍向右瞄準';
       }
       setAct('放開<br>拋竿',hint,false); }
-    else if(st==='idle'){ if(G.loc==='ice'){ if(!ICE.drilled()){ if(G.held) ICE.drill(easy()?dt*12:dt); setAct(G.held?'鑿冰中 '+Math.round(ICE.progress()*100)+'%':'按住<br>鑿冰洞','冰釣：先在前方鑿開冰洞',false); } else setAct('點擊<br>放線','把浮標從冰洞放下去',false); } else if(SPOTS[G.spot].yacht&&G.boatStation==='helm')setAct('返回<br>釣位','駕駛座：搖桿控制航行；停船後返回釣位',false);else setAct('按住<br>蓄力','左右拖曳畫面可以轉向瞄準',false); }
+    else if(st==='idle'){ if(G.loc==='ice'){ if(!ICE.drilled()){ if(G.held) ICE.drill(easy()?dt*12:dt); setAct(G.held?'鑿冰中 '+Math.round(ICE.progress()*100)+'%':'按住<br>鑿冰洞','冰釣：先在前方鑿開冰洞',false); } else setAct('點擊<br>放線','把浮標從冰洞放下去',false); } else if(SPOTS[G.spot].yacht&&G.boatStation==='helm')setAct('返回<br>釣位',G.boatExterior?'拖曳環視 · 雙指縮放':'用搖桿控制航向',false);else setAct('按住<br>蓄力',G.boatExterior?'拖曳環視 · 雙指縮放':'左右拖曳畫面可以轉向瞄準',false); }
   }
   P.updateRod(dt);
   rodPose.copy(P.rodGroup.matrixWorld);
@@ -13427,7 +14380,7 @@ function update(dt,elapsed=dt){
   if((G.drillK||0)>.5) lineOn=false;
   const atHelm=!!(SPOTS[G.spot].yacht&&G.boatStation==='helm');
   const landscapeCatch=G.state==='catch'&&!!catchRect;
-  P.rodGroup.visible=!atHelm&&!landscapeCatch;if(atHelm)bob.visible=false;
+  P.rodGroup.visible=!G.boatExterior&&!atHelm&&!landscapeCatch;if(atHelm||G.boatExterior)bob.visible=false;
   const attached=st==='idle'||st==='intro'||st==='charge'||(st==='cast'&&G.delay>0);
   if(lineEnd)lineEndpoint.copy(lineEnd);
   if(st!=='fight'&&st!=='wait'&&st!=='lure') { if(st!=='bite') P.shadow.material.opacity=Math.max(0,P.shadow.material.opacity-dt); }
@@ -13439,7 +14392,7 @@ function update(dt,elapsed=dt){
     if(was>=.15&&G.spook<.15&&G.spookAt&&(G.loc==='lake'||G.loc==='sea')){ if(SCH.comeBack(G.spookAt.x,G.spookAt.z)) toast('🐟 剛才嚇跑的魚慢慢游回來了，可以再試試','good',2200); G.spookAt=null; } } if(!save.lookTip&&W.info.day<.15&&G.state==='idle'&&G.t>20){ save.lookTip=1; persist(); toast('🌌 上下拖曳畫面可以抬頭看星空','good',3500); }
   if(G.cinePan) G.yawT=Math.sin(performance.now()*.00011)*.55;   // 開場過場：鏡頭緩慢左右擺動
   window.__MOON.update(dt); if(window.__TAL) window.__TAL.tick(G); if(window.__STORY) window.__STORY.tick(dt); { const dr=G.loc==='ice'&&G.held&&G.state==='idle'&&ICE.drilling&&ICE.drilling(); G.drillK=(G.drillK||0)+((dr?1:0)-(G.drillK||0))*Math.min(1,dt*8); if(G.drillK>.01){ stowRod(Math.max(WL.padOn(),G.drillK)); G.pitchT=Math.min(G.pitchT||0,-.4*G.drillK); }
-    ARMS.update(!UW.active()&&G.state!=='ending'&&!landscapeCatch,G.state,G.power,dt,G.drillK>.01?{k:G.drillK,grip:(sd,o)=>ICE.grip(sd,o)}:{k:WL.padOn(),grip:WL.padGrip}); } SKY.update(dt,((G.hour%24)+24)%24); MIST.update(dt); ICE.update(dt);
+    ARMS.update(!G.boatExterior&&!UW.active()&&G.state!=='ending'&&!landscapeCatch,G.state,G.power,dt,G.drillK>.01?{k:G.drillK,grip:(sd,o)=>ICE.grip(sd,o)}:{k:WL.padOn(),grip:WL.padGrip}); } SKY.update(dt,((G.hour%24)+24)%24); MIST.update(dt); ICE.update(dt);
   { const z=WL.zoneId?WL.zoneId():'', tgt=G.loc==='ice'?[.03,.08,.12]:G.loc==='sea'?(z==='reef'?[.02,.2,.25]:[.01,.08,.2]):[.04,.13,.15], v=SEE_U.value, k=Math.min(1,dt*1.5);   // 水下物體混入的水色依地點
     v.set(v.x+(tgt[0]-v.x)*k,v.y+(tgt[1]-v.y)*k,v.z+(tgt[2]-v.z)*k); }
   { const zr=WL.zoneId&&WL.zoneId()==='reef'?1:0, k=Math.min(1,dt*.8); W.U.uReef.value+=(zr-W.U.uReef.value)*k;
@@ -13458,10 +14411,16 @@ function update(dt,elapsed=dt){
       if(r>-k){ const need=Math.asin(Math.max(-1,Math.min(1,r/k)))-Math.atan(.14); if(need>viewPitch) viewPitch=Math.min(.35,need); } }
     G.viewPitch=(G.viewPitch??viewPitch)+(viewPitch-(G.viewPitch??viewPitch))*(1-Math.exp(-dt*3));
     W.head.rotation.z=0;W.head.rotation.x=G.viewPitch+(G.pitch||0)+Math.sin(G.t*.5)*.004+Math.sin(G.t*29)*.005*G.shk; W.camera.rotation.z=0; }
+  if(G.boatExterior){
+    const yacht=!!SPOTS[G.spot].yacht;
+    const height=W.swell(G.base.x,G.base.z,G.t);
+    chase.update(dt,G.base,G.head,G.boatV,yacht,yacht?SEA.hullDims():null,height);
+  }
   syncLineAnchors(P.rodGroup,rod,rodPose,attached?bob.position:null);
   W.camera.updateWorldMatrix(true,false);
   if(attached)lineEndpoint.copy(bob.position);
-  P.setLine(lineEndpoint,slack,!atHelm&&!landscapeCatch&&lineOn&&!!lineEnd,info.light,trem);
+  W.syncOutdoorCamera();
+  P.setLine(lineEndpoint,slack,!G.boatExterior&&!atHelm&&!landscapeCatch&&lineOn&&!!lineEnd,info.light,trem);
   updDistMark();
   showLightSet(showing);
   const hh=((G.hour%24)+24)%24, cl=String(Math.floor(hh)).padStart(2,'0')+':'+String(Math.floor((hh%1)*60)).padStart(2,'0');

@@ -590,6 +590,41 @@ body #top3 #storyBtn{background:#12292c!important;border-radius:13px}
   #magWin{right:max(12px,env(safe-area-inset-right,0px))!important}
 }
 @media(max-width:360px){#fight{width:94vw;padding-inline:10px}#fight .hd{font-size:13px}#netBtn{font-size:12px!important;min-width:88px;padding-inline:6px!important}}
+/* 航行時僅保留操船必需資訊，右上角可展開原本工具列。 */
+#boatTools,#voyageBar{position:fixed;z-index:25;display:flex;align-items:center;gap:7px;pointer-events:none}
+:is(#boatTools,#voyageBar) button{display:flex;align-items:center;justify-content:center;color:#fff8e6;gap:7px;border:1px solid #e4dbbe55;box-shadow:inset 0 1px #ffffff1f,0 3px 12px #00191d35;background:linear-gradient(135deg,#234145ed,#0b2026f2);font:600 13px/1.2 system-ui;border-radius:15px;padding:0 12px;min-width:44px;min-height:44px;pointer-events:auto;touch-action:manipulation}
+:is(#boatTools,#voyageBar) svg{flex-shrink:0;stroke:#f3cf8f;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+:is(#boatTools,#voyageBar) button:active{background:#30605d;transform:scale(.97)}
+#boatTools{right:max(12px,env(safe-area-inset-right,0px));bottom:calc(226px + env(safe-area-inset-bottom,0px));flex-direction:column;align-items:flex-end}
+#boatTools button[hidden],#voyageBar[hidden],body:not(.voyaging) #voyageBar,body:is(.sheetOn,.athome,.attide,.cine,.ending,.underwater,.catching) :is(#boatTools,#voyageBar){display:none!important}
+#boatTools #boatStation{border-color:#e9c98b9c}
+#voyageBar{left:max(12px,env(safe-area-inset-left,0px));right:max(12px,env(safe-area-inset-right,0px));top:calc(10px + env(safe-area-inset-top,0px));justify-content:space-between}
+#boatDial{display:flex;align-items:center;gap:9px;background:linear-gradient(155deg,#102f36ee,#071a20dd);border:1px solid #e8fafa4a;box-shadow:inset 0 1px #ffffff15,0 3px 14px #00191d30;border-radius:17px;padding:6px 12px 6px 7px;color:#fffaef;font-variant-numeric:tabular-nums}
+#boatDial svg{width:40px;height:40px}
+#boatDial b{font-size:17px;line-height:1.2;font-weight:650}
+#boatDial small{font-size:11px;color:#c8e2dd;letter-spacing:.03em;display:block}
+#boatDial #boatUnits{font-size:11px;color:#f5d494;font-weight:600}
+#boatDial #boatCourse{border-left:1px solid #fff3;padding-left:9px}
+#voyageBar #boatMenu{width:44px;padding:0;margin-right:51px}
+body.voyaging #boatTools{bottom:calc(146px + env(safe-area-inset-bottom,0px))}
+body.voyaging #dragDock,body.voyaging:not(.navOpen) :is(#top,#top2,#top3,#fxBar,#hotChip,#combo,#castTag){visibility:hidden!important;pointer-events:none!important}
+body.voyaging:not(.navOpen) #bCam{left:auto!important;right:max(12px,env(safe-area-inset-right,0px))!important;top:calc(15px + env(safe-area-inset-top,0px))!important;border-radius:15px}
+body.voyaging:not(.navOpen) #fpsDisplay{left:auto!important;right:max(12px,env(safe-area-inset-right,0px));top:calc(71px + env(safe-area-inset-top,0px))!important;bottom:auto!important}
+body.voyaging.navOpen #boatDial{visibility:hidden}
+body.voyaging.navOpen #voyageBar{top:auto;bottom:calc(146px + env(safe-area-inset-bottom,0px));justify-content:flex-start}
+body.voyaging.navOpen #boatMenu{position:absolute;left:0;bottom:0}
+body.voyaging #joy{background:radial-gradient(ellipse at center,#bce3dd2e,#09242ab3 65%,#0a222ade);border:1px solid #dff7ee88;box-shadow:0 4px 18px #00181936,inset 0 0 0 6px #0e252d33}
+body.voyaging #joyK{background:radial-gradient(ellipse at 31% 22%,#edf6ec99,#8ab3ae8c 60%,#204b5088);box-shadow:0 3px 7px #0016196b,inset 0 1px 2px #fffc}
+body.voyaging #act{left:auto;right:max(12px,env(safe-area-inset-right,0px));transform:none}
+body.voyaging #actSub{bottom:calc(4px + env(safe-area-inset-bottom,0px));text-shadow:0 1px 4px #000,0 0 7px #000;max-width:90vw;white-space:normal;text-align:center}
+@media(orientation:landscape) and (max-height:540px){
+  #boatTools{bottom:calc(180px + env(safe-area-inset-bottom,0px))}
+  body.voyaging #boatTools,body.voyaging.navOpen #voyageBar{bottom:calc(119px + env(safe-area-inset-bottom,0px))}
+  body.voyaging #boatTools{flex-direction:row;align-items:center}
+  body.voyaging #joy{bottom:calc(24px + env(safe-area-inset-bottom,0px))}
+  body.voyaging #actSub{max-width:52vw}
+}
+@media(max-width:365px){#boatDial{gap:5px;padding-right:7px}#boatDial svg{width:32px}#boatDial #boatCourse{padding-left:5px}#boatDial b{font-size:15px}}
 </style>
 <!-- 3D 引擎放在自己的網站上（不靠外部 CDN：手機網路連不到 CDN 時整個頁面會卡在載入畫面） -->
 <script>
@@ -672,6 +707,22 @@ window.__CDN={base:'https://cdn.jsdelivr.net/gh/onerkk/swamp-angler@main/',on:fa
 <div id="goal" class="hidden"><div class="sheet"><div class="sh-hd"><b>🎯 目標與傳說</b><button class="ib" id="goalX" aria-label="關閉">✕</button></div><div id="goalB"></div></div></div>
 <div id="story" class="hidden"><div class="card"><div class="sh-hd"><b id="stT"></b></div><p class="desc" id="stB"></p><div class="note" id="stR"></div><button class="btn pri" id="stX" style="width:100%;margin-top:10px">收下</button></div></div>
 <div id="mer" class="hidden"><img id="merImg" alt="美人魚"><div id="merTx"></div><button class="btn" id="merX">繼續</button></div>
+<div id="voyageBar" hidden>
+  <div id="boatDial">
+    <svg width="40" height="40" viewBox="-22 -22 44 44" aria-hidden="true">
+      <circle r="19.5" stroke="#b6dad94f"/><circle r="17" stroke="#cbefec98" stroke-dasharray="1 3.45" stroke-width="2.6"/>
+      <g id="boatNeedle"><path d="M0 -14 5 4 0 1 -5 4Z" fill="#f4ca82" stroke="none"/><path d="M0 13 4 5 0 3 -4 5Z" fill="#accac6" stroke="none"/></g>
+    </svg>
+    <div><small>航速</small><b id="boatSpeed">0.0</b> <span id="boatUnits">節</span></div>
+    <div id="boatCourse"><small id="boatRegion"></small><b id="boatHeading">000°</b></div>
+  </div>
+  <button type="button" id="boatMenu" aria-label="展開選單" aria-expanded="false" aria-controls="top top2 top3"><svg width="22" height="22" viewBox="0 0 24 24"><path id="boatMenuGlyph" d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+</div>
+<div id="boatTools">
+  <button id="boatCenter" type="button" hidden><svg width="18" height="18" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4M9 15l3-7 3 7"/></svg>回正</button>
+  <button id="boatView" type="button" hidden><svg width="20" height="20" viewBox="0 0 24 24"><path d="M2 12q10-16 20 0-10 16-20 0Z"/><circle cx="12" cy="12" r="3"/></svg><span>第三人稱</span></button>
+  <button id="boatStation" type="button" hidden><svg width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.4"/><path d="M12 1v8m0 6v8M1 12h8m6 0h8M4 4l6 6m4 4 6 6M4 20l6-6m4-4 6-6"/></svg>前往駕駛座</button>
+</div>
 <div id="joy" class="hidden" aria-label="划船搖桿"><div id="joyK"></div><span>划船</span></div>
 <div id="catch" class="hidden">
   <div id="catchView" aria-hidden="true"></div>
@@ -713,7 +764,7 @@ function showErr(h){var e=document.getElementById('err');e.innerHTML=h;e.classLi
 </script>
 <script>
 (async function(){
-  const version='20261222045515', note=document.getElementById('loadNote');
+  const version='20261222052823', note=document.getElementById('loadNote');
   for(let attempt=0;attempt<4;attempt++){
     const controller=new AbortController();
     const timeout=setTimeout(()=>controller.abort(),18000);

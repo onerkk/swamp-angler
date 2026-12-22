@@ -195,7 +195,7 @@ function setAct(lbl,sub,hot){ if(lbl!==lastLbl){ ui.actLbl.innerHTML=lbl; lastLb
 function setPower(p){ ui.pw.setAttribute('stroke-dashoffset',(301.6*(1-p)).toFixed(1)); }
 
 /* ---------- 狀態 ---------- */
-const G={state:'intro',t:0,hour:7.1,yaw:0,yawT:0,power:0,chargeT:0,rodSide:0,rodSideT:0,luck:0,held:false,
+const G={state:'intro',boatV:0,boatW:0,boatDrive:0,voyaging:false,boatExterior:false,boatStation:'fishing',t:0,hour:7.1,yaw:0,yawT:0,power:0,chargeT:0,rodSide:0,rodSideT:0,luck:0,held:false,
   to:new T.Vector3(),from:new T.Vector3(),castT:0,castDur:1,apex:1,castDist:0,delay:0,timer:0,nib:0,dip:0,approach:0,biteT:0,
   sp:null,fd:null,f:null,fish:null,stT:0,landFrom:new T.Vector3(),landQ:new T.Quaternion(),snapped:false,endV:new T.Vector3(),base:new T.Vector3(),head:0,spot:0,chaseV:new T.Vector3()};
 const tv=new T.Vector3(), tv2=new T.Vector3(), tq=new T.Quaternion(), te=new T.Euler(0,0,0,'YZX');
@@ -276,7 +276,7 @@ function snagTick(dt){
     else G.snagEase=0;
   }
 }
-function startCharge(){ if(SPOTS[G.spot].yacht&&G.boatStation==='helm'){switchBoatStation();return;} if(G.scareT>0){ toast('驚魂未定，等一下再拋竿…','warn',1400); return; } G.state='charge'; G.power=0; G.chargeT=0; G.aimYawCast=G.yawT; }
+function startCharge(){ if(SPOTS[G.spot].yacht&&G.boatStation==='helm'){switchBoatStation();return;} if(G.scareT>0){ toast('驚魂未定，等一下再拋竿…','warn',1400); return; } if(G.voyaging)stopVoyage(); G.state='charge'; G.power=0; G.chargeT=0; G.aimYawCast=G.yawT; }
 function cast(){
   G.practiceCast=practice.active();
   G.snag=false; G.snagHit=null; G.snagOnce=false; G.bottom=false; G.baitUsed=G.practiceCast?BAITS[0]:META.useBait(); G.noBait=false; LURE.bobberVis(!(G.baitUsed&&G.baitUsed.lure));
@@ -698,11 +698,16 @@ const actRel=e=>{ if(e.pointerId!==actPtr) return; actPtr=null; actUp(); if(drag
 ui.act.addEventListener('pointerup',actRel); ui.act.addEventListener('pointercancel',actRel);
 ui.act.addEventListener('contextmenu',e=>e.preventDefault());
 const cv=W.renderer.domElement;
-cv.addEventListener('pointerdown',e=>{ if(dragPtr!==null) return; dragPtr=e.pointerId; dragX0=e.clientX; yaw0=G.yawT; dragY0=e.clientY; pitch0=G.pitchT||0; try{ cv.setPointerCapture(e.pointerId); }catch(_){} });
-cv.addEventListener('pointermove',e=>{ if(e.pointerId!==dragPtr) return; const dx=e.clientX-dragX0;
+cv.addEventListener('pointerdown',e=>{ if(G.boatExterior){
+  try{cv.setPointerCapture(e.pointerId);}catch(_){}
+  chase.down(e.pointerId,e.clientX,e.clientY);return;
+} if(dragPtr!==null) return; dragPtr=e.pointerId; dragX0=e.clientX; yaw0=G.yawT; dragY0=e.clientY; pitch0=G.pitchT||0; try{ cv.setPointerCapture(e.pointerId); }catch(_){} });
+cv.addEventListener('pointermove',e=>{ if(G.boatExterior){chase.move(e.pointerId,e.clientX,e.clientY,innerWidth,innerHeight);return;}
+  if(e.pointerId!==dragPtr) return; const dx=e.clientX-dragX0;
   if(G.state==='fight') G.rodSideT=clamp(dx/70,-1,1); else if(G.state==='idle'||G.state==='charge'||G.state==='wait'||G.state==='bite'||G.state==='lure') G.yawT=clamp(yaw0-dx*.005,-.95,.95);   // 拋竿後（等魚、咬餌、路亞）也能自由轉視角
   if(G.state==='idle'||G.state==='wait') G.pitchT=clamp(pitch0-(e.clientY-dragY0)*.004,-.4,.72); });   // 向上滑抬頭、向下滑低頭，與小屋鏡頭方向一致
-const dragRel=e=>{ if(e.pointerId!==dragPtr) return; dragPtr=null; if(actPtr===null) G.rodSideT=0; };
+cv.addEventListener('wheel',e=>{if(G.boatExterior){e.preventDefault();chase.wheel(e.deltaY);}},{passive:false});
+const dragRel=e=>{ chase.up(e.pointerId); if(e.pointerId!==dragPtr) return; dragPtr=null; if(actPtr===null) G.rodSideT=0; };
 cv.addEventListener('pointerup',dragRel); cv.addEventListener('pointercancel',dragRel); cv.addEventListener('lostpointercapture',dragRel);
 ui.act.addEventListener('lostpointercapture',actRel);
 // 保險：手機瀏覽器偶爾會漏掉「放開」事件，讓按鈕／拖曳／搖桿永遠卡住。視窗層級再接一次，螢幕上沒有手指時全部清掉
@@ -710,11 +715,15 @@ function releaseAll(){ if(actPtr!==null){ actPtr=null; actUp(); } dragPtr=null; 
 window.addEventListener('pointerup',e=>{ if(e.pointerId===dragPtr) dragRel(e); if(e.pointerId===actPtr) actRel(e); if(typeof KY!=='undefined'&&e.pointerId===KY.ptr) joyEnd(e); },true);
 window.addEventListener('pointercancel',e=>{ if(e.pointerId===dragPtr) dragRel(e); if(e.pointerId===actPtr) actRel(e); if(typeof KY!=='undefined'&&e.pointerId===KY.ptr) joyEnd(e); },true);
 window.addEventListener('touchend',e=>{ if(e.touches.length===0) setTimeout(()=>{ if(!(navigator.maxTouchPoints>0&&(dragPtr!==null||actPtr!==null))) return; releaseAll(); },120); },{passive:true});
-document.addEventListener('visibilitychange',()=>{ if(document.hidden) releaseAll(); });
+document.addEventListener('visibilitychange',()=>{ if(document.hidden){releaseAll();chase.cancel();} });
 let dragY0=0, pitch0=0;
 const keys={};
-window.addEventListener('keydown',e=>{ if(e.repeat||document.querySelector('[data-photo-preview]')) return; keys[e.code]=true; if(e.code==='Space'&&G.state!=='intro'&&G.state!=='catch'){ e.preventDefault(); actDown(); } });
-window.addEventListener('keyup',e=>{ keys[e.code]=false; if(e.code==='Space'){ e.preventDefault(); actUp(); } });
+window.addEventListener('blur',()=>{for(const k in keys)keys[k]=false;releaseAll();chase.cancel();});
+window.addEventListener('keydown',e=>{ if(e.repeat||document.querySelector('[data-photo-preview]')) return;
+  if(e.code==='KeyV'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!document.body.classList.contains('sheetOn')&&!$('boatView').hidden){$('boatView').click();return;}
+  if(e.code==='Space'&&e.target.closest?.('#boatTools,#voyageBar'))return;
+  keys[e.code]=true; if(e.code==='Space'&&G.state!=='intro'&&G.state!=='catch'){ e.preventDefault(); actDown(); } });
+window.addEventListener('keyup',e=>{ keys[e.code]=false; if(e.code==='Space'&&G.held){ e.preventDefault(); actUp(); } });
 
 $('startBtn').addEventListener('click',()=>{ if(/[?&]ending=1/.test(location.search)) setTimeout(function endT(){ if(G.state==='idle'&&window.__STORY&&window.__STORY.showEnding) window.__STORY.showEnding(); else setTimeout(endT,800); },2500);   /* 測試：?ending=1 按開始後直接播結局動畫 */ Snd.init(); $('intro').classList.add('hidden'); G.state='idle';if(window.__DIAG)window.__DIAG.start();
   // 預覽結局：網址帶 ending 參數時，開始後直接播放結局（測試與重看用）
@@ -891,7 +900,7 @@ const FUN=createFun(W,P,AT,{G,save,persist,toast,Snd,vib,RAR,setCoins,D,SPN:SPEC
 const SEA=createSea(W,P,AT,{G,save,persist,toast,Snd,vib,setCoins,period:()=>period(G.hour),wx:()=>WL.wx(),underwater:()=>UW.active()});
 const KK=createThrill(W,P,AT,{G,toast,Snd,vib,underwater:()=>UW.active(),hullDims:()=>SEA.hullDims(),hullClear:(p,m)=>SEA.hullClear(p,m),hullOut:(p,o)=>SEA.hullOut(p,o)}); window.__KK=KK;
 G.saveRef=save;
-window.__STORY=createStory({save,persist,toast,Snd,vib,goSpot:i=>goSpot(i),curSpot:()=>G.spot,practice:practice.active,idle:()=>G.state==='idle'&&!uiBusy(),pan:on=>{ G.cinePan=on; if(!on) G.yawT=0; },addXP:x=>META.addXP(x),setCoins:()=>setCoins(),syncHUD:()=>META.syncHUD()});
+window.__STORY=createStory({save,persist,toast,Snd,vib,goSpot:i=>goSpot(i),curSpot:()=>G.spot,practice:practice.active,idle:()=>G.state==='idle'&&!G.voyaging&&!uiBusy(),pan:on=>{ G.cinePan=on; if(!on) G.yawT=0; },addXP:x=>META.addXP(x),setCoins:()=>setCoins(),syncHUD:()=>META.syncHUD()});
 const SKY=createNightSky(W,G); window.__SKY=SKY;
 /* Adaptive profiles change resolution, reflection, shadow and effect budgets together. */
 window.__gfxCap=()=>{const w=Math.max(1,window.innerWidth),h=Math.max(1,window.innerHeight),limit=W.renderer.capabilities.maxTextureSize||4096;const px=window.__resourcePolicy?.mobile?2200000:12000000;
@@ -918,33 +927,128 @@ window.__TAL=createTalents({save,persist,toast,Snd,vib,setCoins,addXP:x=>META.ad
 function goSpot(i){ if(G.state==='home'){ leaveHome(()=>goSpot(i)); return; }   // 在小屋裡選了釣點：先出門再過去
   if(G.state!=='idle'){ toast('先收線再移動','warn'); return; } { const lk=window.__STORY&&window.__STORY.lock(i); if(lk){ toast('🔒 '+lk,'warn',2400); return; } }
   // 上一行：所有入口共用的開放檢查
-  const s=SPOTS[i]; if(i!==0)practice.finish();G.state='travel'; fadeEl.classList.add('on'); Snd.paddle(); setTimeout(()=>Snd.paddle(),380);
+  const s=SPOTS[i]; stopVoyage(); if(i!==0)practice.finish();G.state='travel'; fadeEl.classList.add('on'); Snd.paddle(); setTimeout(()=>Snd.paddle(),380);
   setTimeout(()=>{ G.spot=i; G.base.set(s.pos[0],0,s.pos[1]); G.head=s.head;G.boatStation='fishing';G.angler=null;G.fishingYaw=0; G.yaw=G.yawT=0; save.spot=i; persist(); WL.setSpot(i); if((s.loc||'lake')!==SEA.loc()) SEA.setLoc(s.loc||'lake'); fadeOutWhenReady(); G.state='idle'; toast('抵達'+s.name); if(s.id==='moon'&&!save.lagoonPg){ save.lagoonPg=1; persist(); setTimeout(()=>{ if(window.__STORY&&window.__STORY.page) window.__STORY.page('手記・附頁：月光灣的秘密','月光灣不是普通的湖灣。<br><br>灣底有一條很深的石縫，一路通到外海。平常潮水進不來，可是每逢月圓、大潮漲到最高的那幾夜，海水就會從石縫湧進灣裡。<br><br>那幾夜，我在這裡釣過小丑魚、藍色的刺尾鯛、拖著長絲的鰺……都是海裡才有的魚。月亮越圓，牠們越多。<br><br>霜汐說，她就是順著那條水道游進來的。<br><br>還有一件事，我只敢寫在這裡：有一年滿月的深夜，我看見一隻長著鹿角的海馬，比我的船還長，在月光下慢慢游過灣口。'); },1600); }; },750); }
-const KY={v:0,w:0,thr:0,turn:0,wake:0,ptr:null,x0:0,y0:0,zone:-1};
+const KY={v:0,w:0,thr:0,turn:0,ptr:null,x0:0,y0:0,zone:-1};
 const joy=$('joy'), joyK=$('joyK');
 function joyMove(e){ if(e.pointerId!==KY.ptr) return; let dx=(e.clientX-KY.x0)/45, dy=(e.clientY-KY.y0)/45; const L=Math.hypot(dx,dy); if(L>1){ dx/=L; dy/=L; }
   KY.thr=-dy; KY.turn=dx; joyK.style.transform=`translate(${(dx*34).toFixed(0)}px,${(dy*34).toFixed(0)}px)`; }
 joy.addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation(); Snd.init(); try{ joy.setPointerCapture(e.pointerId); }catch(_){} KY.ptr=e.pointerId; const r=joy.getBoundingClientRect(); KY.x0=r.left+r.width/2; KY.y0=r.top+r.height/2; joyMove(e); });
 joy.addEventListener('pointermove',joyMove);
 const joyEnd=e=>{ if(e.pointerId!==KY.ptr) return; KY.ptr=null; KY.thr=0; KY.turn=0; joyK.style.transform=''; };
-joy.addEventListener('pointerup',joyEnd); joy.addEventListener('pointercancel',joyEnd);
-function zoneOf(x,z){ let best=G.spot, bd=22; for(let i=1;i<SPOTS.length;i++){ const s=SPOTS[i]; if(s.loc==='sea') continue; if(s.req==='mer1'&&!(save.mer&&save.mer.n>=1)) continue; const d=Math.hypot(x-s.pos[0],z-s.pos[1]); if(d<bd){ bd=d; best=i; } } return best; }
+joy.addEventListener('pointerup',joyEnd); joy.addEventListener('pointercancel',joyEnd);joy.addEventListener('lostpointercapture',joyEnd);
+function zoneOf(x,z){ let best=G.spot, bd=22; for(let i=1;i<SPOTS.length;i++){ const s=SPOTS[i]; if(!s.kayak) continue; if(s.req==='mer1'&&!(save.mer&&save.mer.n>=1)) continue; const d=Math.hypot(x-s.pos[0],z-s.pos[1]); if(d<bd){ bd=d; best=i; } } return best; }
 // 握槳時把竿子降低、竿尖朝前放倒在船裡（pk＝握槳程度 0～1）
 function stowRod(pk){ P.rodGroup.position.set(0,-.55*pk,.1*pk); P.rodGroup.rotation.x=-.75*pk; }
-const boatStationButton=document.createElement('button');boatStationButton.id='boatStation';boatStationButton.hidden=true;boatStationButton.className='btn';boatStationButton.style.cssText='position:fixed;right:16px;bottom:calc(210px + env(safe-area-inset-bottom));z-index:25;padding:12px 16px;border-radius:22px;background:#163b37;color:#fff;border:1px solid #c6ab6c;font:600 14px sans-serif';document.body.appendChild(boatStationButton);
-function switchBoatStation(){if(!SPOTS[G.spot].yacht||G.state!=='idle')return;G.boatStation=G.boatStation==='helm'?'fishing':'helm';KY.v=KY.w=KY.thr=KY.turn=0;G.yaw=G.yawT=0;toast(G.boatStation==='helm'?'駕駛座：搖桿控制航行，停船後返回側舷釣位':'船艉側舷釣位：已停船，向船外拋竿');}
-boatStationButton.addEventListener('click',switchBoatStation);
+const chase=createBoatCamera(T,W.camera,PH);
+const boatView=$('boatView'),boatCenter=$('boatCenter'),boatMenu=$('boatMenu');
+const boatStationButton=$('boatStation'),voyageBar=$('voyageBar'),viewLabel=boatView.querySelector('span');
+let readoutAt=0;
+function showBoatMenu(open){
+  document.body.classList.toggle('navOpen',open);
+  boatMenu.setAttribute('aria-expanded',String(open));
+  boatMenu.setAttribute('aria-label',open?'收起選單':'展開選單');
+  $('boatMenuGlyph').setAttribute('d',open?'M5 5l14 14M5 19 19 5':'M4 6h16M4 12h16M4 18h16');
+}
+function exterior(on){
+  G.boatExterior=on;
+  dragPtr=null;
+  if(!on)chase.reset();else chase.center();
+  viewLabel.textContent=on?'第一人稱':'第三人稱';
+  boatView.setAttribute('aria-label','切換至'+viewLabel.textContent);
+  boatView.setAttribute('aria-pressed',String(on));
+  boatCenter.hidden=true;
+}
+function beginVoyage(){
+  G.voyaging=true;
+  exterior(true);
+  readoutAt=0;
+  showBoatMenu(false);
+  document.body.classList.add('voyaging');
+  voyageBar.hidden=false;
+}
+function stopVoyage(){
+  if(KY.ptr!==null)joyEnd({pointerId:KY.ptr});
+  KY.v=KY.w=KY.thr=KY.turn=0;
+  G.boatV=G.boatW=G.boatDrive=0;
+  G.voyaging=false;
+  if(G.boatExterior)exterior(false);
+  showBoatMenu(false);
+  document.body.classList.remove('voyaging');
+  voyageBar.hidden=boatStationButton.hidden=boatView.hidden=boatCenter.hidden=true;
+  if(G.boatStation==='helm')G.boatStation='fishing';
+}
+function switchBoatStation(){
+  if(!SPOTS[G.spot].yacht||G.state!=='idle')return;
+  const boarding=G.boatStation!=='helm';
+  stopVoyage();
+  G.yaw=G.yawT=G.pitch=G.pitchT=0;
+  if(boarding){G.boatStation='helm';beginVoyage();}
+  else G.fishingYaw=-Math.PI/2;
+}
+// Chromium can suppress a compatibility click after a two-finger gesture.
+// Commit on a clean touch release. Keep native mouse and keyboard activation
+// and ignore the synthetic click if the browser also sends one.
+function bindBoatButton(button,action){
+  let touch=null,lastTap=-Infinity;
+  // Opening the tool row moves this button. A delayed mouse click at
+  // its previous screen coordinates would activate the control below.
+  button.addEventListener('touchend',e=>{if(e.cancelable)e.preventDefault();},{passive:false});
+  button.addEventListener('pointerdown',e=>{
+    if(e.pointerType==='touch'&&touch===null)touch={id:e.pointerId,x:e.clientX,y:e.clientY};
+  });
+  const cancel=e=>{if(touch?.id===e.pointerId)touch=null;};
+  button.addEventListener('pointercancel',cancel);
+  button.addEventListener('lostpointercapture',cancel);
+  button.addEventListener('pointerup',e=>{
+    if(touch?.id!==e.pointerId)return;
+    const start=touch;touch=null;
+    if(Math.hypot(e.clientX-start.x,e.clientY-start.y)>16)return;
+    lastTap=performance.now();
+    action();
+  });
+  button.addEventListener('click',e=>{
+    if(e.detail>0&&performance.now()-lastTap<700)return;
+    action();
+  });
+}
+bindBoatButton(boatStationButton,switchBoatStation);
+bindBoatButton(boatView,()=>{
+  if(G.state!=='idle'||boatView.hidden)return;
+  if(G.voyaging)exterior(!G.boatExterior);else beginVoyage();
+});
+bindBoatButton(boatMenu,()=>showBoatMenu(!document.body.classList.contains('navOpen')));
+bindBoatButton(boatCenter,()=>{chase.center();boatCenter.hidden=true;});
+function navReadout(s,zone){
+  const centered=!G.boatExterior||!chase.free();
+  if(boatCenter.hidden!==centered)boatCenter.hidden=centered;
+  if(G.t<readoutAt)return;
+  readoutAt=G.t+.12;
+  const bearing=((Math.round(-G.head*180/Math.PI)%360)+360)%360;
+  const k=G.boatV*(s.yacht?3600/1852:3.6);
+  const set=(id,label)=>{const n=$(id);if(n.textContent!==label)n.textContent=label;};
+  set('boatHeading',String(bearing).padStart(3,'0')+'°');
+  set('boatSpeed',(Math.abs(k)<.05?0:k).toFixed(1));
+  set('boatRegion',SPOTS[zone].name);
+  set('boatUnits',s.yacht?'節':'km/h');
+  $('boatNeedle').setAttribute('transform','rotate('+bearing+')');
+}
 const iceWalk=window.WalkFeel?window.WalkFeel({stride:.7,vol:.5}):{update:()=>({dy:0})};
 function updateKayak(dt){
-  if(HOME3D.active()){ boatStationButton.hidden=true;joy.classList.remove('hidden'); Snd.engine(false,0,0); return; }
+  if(HOME3D.active()){ if(G.voyaging)stopVoyage();boatStationButton.hidden=boatView.hidden=true;joy.classList.remove('hidden'); Snd.engine(false,0,0); return; }
   const s=SPOTS[G.spot], onIce=s.loc==='ice', can=(s.kayak||onIce||(s.yacht&&G.boatStation==='helm'))&&G.state==='idle'&&!document.body.classList.contains('catching');
-  { const lb=joy.querySelector('span'); if(lb){ const t=onIce?'走動':'划船'; if(lb.textContent!==t) lb.textContent=t; } }
+  { const lb=joy.querySelector('span'); if(lb){ const t=onIce?'走動':s.yacht?'駕駛':'划船'; if(lb.textContent!==t){lb.textContent=t;joy.setAttribute('aria-label',t+'搖桿');} } }
   joy.classList.toggle('hidden',!can);
   const z=s.kayak?zoneOf(G.base.x,G.base.z):G.spot; if(z!==KY.zone){ KY.zone=z; WL.setZone(z); }
-  boatStationButton.hidden=!(s.yacht&&G.state==='idle'&&!HOME3D.active());boatStationButton.textContent=G.boatStation==='helm'?'🎣 返回釣位':'🚤 前往駕駛座';
+  if(G.voyaging&&(!can||onIce))stopVoyage();
+  boatStationButton.hidden=!(s.yacht&&G.state==='idle'&&G.boatStation!=='helm');
+  boatView.hidden=!(can&&!onIce);
   let thr=KY.thr, turn=KY.turn;
-  if(keys.KeyW) thr=1; if(keys.KeyS) thr=-.6; if(keys.KeyA) turn=-1; if(keys.KeyD) turn=1;
+  if(keys.KeyW) thr=1; if(keys.KeyS) thr=onIce?-.6:-1; if(keys.KeyA) turn=-1; if(keys.KeyD) turn=1;
   if(!can){ thr=0; turn=0; if(s.yacht){KY.v=0;KY.w=0;} }
+  if(s.kayak&&can&&!G.voyaging&&(Math.abs(thr)>.08||Math.abs(turn)>.08))beginVoyage();
+  if(G.voyaging)navReadout(s,z);
+  G.boatDrive=can&&!onIce?thr:0;
   Snd.engine(!!s.yacht&&G.boatStation==='helm'&&G.state!=='travel',Math.abs(KY.v)/16.5,Math.abs(thr));   /* 遊艇引擎聲：站上駕駛座發動，船速越快越響 */
   /* 冰湖：用搖桿在冰面上走動找釣點（前後走、左右轉身）。走到新位置要重新鑿冰洞；只能在沒放線時走。
      步行速度約每秒 1.5 公尺，起步、停下有慣性；活動範圍是營地周圍 90 公尺 */
@@ -954,24 +1058,23 @@ function updateKayak(dt){
       G.base.x=nx; G.base.z=nz; }
     const wf=iceWalk.update(dt,Math.hypot(G.base.x-px,G.base.z-pz),'snow'); G.walkBob=wf.dy; return; }
   if(!s.kayak&&!s.yacht){ KY.v=0; KY.w=0; G.boatV=0; G.boatW=0; WL.paddle(dt,0); stowRod(WL.padOn()); return; }
-  KY.v+=(thr*(s.yacht?9.9:1.5)-KY.v*(s.yacht?.6:.65))*dt;   /* 17 呎中控台釣魚艇＋90 匹船外機：極速約每秒 16.5 公尺（約 32 節），約 4 秒衝到八成 */   /* 遊艇雙引擎全速約每秒 22 公尺（約 43 節，運動型釣魚遊艇的極速），約 4 秒內衝到八成；獨木舟約 2.3 公尺 */ KY.w+=(turn*.55*(.4+Math.min(1,Math.abs(KY.v)))-KY.w)*Math.min(1,dt*3);
+  stepBoatMotion(KY,thr,turn,s.yacht,dt);
   WL.paddle(dt,s.yacht?0:clamp(Math.max(Math.abs(thr),Math.abs(turn)*.7),0,1),AT.ring);   // 遊艇靠引擎，不划槳
   stowRod(s.yacht&&G.boatStation==='helm'?1:WL.padOn());
   G.boatV=KY.v; G.boatW=KY.w;   /* 遊艇的姿態（抬頭、轉彎側傾）與艏浪、航跡依船速計算 */
   if(Math.abs(KY.v)<.002&&Math.abs(KY.w)<.002) return;
-  G.head-=KY.w*dt;
-  const fx=-Math.sin(G.head), fz=-Math.cos(G.head);
+  const heading=G.head-KY.w*dt;
+  const fx=-Math.sin(heading), fz=-Math.cos(heading);
   let nx=G.base.x+fx*KY.v*dt, nz=G.base.z+fz*KY.v*dt;
   const r=Math.hypot(nx,nz), Rm=W.shoreR(Math.atan2(nx,-nz))-5; if(r>Rm){ nx*=Rm/r; nz*=Rm/r; KY.v*=-.2; }
   if(G.loc!=='sea'&&Math.abs(nx)<2.2&&nz>-4.6&&nz<7){ if(2.2-Math.abs(nx)<nz+4.6){ nx=nx<0?-2.2:2.2; } else nz=-4.6; KY.v*=.3; }
-  // Sweep the boat through the same visible structures, excluding its own hull.
-  const boxes=PH.boxes; PH.boxes=boxes.filter(b=>b.label!=='船體'&&b.label!=='睡蓮葉');
-  const boatHit=PH.move({x:G.base.x,y:0,z:G.base.z},{x:nx,y:0,z:nz},s.yacht?1.8:.55);
-  PH.boxes=boxes; nx=boatHit.pos.x; nz=boatHit.pos.z; if(boatHit.contact) KY.v*=.4;
-  G.base.x=nx; G.base.z=nz;
-  if(Math.abs(thr)>.1) G.yawT+=(0-G.yawT)*Math.min(1,dt*1.5);
-  KY.wake-=dt; const spd=Math.abs(KY.v);
-  if(!s.yacht&&spd>.25&&KY.wake<=0){   /* 遊艇的艏浪與航跡由 wake.js 畫（留在水上、往外散開），這裡的水圈只給獨木舟 */ KY.wake=.4; AT.ring(G.base.x-fx*1.9,G.base.z-fz*1.9,.6+spd*.5); AT.ring(G.base.x+fx*1.8,G.base.z+fz*1.8,.3+spd*.3); if(spd>.9) P.splash(G.base.x+fx*1.9,0,G.base.z+fz*1.9,3,.3); }
+  const moved=moveBoatHull(PH,G.base,G.head,heading,nx,nz,s.yacht,s.yacht?SEA.hullDims():null);
+  G.base.x=moved.x; G.base.z=moved.z;
+  G.boatW=dt>0?(G.head-moved.head)/dt:0;
+  G.head=moved.head;
+  KY.v*=moved.speedScale;
+  if(Math.abs(thr)>.1&&dragPtr===null) G.yawT+=(0-G.yawT)*Math.min(1,dt*1.5);
+  G.boatV=KY.v; // Use post-collision velocity for the wake and speedometer.
 }
 // 任何一個面板（釣具店、手記、天賦與挑戰、霜汐對話、故事）打開時，主畫面上浮著的按鈕（拍照、駕駛座、距離標記）都要收起來，不能蓋在面板上
 { const st=document.createElement('style'); st.textContent='body.sheetOn #boatStation{display:none!important}'; document.head.appendChild(st);
@@ -1191,9 +1294,9 @@ function update(dt,elapsed=dt){
   if(G.state==='fight'&&G.prevSt!=='fight') G.aimYaw=G.aimYawCast!=null?G.aimYawCast:G.yawT; G.prevSt=G.state;
   G.t+=elapsed; if(G.state!=='intro')G.hour+=elapsed/(G.state==='tide'?240:40);   // 在泥灘上時間放慢 6 倍
   G.hSave=(G.hSave||0)+(G.state==='intro'?0:elapsed); if(G.hSave>10){ G.hSave=0; save.hour=((G.hour%24)+24)%24; persist(); }
-  const info=W.setTime(G.hour);if(G.state==='tide'){W.updateEnvironment(dt,G.t);return;}
+  const info=W.setTime(G.hour);if(G.state==='tide'){if(G.voyaging)stopVoyage();W.updateEnvironment(dt,G.t);return;}
   if(G.state==='home'){W.updateEnvironment(dt,G.t);updateKayak(dt);return;}W.update(dt,G.t); updateKayak(dt);
-  if(keys.ArrowLeft||keys.ArrowRight){ const k=(keys.ArrowRight?1:0)-(keys.ArrowLeft?1:0); if(G.state==='fight') G.rodSideT=k; else if(G.state==='idle'||G.state==='charge'||G.state==='wait'||G.state==='bite'||G.state==='lure') G.yawT=clamp(G.yawT-k*dt*1.2,-.95,.95); }
+  if(keys.ArrowLeft||keys.ArrowRight){ const k=(keys.ArrowRight?1:0)-(keys.ArrowLeft?1:0); if(G.boatExterior)chase.rotate(k*dt*1.5);else if(G.state==='fight') G.rodSideT=k; else if(G.state==='idle'||G.state==='charge'||G.state==='wait'||G.state==='bite'||G.state==='lure') G.yawT=clamp(G.yawT-k*dt*1.2,-.95,.95); }
   G.rodSide+=(G.rodSideT-G.rodSide)*Math.min(1,dt*8);
   if(G.state!=='fight')rod.side=G.rodSide;
   rod.wind=G.loc==='ice'?null:WL.wind();
@@ -1209,7 +1312,7 @@ function update(dt,elapsed=dt){
         if(Math.abs(side)>2)hint=side>0?'風往右吹，可稍向左瞄準':'風往左吹，可稍向右瞄準';
       }
       setAct('放開<br>拋竿',hint,false); }
-    else if(st==='idle'){ if(G.loc==='ice'){ if(!ICE.drilled()){ if(G.held) ICE.drill(easy()?dt*12:dt); setAct(G.held?'鑿冰中 '+Math.round(ICE.progress()*100)+'%':'按住<br>鑿冰洞','冰釣：先在前方鑿開冰洞',false); } else setAct('點擊<br>放線','把浮標從冰洞放下去',false); } else if(SPOTS[G.spot].yacht&&G.boatStation==='helm')setAct('返回<br>釣位','駕駛座：搖桿控制航行；停船後返回釣位',false);else setAct('按住<br>蓄力','左右拖曳畫面可以轉向瞄準',false); }
+    else if(st==='idle'){ if(G.loc==='ice'){ if(!ICE.drilled()){ if(G.held) ICE.drill(easy()?dt*12:dt); setAct(G.held?'鑿冰中 '+Math.round(ICE.progress()*100)+'%':'按住<br>鑿冰洞','冰釣：先在前方鑿開冰洞',false); } else setAct('點擊<br>放線','把浮標從冰洞放下去',false); } else if(SPOTS[G.spot].yacht&&G.boatStation==='helm')setAct('返回<br>釣位',G.boatExterior?'拖曳環視 · 雙指縮放':'用搖桿控制航向',false);else setAct('按住<br>蓄力',G.boatExterior?'拖曳環視 · 雙指縮放':'左右拖曳畫面可以轉向瞄準',false); }
   }
   P.updateRod(dt);
   rodPose.copy(P.rodGroup.matrixWorld);
@@ -1391,7 +1494,7 @@ function update(dt,elapsed=dt){
   if((G.drillK||0)>.5) lineOn=false;
   const atHelm=!!(SPOTS[G.spot].yacht&&G.boatStation==='helm');
   const landscapeCatch=G.state==='catch'&&!!catchRect;
-  P.rodGroup.visible=!atHelm&&!landscapeCatch;if(atHelm)bob.visible=false;
+  P.rodGroup.visible=!G.boatExterior&&!atHelm&&!landscapeCatch;if(atHelm||G.boatExterior)bob.visible=false;
   const attached=st==='idle'||st==='intro'||st==='charge'||(st==='cast'&&G.delay>0);
   if(lineEnd)lineEndpoint.copy(lineEnd);
   if(st!=='fight'&&st!=='wait'&&st!=='lure') { if(st!=='bite') P.shadow.material.opacity=Math.max(0,P.shadow.material.opacity-dt); }
@@ -1403,7 +1506,7 @@ function update(dt,elapsed=dt){
     if(was>=.15&&G.spook<.15&&G.spookAt&&(G.loc==='lake'||G.loc==='sea')){ if(SCH.comeBack(G.spookAt.x,G.spookAt.z)) toast('🐟 剛才嚇跑的魚慢慢游回來了，可以再試試','good',2200); G.spookAt=null; } } if(!save.lookTip&&W.info.day<.15&&G.state==='idle'&&G.t>20){ save.lookTip=1; persist(); toast('🌌 上下拖曳畫面可以抬頭看星空','good',3500); }
   if(G.cinePan) G.yawT=Math.sin(performance.now()*.00011)*.55;   // 開場過場：鏡頭緩慢左右擺動
   window.__MOON.update(dt); if(window.__TAL) window.__TAL.tick(G); if(window.__STORY) window.__STORY.tick(dt); { const dr=G.loc==='ice'&&G.held&&G.state==='idle'&&ICE.drilling&&ICE.drilling(); G.drillK=(G.drillK||0)+((dr?1:0)-(G.drillK||0))*Math.min(1,dt*8); if(G.drillK>.01){ stowRod(Math.max(WL.padOn(),G.drillK)); G.pitchT=Math.min(G.pitchT||0,-.4*G.drillK); }
-    ARMS.update(!UW.active()&&G.state!=='ending'&&!landscapeCatch,G.state,G.power,dt,G.drillK>.01?{k:G.drillK,grip:(sd,o)=>ICE.grip(sd,o)}:{k:WL.padOn(),grip:WL.padGrip}); } SKY.update(dt,((G.hour%24)+24)%24); MIST.update(dt); ICE.update(dt);
+    ARMS.update(!G.boatExterior&&!UW.active()&&G.state!=='ending'&&!landscapeCatch,G.state,G.power,dt,G.drillK>.01?{k:G.drillK,grip:(sd,o)=>ICE.grip(sd,o)}:{k:WL.padOn(),grip:WL.padGrip}); } SKY.update(dt,((G.hour%24)+24)%24); MIST.update(dt); ICE.update(dt);
   { const z=WL.zoneId?WL.zoneId():'', tgt=G.loc==='ice'?[.03,.08,.12]:G.loc==='sea'?(z==='reef'?[.02,.2,.25]:[.01,.08,.2]):[.04,.13,.15], v=SEE_U.value, k=Math.min(1,dt*1.5);   // 水下物體混入的水色依地點
     v.set(v.x+(tgt[0]-v.x)*k,v.y+(tgt[1]-v.y)*k,v.z+(tgt[2]-v.z)*k); }
   { const zr=WL.zoneId&&WL.zoneId()==='reef'?1:0, k=Math.min(1,dt*.8); W.U.uReef.value+=(zr-W.U.uReef.value)*k;
@@ -1422,10 +1525,16 @@ function update(dt,elapsed=dt){
       if(r>-k){ const need=Math.asin(Math.max(-1,Math.min(1,r/k)))-Math.atan(.14); if(need>viewPitch) viewPitch=Math.min(.35,need); } }
     G.viewPitch=(G.viewPitch??viewPitch)+(viewPitch-(G.viewPitch??viewPitch))*(1-Math.exp(-dt*3));
     W.head.rotation.z=0;W.head.rotation.x=G.viewPitch+(G.pitch||0)+Math.sin(G.t*.5)*.004+Math.sin(G.t*29)*.005*G.shk; W.camera.rotation.z=0; }
+  if(G.boatExterior){
+    const yacht=!!SPOTS[G.spot].yacht;
+    const height=W.swell(G.base.x,G.base.z,G.t);
+    chase.update(dt,G.base,G.head,G.boatV,yacht,yacht?SEA.hullDims():null,height);
+  }
   syncLineAnchors(P.rodGroup,rod,rodPose,attached?bob.position:null);
   W.camera.updateWorldMatrix(true,false);
   if(attached)lineEndpoint.copy(bob.position);
-  P.setLine(lineEndpoint,slack,!atHelm&&!landscapeCatch&&lineOn&&!!lineEnd,info.light,trem);
+  W.syncOutdoorCamera();
+  P.setLine(lineEndpoint,slack,!G.boatExterior&&!atHelm&&!landscapeCatch&&lineOn&&!!lineEnd,info.light,trem);
   updDistMark();
   showLightSet(showing);
   const hh=((G.hour%24)+24)%24, cl=String(Math.floor(hh)).padStart(2,'0')+':'+String(Math.floor((hh%1)*60)).padStart(2,'0');

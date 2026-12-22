@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SEED = {
     "spot": 1, "hour": 13.083, "kayak": 1, "lv": 64, "depth": 2,
     "coins": 306271, "total": 592, "gfx": "low", "titleSel": "老漁人的傳人",
-    "titles": ["老漁人的傳人"], "story": {"intro": 1, "backfill": 1},
+    "titles": ["老漁人的傳人"], "story": {"intro": 1, "backfill": 1, "seen": ["c1"]},
     "dex": {"bluegill": 1, "crappie": True, "gar": "1", "lmbass": {"n": 7},
             "pike": {"bw": 3.126, "n": 5, "bl": .63, "md": 3}, "gwhite": 1},
     "catchLog": [{"id": "gwhite", "w": 1544.6, "L": 6.76, "t": 1761231234040},

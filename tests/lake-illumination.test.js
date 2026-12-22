@@ -5,17 +5,18 @@ const THREE=require('../vendor/three.min.js');
 
 // Run the production photo hook with the real vectors and a synchronous test
 // clock. Complete texture requests after registration as a browser would.
-function fixture(set='lake'){
+function fixture(set='lake',requests=[]){
   const jobs=[];
   class TextureLoader {
     load(url,done){
+      requests.push(url);
       const t=new THREE.Texture();
       t.image={height:64,width:256};
       if(done)jobs.push(()=>done(t));
       return t;
     }
   }
-  const U=new Proxy({uPhotoDayDir:{value:new THREE.Vector3()},uPhotoPhase:{value:new THREE.Vector3()}},{
+  const U=new Proxy({uPanoOffset:{value:new THREE.Vector3()},uPhotoDayDir:{value:new THREE.Vector3()},uPhotoPhase:{value:new THREE.Vector3()}},{
     get(obj,key){return obj[key]??={value:0};}
   });
   let update;
@@ -27,7 +28,7 @@ function fixture(set='lake'){
     let o=update(h,{rain:0,cloud});
     if(!o){jobs.splice(0).forEach(fn=>fn());o=update(h,{rain:0,cloud});}
     assert.ok(o);
-    return {...o,dir:o.dir.clone(),phase:U.uPhotoPhase.value.clone(),baked:U.uPhotoDayDir.value.clone()};
+    return {...o,offset:U.uPanoOffset.value.toArray(),dir:o.dir.clone(),phase:U.uPhotoPhase.value.clone(),baked:U.uPhotoDayDir.value.clone(),relief:U.uLakeRelief.value};
   };
 }
 
@@ -65,4 +66,29 @@ test('solar direction, exposure and photo transitions remain continuous around m
     assert.ok(Math.abs(cur.sunVisibility-prev.sunVisibility)<.09);
     prev=cur;
   }
+});
+
+
+test('midday lake loads only the compact relief image and reuses it at dusk',()=>{
+  const requests=[],at=fixture('lake',requests),noon=at(12);
+  assert.ok(noon.relief?.image);
+  assert.equal(requests.includes('env_dawn_band.jpg'),false);
+  assert.equal(at(17.2).relief,noon.relief);
+  assert.equal(at(18.4).relief,noon.relief);
+  for(const file of ['env_dawn_band.jpg','env_dawn_full.jpg']){
+    assert.equal(requests.filter(f=>f===file).length,1);
+  }
+  for(const set of ['ice','sea']){
+    const other=[];
+    assert.equal(fixture(set,other)(12).relief,null);
+    assert.ok(!other.includes('env_dawn_full.jpg'));
+  }
+});
+
+test('exposure registration follows the dawn frame through both transition directions',()=>{
+  const lake=fixture(), shift=-37/8192;
+  assert.deepEqual(lake(7).offset,[shift,0,shift]);
+  assert.deepEqual(lake(12).offset,[0,0,shift]);
+  assert.deepEqual(lake(17).offset,[0,shift,shift]);
+  for(const s of ['sea','ice'])assert.deepEqual(fixture(s)(7).offset,[0,0,0]);
 });

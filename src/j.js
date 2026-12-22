@@ -1,5 +1,23 @@
 /* ===== 出海與美景：遊艇、海豚、鯨魚、鯊魚、飛魚、彩虹、鳥群、流星雨、黃金時刻 ===== */
 const SCENES={rainbow:'彩虹',flock:'歸鳥成群',meteor:'流星雨',golden:'黃金時刻',dolphin:'海豚群',whale:'鯨魚',shark:'鯊魚巡游',flyfish:'飛魚掠海'};
+// The Scout deck is only 11 cm above the model waterline. When the stern
+// squats, ordinary depth testing draws ocean waves through the cockpit.
+// Widths measured inside the gunwales of the normalized six-metre hull.
+function maskYachtDeck(T,yacht){
+  const rail=[[-2.06,.48],[-1.82,.652],[-1.54,.7],[-.8,.758],[.15,.78],[1.1,.807],[2.31,.807],[2.4,.688]];
+  const edge=[];
+  for(const [z,x] of rail)edge.push(new T.Vector2(x,z));
+  for(const [z,x] of rail.reverse())edge.push(new T.Vector2(-x,z));
+  const geo=new T.ShapeGeometry(new T.Shape(edge)).rotateX(Math.PI/2);
+  const mask=new T.Mesh(geo,new T.MeshBasicMaterial({colorWrite:false,depthWrite:true,side:T.DoubleSide}));
+  mask.name='ScoutDeckMask';mask.position.y=.468;
+  // Opaque hull and the driver draw before the depth mask. Ocean, wake,
+  // transparent windscreen and all other surfaces keep their normal order.
+  yacht.traverse(o=>{if(o.isMesh&&!o.material.transparent)o.renderOrder=-2;});
+  mask.renderOrder=-1;
+  yacht.add(mask);
+  yacht.userData.deckMasked=true;
+}
 function createSea(W,P,AT,c){
 'use strict';
 const T=THREE, S=W.scene, G=c.G, $=id=>document.getElementById(id);
@@ -12,6 +30,7 @@ function gradTex(top,bot,mid){ const d=new Uint8Array(4*64); for(let i=0;i<64;i+
 
 /* ---------- 遊艇（船頭甲板、柚木地板、不鏽鋼欄杆） ---------- */
 const WAKE=createBoatWake(W);
+const skipper=createBoatAngler(T);
 const yacht=new T.Group(); yacht.visible=false; S.add(yacht); yacht.userData.stations={fishing:{x:1.08,z:.5,deck:1.69,yaw:-Math.PI/2},helm:{x:0,z:.5,deck:1.69,yaw:0}};
 { const out=[[-1.6,2],[-1.6,-2],[-1.15,-4.5],[0,-6.3],[1.15,-4.5],[1.6,-2],[1.6,2]];
   const shp=new T.Shape(); out.forEach((p,i)=>i?shp.lineTo(p[0],-p[1]):shp.moveTo(p[0],-p[1]));
@@ -275,19 +294,25 @@ function update(dt,t){
   if(yacht.visible){
     const b=base(),v=G.boatV||0,k=Math.min(1,Math.abs(v)/22),plane=k*k*(3-2*k);
     const motion=hullMotion(yacht.userData.buoyancy??={},W.swell,b.x,b.z,G.head,t,dt,plane,false);
-    const h0=W.swell(b.x,b.z,t);
     yacht.position.set(b.x,motion.y-.05-.10*plane,b.z);
     yacht.rotation.set(motion.pitch*(1-.36*plane)+.045*plane+.016*motion.impact,
       G.head,motion.roll*.77-(G.boatW||0)*.16*k,'YXZ');
+    if(yacht.userData.hull&&!yacht.userData.deckMasked)maskYachtDeck(T,yacht);
     const hull=yacht.userData.hull||{bow:-2.65,stern:2.65,beam:2.1};
     let slamK=0;
     if(motion.impact>.15&&!motion.hit){
       motion.hit=true;
       slamK=motion.impact;
     }else if(motion.impact<.06)motion.hit=false;
-    WAKE.update(dt,t,{on:loc==='sea',x:b.x,z:b.z,y:yacht.position.y,head:G.head,speed:Math.abs(v),bow:hull.bow,stern:hull.stern,beam:hull.beam,water:h0,deckBow:hull.deckBow,deckMain:hull.deckMain,slam:slamK});
+    WAKE.update(dt,t,{on:loc==='sea',x:b.x,z:b.z,y:yacht.position.y,head:G.head,speed:v,turn:G.boatW,throttle:G.boatDrive,bow:hull.bow,stern:hull.stern,beam:hull.beam,deckBow:hull.deckBow,deckMain:hull.deckMain,slam:slamK});
+    skipper.update({boat:yacht,yacht:true,visible:G.boatExterior,dt,time:t,speed:v,turn:G.boatW,
+      day:W.U.uDay.value,exposure:W.renderer.toneMappingExposure});
     const station=yacht.userData.stations[G.boatStation==='helm'?'helm':'fishing'],pose=yachtAnglerPose(T,yacht,station);G.angler=G.angler||new T.Vector3();G.angler.copy(pose.position);G.fishingYaw=pose.yaw;W.player.position.copy(pose.position);
-  }else{if(yacht.userData.buoyancy)yacht.userData.buoyancy.ready=false;G.angler=null;G.fishingYaw=0;WAKE.update(dt,t,null);}
+  }else{if(yacht.userData.buoyancy)yacht.userData.buoyancy.ready=false;G.angler=null;G.fishingYaw=0;
+    const rowing=loc==='lake'&&SPOTS[G.spot]?.kayak;
+    WAKE.update(dt,t,rowing?{on:true,canoe:true,x:G.base.x,z:G.base.z,head:G.head,
+      speed:G.boatV||0,turn:G.boatW,bow:-2.35,stern:1.65,beam:.67}:null);
+  }
 }
 return {recordPhoto,photoTarget,hullClear,hullOut,hullDims:()=>({HX,HZ0,HZ1}),setLoc,update,onHook,endChase,stolen:()=>{ const v=stolenF; stolenF=false; return v; },loc:()=>loc};
 }

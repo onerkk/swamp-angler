@@ -3,7 +3,7 @@ function createIce(W,c){
 'use strict';
 const T=THREE, tl=new T.TextureLoader(), rep=(t,n)=>{ t.wrapS=t.wrapT=T.RepeatWrapping; t.repeat.set(n,n); t.anisotropy=4; return t; };
 const col=rep(tl.load('snow_Diffuse.jpg'),90); col.encoding=T.sRGBEncoding;
-const mat=new T.MeshStandardMaterial({map:col,roughnessMap:rep(tl.load('snow_Rough.jpg'),90),roughness:.82,metalness:0,color:0xffffff,envMapIntensity:1.6,normalScale:new T.Vector2(.45,.45)});mat.userData.screenReflection=true;
+const mat=new T.MeshStandardMaterial({map:col,roughnessMap:rep(tl.load('snow_Rough.jpg'),90),roughness:.82,metalness:0,color:0xffffff,envMapIntensity:1.6,normalMap:rep(tl.load('snow_nor_gl.jpg'),90),normalScale:new T.Vector2(.93,.93)});mat.userData.screenReflection=true;
 // 真實結冰湖面：風吹乾淨的地方是深色透明冰（ambientCG Ice003，CC0，裂紋網），其他地方是積雪；用大範圍雜訊自然混合
 const iceC=rep(tl.load('ice_Color.jpg'),60); iceC.encoding=T.sRGBEncoding;
 // 湖面與洞緣從同一個世界座標取樣；移動／轉頭不會讓裂紋在洞口斷開。
@@ -19,17 +19,38 @@ function iceSurfaceShader(sh,cut){
   if(iceHole.z>0.0 && distance(vIceWorld.xz,iceHole.xy)<iceHole.z) discard;`);
   sh.fragmentShader='uniform sampler2D iceMap;\nfloat hh_(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }\nfloat vn_(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(hh_(i),hh_(i+vec2(1,0)),f.x),mix(hh_(i+vec2(0,1)),hh_(i+vec2(1,1)),f.x),f.y); }\n'+sh.fragmentShader;
   sh.fragmentShader=sh.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
-  vec4 t2_=mapTexelToLinear(texture2D(map,vUv*0.27+vec2(0.31,0.17)));
-  diffuseColor.rgb=mix(diffuseColor.rgb,t2_.rgb*diffuse,0.45);
-  vec2 q_=vUv*1.2; float n_=vn_(q_)*0.6+vn_(q_*2.7+3.1)*0.3+vn_(q_*7.3+8.2)*0.1;
-  float iceK=smoothstep(0.47,0.62,n_);
-  vec3 ic_=mapTexelToLinear(texture2D(iceMap,vUv*1.5)).rgb*vec3(0.78,0.9,0.95);
-  float edge_=smoothstep(0.47,0.53,n_)*(1.0-smoothstep(0.53,0.6,n_));
-  diffuseColor.rgb=mix(diffuseColor.rgb,ic_,iceK)+vec3(0.18,0.2,0.22)*edge_*0.6;`);
-  sh.fragmentShader=sh.fragmentShader.replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\n  roughnessFactor=mix(roughnessFactor,0.12,iceK);');
+  // Fine wind-packed snow and broad drifts share world coordinates with the hole.
+  vec3 driftSnow=mapTexelToLinear(texture2D(map,vUv*.31+vec2(.31,.17))).rgb;
+  vec2 grainUV=mat2(.82,.57,-.57,.82)*vUv*3.35+vec2(.2,.4);
+  grainUV+=.13*vec2(vn_(vUv*4.),vn_(vUv*3.1+1.5));
+  vec3 grains=mapTexelToLinear(texture2D(map,grainUV)).rgb;
+  vec3 snow=mix(diffuseColor.rgb,driftSnow*diffuse,.32);
+  snow*=clamp(.64+grains*1.02,vec3(.57),vec3(1.35));
+  vec2 q_=vUv*1.2;
+  vec2 drift=mat2(.78,.63,-.63,.78)*q_;
+  float n_=vn_(q_)*.54+vn_(q_*2.7+3.1)*.28+vn_(q_*7.3+8.2)*.10;
+  n_+=vn_(drift*vec2(5.,29.))*.08+(grains.g-.38)*.23;
+  float iceK=smoothstep(.445,.57,n_);
+  vec3 glaze=mapTexelToLinear(texture2D(iceMap,vUv*1.5)).rgb;
+  float fracture=smoothstep(.14,.41,glaze.g);
+  vec3 ic_=glaze*vec3(.57,.89,1.08)+fracture*vec3(.085,.10,.11);
+  float ridge=smoothstep(.422,.47,n_)*(1.-smoothstep(.47,.53,n_));
+  diffuseColor.rgb=mix(snow,ic_,iceK)+snow*ridge*.13;`);
+  sh.fragmentShader=sh.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+  roughnessFactor=mix(max(.66,roughnessFactor),.18+.24*fracture,iceK);`);
+  sh.fragmentShader=sh.fragmentShader.replace('#include <normal_fragment_maps>',`
+  #ifdef TANGENTSPACE_NORMALMAP
+    // The scan has a slight X/Y bias. Remove it before scaling the grain,
+    // reducing the fine relief where the wind has exposed polished ice.
+    vec3 packedSnow=texture2D(normalMap,grainUV).xyz*2.-1.;
+    packedSnow.xy=mat2(.82,-.57,.57,.82)*(packedSnow.xy-.15)*normalScale*mix(1.,.11+.34*fracture,iceK);
+    normal=perturbNormal2Arb(-vViewPosition,normal,packedSnow,faceDirection);
+  #else
+    #include <normal_fragment_maps>
+  #endif`);
 }
 mat.onBeforeCompile=sh=>iceSurfaceShader(sh,true);
-mat.customProgramCacheKey=()=> 'ice-world-sheet-v2';
+mat.customProgramCacheKey=()=> 'ice-world-sheet-v3';
 // 夜裡雪地反射月光與星光，呈藍灰色，不會全黑：依環境亮度補一點自發光
 mat.emissive=new T.Color(0x3a4a62); mat.emissiveIntensity=0;
 const g=new T.Group(); g.visible=false; W.scene.add(g);
@@ -53,7 +74,7 @@ rimM.onBeforeCompile=sh=>{ iceSurfaceShader(sh,false);
   float wetCut=1.0-smoothstep(0.175,0.225,distance(vIceWorld.xz,iceHole.xy));
   roughnessFactor=mix(roughnessFactor,0.16,wetCut*0.8);`);
 };
-rimM.customProgramCacheKey=()=> 'ice-world-rim-v2';
+rimM.customProgramCacheKey=()=> 'ice-world-rim-v3';
 { const rg=new T.RingGeometry(.17,.285,64,8).rotateX(-Math.PI/2), pp=rg.attributes.position;
   for(let i=0;i<pp.count;i++){ const x=pp.getX(i), z=pp.getZ(i), r=Math.hypot(x,z), a=Math.atan2(z,x);
     const k=Math.max(0,1-(r-.17)/.115), chipped=.65+.2*Math.sin(a*9+.4)+.15*Math.sin(a*17+2);

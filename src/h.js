@@ -47,19 +47,24 @@ function panoLoad(url,onLoad,onErr){
     .catch(()=>{ end(); tl.load(url,x=>{ t.image=x.image; t.flipY=true; t.preFlipped=false; t.needsUpdate=true; if(onLoad) onLoad(t); },undefined,onErr); });
   return t; }
 function disposePhoto(photo){photo.band?.dispose();photo.full?.dispose();photo.hz?.dispose();}
-function loadKey(k){
+function loadKey(k,fullOnly=false){
   const id=SET+'_'+k,previous=tex[id];
-  if(previous&&(!previous.retryAt||Date.now()<previous.retryAt))return;
-  if(previous)disposePhoto(previous);
-  const photo=tex[id]={ready:false,n:0},prefix=SETS[SET].pre;
+  if(previous?.retryAt){
+    if(Date.now()<previous.retryAt)return;
+    disposePhoto(previous);
+  }else if(previous&&(fullOnly||previous.band))return;
+  // A midday lake needs only the compact dawn dome for the clipped mountain detail.
+  // Reuse that texture when the normal transition later requests the large band.
+  const photo=tex[id]=previous&&!previous.retryAt?previous:{ready:false,n:0},prefix=SETS[SET].pre;
   const failed=()=>{if(tex[id]===photo)photo.retryAt=Date.now()+5000;};
   const done=()=>{if(++photo.n===2)photo.ready=true;};
+  if(!photo.full)photo.full=prep(panoLoad(prefix+k+'_full.jpg',done,failed));
+  if(fullOnly)return;
   photo.band=prep(panoLoad(prefix+k+'_band.jpg',t=>{
     if(tex[id]!==photo)return;
     try{photo.hz=hazeStrip(t.image,!!t.preFlipped);}catch(error){console.warn('haze strip',error);}
     done();
   },failed));
-  photo.full=prep(panoLoad(prefix+k+'_full.jpg',done,failed));
 }
 const envRetry={};
 function loadEnv(k){
@@ -97,6 +102,10 @@ W.setPhotoHook((h,wx)=>{
   { const k=Math.min(1,Math.max(0,(wx.cloud-.35)/.4)+wx.rain*.6); U.uOvcK.value+=(k-U.uOvcK.value)*.08; }
   const [a,b,m]=sched(h);
   loadKey(a);loadKey(b);
+  if(SET==='lake'&&(a==='day'||b==='day'))loadKey('dawn',true);
+  const relief=tex.lake_dawn?.full;
+  U.uLakeRelief.value=relief?.image?relief:null;
+  U.uHasRelief.value=U.uLakeRelief.value?1:0;
   if(window.__effectBudget?.environment!==false){loadEnv(a);loadEnv(b);}
   const A=tex[SET+'_'+a], B=tex[SET+'_'+b];
   /* 新地點的實拍照片還沒下載好：以前直接沿用上一個地點的照片，所以剛到海上會看到湖邊的樹林（還被拉得糊糊的）。
@@ -114,6 +123,10 @@ W.setPhotoHook((h,wx)=>{
   const night=L(+(a==='night'),+(b==='night')), day=L(+(a==='day'),+(b==='day'));
   sunDir(META.day,U.uPhotoDayDir.value);
   U.uPhotoPhase.value.set(+(SET==='lake'),day,night);
+  // The near snag is at column 2751 by day and 2714 at dawn. Register
+  // the two exposures before blending the shore, its reflection and haze.
+  const dawnOffset=SET==='lake'?-37/8192:0;
+  U.uPanoOffset.value.set(a==='dawn'?dawnOffset:0,b==='dawn'?dawnOffset:0,dawnOffset);
   let sunVisibility=1-night;
   if(SET==='lake'){
     const {bearing,elevation,visibility}=lakeSolarPath(H,(META.dawn.u-YAW)*Math.PI*2);
@@ -182,6 +195,10 @@ function bank(cx,cz,w,d,side){ const g=new T.PlaneGeometry(w,d,60,60); g.rotateX
   g.computeVertexNormals(); const m=new T.Mesh(g,mudMat); m.position.set(cx,0,cz); m.receiveShadow=true; m.userData.lake=true; m.visible=!(W.isSea&&W.isSea()); W.scene.add(m); BANKS.push(m);
   if(W.fishingPhysics&&W.fishingPhysics.addBox){ const PHY=W.fishingPhysics, on=()=>m.visible; PHY.addBox({x:x0,y:-1,z:4.6},{x:x1,y:4,z:z1},on,"岸"); PHY.addBox({x:x0,y:-1,z:-12.5},{x:-10.6,y:4,z:4.6},on,"岸"); PHY.addBox({x:12.8,y:-1,z:-12.5},{x:x1,y:4,z:4.6},on,"岸"); } }
 
+// The water shader allows submerged fish through and does not write depth.
+// Draw the bank first so water hides the submerged cut edge from high angles.
+for(const shore of BANKS)shore.renderOrder=-3;
+
 /* ---------- 掃描 3D 模型 ---------- */
 if(T.GLTFLoader){
   const gl=new T.GLTFLoader(mgr);
@@ -200,7 +217,7 @@ if(T.GLTFLoader){
   place('dead_tree_trunk_02.glb',[[-5.8,-.2,-9.5,.6,0,.05,1.1],[7.5,-.25,-16,-1.1,0,0,1.0],[-13,-.15,-22,2.2,0,0,1.2],[2,-.3,-26,.2,0,0,1.3]]);
   place('tree_stump_01.glb',[[3.9,-.14,-7.6,1,0,0,1.0],[-8.2,-.12,-14,2,0,0,1.3],[10,-.18,-24,0,0,0,1.4],[-3,-.2,-30,1.2,0,0,1.5]]);
   place('tree_stump_02.glb',[[-3.4,-.12,-5.2,.4,0,0,.8],[12.5,-.12,-11,1.7,0,0,1.1],[5.5,-.15,-34,2.5,0,0,1.6]]);
-  place('dry_branches_medium_01.glb',[[-1.6,.03,-13,.4,0,0,1.6],[4.6,.03,-19,1.2,0,0,1.8],[-6.8,.03,-20,2.6,0,0,1.5],[1.2,.03,-9,2.0,0,0,1.2]]);
+  place('dry_branches_medium_01.glb',[[-1.6,.03,-13,.4,0,0,1.6],[4.6,.03,-19,1.2,0,0,1.8],[-4.0,.03,-20,2.6,0,0,1.5],[1.2,.03,-9,2.0,0,0,1.2]]);
   place('rock_moss_set_01.glb',[[-7.2,-.25,-6,.5,0,0,.8],[-9.8,0,-10.6,2,0,0,.7],[10.2,-.2,-7,1,0,0,.75]]);
   place('fern_02.glb',[[-9.2,.36,-4.6,0,0,0,1.6],[-11.2,.42,-8.2,1,0,0,1.8],[-8.8,.28,-9.6,2,0,0,1.4],[12,.4,-6,1.5,0,0,1.6],[14,.45,-10,.3,0,0,1.7]]);
   /* 岸邊散植（Poly Haven CC0）：每株單獨取出，射線貼地種在泥灘陸地側 */

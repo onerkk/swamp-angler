@@ -22,3 +22,14 @@ test('chipped edge is narrow and tapers into the surrounding sheet without a whi
  const wall=hole.children.find(m=>m.geometry?.type==='CylinderGeometry'),water=hole.children.find(m=>m.geometry?.type==='CircleGeometry');
  assert(wall.geometry.parameters.height>=.35);assert(water.position.y<0);assert.equal(hole.children.filter(m=>m.geometry?.type==='IcosahedronGeometry').length,11);
 });
+
+test('snow relief uses the same world-space grain coordinates on the sheet and on the drilled rim',()=>{
+ const {sheet,rim,shader}=iceFixture();
+ for(const obj of [sheet,rim]){
+  const material=obj.material,fs=shader(material).fragmentShader;
+  assert.equal(material.normalMap.userData.file,'snow_nor_gl.jpg');
+  assert.ok(fs.includes('texture2D(map,grainUV)'));
+  assert.ok(fs.includes('texture2D(normalMap,grainUV)'));
+  assert.ok(fs.includes('perturbNormal2Arb'));
+ }
+});

@@ -40,6 +40,51 @@ test('bow waves and prop wash cover both sides and persist on the water after st
   wake.update(.016,18,o);assert(!wake.stats().ribbons.some(r=>r.vis));
   wake.update(.016,18.016,null);assert.equal(wake.stats().spray,0);
 });
+test('canoe wake follows lake displacement and stays behind the stern in either direction',()=>{
+  const W=world(),wake=createBoatWake(W);
+  W.U.uSea.value=0;
+  const o={on:true,canoe:true,x:0,z:0,head:0,speed:2.1,bow:-2.35,stern:1.65,beam:.67,turn:0};
+  for(let i=0;i<60;i++){o.z-=o.speed/30;wake.update(1/30,i/30,o);}
+  const [port,starboard,trail,spray,contact]=W.scene.children;
+  assert(contact.visible&&contact.material.depthTest&&!contact.material.depthWrite);
+  assert.equal(port.material.uniforms.uSea,W.U.uSea);
+  assert.match(port.material.vertexShader,/waterSample\(w.xz,uTime,uWind,uSea\)/);
+  assert(port.geometry.attributes.position.getX(0)<0);
+  assert(starboard.geometry.attributes.position.getX(0)>0);
+  assert(trail.geometry.attributes.position.getZ(0)>o.z);
+  assert.equal(spray.geometry.instanceCount,wake.stats().spray);
+  o.speed=-1.4;
+  for(let i=60;i<90;i++){o.z-=o.speed/30;wake.update(1/30,i/30,o);}
+  assert(port.geometry.attributes.position.getZ(0)>o.z);
+  assert(trail.geometry.attributes.position.getZ(0)<o.z);
+  const cols=7;
+  const a=port.geometry.attributes.aA;
+  let gap=false;
+  for(let i=cols;i<(wake.stats().ribbons[0].n-2)*cols;i+=cols){
+    if(a.getX(i)===0&&a.getX(i+cols)===0)gap=true;
+  }
+  assert(gap,'unconnected geometry at direction reversal must be transparent');
+  o.x=60;wake.update(.03,3,o);
+  assert(!wake.stats().ribbons.some(r=>r.vis),'no ribbon bridges two fishing spots');
+  wake.update(.03,3.03,null);assert(!contact.visible);
+});
+test('turning loads the outside wake and keeps old spray and wash in world space',()=>{
+  const W=world(),wake=createBoatWake(W);
+  const o={on:true,x:0,z:0,head:0,speed:13,bow:-3,stern:3,beam:.91,turn:.65,throttle:1};
+  for(let i=0;i<90;i++){
+    o.head-=o.turn/30;o.x-=Math.sin(o.head)*o.speed/30;o.z-=Math.cos(o.head)*o.speed/30;
+    wake.update(1/30,i/30,o);
+  }
+  const [port,starboard,trail,spray]=W.scene.children;
+  assert(port.geometry.attributes.aA.getX(0)>starboard.geometry.attributes.aA.getX(0));
+  assert(spray.geometry.instanceCount>0&&spray.geometry.instanceCount<spray.geometry.attributes.iP.count);
+  const pos=trail.geometry.attributes.position,x=pos.getX(14),z=pos.getZ(14);
+  o.speed=0;o.turn=0;o.head+=Math.PI;
+  wake.update(.016,3,o);
+  assert(Math.hypot(pos.getX(14)-x,pos.getZ(14)-z)<.15);
+  wake.update(.016,3.1,null);
+  assert.equal(spray.geometry.instanceCount,0);
+});
 test('late models fill their own slots, not duplicates, and residents flee a nearby cast without rotating with the camera',()=>{
   const W=world(),ids=['bluegill','crappie','reba','perch','lmbass','smbass'];
   let removed=0,late=true;
