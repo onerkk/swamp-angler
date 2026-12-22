@@ -161,8 +161,10 @@ $('bPhoto').addEventListener('click',()=>{ try{
 /* ---------- 美人魚相遇（使用插畫，不再顯示簡陋 3D 模型） ---------- */
 const mer=$('mer'), merImg=$('merImg'), merTx=$('merTx');
 function vision(){ merImg.style.display='';merImg.src='mer_b2.jpg'; merTx.innerHTML='水面下……有什麼在發光'; mer.className='vision'; setTimeout(()=>{ if(mer.className==='vision') mer.className='hidden'; },2600); }
-function mermaidScene(live){ if(!live)merImg.src='mer_a2.jpg'; merImg.style.display=live?'none':''; merTx.innerHTML=live?'<b>美人魚</b>她靜靜看著你，彷彿早就知道你會來。<br><small>點她和她說說話；送她回家，她會留下一份謝禮。</small>':'<b>美人魚</b>她靜靜看著你，彷彿早就知道你會來。<br><small>送她回家，她會留下一份謝禮。</small>'; mer.className='scene'+(live?' live':''); }   // live：她本人就在船前面，不用再顯示照片
-$('merX').addEventListener('click',()=>{ document.body.classList.remove('merDialogue');mer.className='hidden'; });
+function mermaidScene(live){ if(!live)merImg.src='mer_a2.jpg'; merImg.style.display=live?'none':''; merTx.innerHTML=live?'<b>霜汐</b>「你的燈……好溫暖。」<br><small>點她和她說說話；送她回家，她會留下一份謝禮。</small>':'<b>霜汐</b>「你的燈……好溫暖。」<br><small>送她回家，她會留下一份謝禮。</small>'; mer.className='scene'+(live?' live':'');
+  window.AnglerVoice?.say('mer-0','mer',4.6,live?1.08:.25);
+  window.AnglerVoice?.warm(['mer-1','mer-2']); }   // live：她本人就在船前面，不用再顯示照片
+$('merX').addEventListener('click',()=>{window.AnglerVoice?.stop('mer'); document.body.classList.remove('merDialogue');mer.className='hidden'; });
 merImg.addEventListener('error',()=>{ if(!mer.classList.contains('live'))mer.className='hidden'; });
 
 /* ---------- 目標、成就與人魚之約 ---------- */
@@ -254,9 +256,9 @@ function merMeet(){ S.mer=S.mer||{n:0}; S.mer.n++; S.mer.last=Date.now(); const 
   G.luck=.25; c.persist(); goalsDot();
   const st=STORY[n-1]||['她又來看你了，在你的浮標旁繞了一圈才離開。','好運加滿'];
   $('stT').textContent='人魚之約　'+merHearts(n); $('stB').textContent=st[0]; $('stR').textContent='獲得：'+st[1];
-  const present=()=>{ $('story').classList.remove('hidden'); c.Snd.fanfare(4); };
+  const present=()=>{ window.AnglerVoice?.say(n<=15?'gift-'+n:'gift-again','gift',0,.4);$('story').classList.remove('hidden'); c.Snd.fanfare(4); };
   if(G.merShow?.leave)G.merShow.afterDive=present;else present(); }
-$('stX').addEventListener('click',()=>$('story').classList.add('hidden'));
+$('stX').addEventListener('click',()=>{window.AnglerVoice?.stop('gift');$('story').classList.add('hidden');});
 setTimeout(goalsDot,500);
 let dotT=0;
 function update(dt,elapsed=dt){

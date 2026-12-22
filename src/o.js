@@ -104,19 +104,19 @@ const wcss=document.createElement('style'); wcss.textContent=`
 @media (orientation:landscape){#ledger .book{width:min(78vw,560px);height:calc(100vh - 24px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))} #ledger .pg{overflow:auto;padding:16px 22px 64px}} body:has(#ledger) #bCam{display:none!important}
 #ledger .ok{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);padding:10px 22px;border-radius:999px;border:1px solid #8a6532;background:#3b2a16;color:#ffe9a8;font-size:15px;font-family:inherit;opacity:0;transition:opacity .4s}#ledger .ok.go{opacity:1}`;
 document.head.appendChild(wcss);
-function playWin(w){ const b=w.b, idx=BOSS.indexOf(b)+1, el=document.createElement('div'); el.id='ledger';
+function playWin(w){ window.AnglerVoice?.warm(['boss-'+w.b.id]);const b=w.b, idx=BOSS.indexOf(b)+1, el=document.createElement('div'); el.id='ledger';
   const rw=[w.first?`稱號「${b.title}」`:null,w.first?`🪙 ${b.coins.toLocaleString()}`:null,w.first?`💎 ×${b.cry}`:null,`🔷 潮心石 ×${w.tide}`,w.bxp?`經驗 +${w.bxp.toLocaleString()}`:null,w.rod?'🎋 老漁人的竹節竿':null].filter(Boolean);
   el.innerHTML=`<div class="rays"></div><div class="book"><div class="pg"><div class="no">漁獲簿・第 ${idx} 頁</div><div class="nm">${b.name}</div><div class="sub">${b.hint}</div><div class="txt"></div><div class="seal">${w.first?'上岸':'再會'}</div><div class="rw">${rw.map(x=>`<span>${x}</span>`).join('')}</div><button class="ok">收進漁獲簿</button></div><div class="cover">漁獲簿</div></div>`;
   document.body.appendChild(el); requestAnimationFrame(()=>el.classList.add('on')); c.Snd.fanfare(2); c.vib&&c.vib([40,40,80]);
   const T0=[]; const at=(ms,f)=>T0.push(setTimeout(f,ms));
   at(400,()=>el.classList.add('open'));
   // 老漁人的字一個一個寫上去
-  const txt=b.page||'', box=el.querySelector('.txt'); let n=0; at(1900,()=>{ const iv=setInterval(()=>{ n+=1; box.textContent=txt.slice(0,n); if(n>=txt.length) clearInterval(iv); },55); T0.push(iv); });
+  const txt=b.page||'', box=el.querySelector('.txt'); let n=0; at(1900,()=>{ window.AnglerVoice?.say('boss-'+b.id,'ledger');const iv=setInterval(()=>{ n+=1; box.textContent=txt.slice(0,n); if(n>=txt.length) clearInterval(iv); },55); T0.push(iv); });
   const done=1900+txt.length*55+300;
   at(done,()=>{ el.querySelector('.seal').classList.add('go'); c.vib&&c.vib(60); c.Snd.splash&&c.Snd.splash(.4); });
   el.querySelectorAll('.rw span').forEach((sp,i)=>at(done+500+i*260,()=>{ sp.classList.add('go'); c.Snd.coin(); }));
   at(done+700+rw.length*260,()=>el.querySelector('.ok').classList.add('go'));
-  const close=()=>{ T0.forEach(t=>{ clearTimeout(t); clearInterval(t); }); el.classList.remove('on'); setTimeout(()=>el.remove(),500); };
+  const close=()=>{ window.AnglerVoice?.stop('ledger');T0.forEach(t=>{ clearTimeout(t); clearInterval(t); }); el.classList.remove('on'); setTimeout(()=>el.remove(),500); };
   // 點一下：還在寫字就直接寫完；寫完了就收起來
   el.addEventListener('click',()=>{ if(!el.querySelector('.ok.go')){ T0.forEach(t=>{ clearTimeout(t); clearInterval(t); }); el.classList.add('open'); box.textContent=txt; el.querySelector('.seal').classList.add('go'); el.querySelectorAll('.rw span').forEach(x=>x.classList.add('go')); el.querySelector('.ok').classList.add('go'); return; } close(); });
 }

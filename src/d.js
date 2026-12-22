@@ -22,7 +22,11 @@ CatchRecords.hydrate(save);
 if(UNLOCK){ save.lv=Math.max(save.lv||1,60); save.coins=Math.max(save.coins||0,2000000); save.kayak=1; save.yacht=1; save.mer=Object.assign({n:20},save.mer||{}); if((save.mer.n||0)<20) save.mer.n=20; save.total=Math.max(save.total||0,500); save.intro=1; }
 function persist(){ if(window.__SAVE_LOCK) return; try{ localStorage.setItem(SAVE_KEY,JSON.stringify(save)); }catch(e){} if(window.__CLOUD&&!UNLOCK) window.__CLOUD.dirty(); }   /* 全開測試的存檔絕不上傳雲端 */
 
-/* ---------- 音效（全程序合成） ---------- */
+// 序幕的第一句緊接在「開始」之後。只在即將進序幕且語音已開啟時預取該句。
+if(!save.story?.intro&&save.sound!==false&&save.voice!==false&&save.voiceVol!==0&&!/[?&]ending=[1-9]/.test(location.search))
+  window.AnglerVoice?.primeIntro?.();
+
+/* ---------- 音效、配樂與角色語音 ---------- */
 const Snd=(()=>{
   let ctx=null,out=null,outdoor=null,immersion=null,soundBus=null,indoor=false,nb=null,rainG=null,AMB=null,on=save.sound!==false; const SMP={}; let reelSrc=null, reelG=null;
   // 捲線器循環：rate 決定轉速（收線慢轉、魚拉走線時高速尖叫），vol 0 就淡出
@@ -35,8 +39,16 @@ const Snd=(()=>{
     if(ctx){ if(ctx.state==='suspended') ctx.resume(); return; }
     const AC=window.AudioContext||window.webkitAudioContext; if(!AC) return;
     try{ ctx=new AC(); }catch(e){ return; }
-    out=ctx.createGain(); out.gain.value=on?.8:0; out.connect(ctx.destination);outdoor=ctx.createGain();outdoor.gain.value=indoor?0:1;immersion=ctx.createBiquadFilter();immersion.type='lowpass';immersion.frequency.value=20000;immersion.Q.value=.25;
-    outdoor.connect(immersion);immersion.connect(out);window.MoonScore?.attach(ctx,out,()=>on); if(indoor) setTimeout(()=>{ if(indoor) musicStart(); },0);
+    out=ctx.createGain();out.gain.value=on?.8:0;out.connect(ctx.destination);
+    outdoor=ctx.createGain();outdoor.gain.value=indoor?0:1;immersion=ctx.createBiquadFilter();immersion.type='lowpass';immersion.frequency.value=20000;immersion.Q.value=.25;
+    // Keep the spatial gate independent of speech ducking. UI, cabin and
+    // dialogue go directly to the master, never through the underwater LPF.
+    const scoreBus=ctx.createGain(),ambience=ctx.createGain();
+    scoreBus.connect(out);ambience.connect(out);
+    outdoor.connect(immersion);immersion.connect(ambience);
+    window.AnglerVoice?.attach(ctx,out,ambience,scoreBus,save,()=>on);
+    if(window.AnglerVoice)window.AnglerVoice.notice=text=>toast(text,'warn',2400);
+    window.MoonScore?.attach(ctx,scoreBus,()=>on); if(indoor) setTimeout(()=>{ if(indoor) musicStart(); },0);
     // 真實錄音音效（OpenGameArt「Fisheefects」，CC0）：捲線器、水花；載入失敗就沿用合成音
     ['reel','splash'].forEach(k=>fetch('sfx_'+k+'.mp3').then(r=>r.arrayBuffer()).then(b=>ctx.decodeAudioData(b)).then(buf=>{ SMP[k]=buf; }).catch(()=>{}));
     /* 實錄音效（sfx/名稱_編號.mp3）：同一種聲音有幾個不同的錄音，每次隨機挑一個並微調音高，不會每次都一模一樣。還沒載到或沒有錄音的，退回合成聲 */
@@ -102,7 +114,7 @@ const Snd=(()=>{
     eng.g.gain.setTargetAtTime(onE?.05+.12*rpm:0,t,onE?.3:.45); eng.wg.gain.setTargetAtTime(onE?.02*spd+.2*spd*spd:0,t,.4); eng.bp.frequency.setTargetAtTime(480+950*spd,t,.4);
     if(onE){ if(eng.offT){ clearTimeout(eng.offT); eng.offT=null; } }
     else if(!eng.offT){ const e=eng; e.offT=setTimeout(()=>{ if(eng===e) eng=null; for(const n of [e.o1,e.o2,e.sub,e.lfo,e.ns]){ try{ n.stop(); }catch(_){} } try{ e.g.disconnect(); e.wg.disconnect(); }catch(_){} },2200); } }
-  return { init,setIndoor,setBeach(active){if(outdoor)outdoor.gain.setTargetAtTime(active?0:1,ctx.currentTime,.16);},engine, isOn:()=>on, set(v){ on=v; if(out) out.gain.value=v?.8:0; },
+  return { init,setIndoor,setBeach(active){if(outdoor)outdoor.gain.setTargetAtTime(active?0:1,ctx.currentTime,.16);},engine, isOn:()=>on, set(v){ on=v; if(out)out.gain.value=v?.8:0; window.AnglerVoice?.update(); },
     whoosh:outdoors(function(){ nz(.4,'bandpass',2400,.9,.18,500); }),
     splash:outdoors(function(s){ s=s||1; if(sample('splash',Math.min(1,.25+.45*s),.85+Math.random()*.3+(s<.5?.25:0))) return; nz(.18+.3*s,'bandpass',1100,.7,.22*s,400); nz(.35+.4*s,'lowpass',700,.5,.16*s); tn(140,.12,'sine',.12*s,0,60); }),
     plop:outdoors(function(){ tn(320,.09,'sine',.14,0,120); nz(.06,'bandpass',1800,2,.05); }),
@@ -572,6 +584,7 @@ function land(){
   g.position.copy(G.landFrom); te.set(0,G.f.az0+G.f.theta+Math.PI/2,0); g.quaternion.setFromEuler(te); G.landQ.copy(g.quaternion); P.shadow.material.opacity=0;
 }
 function showCard(){
+  const pendingGoals=(save.quests||[]).filter(q=>q.prog<q.n), completed=save.story?.done?.length||0;
   if(G.fd&&!G.fd.item) depAdd(G.depK||depKey(),1+.5*G.fd.sp.rar);
   if(G.fd&&G.fd.boss&&window.__TAL) window.__TAL.bossWin(G.fd);
   if(window.__MOON) window.__MOON.onCatch(G.fd);
@@ -591,7 +604,7 @@ function showCard(){
     save.catchLog=save.catchLog||[]; save.catchLog.unshift({id:sp.id,L:+fd.L.toFixed(3),w:+fd.w.toFixed(3),t:Date.now(),h:+G.hour.toFixed(2),z:(WL.zoneId&&WL.zoneId())||'',loc:G.loc||'lake',wx:wn,b:bt.id||'',m:G.loc==='ice'?'冰釣':bt.lure?'路亞':G.bottom?'沉底':'浮標',dp:save.depth==null?1:save.depth,new:isNew,rec:isRec}); if(fd.vr) save.catchLog[0].vr=fd.vr;
     if(save.catchLog.length>300) save.catchLog.length=300; G.logRec=save.catchLog[0]; }
   persist();
-  if(window.__STORY&&!G.fd.item) window.__STORY.onCatch(fd,{zone:(SPOTS[G.spot]||{}).id,loc:G.loc,per:period(G.hour),rain:W.U.uRain.value>.25});
+  const storyStep=window.__STORY&&!G.fd.item&&window.__STORY.onCatch(fd,{zone:(SPOTS[G.spot]||{}).id,loc:G.loc,per:period(G.hour),rain:W.U.uRain.value>.25});
   { const xp=META.onCatch(fd,{perfect:!!(G.f&&G.f.perfect),per:period(G.hour)}), pm=window.__ECO?window.__ECO.priceMul(sp.id):1; $('cXp').textContent='+'+xp+' 經驗　'+(window.__ECO?window.__ECO.lastDrop():'')+(pm>1?'　🔥行情 ×'+pm:''); }
   ui.catch.style.setProperty('--rc',r.col);
   $('cLv').textContent=fd.lvl; $('cName').textContent=sp.name; $('cRar').textContent=r.name+' '+r.en+(fd.grade?'｜'+fd.grade:''); $('cSci').textContent=sp.sci;
@@ -614,7 +627,14 @@ function showCard(){
   const nb=$('cNew'); nb.textContent=isNew?'新魚種':'新紀錄'; nb.classList.toggle('hidden',!(isNew||isRec));
   const tag=$('tag'); tag.style.animation='none'; void tag.offsetWidth; tag.style.animation='';
   openCatchPanel();
-  Snd.fanfare(sp.rar); setTimeout(()=>$('bSell').focus({preventScroll:true}),50);
+  Snd.fanfare(sp.rar);
+  if(sp.special!=='mermaid'&&save.voiceCatch!==false&&window.AnglerVoice?.available()){
+    const quest=pendingGoals.some(q=>q.prog>=q.n)||(save.story?.done?.length||0)>completed;
+    const line=window.CatchVoice.pick(fd,{total:save.total,isNew,isRec,variant:!!vrGot,quest,
+      story:!!storyStep,loc:G.loc,combo:G.combo,perfect:G.f?.perfect,runs:G.f?.runs});
+    if(line)window.AnglerVoice.say(line,'fish',4.2,.19);
+  }
+  setTimeout(()=>$('bSell').focus({preventScroll:true}),50);
 }
 // 回家／出門：小屋是獨立場景，回家時改畫小屋，外面的湖照常運作；出門回到木碼頭
 // 回到小屋時：第一次會看到手記附頁；之後每天第一次回家，若收藏了 3 種以上的魚，釣友會來參觀並留下魚餌
@@ -695,9 +715,10 @@ function merPresent(dt){
 // 釣到美人魚時可以和她互動：點畫面上方（她所在的位置），她會有不同的反應和一句話
 const MER_LINES=[['「你的燈……好溫暖。」','smile'],['「我叫霜汐。你呢？」','talk'],['「謝謝你，沒有傷害我。」','smile'],['「月亮圓的時候，我會再來。」','wave'],['「人類的手，原來是暖的。」','smile'],['「別告訴別人你看過我，好嗎？」','look'],['「湖底很安靜……但有點寂寞。」','talk']];
 window.addEventListener('pointerdown',e=>{ const m=G.merShow; if(!m||m.leave||!document.body.classList.contains('merDialogue')||e.target.closest?.('button')||m.t<1.6||e.clientY>innerHeight*.62) return; const L=MER_LINES[(m.li=((m.li||0)+1+Math.floor(Math.random()*2))%MER_LINES.length)];
-  m.ctl.talk(2.6,L[0]); if(L[1]==='smile') m.ctl.smile(4); if(L[1]==='wave') m.ctl.wave(); if(L[1]==='look') m.ctl.look(); vib(12);
+  window.AnglerVoice?.say(window.VoiceScript?.lookup(L[0]),'mer',3.7);m.ctl.talk(2.6,L[0]); if(L[1]==='smile') m.ctl.smile(4); if(L[1]==='wave') m.ctl.wave(); if(L[1]==='look') m.ctl.look(); vib(12);
   const tx=document.getElementById('merTx'); if(tx) tx.innerHTML='<b>霜汐</b>'+L[0]+'<br><small>點她可以再說說話，送她回家，她會留下一份謝禮。</small>'; });
 function finishCatch(sell){
+  window.AnglerVoice?.stop('mer');
   const keep=sell==='keep'; if(keep) sell=false;   // 帶回家：不賣、也不算放生
   if(sell&&G.fd&&G.fd.sp&&(G.fd.sp.noSell||G.fd.sp.special==='mermaid')) sell=false;   // 保育類、美人魚：任何途徑都不能賣
   ui.catch.classList.add('hidden'); document.body.classList.remove('catching'); ui.actWrap.classList.remove('hidden'); ui.sub.classList.remove('hidden');
@@ -708,7 +729,11 @@ function finishCatch(sell){
   else if(keep){ Snd.coin(); }
   else { META.onRelease(); if(G.fd.sp.special==='mermaid'){ if(G.merShow){ document.body.classList.add('merDeparture'); G.merShow.leave=.01; G.merShow.ctl.wave(); G.merShow.ctl.smile(3); } const v=G.fd.value; save.coins+=v; persist(); Snd.coin(); coinFly(v); G.luck=.25;
     document.body.classList.remove('merDialogue'); $('mer').className='hidden';
-    FUN.merMeet(); setTimeout(()=>{ if(window.__MERGIFT&&window.__whenFree) window.__whenFree(()=>window.__MERGIFT.give()); },800); }   /* 送她回家：她留下一片月鱗畫像 */ else { G.luck=Math.min(.25,G.luck+.08); toast('放生了，下一竿稀有魚機率提高','good',1800); } }
+    FUN.merMeet(); setTimeout(()=>{ if(window.__MERGIFT&&window.__whenFree) window.__whenFree(()=>window.__MERGIFT.give()); },800); }   /* 送她回家：她留下一片月鱗畫像 */ else {
+      if(!G.fd.item&&save.voiceCatch!==false&&window.AnglerVoice?.available()&&!window.AnglerVoice.current()){
+        window.AnglerVoice.say(window.CatchVoice.release(G.fd),'release',3.6);
+      }
+      G.luck=Math.min(.25,G.luck+.08); toast('放生了，下一竿稀有魚機率提高','good',1800); } }
   W.scene.attach(g); G.state='post'; G.stT=0; G.postSell=sell||keep; G.from.copy(g.position);
 }
 function coinFly(v){ const el=document.createElement('div'); el.className='fly'; el.textContent='+'+v.toLocaleString()+' 🪙';
@@ -720,7 +745,7 @@ function coinFly(v){ const el=document.createElement('div'); el.className='fly';
 let actPtr=null, actX0=0, dragPtr=null, dragX0=0, yaw0=0;
 function actDown(){
   if(G.cinePan||G.merShow||G.state==='ending')return;
-  Snd.init(); G.held=true; ui.act.classList.add('held');
+  Snd.init();window.AnglerVoice?.stop('fish');window.AnglerVoice?.stop('release'); G.held=true; ui.act.classList.add('held');
   switch(G.state){
     case 'idle': if(G.loc==='ice'){ if(ICE.drilled()) iceDrop(); } else startCharge(); break;
     case 'lure': LURE.press(); break;
@@ -768,7 +793,11 @@ window.addEventListener('keyup',e=>{ keys[e.code]=false; if(e.code==='Space'&&G.
 $('startBtn').addEventListener('click',()=>{ Snd.init(); $('intro').classList.add('hidden'); G.state='idle';if(window.__DIAG)window.__DIAG.start();
   // 預覽結局：網址帶 ending 參數時，開始後直接播放結局（測試與重看用）
   if(/[?&]ending=[1-9]/.test(location.search)) window.__playEnding();  // 第一幀前取得鏡頭，避免新存檔先播放序幕
-  else if(G.spot===0&&!MERTEST&&!FORCE_FISH)practice.start();
+  else {
+    if(!save.story?.intro)window.AnglerVoice?.warm(['intro-0','intro-1']);
+    if(!save.total&&save.voiceCatch!==false)window.AnglerVoice?.warm(window.CatchVoice.lines.slice(0,1));
+    if(G.spot===0&&!MERTEST&&!FORCE_FISH)practice.start();
+  }
 });
 // 魚獲照片：截目前畫面縮成小圖（約 6KB），另存一個獨立的位置（不塞進存檔與雲端同步），最多保留 60 張
 const PHOTO_KEY='swampAngler.photos';

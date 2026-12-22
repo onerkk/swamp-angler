@@ -416,6 +416,19 @@ function render(){
       h+=row(`${d.i} ${d.n} <small style="color:#e8b84a">${st}</small>`,`${F.cur.d}${d.id!=='fire'&&d.id!=='rock'?'・'+F.st.txt:''}${nx?'<br>下一級「'+nx.n+'」：'+nx.d+'（Lv '+nx.need+'）':''}`,`<div class="bb">${useB}${upB}</div>`); });
   } else if(cur==='set'){
     shT.textContent='設定';
+    const audioOn=Snd.isOn(),volume=Number.isFinite(save.voiceVol)?Math.min(100,Math.max(0,save.voiceVol)):88;
+    h+=row('音效','音樂、環境聲、語音總開關',`<button class="sbtn${audioOn?' pri':''}" data-a="tg" data-v="sound">${audioOn?'開':'關'}</button>`);
+    h+=`<section id="voicePanel" aria-label="語音設定">
+       <label class="vrow"><strong>劇情與角色語音</strong><input id="voiceOn" type="checkbox" role="switch" ${save.voice!==false?'checked':''}></label>
+       <label class="vrow">收魚與放生短句<input id="voiceCatch" type="checkbox" role="switch" ${save.voiceCatch!==false?'checked':''}></label>
+       <label class="vrow vlevel">音量<input type="range" id="voiceVol" min="0" max="100" value="${volume}"><output id="voiceLevel" for="voiceVol">${volume}%</output></label>
+       <div class="vrow"><select id="voiceSample" aria-label="選擇試聽角色">
+         <option value="mer-1">霜汐</option><option value="ending-36">滄淵</option>
+         <option value="lantern-1">林秋月</option><option value="intro-4">老漁人</option>
+         <option value="fish-record-1">釣客</option><option value="intro-0">旁白</option>
+       </select><button type="button" class="sbtn pri" id="voiceTry">試聽</button></div>
+       <small id="voiceHelp" aria-live="polite"></small>
+    </section>`;
     h+='<div class="note">切換時段</div><div class="tabs">'+PRESETS.map((p,i)=>`<button class="tab" data-a="time" data-v="${i}">${p[1]}</button>`).join('')+'</div>';
     { const gq=save.gfx||'auto'; h+='<div class="note">畫質</div><div class="tabs">'+[['auto','自動'],['high','高'],['mid','中'],['low','低']].map(([k,n])=>`<button class="tab${gq===k?' on':''}" data-a="gfx" data-v="${k}">${n}</button>`).join('')+'</div><div class="note" style="font-size:12px">遊戲幀率上限 120 FPS，實際幀率取決於裝置與場景。所有畫質都保留全部特效（倒影、陰影、霧、光束、雨、水下光影）。高：特效全開、最高解析度。中、低：同樣的特效改用較省的版本（較低解析度、較少雨滴與水花、倒影與陰影較低頻率更新），換取流暢。自動（建議）：依實際幀率在這些等級之間調整，只改解析度與數量，不會造成切換卡頓。手機自動模式也限制貼圖記憶體；高畫質貼圖於下次開啟時載入。</div>'+`<div id="gfxLive" class="note" style="font-size:12px">${window.__gfxStatus?graphicsStatusText(window.__gfxStatus):'畫質初始化中'}</div>`; }
     { const n=window.__DIAG?window.__DIAG.count():0; h+=`<div class="note">問題回報（本次執行記錄 ${n} 筆錯誤）</div><div class="tabs"><button class="tab" data-a="diag" data-v="copy">📋 複製診斷摘要</button><button class="tab" data-a="diag" data-v="download">下載完整報告</button><button class="tab" data-a="diag" data-v="clear">清除記錄</button></div><div class="note" style="font-size:12px">摘要少於 1,000 字，適合貼訊息；完整報告包含前次中斷操作、貼圖尺寸、繪圖負載與錯誤堆疊。沒有 JS 錯誤不代表沒有系統中斷。</div>`; }
@@ -427,7 +440,6 @@ function render(){
     h+=tg('taa','抗鋸齒（TAA）','鏡頭靜止時把細枝、蘆葦、釣線的鋸齒和閃爍磨平（只在高畫質）',save.taa!==false);
     h+=tg('rays','光束','晨昏時陽光從天空與枯樹縫隙透出的光柱、小屋窗戶光（只在高畫質）',save.rays!==false);
     h+=tg('fps','顯示 FPS','左下角顯示實際遊戲幀率與最長幀耗時，每半秒更新',save.fps!==false);
-    h+=tg('sound','音效','環境聲、捲線器、水花',Snd.isOn());
     h+=tg('vibe','震動','咬餌、拉扯時的手機震動',save.vibe!==false);
     { const st=window.__CLOUD?window.__CLOUD.status():{state:'nocfg'};
       if(st.state==='in'){ h+=row('☁️ 雲端存檔','已登入 '+st.name+'<br><span style="color:'+(st.sync==='error'?'#ffb4a8':st.sync==='pending'?'#efc04c':'#9fe0b0')+'">'+(st.detail||'')+'</span>',`<button class="sbtn" data-a="cloud" data-v="out">登出</button>`);
@@ -465,7 +477,7 @@ function render(){
       const btn=here?'<span class="eqd">目前位置</span>':lock?`<span class="lk">${why||(s.req?'需要美人魚的認可':'Lv '+s.lv+' 解鎖')}</span>`:need?`<span class="lk">${s.yacht?'需要遊艇':'需要獨木舟'}</span>`:`<button class="sbtn pri" data-a="go" data-v="${i}">${s.yacht?'出海':atHomeNow()?'出門':s.kayak?'划過去':'回碼頭'}</button>`;
       return row(lock?'🔒 '+(s.req?'？？？':s.name):(s.yacht?'🛥️ ':s.kayak?'🛶 ':s.loc==='ice'?'❄️ ':'🪵 ')+s.name,lock?(s.req?'只在月光下才看得見的地方':'跟著老漁人的手記前進，就會找到這裡'):s.sub,btn); }).join('');
   }
-  shB.innerHTML=h;
+  shB.innerHTML=h; if(cur==='set')refreshVoices();
   if(cur==='shop'&&shopTab==='skin')requestAnimationFrame(()=>ECO.preview());
   { const dsp=cur==='log'&&dexSel&&SPECIES.find(s=>s.id===dexSel); if(dsp) DEXV.show(dsp,$('dexCv'),!!save.dex[dsp.id]); else { DEXV.stop(); if(cur==='log') DEXV.thumbs(SPECIES.map(s=>[s,!!save.dex[s.id]])); } }
 }
@@ -594,7 +606,40 @@ function open(k){
   catch(error){close();throw error;}
 }
 window.__openSheet=k=>open(k);
-function close(){ sheet.classList.add('hidden'); document.body.classList.remove('sheetOn'); cur=null; DEXV.stop(); }
+function refreshVoices(){
+  const help=$('voiceHelp');
+  if(!help)return;
+  const enabled=save.voice!==false,master=Snd.isOn();
+  $('voiceLevel').textContent=$('voiceVol').value+'%';
+  $('voiceCatch').disabled=!master||!enabled;
+  $('voiceTry').disabled=!master||!enabled||+$('voiceVol').value===0;
+  help.textContent=!master?'請先打開上方的音效總開關。':!enabled?'語音已關閉，保留字幕與配樂。':+$('voiceVol').value===0?'音量為零，調高即可試聽。':'說話時自動降低配樂與環境聲。';
+}
+shB.addEventListener('input',e=>{
+  if(e.target.id!=='voiceVol')return;
+  save.voiceVol=+e.target.value;window.AnglerVoice?.update();refreshVoices();
+});
+shB.addEventListener('change',e=>{
+  const el=e.target;
+  if(el.id==='voiceSample'){window.AnglerVoice?.stop('try');return;}
+  if(el.id==='voiceOn')save.voice=el.checked;
+  else if(el.id==='voiceCatch'){
+    save.voiceCatch=el.checked;
+    if(!el.checked){window.AnglerVoice?.stop('fish');window.AnglerVoice?.stop('release');}
+  }else if(el.id==='voiceVol')save.voiceVol=+el.value;
+  else return;
+  window.AnglerVoice?.update();refreshVoices();persist();
+});
+shB.addEventListener('click',e=>{
+  if(e.target.id!=='voiceTry')return;
+  Snd.init();
+  const v=window.AnglerVoice;
+  if(v?.group()==='try'){v.stop();return;}
+  const id=$('voiceSample').value;
+  const line=window.VoiceScript?.get(id)||window.CatchVoice?.lines.find(x=>x.id===id);
+  if(!v?.say(line,'try'))toast('請確認音效與語音音量','warn',2100);
+});
+function close(){ window.AnglerVoice?.stop('try');sheet.classList.add('hidden'); document.body.classList.remove('sheetOn'); cur=null; DEXV.stop(); }
 $('bShop').addEventListener('click',()=>open('shop'));
 $('bQuest').addEventListener('click',()=>open('quest'));
 $('bLog').addEventListener('click',()=>open('log'));

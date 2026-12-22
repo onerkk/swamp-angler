@@ -188,6 +188,7 @@ const CH=[
   page:'終幕　霜汐的回禮\n「她游得那麼自在，像整片海都是她的。游到玻璃一樣的水面前，她停下來，對我揮了揮手。\n我終於明白老漁人為什麼一輩子都在等月潮。」',
   xp:20000,coins:12000,unlock:'稱號「海之友」；霜汐的回禮（可在手記裡重看）'}
 ];
+window.VoiceScript?.chapters(CH);
 const SPOT_IDS=['dock','lily','wood','deep','moon','reef','blue','ice'];
 S.story=S.story||null;
 if(!S.story){ // 第一次載入：已經打開的地圖維持開放（沿用舊規則判斷）
@@ -206,7 +207,7 @@ function prog(ch){ let p=st.prog[ch.id]; if(!Array.isArray(p)) p=[]; if(p.length
 function bump(match){ let changed=false;
   for(const ch of active()){ const p=prog(ch); ch.tasks.forEach((t,i)=>{ if(p[i]>=t.n) return; const d=match(t); if(d>0){ p[i]=Math.min(t.n,p[i]+d); changed=true; if(p[i]>=t.n) c.toast('📜 任務完成：'+t.txt,'good',2400); } });
     if(p.every((v,i)=>v>=ch.tasks[i].n)) finish(ch); }
-  if(changed){ c.persist(); dot(); } }
+  if(changed){ c.persist(); dot(); } return changed; }
 function finish(ch){ if(isDone(ch.id)) return; st.done.push(ch.id); c.addXP(ch.xp); S.coins+=ch.coins; if(ch.title){ S.titles=S.titles||[]; if(S.titles.indexOf(ch.title)<0) S.titles.push(ch.title); } if(ch.baits){ S.baits=S.baits||{}; for(const k in ch.baits) S.baits[k]=(S.baits[k]||0)+ch.baits[k]; } c.setCoins(); if(c.syncHUD) c.syncHUD(); c.persist(); dot();
   if(ch.id==='c7'){ S.titles=S.titles||[]; if(S.titles.indexOf('守湖人')<0) S.titles.push('守湖人'); }
   setTimeout(()=>{ if(ch.id==='c7') showEnding(ch); else if(ch.reward==='mermaid'&&window.__mermaidReward) window.__mermaidReward(ch,()=>showPage(ch,true)); else showPage(ch,true); c.Snd&&c.Snd.fanfare&&c.Snd.fanfare(2); c.vib&&c.vib([40,40,120]); },1800); }
@@ -218,7 +219,7 @@ setTimeout(()=>{ try{ if(st.backfill) return; const vet=(st.grand&&st.grand.leng
   c.persist(); if(n&&c.toast) c.toast(`📖 主線依你的進度補記完成（${n} 章），獎勵已補發。後日談從手記接著玩`,'good',5200); if(typeof dot==='function') dot(); }catch(e){ console.warn('story backfill',e); } },4000);
 
 /* 事件掛鉤 */
-function onCatch(fd,ctx){ if(!fd||!fd.sp) return; bump(t=>{ if(t.t!=='catch') return 0;
+function onCatch(fd,ctx){ if(!fd||!fd.sp) return; return bump(t=>{ if(t.t!=='catch') return 0;
   if(t.sp&&fd.sp.id!==t.sp) return 0; if(t.zone&&ctx.zone!==t.zone) return 0; if(t.loc&&ctx.loc!==t.loc) return 0; if(t.per&&ctx.per!==t.per) return 0; if(t.rain&&!ctx.rain) return 0; if(t.rar&&fd.sp.rar<t.rar) return 0; return 1; }); }
 const onPerfect=()=>bump(t=>t.t==='perfect'?1:0), onItem=id=>bump(t=>t.t==='item'&&(!t.id||t.id===id)?1:0), onMeet=()=>bump(t=>t.t==='meet'?1:0);
 const onScene=id=>bump(t=>t.t==='scene'&&t.id===id?1:0), onBoss=id=>bump(t=>t.t==='boss'&&t.id===id?1:0);
@@ -283,6 +284,8 @@ function showIntro(){
   let portrait;
   function next(){
     elapsed=0;n++;
+    window.AnglerVoice?.say('intro-'+n,'intro',duration[n]);
+    window.AnglerVoice?.warm(['intro-'+(n+1),'intro-'+(n+2)]);
     portrait=c.W?.camera?.aspect<.89;
     sub.textContent=caption();sub.classList.toggle('letter',n===4);
   }
@@ -306,18 +309,18 @@ function showIntro(){
 function endIntro(){
   if(!cinOn)return;
   cin.classList.add('hidden');cin.classList.remove('film');document.body.classList.remove('cine');
-  window.MoonScore?.stop();cinOn=false;c.pan(false);releaseIntro?.();releaseIntro=null;
+  window.AnglerVoice?.stop('intro');window.MoonScore?.stop();cinOn=false;c.pan(false);releaseIntro?.();releaseIntro=null;
   if(!st.intro){ st.intro=1; c.persist(); }
   cardAt=performance.now()+1200;
 }
 /* ===== 章節開場卡：新章節開放且玩家空閒時出現一次 ===== */
 const SPOTN={dock:'木碼頭',lily:'浮萍灣',wood:'倒木區',deep:'深水中央',moon:'月光灣',reef:'近海礁岩',blue:'遠洋深藍',ice:'冰湖'};
-function showCard(ch){ cinOn=true; const i=SPOT_IDS.indexOf(ch.spot), here=c.curSpot&&c.curSpot()===i, lk=lock(i), boat=(ch.open.kayak&&!S.kayak)?'獨木舟':(ch.open.yacht&&!S.yacht)?'漁船':null;
+function showCard(ch){ cinOn=true;window.AnglerVoice?.say('chapter-'+ch.id,'chapter',0,.54); const i=SPOT_IDS.indexOf(ch.spot), here=c.curSpot&&c.curSpot()===i, lk=lock(i), boat=(ch.open.kayak&&!S.kayak)?'獨木舟':(ch.open.yacht&&!S.yacht)?'漁船':null;
   const act=here?'<button class="go" data-c="close" style="animation-delay:2.2s">開始</button>':(!lk&&!boat)?`<button class="go" data-c="go" data-v="${i}" style="animation-delay:2.2s">前往${SPOTN[ch.spot]}</button><br><button class="sk" style="position:static;margin-top:12px;opacity:.8" data-c="close">稍後再去</button>`:`<p class="tn" style="animation-delay:2s">${boat==='漁船'?'先到 🗺️ 釣點清單修復老漁人的漁船':boat?'先到 🗺️ 釣點清單購買'+boat:'尚未開放'}</p><button class="go" data-c="close" style="animation-delay:2.4s">知道了</button>`;
   cin.innerHTML=`<div class="ct" style="animation-delay:.6s">${ch.side?'支線':ch.hidden?'隱藏章節':'新章節'}</div><h2 style="animation-delay:1s">${ch.name.replace(/^.*　/,'')}</h2><div class="ct" style="animation-delay:1.2s;letter-spacing:1px">${ch.name.split('　')[0]}・${SPOTN[ch.spot]}</div><p style="animation-delay:1.6s;font-size:15px">${ch.intro.split('\n')[0]}</p><div class="tn" style="animation-delay:2s">${ch.tasks.length} 個任務，詳情在 📜 手記</div>`+act;
   cin.classList.remove('hidden'); document.body.classList.add('cine'); if(st.seen.indexOf(ch.id)<0){ st.seen.push(ch.id); c.persist(); } }
 cin.addEventListener('click',e=>{ const b=e.target.closest('[data-c]'); if(!b) return; const a=b.dataset.c;
-  if(a==='end') endIntro(); else { cin.classList.add('hidden'); document.body.classList.remove('cine'); cinOn=false; if(c.pan) c.pan(false); cardAt=performance.now()+1500; if(a==='go') c.goSpot(+b.dataset.v); } });
+  if(a==='end') endIntro(); else { window.AnglerVoice?.stop('chapter'); cin.classList.add('hidden'); document.body.classList.remove('cine'); cinOn=false; if(c.pan) c.pan(false); cardAt=performance.now()+1500; if(a==='go') c.goSpot(+b.dataset.v); } });
 let cardAt=performance.now()+3000;   // 用真實時間計時，不受每幀時間差上限影響
 function tryCard(){ if(!playing||cinOn||c.practice?.())return;
   if(!st.intro){if(!c.idle||c.idle())showIntro();return;}
@@ -345,6 +348,7 @@ const css=document.createElement('style'); css.textContent=`#storyBtn{position:r
 document.head.appendChild(css);
 function render(){ const act=active(); let h='<div class="pn"><button class="x" data-s="close">✕</button><h3>📜 老漁人的手記</h3>';
   if(st.intro){
+    window.AnglerVoice?.warm(['intro-0','intro-1']);
     h+='<div class="reels"><button data-s="intro">▶ 重看序幕</button>';
     if(isDone('c7'))h+='<button data-s="tide">▶ 月潮</button>';
     if(isDone('e5'))h+='<button data-s="invite">▶ 霜汐的邀請</button>';
@@ -372,9 +376,10 @@ function showEnding(ch){ st.ending=1; if(st.read.indexOf(ch.id)<0) st.read.push(
   if(window.__playEnding){ try{ window.__playEnding(reward); return; }catch(e){ console.warn('ending',e); } }
   const step=2.4; ed.innerHTML=END.map((t,i)=>`<p class="${i===END.length-1?'last':''}" style="animation-delay:${(i*step).toFixed(1)}s">${t}</p>`).join('')+`<button data-e="ok" style="animation-delay:${(END.length*step+1).toFixed(1)}s">回到碼頭</button>`; ed.classList.remove('hidden'); }
 ed.addEventListener('click',e=>{ if(e.target.closest('[data-e=ok]')) ed.classList.add('hidden'); });
-function showPage(ch,isNew){ box.innerHTML=`<div class="pn"><button class="x" data-s="back">✕</button><h3>${isNew?'📖 找回了一頁手記':'📖 '+ch.name}</h3><div class="page">${ch.page}</div>${isNew?`<div class="rw">獲得經驗 ${ch.xp.toLocaleString()}、金幣 ${ch.coins.toLocaleString()}<br>開放：${ch.unlock}</div>`:''}</div>`;
+function showPage(ch,isNew){ box.innerHTML=`<div class="pn"><button class="x" data-s="back">✕</button><h3>${isNew?'📖 找回了一頁手記':'📖 '+ch.name}</h3>${window.AnglerVoice?.button('page-'+ch.id)||''}<div class="page">${ch.page}</div>${isNew?`<div class="rw">獲得經驗 ${ch.xp.toLocaleString()}、金幣 ${ch.coins.toLocaleString()}<br>開放：${ch.unlock}</div>`:''}</div>`;
   box.classList.remove('hidden'); if(st.read.indexOf(ch.id)<0){ st.read.push(ch.id); c.persist(); } dot(); }
-box.addEventListener('click',e=>{ const b=e.target.closest('[data-s]'); if(!b){ if(e.target===box) box.classList.add('hidden'); return; }
+box.addEventListener('click',e=>{ const b=e.target.closest('[data-s]');
+  if(b||e.target===box)window.AnglerVoice?.stop('page'); if(!b){ if(e.target===box) box.classList.add('hidden'); return; }
   const a=b.dataset.s;
   if(['intro','tide','invite'].includes(a)){
     if(!st.intro||cinOn||window.__END?.busy()||(a==='tide'&&!isDone('c7'))||(a==='invite'&&!isDone('e5')))return;

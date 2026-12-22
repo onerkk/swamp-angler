@@ -1,4 +1,4 @@
-/*APPV:20261222100003*/
+/*APPV:20261222104202*/
 // A restored species may be known without a measured catch. Keep this state
 // separate from zero, from an undiscovered species and from a measured record.
 const CatchRecords=(()=>{
@@ -4142,7 +4142,7 @@ function tintTick(dt){ const k=Math.min(1,dt*.6); WU.uDeep.value.lerp(WT.d,k); W
 return { storyStage, syncOutdoorCamera,godRays,raysOn,setEffects,prepareScene,updateEnvironment,resetGraphics,suspendEffects,invalidateEnvironment,interiorReflection,radiance,qualityTextures,setWaterDetail,optics,setShadows,submerged,setWaterTint, tintTick, setIce, setRefl, reflHide:o=>reflHide.push(o), setSea, isSea:()=>seaMode, setPhotoHook, setPhotoActive, setWind, setWeather, renderer, scene, camera, player, head, U, EYE_Y, shoreR, lakeRadius:shoreR0, setTime, update, addRipple, swell, resize, setPR, getPR:()=>pr, setHeldCatch:o=>{heldCatch=o;}, render, info };
 }
 // 劇情用同一條秒數時間軸。依台詞標點停頓，用字音節奏控制開口與圓唇。
-function actorSpeech(){
+function actorSpeech(role){
   let syllables=[],span=0,at=0,weight=0;
   return {
     start(seconds,line){
@@ -4154,9 +4154,10 @@ function actorSpeech(){
     },
     sample(dt){
       at+=dt;const f=span?at/span*syllables.length:0,j=Math.floor(f),v=syllables[j]||0;
-      const target=v?(.08+.74*Math.sin(Math.PI*(f-j))**2)*Math.min(1,(span-at)*9):0;
+      const level=role&&typeof window!=='undefined'?window.AnglerVoice?.mouth(role):null;
+      const target=level!=null?level:v?(.08+.74*Math.sin(Math.PI*(f-j))**2)*Math.min(1,(span-at)*9):0;
       weight+=(target-weight)*(-Math.expm1(-dt*27));
-      return {open:weight,round:Math.max(0,v-1)*.74,active:at<span};
+      return {open:weight,round:Math.max(0,v-1)*.74,active:level!=null?level>.035:at<span};
     }
   };
 }
@@ -4566,7 +4567,7 @@ window.__MER=(()=>{ let T=null, FACE_RECT=null;   /* 3D 引擎（THREE）可能�
     // 控制
     const st={t:0,blink:0,nextBlink:2,talk:0,smile:0,look:0,lookT:6,wave:0,swim:.34,power:.34,ph:0,hy:0,hp:0,yaw:0,pitch:0,hz:opt.horiz?.()?1:0}, rest={}; list.forEach(b=>rest[b.name]=b.quaternion.clone());
     const q=new T.Quaternion(), e=new T.Euler(), rot=(b,x,y,z)=>{ e.set(x,y,z); q.setFromEuler(e); B[b].quaternion.copy(rest[b]).multiply(q); };
-    const voice=actorSpeech(),tail=['t1','t2','t3','t4','t5','t6','fin'], hair=['hr1','hr2','hr3','hr4'];
+    const voice=actorSpeech(opt.king?'king':'mermaid'),tail=['t1','t2','t3','t4','t5','t6','fin'], hair=['hr1','hr2','hr3','hr4'];
     // Shoulder-to-wrist targets in chest space. Compute the elbow from both
     // bone lengths, then transfer forearm rotation to the hand without shear.
     const V=()=>new T.Vector3();
@@ -5179,7 +5180,7 @@ window.__HUMAN=(()=>{ let T=null, RECT=null; const init=()=>{ if(!T){ T=window.T
     // 狀態：可由劇情設定的姿勢參數（0～1 平滑過渡）
     const st={t:0,last:performance.now(),blink:0,nb:2,talk:0,hy:0,hp:0,hr:0,reach:0,hairFace:0,twitch:0,crawl:0,expr:-1,exprK:0,lean:0,armUp:0,row:0,stroke:0,walk:0,wph:0},
       tg={hy:0,hp:0,hr:0,reach:0,hairFace:0,twitch:0,crawl:0,lean:0,armUp:0,row:0,stroke:0,walk:0};
-    const voice=actorSpeech();
+    const voice=actorSpeech(opt.cast==='old'?'old':'girl');
     const tick=dt=>{ st.t+=dt; const t=st.t;
       for(const k in tg){ const sp=k==='hy'?(opt.snap?40:3):k==='twitch'?20:4; st[k]+=(tg[k]-st[k])*Math.min(1,dt*sp); }
       st.nb-=dt; if(st.nb<=0){ st.blink=.15; st.nb=2+Math.random()*4; } st.blink=Math.max(0,st.blink-dt); const bl=st.blink>0?Math.sin((1-st.blink/.15)*Math.PI):0;
@@ -6977,6 +6978,19 @@ function render(){
       h+=row(`${d.i} ${d.n} <small style="color:#e8b84a">${st}</small>`,`${F.cur.d}${d.id!=='fire'&&d.id!=='rock'?'・'+F.st.txt:''}${nx?'<br>下一級「'+nx.n+'」：'+nx.d+'（Lv '+nx.need+'）':''}`,`<div class="bb">${useB}${upB}</div>`); });
   } else if(cur==='set'){
     shT.textContent='設定';
+    const audioOn=Snd.isOn(),volume=Number.isFinite(save.voiceVol)?Math.min(100,Math.max(0,save.voiceVol)):88;
+    h+=row('音效','音樂、環境聲、語音總開關',`<button class="sbtn${audioOn?' pri':''}" data-a="tg" data-v="sound">${audioOn?'開':'關'}</button>`);
+    h+=`<section id="voicePanel" aria-label="語音設定">
+       <label class="vrow"><strong>劇情與角色語音</strong><input id="voiceOn" type="checkbox" role="switch" ${save.voice!==false?'checked':''}></label>
+       <label class="vrow">收魚與放生短句<input id="voiceCatch" type="checkbox" role="switch" ${save.voiceCatch!==false?'checked':''}></label>
+       <label class="vrow vlevel">音量<input type="range" id="voiceVol" min="0" max="100" value="${volume}"><output id="voiceLevel" for="voiceVol">${volume}%</output></label>
+       <div class="vrow"><select id="voiceSample" aria-label="選擇試聽角色">
+         <option value="mer-1">霜汐</option><option value="ending-36">滄淵</option>
+         <option value="lantern-1">林秋月</option><option value="intro-4">老漁人</option>
+         <option value="fish-record-1">釣客</option><option value="intro-0">旁白</option>
+       </select><button type="button" class="sbtn pri" id="voiceTry">試聽</button></div>
+       <small id="voiceHelp" aria-live="polite"></small>
+    </section>`;
     h+='<div class="note">切換時段</div><div class="tabs">'+PRESETS.map((p,i)=>`<button class="tab" data-a="time" data-v="${i}">${p[1]}</button>`).join('')+'</div>';
     { const gq=save.gfx||'auto'; h+='<div class="note">畫質</div><div class="tabs">'+[['auto','自動'],['high','高'],['mid','中'],['low','低']].map(([k,n])=>`<button class="tab${gq===k?' on':''}" data-a="gfx" data-v="${k}">${n}</button>`).join('')+'</div><div class="note" style="font-size:12px">遊戲幀率上限 120 FPS，實際幀率取決於裝置與場景。所有畫質都保留全部特效（倒影、陰影、霧、光束、雨、水下光影）。高：特效全開、最高解析度。中、低：同樣的特效改用較省的版本（較低解析度、較少雨滴與水花、倒影與陰影較低頻率更新），換取流暢。自動（建議）：依實際幀率在這些等級之間調整，只改解析度與數量，不會造成切換卡頓。手機自動模式也限制貼圖記憶體；高畫質貼圖於下次開啟時載入。</div>'+`<div id="gfxLive" class="note" style="font-size:12px">${window.__gfxStatus?graphicsStatusText(window.__gfxStatus):'畫質初始化中'}</div>`; }
     { const n=window.__DIAG?window.__DIAG.count():0; h+=`<div class="note">問題回報（本次執行記錄 ${n} 筆錯誤）</div><div class="tabs"><button class="tab" data-a="diag" data-v="copy">📋 複製診斷摘要</button><button class="tab" data-a="diag" data-v="download">下載完整報告</button><button class="tab" data-a="diag" data-v="clear">清除記錄</button></div><div class="note" style="font-size:12px">摘要少於 1,000 字，適合貼訊息；完整報告包含前次中斷操作、貼圖尺寸、繪圖負載與錯誤堆疊。沒有 JS 錯誤不代表沒有系統中斷。</div>`; }
@@ -6988,7 +7002,6 @@ function render(){
     h+=tg('taa','抗鋸齒（TAA）','鏡頭靜止時把細枝、蘆葦、釣線的鋸齒和閃爍磨平（只在高畫質）',save.taa!==false);
     h+=tg('rays','光束','晨昏時陽光從天空與枯樹縫隙透出的光柱、小屋窗戶光（只在高畫質）',save.rays!==false);
     h+=tg('fps','顯示 FPS','左下角顯示實際遊戲幀率與最長幀耗時，每半秒更新',save.fps!==false);
-    h+=tg('sound','音效','環境聲、捲線器、水花',Snd.isOn());
     h+=tg('vibe','震動','咬餌、拉扯時的手機震動',save.vibe!==false);
     { const st=window.__CLOUD?window.__CLOUD.status():{state:'nocfg'};
       if(st.state==='in'){ h+=row('☁️ 雲端存檔','已登入 '+st.name+'<br><span style="color:'+(st.sync==='error'?'#ffb4a8':st.sync==='pending'?'#efc04c':'#9fe0b0')+'">'+(st.detail||'')+'</span>',`<button class="sbtn" data-a="cloud" data-v="out">登出</button>`);
@@ -7026,7 +7039,7 @@ function render(){
       const btn=here?'<span class="eqd">目前位置</span>':lock?`<span class="lk">${why||(s.req?'需要美人魚的認可':'Lv '+s.lv+' 解鎖')}</span>`:need?`<span class="lk">${s.yacht?'需要遊艇':'需要獨木舟'}</span>`:`<button class="sbtn pri" data-a="go" data-v="${i}">${s.yacht?'出海':atHomeNow()?'出門':s.kayak?'划過去':'回碼頭'}</button>`;
       return row(lock?'🔒 '+(s.req?'？？？':s.name):(s.yacht?'🛥️ ':s.kayak?'🛶 ':s.loc==='ice'?'❄️ ':'🪵 ')+s.name,lock?(s.req?'只在月光下才看得見的地方':'跟著老漁人的手記前進，就會找到這裡'):s.sub,btn); }).join('');
   }
-  shB.innerHTML=h;
+  shB.innerHTML=h; if(cur==='set')refreshVoices();
   if(cur==='shop'&&shopTab==='skin')requestAnimationFrame(()=>ECO.preview());
   { const dsp=cur==='log'&&dexSel&&SPECIES.find(s=>s.id===dexSel); if(dsp) DEXV.show(dsp,$('dexCv'),!!save.dex[dsp.id]); else { DEXV.stop(); if(cur==='log') DEXV.thumbs(SPECIES.map(s=>[s,!!save.dex[s.id]])); } }
 }
@@ -7155,7 +7168,40 @@ function open(k){
   catch(error){close();throw error;}
 }
 window.__openSheet=k=>open(k);
-function close(){ sheet.classList.add('hidden'); document.body.classList.remove('sheetOn'); cur=null; DEXV.stop(); }
+function refreshVoices(){
+  const help=$('voiceHelp');
+  if(!help)return;
+  const enabled=save.voice!==false,master=Snd.isOn();
+  $('voiceLevel').textContent=$('voiceVol').value+'%';
+  $('voiceCatch').disabled=!master||!enabled;
+  $('voiceTry').disabled=!master||!enabled||+$('voiceVol').value===0;
+  help.textContent=!master?'請先打開上方的音效總開關。':!enabled?'語音已關閉，保留字幕與配樂。':+$('voiceVol').value===0?'音量為零，調高即可試聽。':'說話時自動降低配樂與環境聲。';
+}
+shB.addEventListener('input',e=>{
+  if(e.target.id!=='voiceVol')return;
+  save.voiceVol=+e.target.value;window.AnglerVoice?.update();refreshVoices();
+});
+shB.addEventListener('change',e=>{
+  const el=e.target;
+  if(el.id==='voiceSample'){window.AnglerVoice?.stop('try');return;}
+  if(el.id==='voiceOn')save.voice=el.checked;
+  else if(el.id==='voiceCatch'){
+    save.voiceCatch=el.checked;
+    if(!el.checked){window.AnglerVoice?.stop('fish');window.AnglerVoice?.stop('release');}
+  }else if(el.id==='voiceVol')save.voiceVol=+el.value;
+  else return;
+  window.AnglerVoice?.update();refreshVoices();persist();
+});
+shB.addEventListener('click',e=>{
+  if(e.target.id!=='voiceTry')return;
+  Snd.init();
+  const v=window.AnglerVoice;
+  if(v?.group()==='try'){v.stop();return;}
+  const id=$('voiceSample').value;
+  const line=window.VoiceScript?.get(id)||window.CatchVoice?.lines.find(x=>x.id===id);
+  if(!v?.say(line,'try'))toast('請確認音效與語音音量','warn',2100);
+});
+function close(){ window.AnglerVoice?.stop('try');sheet.classList.add('hidden'); document.body.classList.remove('sheetOn'); cur=null; DEXV.stop(); }
 $('bShop').addEventListener('click',()=>open('shop'));
 $('bQuest').addEventListener('click',()=>open('quest'));
 $('bLog').addEventListener('click',()=>open('log'));
@@ -8728,8 +8774,10 @@ $('bPhoto').addEventListener('click',()=>{ try{
 /* ---------- 美人魚相遇（使用插畫，不再顯示簡陋 3D 模型） ---------- */
 const mer=$('mer'), merImg=$('merImg'), merTx=$('merTx');
 function vision(){ merImg.style.display='';merImg.src='mer_b2.jpg'; merTx.innerHTML='水面下……有什麼在發光'; mer.className='vision'; setTimeout(()=>{ if(mer.className==='vision') mer.className='hidden'; },2600); }
-function mermaidScene(live){ if(!live)merImg.src='mer_a2.jpg'; merImg.style.display=live?'none':''; merTx.innerHTML=live?'<b>美人魚</b>她靜靜看著你，彷彿早就知道你會來。<br><small>點她和她說說話；送她回家，她會留下一份謝禮。</small>':'<b>美人魚</b>她靜靜看著你，彷彿早就知道你會來。<br><small>送她回家，她會留下一份謝禮。</small>'; mer.className='scene'+(live?' live':''); }   // live：她本人就在船前面，不用再顯示照片
-$('merX').addEventListener('click',()=>{ document.body.classList.remove('merDialogue');mer.className='hidden'; });
+function mermaidScene(live){ if(!live)merImg.src='mer_a2.jpg'; merImg.style.display=live?'none':''; merTx.innerHTML=live?'<b>霜汐</b>「你的燈……好溫暖。」<br><small>點她和她說說話；送她回家，她會留下一份謝禮。</small>':'<b>霜汐</b>「你的燈……好溫暖。」<br><small>送她回家，她會留下一份謝禮。</small>'; mer.className='scene'+(live?' live':'');
+  window.AnglerVoice?.say('mer-0','mer',4.6,live?1.08:.25);
+  window.AnglerVoice?.warm(['mer-1','mer-2']); }   // live：她本人就在船前面，不用再顯示照片
+$('merX').addEventListener('click',()=>{window.AnglerVoice?.stop('mer'); document.body.classList.remove('merDialogue');mer.className='hidden'; });
 merImg.addEventListener('error',()=>{ if(!mer.classList.contains('live'))mer.className='hidden'; });
 
 /* ---------- 目標、成就與人魚之約 ---------- */
@@ -8821,9 +8869,9 @@ function merMeet(){ S.mer=S.mer||{n:0}; S.mer.n++; S.mer.last=Date.now(); const 
   G.luck=.25; c.persist(); goalsDot();
   const st=STORY[n-1]||['她又來看你了，在你的浮標旁繞了一圈才離開。','好運加滿'];
   $('stT').textContent='人魚之約　'+merHearts(n); $('stB').textContent=st[0]; $('stR').textContent='獲得：'+st[1];
-  const present=()=>{ $('story').classList.remove('hidden'); c.Snd.fanfare(4); };
+  const present=()=>{ window.AnglerVoice?.say(n<=15?'gift-'+n:'gift-again','gift',0,.4);$('story').classList.remove('hidden'); c.Snd.fanfare(4); };
   if(G.merShow?.leave)G.merShow.afterDive=present;else present(); }
-$('stX').addEventListener('click',()=>$('story').classList.add('hidden'));
+$('stX').addEventListener('click',()=>{window.AnglerVoice?.stop('gift');$('story').classList.add('hidden');});
 setTimeout(goalsDot,500);
 let dotT=0;
 function update(dt,elapsed=dt){
@@ -10339,19 +10387,19 @@ const wcss=document.createElement('style'); wcss.textContent=`
 @media (orientation:landscape){#ledger .book{width:min(78vw,560px);height:calc(100vh - 24px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))} #ledger .pg{overflow:auto;padding:16px 22px 64px}} body:has(#ledger) #bCam{display:none!important}
 #ledger .ok{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);padding:10px 22px;border-radius:999px;border:1px solid #8a6532;background:#3b2a16;color:#ffe9a8;font-size:15px;font-family:inherit;opacity:0;transition:opacity .4s}#ledger .ok.go{opacity:1}`;
 document.head.appendChild(wcss);
-function playWin(w){ const b=w.b, idx=BOSS.indexOf(b)+1, el=document.createElement('div'); el.id='ledger';
+function playWin(w){ window.AnglerVoice?.warm(['boss-'+w.b.id]);const b=w.b, idx=BOSS.indexOf(b)+1, el=document.createElement('div'); el.id='ledger';
   const rw=[w.first?`稱號「${b.title}」`:null,w.first?`🪙 ${b.coins.toLocaleString()}`:null,w.first?`💎 ×${b.cry}`:null,`🔷 潮心石 ×${w.tide}`,w.bxp?`經驗 +${w.bxp.toLocaleString()}`:null,w.rod?'🎋 老漁人的竹節竿':null].filter(Boolean);
   el.innerHTML=`<div class="rays"></div><div class="book"><div class="pg"><div class="no">漁獲簿・第 ${idx} 頁</div><div class="nm">${b.name}</div><div class="sub">${b.hint}</div><div class="txt"></div><div class="seal">${w.first?'上岸':'再會'}</div><div class="rw">${rw.map(x=>`<span>${x}</span>`).join('')}</div><button class="ok">收進漁獲簿</button></div><div class="cover">漁獲簿</div></div>`;
   document.body.appendChild(el); requestAnimationFrame(()=>el.classList.add('on')); c.Snd.fanfare(2); c.vib&&c.vib([40,40,80]);
   const T0=[]; const at=(ms,f)=>T0.push(setTimeout(f,ms));
   at(400,()=>el.classList.add('open'));
   // 老漁人的字一個一個寫上去
-  const txt=b.page||'', box=el.querySelector('.txt'); let n=0; at(1900,()=>{ const iv=setInterval(()=>{ n+=1; box.textContent=txt.slice(0,n); if(n>=txt.length) clearInterval(iv); },55); T0.push(iv); });
+  const txt=b.page||'', box=el.querySelector('.txt'); let n=0; at(1900,()=>{ window.AnglerVoice?.say('boss-'+b.id,'ledger');const iv=setInterval(()=>{ n+=1; box.textContent=txt.slice(0,n); if(n>=txt.length) clearInterval(iv); },55); T0.push(iv); });
   const done=1900+txt.length*55+300;
   at(done,()=>{ el.querySelector('.seal').classList.add('go'); c.vib&&c.vib(60); c.Snd.splash&&c.Snd.splash(.4); });
   el.querySelectorAll('.rw span').forEach((sp,i)=>at(done+500+i*260,()=>{ sp.classList.add('go'); c.Snd.coin(); }));
   at(done+700+rw.length*260,()=>el.querySelector('.ok').classList.add('go'));
-  const close=()=>{ T0.forEach(t=>{ clearTimeout(t); clearInterval(t); }); el.classList.remove('on'); setTimeout(()=>el.remove(),500); };
+  const close=()=>{ window.AnglerVoice?.stop('ledger');T0.forEach(t=>{ clearTimeout(t); clearInterval(t); }); el.classList.remove('on'); setTimeout(()=>el.remove(),500); };
   // 點一下：還在寫字就直接寫完；寫完了就收起來
   el.addEventListener('click',()=>{ if(!el.querySelector('.ok.go')){ T0.forEach(t=>{ clearTimeout(t); clearInterval(t); }); el.classList.add('open'); box.textContent=txt; el.querySelector('.seal').classList.add('go'); el.querySelectorAll('.rw span').forEach(x=>x.classList.add('go')); el.querySelector('.ok').classList.add('go'); return; } close(); });
 }
@@ -10574,13 +10622,13 @@ function render(){ const n=unlocked(), sc=Math.min(7,MS.sc);
   if(window.__MERGIFT&&window.__MERGIFT.count()) h+=`<div style="margin:8px 0"><button class="sbtn pri" data-m="album">🖼 月鱗畫像（${((window.__SAVE&&window.__SAVE.merGift)||[]).length}/${window.__MERGIFT.count()}）</button></div>`;   /* 送她回家時留下的畫像 */
   if(!MS.done){ const next=MS.sc>=6?'最後一片在<em>月神鯉</em>的肚子裡。在月光灣的深夜釣起牠。':'在<em>月光灣</em>的<em>深夜（約 19:48～04:48）</em>釣魚，每釣到一條魚有 45% 機率從魚肚裡找到一片月鱗。';
     h+=`<div class="ch tip"><b>🧭 怎麼找月鱗</b>${next}<br><small>找到後回來找霜汐，就會解鎖下一段故事。</small></div>`; }
-  for(let i=n;i>=0;i--) h+=`<div class="ch"><b>${MOON_STORY[i].t}</b>${MOON_STORY[i].b}</div>`;
+  for(let i=n;i>=0;i--) h+=`<div class="ch"><b>${MOON_STORY[i].t}</b>${MOON_STORY[i].b}<br>${window.AnglerVoice?.button('moon-'+i)||''}</div>`;
   for(let i=n+1;i<MOON_STORY.length;i++){ const name=i===7?'終章・？？？':MOON_STORY[i].t, cond=i===7?'集齊 7 片月鱗後解鎖':i===6?`找到第 6 片月鱗後解鎖`:`找到第 ${i} 片月鱗後解鎖`;
     h+=`<div class="ch lock"><b>🔒 ${name}</b><small>${cond}</small></div>`; }
   box.firstChild.innerHTML=h; }
-tb.addEventListener('click',()=>{ if(!MS.met){ MS.met=true; c.toast('🌙 任務：在月夜的月光灣釣魚，找回 7 片月鱗','good',3200); }
+tb.addEventListener('click',()=>{ window.AnglerVoice?.stop('bay');if(!MS.met){ MS.met=true; c.toast('🌙 任務：在月夜的月光灣釣魚，找回 7 片月鱗','good',3200); }
   MS.read=unlocked(); c.persist(); render(); box.classList.remove('hidden'); tb.classList.remove('dot'); });
-box.addEventListener('click',e=>{ if(e.target===box||e.target.closest('[data-m=x]')) box.classList.add('hidden'); if(e.target.closest('[data-m=album]')){ box.classList.add('hidden'); if(window.__MERGIFT) window.__MERGIFT.album(); } });
+box.addEventListener('click',e=>{ if(e.target===box||e.target.closest('[data-m]'))window.AnglerVoice?.stop('page');if(e.target===box||e.target.closest('[data-m=x]')) box.classList.add('hidden'); if(e.target.closest('[data-m=album]')){ box.classList.add('hidden'); if(window.__MERGIFT) window.__MERGIFT.album(); } });
 
 let act=0;
 const active=()=>c.zoneId()==='moon'&&c.period()==='night'&&(G.loc||'lake')!=='sea';
@@ -10614,8 +10662,11 @@ function sayLines(){ const S=window.__STORY, d=id=>!!(S&&S.done&&S.done(id)), en
   else if(d('c3')) L.push('颱風那年倒下的樹，到現在還橫在湖裡。','他（老漁人）說過，總有一天會有人把手記找齊。','浮萍灣那邊……夜裡別划太近。');
   else L.push('……你也是來看燈的嗎？','這座湖，以前每個滿月都會有一盞燈。','你身上，有老漁人手記的味道。');
   return L; }
-function updSay(dt,dist,show){ const want=show&&dist<20; if(want&&!sayNear){ sayNear=true; sayT=.6; } if(!want&&sayNear){ sayNear=false; sayT=0; say.style.opacity=0; }
-  if(!sayNear) return; sayT-=dt; if(sayT<=0){ const L=sayLines(); let t=L[sayI%L.length]; if(t===sayLast&&L.length>1){ sayI++; t=L[sayI%L.length]; } sayI++; sayLast=t; say.textContent=t; say.style.opacity=1; sayOn=4.8; sayT=8.5; }
+function updSay(dt,dist,show){ const want=show&&dist<20; if(want&&!sayNear){ sayNear=true; sayT=.6; } if(!want&&sayNear){ window.AnglerVoice?.stop('bay');sayNear=false; sayT=0; say.style.opacity=0; }
+  if(!sayNear) return; sayT-=dt; if(sayT<=0){ const L=sayLines(); let t=L[sayI%L.length]; if(t===sayLast&&L.length>1){ sayI++; t=L[sayI%L.length]; } sayI++; sayLast=t;
+    if(box.classList.contains('hidden')&&!document.body.matches('.cine,.ending,.catching,.sheetOn,.athome')&&!window.AnglerVoice?.current())
+      window.AnglerVoice?.say(window.VoiceScript?.lookup(t),'bay',4.8);
+    say.textContent=t; say.style.opacity=1; sayOn=4.8; sayT=8.5; }
   sayOn-=dt; if(sayOn<=0) say.style.opacity=0;
   SAYV.set(NP.x,NP.y+2.55,NP.z).project(W.camera); const vis=SAYV.z<1; say.style.left=((SAYV.x+1)/2*innerWidth)+'px'; say.style.top=((1-SAYV.y)/2*innerHeight)+'px'; if(!vis) say.style.opacity=0; }
 function update(dt){ W.camera.getWorldPosition(cam); merNight();
@@ -11993,6 +12044,7 @@ const CH=[
   page:'終幕　霜汐的回禮\n「她游得那麼自在，像整片海都是她的。游到玻璃一樣的水面前，她停下來，對我揮了揮手。\n我終於明白老漁人為什麼一輩子都在等月潮。」',
   xp:20000,coins:12000,unlock:'稱號「海之友」；霜汐的回禮（可在手記裡重看）'}
 ];
+window.VoiceScript?.chapters(CH);
 const SPOT_IDS=['dock','lily','wood','deep','moon','reef','blue','ice'];
 S.story=S.story||null;
 if(!S.story){ // 第一次載入：已經打開的地圖維持開放（沿用舊規則判斷）
@@ -12011,7 +12063,7 @@ function prog(ch){ let p=st.prog[ch.id]; if(!Array.isArray(p)) p=[]; if(p.length
 function bump(match){ let changed=false;
   for(const ch of active()){ const p=prog(ch); ch.tasks.forEach((t,i)=>{ if(p[i]>=t.n) return; const d=match(t); if(d>0){ p[i]=Math.min(t.n,p[i]+d); changed=true; if(p[i]>=t.n) c.toast('📜 任務完成：'+t.txt,'good',2400); } });
     if(p.every((v,i)=>v>=ch.tasks[i].n)) finish(ch); }
-  if(changed){ c.persist(); dot(); } }
+  if(changed){ c.persist(); dot(); } return changed; }
 function finish(ch){ if(isDone(ch.id)) return; st.done.push(ch.id); c.addXP(ch.xp); S.coins+=ch.coins; if(ch.title){ S.titles=S.titles||[]; if(S.titles.indexOf(ch.title)<0) S.titles.push(ch.title); } if(ch.baits){ S.baits=S.baits||{}; for(const k in ch.baits) S.baits[k]=(S.baits[k]||0)+ch.baits[k]; } c.setCoins(); if(c.syncHUD) c.syncHUD(); c.persist(); dot();
   if(ch.id==='c7'){ S.titles=S.titles||[]; if(S.titles.indexOf('守湖人')<0) S.titles.push('守湖人'); }
   setTimeout(()=>{ if(ch.id==='c7') showEnding(ch); else if(ch.reward==='mermaid'&&window.__mermaidReward) window.__mermaidReward(ch,()=>showPage(ch,true)); else showPage(ch,true); c.Snd&&c.Snd.fanfare&&c.Snd.fanfare(2); c.vib&&c.vib([40,40,120]); },1800); }
@@ -12023,7 +12075,7 @@ setTimeout(()=>{ try{ if(st.backfill) return; const vet=(st.grand&&st.grand.leng
   c.persist(); if(n&&c.toast) c.toast(`📖 主線依你的進度補記完成（${n} 章），獎勵已補發。後日談從手記接著玩`,'good',5200); if(typeof dot==='function') dot(); }catch(e){ console.warn('story backfill',e); } },4000);
 
 /* 事件掛鉤 */
-function onCatch(fd,ctx){ if(!fd||!fd.sp) return; bump(t=>{ if(t.t!=='catch') return 0;
+function onCatch(fd,ctx){ if(!fd||!fd.sp) return; return bump(t=>{ if(t.t!=='catch') return 0;
   if(t.sp&&fd.sp.id!==t.sp) return 0; if(t.zone&&ctx.zone!==t.zone) return 0; if(t.loc&&ctx.loc!==t.loc) return 0; if(t.per&&ctx.per!==t.per) return 0; if(t.rain&&!ctx.rain) return 0; if(t.rar&&fd.sp.rar<t.rar) return 0; return 1; }); }
 const onPerfect=()=>bump(t=>t.t==='perfect'?1:0), onItem=id=>bump(t=>t.t==='item'&&(!t.id||t.id===id)?1:0), onMeet=()=>bump(t=>t.t==='meet'?1:0);
 const onScene=id=>bump(t=>t.t==='scene'&&t.id===id?1:0), onBoss=id=>bump(t=>t.t==='boss'&&t.id===id?1:0);
@@ -12088,6 +12140,8 @@ function showIntro(){
   let portrait;
   function next(){
     elapsed=0;n++;
+    window.AnglerVoice?.say('intro-'+n,'intro',duration[n]);
+    window.AnglerVoice?.warm(['intro-'+(n+1),'intro-'+(n+2)]);
     portrait=c.W?.camera?.aspect<.89;
     sub.textContent=caption();sub.classList.toggle('letter',n===4);
   }
@@ -12111,18 +12165,18 @@ function showIntro(){
 function endIntro(){
   if(!cinOn)return;
   cin.classList.add('hidden');cin.classList.remove('film');document.body.classList.remove('cine');
-  window.MoonScore?.stop();cinOn=false;c.pan(false);releaseIntro?.();releaseIntro=null;
+  window.AnglerVoice?.stop('intro');window.MoonScore?.stop();cinOn=false;c.pan(false);releaseIntro?.();releaseIntro=null;
   if(!st.intro){ st.intro=1; c.persist(); }
   cardAt=performance.now()+1200;
 }
 /* ===== 章節開場卡：新章節開放且玩家空閒時出現一次 ===== */
 const SPOTN={dock:'木碼頭',lily:'浮萍灣',wood:'倒木區',deep:'深水中央',moon:'月光灣',reef:'近海礁岩',blue:'遠洋深藍',ice:'冰湖'};
-function showCard(ch){ cinOn=true; const i=SPOT_IDS.indexOf(ch.spot), here=c.curSpot&&c.curSpot()===i, lk=lock(i), boat=(ch.open.kayak&&!S.kayak)?'獨木舟':(ch.open.yacht&&!S.yacht)?'漁船':null;
+function showCard(ch){ cinOn=true;window.AnglerVoice?.say('chapter-'+ch.id,'chapter',0,.54); const i=SPOT_IDS.indexOf(ch.spot), here=c.curSpot&&c.curSpot()===i, lk=lock(i), boat=(ch.open.kayak&&!S.kayak)?'獨木舟':(ch.open.yacht&&!S.yacht)?'漁船':null;
   const act=here?'<button class="go" data-c="close" style="animation-delay:2.2s">開始</button>':(!lk&&!boat)?`<button class="go" data-c="go" data-v="${i}" style="animation-delay:2.2s">前往${SPOTN[ch.spot]}</button><br><button class="sk" style="position:static;margin-top:12px;opacity:.8" data-c="close">稍後再去</button>`:`<p class="tn" style="animation-delay:2s">${boat==='漁船'?'先到 🗺️ 釣點清單修復老漁人的漁船':boat?'先到 🗺️ 釣點清單購買'+boat:'尚未開放'}</p><button class="go" data-c="close" style="animation-delay:2.4s">知道了</button>`;
   cin.innerHTML=`<div class="ct" style="animation-delay:.6s">${ch.side?'支線':ch.hidden?'隱藏章節':'新章節'}</div><h2 style="animation-delay:1s">${ch.name.replace(/^.*　/,'')}</h2><div class="ct" style="animation-delay:1.2s;letter-spacing:1px">${ch.name.split('　')[0]}・${SPOTN[ch.spot]}</div><p style="animation-delay:1.6s;font-size:15px">${ch.intro.split('\n')[0]}</p><div class="tn" style="animation-delay:2s">${ch.tasks.length} 個任務，詳情在 📜 手記</div>`+act;
   cin.classList.remove('hidden'); document.body.classList.add('cine'); if(st.seen.indexOf(ch.id)<0){ st.seen.push(ch.id); c.persist(); } }
 cin.addEventListener('click',e=>{ const b=e.target.closest('[data-c]'); if(!b) return; const a=b.dataset.c;
-  if(a==='end') endIntro(); else { cin.classList.add('hidden'); document.body.classList.remove('cine'); cinOn=false; if(c.pan) c.pan(false); cardAt=performance.now()+1500; if(a==='go') c.goSpot(+b.dataset.v); } });
+  if(a==='end') endIntro(); else { window.AnglerVoice?.stop('chapter'); cin.classList.add('hidden'); document.body.classList.remove('cine'); cinOn=false; if(c.pan) c.pan(false); cardAt=performance.now()+1500; if(a==='go') c.goSpot(+b.dataset.v); } });
 let cardAt=performance.now()+3000;   // 用真實時間計時，不受每幀時間差上限影響
 function tryCard(){ if(!playing||cinOn||c.practice?.())return;
   if(!st.intro){if(!c.idle||c.idle())showIntro();return;}
@@ -12150,6 +12204,7 @@ const css=document.createElement('style'); css.textContent=`#storyBtn{position:r
 document.head.appendChild(css);
 function render(){ const act=active(); let h='<div class="pn"><button class="x" data-s="close">✕</button><h3>📜 老漁人的手記</h3>';
   if(st.intro){
+    window.AnglerVoice?.warm(['intro-0','intro-1']);
     h+='<div class="reels"><button data-s="intro">▶ 重看序幕</button>';
     if(isDone('c7'))h+='<button data-s="tide">▶ 月潮</button>';
     if(isDone('e5'))h+='<button data-s="invite">▶ 霜汐的邀請</button>';
@@ -12177,9 +12232,10 @@ function showEnding(ch){ st.ending=1; if(st.read.indexOf(ch.id)<0) st.read.push(
   if(window.__playEnding){ try{ window.__playEnding(reward); return; }catch(e){ console.warn('ending',e); } }
   const step=2.4; ed.innerHTML=END.map((t,i)=>`<p class="${i===END.length-1?'last':''}" style="animation-delay:${(i*step).toFixed(1)}s">${t}</p>`).join('')+`<button data-e="ok" style="animation-delay:${(END.length*step+1).toFixed(1)}s">回到碼頭</button>`; ed.classList.remove('hidden'); }
 ed.addEventListener('click',e=>{ if(e.target.closest('[data-e=ok]')) ed.classList.add('hidden'); });
-function showPage(ch,isNew){ box.innerHTML=`<div class="pn"><button class="x" data-s="back">✕</button><h3>${isNew?'📖 找回了一頁手記':'📖 '+ch.name}</h3><div class="page">${ch.page}</div>${isNew?`<div class="rw">獲得經驗 ${ch.xp.toLocaleString()}、金幣 ${ch.coins.toLocaleString()}<br>開放：${ch.unlock}</div>`:''}</div>`;
+function showPage(ch,isNew){ box.innerHTML=`<div class="pn"><button class="x" data-s="back">✕</button><h3>${isNew?'📖 找回了一頁手記':'📖 '+ch.name}</h3>${window.AnglerVoice?.button('page-'+ch.id)||''}<div class="page">${ch.page}</div>${isNew?`<div class="rw">獲得經驗 ${ch.xp.toLocaleString()}、金幣 ${ch.coins.toLocaleString()}<br>開放：${ch.unlock}</div>`:''}</div>`;
   box.classList.remove('hidden'); if(st.read.indexOf(ch.id)<0){ st.read.push(ch.id); c.persist(); } dot(); }
-box.addEventListener('click',e=>{ const b=e.target.closest('[data-s]'); if(!b){ if(e.target===box) box.classList.add('hidden'); return; }
+box.addEventListener('click',e=>{ const b=e.target.closest('[data-s]');
+  if(b||e.target===box)window.AnglerVoice?.stop('page'); if(!b){ if(e.target===box) box.classList.add('hidden'); return; }
   const a=b.dataset.s;
   if(['intro','tide','invite'].includes(a)){
     if(!st.intro||cinOn||window.__END?.busy()||(a==='tide'&&!isDone('c7'))||(a==='invite'&&!isDone('e5')))return;
@@ -13811,10 +13867,10 @@ const setOpacity=(m,a)=>m.traverse(o=>{ if(o.isMesh&&o.material) o.material.opac
 function finaleReady(){ if(!c.storyActive||!c.storyActive('lantern')||!c.progOf) return false; const p=c.progOf('lantern'); if(!p) return false;
   return p[0]>=1&&p[1]>=3&&p[2]<1&&c.period()==='night'&&c.zone&&c.zone()==='lily'&&(c.moon()>.85||(window.__G&&window.__G.baitUsed&&window.__G.baitUsed.id==='moon')||(S.bait==='moon'&&S.baits&&S.baits.moon>0))&&(c.state()==='idle'||c.state()==='wait'); }
 const LINES=['……燈。','是爸爸的燈。','我等了好久……好久。','謝謝你，把燈提到這裡來。','替我跟他說——我要回家了。'];
-function startFinale(){ loadAlive(m=>{ placeAhead(m,5.5,0); m.position.y=-.3; m.visible=true; setOpacity(m,0); fin={t:0,li:0}; c.drip&&c.drip(); }); }
+function startFinale(){ window.AnglerVoice?.warm(LINES.map(s=>window.VoiceScript?.lookup(s)));loadAlive(m=>{ placeAhead(m,5.5,0); m.position.y=-.3; m.visible=true; setOpacity(m,0); fin={t:0,li:0}; c.drip&&c.drip(); }); }
 function updFinale(dt){ fin.t+=dt; const t=fin.t; if(!alive) return;
   if(t<3){ setOpacity(alive,Math.min(1,t/3)); alive.position.y=-.3+Math.min(1,t/3)*.3; }
-  const li=Math.floor((t-3)/3.4); if(t>3&&li<LINES.length&&li>=fin.li){ fin.li=li+1; c.say&&c.say(LINES[li]); }
+  const li=Math.floor((t-3)/3.4); if(t>3&&li<LINES.length&&li>=fin.li){ fin.li=li+1; window.AnglerVoice?.say(window.VoiceScript?.lookup(LINES[li]),'lantern',3.36);c.say&&c.say(LINES[li]); }
   if(t>3+LINES.length*3.4+1&&t<3+LINES.length*3.4+5){ const k=1-(t-(3+LINES.length*3.4+1))/4; setOpacity(alive,Math.max(0,k)); alive.position.y+=dt*.25; }
   if(t>3+LINES.length*3.4+5){ alive.visible=false; fin=null; const g=S.ghost=S.ghost||{}; g.freed=1; c.persist(); if(c.scene) c.scene('lantern'); } }
 // 章節完成後：夜裡偶爾在遠處水面安靜地站著看燈，不嚇人
@@ -14062,7 +14118,7 @@ const PWA=(()=>{ let deferred=null, installed=matchMedia('(display-mode: standal
   window.addEventListener('appinstalled',()=>{ installed=true; deferred=null; });
 /* 自動偵測新版本：網頁內建這次部署的版本號，定時（開啟時、每 10 分鐘、切回畫面時）比對伺服器上的 version.json；
    有新版就在畫面上方跳出「有新版本」，玩家按下後清掉舊快取並重新載入（存檔在 localStorage，不受影響） */
-(()=>{ const APP_VER='20261222100003'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
+(()=>{ const APP_VER='20261222104202'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
   { const tag=document.createElement('div'); tag.id='verTag'; tag.textContent='版本 '+APP_VER.slice(4,8)+'-'+APP_VER.slice(8,12); tag.style.cssText='position:fixed;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 6px);z-index:95;font:11px system-ui;color:rgba(255,255,255,.45);pointer-events:none';
     document.body.appendChild(tag); const sb=document.getElementById('startBtn'); if(sb) sb.addEventListener('click',()=>setTimeout(()=>tag.remove(),400)); }   /* 標題畫面右下角顯示版本號：一眼就能確認手機上跑的是不是最新版 */
   const bar=document.createElement('div');bar.id='updateNotice'; bar.style.cssText='position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translateX(-50%);z-index:90;display:none;align-items:center;gap:10px;padding:9px 14px;border-radius:999px;background:rgba(20,30,48,.92);border:1px solid rgba(255,214,120,.6);color:#ffe3a3;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.45);font-family:sans-serif';
@@ -14147,6 +14203,7 @@ function say(txt,cls,d){
   sub.textContent=line?line[2]:txt;
   sub.className='sub show '+(cls||'');
   subT=d||4.2;
+  window.AnglerVoice?.say(window.VoiceScript?.lookup(txt),'film',subT);
 }
 function updSub(dt){
   if(subT>0&&(subT-=dt)<=0) sub.classList.remove('show');
@@ -14173,6 +14230,9 @@ function place(p,l){ W.player.position.copy(p); W.player.rotation.set(0,0,0); W.
   mtx.lookAt(p,l,W.camera.up); q.setFromRotationMatrix(mtx); W.player.quaternion.copy(q); W.player.updateMatrixWorld(true); W.syncOutdoorCamera?.(); }
 function startShot(i){ si=i; st=0; cur=shots[i]; if(!cur){ finish(false); return; }
   sub.classList.remove('show'); subT=0;
+  const nextLines=shots.slice(i,i+2).flatMap(s=>(s.subs||[]).map(x=>window.VoiceScript?.lookup(x[1])));
+  if(shots.length>5&&(i===19||i===20))nextLines.push('letter-old','letter-player');
+  window.AnglerVoice?.warm(nextLines);
   if(cur.sea!=null) c.setSea(cur.sea); if(cur.hour!=null) c.setHour(cur.hour);
   cue(); cur.subI=0;
   if(cur.enter) try{ cur.enter(); }catch(e){ console.warn('ending enter',e); }
@@ -14199,12 +14259,12 @@ function tick(dt){ if(!on) return; st+=dt; const s=cur; if(!s) return; const k=e
 
   if(st+1e-7>=s.d){ const remainder=Math.max(0,st-s.d); if(s.exit) try{ s.exit(); }catch(e){} startShot(si+1); st=remainder; } }
 function frame(dt){ if(on){ updSub(dt); if(skipArm&&performance.now()-skipArm>3000){ skipArm=0; skipB.textContent='略過 ›'; } } }
-function play(list,done){ if(on||closing) return; savedFov=W.camera.fov; creditsAt=0; shots=list; onDone=done; on=true; subT=0; skipArm=0; skipB.textContent='略過 ›';
+function play(list,done){ if(on||closing) return; window.AnglerVoice?.stop();savedFov=W.camera.fov; creditsAt=0; shots=list; onDone=done; on=true; subT=0; skipArm=0; skipB.textContent='略過 ›';
   document.body.classList.add('ending'); fx.classList.remove('hidden'); roll.style.transition='none'; roll.style.transform='none'; roll.innerHTML='';
   blk.style.transition='none'; blk.style.opacity=1;  hideRig(true); c.begin&&c.begin();
   stage=W.storyStage?.(shots.length===5?'invite':'ending');
   fx.classList.add('in'); startShot(0); }
-function finish(skipped){ if(!on) return; on=false; closing=true; window.MoonScore?.stop(); stage?.dispose(); stage=null; cast=null; frameHook=null; W.camera.fov=savedFov; W.camera.updateProjectionMatrix(); const cb=onDone; onDone=null; shots.forEach(s=>{ if(s.cleanup) try{ s.cleanup(); }catch(e){} });
+function finish(skipped){ if(!on) return; on=false; closing=true; window.AnglerVoice?.stop('film');window.MoonScore?.stop(); stage?.dispose(); stage=null; cast=null; frameHook=null; W.camera.fov=savedFov; W.camera.updateProjectionMatrix(); const cb=onDone; onDone=null; shots.forEach(s=>{ if(s.cleanup) try{ s.cleanup(); }catch(e){} });
   shots=[]; cur=null; roll.innerHTML=''; fx.classList.remove('in'); sub.classList.remove('show'); blk.style.opacity=1; hideRig(false);
   setTimeout(()=>{ closing=false; fx.classList.add('hidden'); document.body.classList.remove('ending'); blk.style.opacity=0; c.end&&c.end(); if(cb) cb(skipped); },1300); }
 // 片尾名單：由下往上慢慢捲動
@@ -14219,6 +14279,7 @@ const ENDING_CREDITS=`<h2>濕地垂釣</h2><div>Swamp Angler</div>
 <div class="r">原創配樂</div><div class="n">《潮汐的信》</div><div>鋼琴・弦樂・木管</div>
 <div class="r">鋼琴單音取樣</div><div>Centurion_of_war（CC0）</div>
 <div class="r">3D 模型與貼圖</div><div class="n">Poly Haven（CC0）</div><div class="n">ambientCG（CC0）</div><div class="r">手寫字體</div><div class="n">霞鶩文楷 LXGW WenKai（SIL OFL）</div><div class="n">NASA 月球影像（公有領域）</div>
+<div class="r">角色與旁白</div><div class="n">中文合成配音 · Kokoro</div>
 <div class="r">音效</div><div class="n">Kenney・OpenGameArt（CC0）</div>
 <div class="r">特別感謝</div><div class="n">每一個在碼頭上等過魚的人</div>
 <div class="last">謝謝你，陪老漁人走完這一段。</div>`;
@@ -14801,7 +14862,10 @@ function endingShots(E,c){
   const pageTxt=document.createElement('div'), pageMine=document.createElement('div'); pageMine.style.cssText='margin-top:14px;color:#1d3150;font-size:19px;border-top:1px dashed rgba(60,40,20,.35);padding-top:10px';
   page.appendChild(pageTxt); page.appendChild(pageMine);
   const FULL=LETTER.join('\n'); let pn=0, pm=0;
-  function writePage(dt){ if(pn<FULL.length){ pn=Math.min(FULL.length,pn+dt*7.5); } else if(pm<MINE.length){ pm=Math.min(MINE.length,pm+dt*5); }
+  function writePage(dt){
+    if(dt>0&&pn===0)window.AnglerVoice?.say('letter-old','film',16.7);
+    if(dt>0&&pn>=FULL.length&&pm===0)window.AnglerVoice?.say('letter-player','film',5);
+    if(pn<FULL.length){ pn=Math.min(FULL.length,pn+dt*7.5); } else if(pm<MINE.length){ pm=Math.min(MINE.length,pm+dt*5); }
     const a=FULL.slice(0,Math.floor(pn)); pageTxt.innerHTML=a.replace(/\n/g,'<br>')+(pn<FULL.length?'<span style="opacity:.35">▍</span>':'');
     pageMine.textContent=pn>=FULL.length?MINE.slice(0,Math.floor(pm)):''; pageMine.style.display=pn>=FULL.length?'block':'none'; return pn>=FULL.length&&pm>=MINE.length; }
   // 回憶：三十年前的颱風夜。畫面褪色、暴雨、閃電；浮萍灣的小木棧橋、林秋月划出去的小船
@@ -15132,12 +15196,473 @@ function showStoryBook(){ let i=0; const el=document.createElement('div');
   const pg=document.createElement('div'); pg.style.cssText="position:relative;width:min(380px,92vw);height:min(640px,82vh);display:flex;flex-direction:column;padding:28px 24px 18px;box-sizing:border-box;border-radius:4px;"+
     "background:linear-gradient(rgba(214,180,120,.42),rgba(150,110,60,.32)),url(end_paper.jpg) center/cover;box-shadow:0 18px 50px rgba(0,0,0,.7),inset 0 0 60px rgba(90,60,20,.45);color:#2c1e0e;font-family:'LXGW WenKai TC','Kaiti TC','STKaiti','BiauKai',serif";
   el.appendChild(pg); document.body.appendChild(el);
-  const draw=()=>{ const [t,b]=STORY_BOOK[i]; pg.innerHTML=`<div style="font-size:12px;letter-spacing:.3em;opacity:.6;text-align:center">月潮・老漁人的手記</div><h3 style="margin:10px 0 12px;text-align:center;font-weight:400;font-size:22px;letter-spacing:.12em">${t}</h3>`+
+  const draw=()=>{ const [t,b]=STORY_BOOK[i]; pg.innerHTML=`<div style="font-size:12px;letter-spacing:.3em;opacity:.6;text-align:center">月潮・老漁人的手記</div><h3 style="margin:10px 0 12px;text-align:center;font-weight:400;font-size:22px;letter-spacing:.12em">${t}</h3>${window.AnglerVoice?.button('book-'+i)||''}`+
     `<div style="flex:1;overflow:auto;font-size:17px;line-height:2.05;white-space:pre-line">${b}</div>`+
     `<div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-family:sans-serif"><button data-b="p" style="border:0;background:rgba(60,40,20,.15);padding:8px 14px;border-radius:999px;color:#2c1e0e;${i?'':'visibility:hidden'}">‹ 上一章</button><span style="font-size:12px;opacity:.6">${i+1} / ${STORY_BOOK.length}</span><button data-b="${i<STORY_BOOK.length-1?'n':'x'}" style="border:0;background:rgba(60,40,20,.25);padding:8px 14px;border-radius:999px;color:#2c1e0e">${i<STORY_BOOK.length-1?'下一章 ›':'闔上'}</button></div>`+
     `<button data-b="x" style="position:absolute;right:10px;top:8px;border:0;background:none;font-size:20px;color:#5a4028">✕</button>`; };
-  el.addEventListener('click',e=>{ const b=e.target.closest('[data-b]'); if(!b){ if(e.target===el) el.remove(); return; } const a=b.dataset.b; if(a==='x') el.remove(); else { i=Math.max(0,Math.min(STORY_BOOK.length-1,i+(a==='n'?1:-1))); draw(); } });
+  el.addEventListener('click',e=>{ const b=e.target.closest('[data-b]'); if(b||e.target===el)window.AnglerVoice?.stop('page'); if(!b){ if(e.target===el) el.remove(); return; } const a=b.dataset.b; if(a==='x') el.remove(); else { i=Math.max(0,Math.min(STORY_BOOK.length-1,i+(a==='n'?1:-1))); draw(); } });
   draw(); }
+/* 《月潮》配音本。只收錄寫好的原句，不接受任意畫面、任務提示或存檔作為台詞。
+   seconds 是可用秒數的上限。過場按鏡頭分配，閱讀畫面則讓演員自然唸完。
+   如需調整唸法，把口語版本放在原字幕後面，保留原字幕供查表和回歸測試。 */
+(function(){
+  'use strict';
+  const node=typeof module!=='undefined'&&module.exports&&typeof require==='function';
+  const cast={霜汐:'mermaid',滄淵:'king',林秋月:'girl'};
+  const byId=new Map(),byCaption=new Map();
+  function key(s){return s.replace(/\s+/g,'');}
+  function spoken(s){
+    return s.replace(/^(霜汐|滄淵|林秋月)：/,'')
+      .replace(/<br\s*\/?>/gi,'').replace(/（[^）]*）/g,'')
+      .replace(/[「」『』\s]/g,'').replace(/——/g,'，').replace(/^……/,'')
+      .replace(/：/g,'，').replace(/[，。]，/g,'，');
+  }
+  function add(id,role,seconds,caption,take){
+    const text=spoken(take||caption);
+    const line=Object.freeze({id,role,text,seconds:seconds||Math.ceil(text.length/3.4+.8)});
+    byId.set(id,line);
+    byCaption.set(key(caption),line);
+  }
+
+  // 序幕。第五句是封面上的題字，切換到老漁人的聲音。
+  [
+    [3.7,'三年前的冬天，湖邊的老漁人走了。'],
+    [5.4,'他把碼頭留給了你——一座歪斜的木碼頭，和一間堆滿釣具的小屋。','他留給你一座歪斜的木碼頭，和一間堆滿釣具的小屋。'],
+    [4.55,'整理小屋時，你在漁具箱底找到一本泡過水的手記。','你在漁具箱底，找到一本泡過水的手記。'],
+    [3.9,'大半頁都被撕走了，封面上只剩一行字：','大半頁都被撕走了，封面只剩一行字。'],
+    [3.65,'「給下一個守著這片湖的人。」'],
+    [4.6,'湖面起霧了。你拿起他留下的釣竿，走上碼頭。']
+  ].forEach(([sec,raw,take],i)=>add('intro-'+i,i===4?'old':'narrator',sec,raw,take));
+
+  // 含尚未替秋月提燈的分支。以完整字幕索引，同一個鏡位可以有不同的台詞數。
+  function cue(id,sec,raw,take){
+    const speaker=raw.split('：',1)[0];
+    add(id,cast[speaker]||'narrator',sec,raw,take);
+  }
+  cue('invite-0',4.8,'滿月的夜晚，月光灣的水面亮了起來。');
+  cue('invite-1',3.2,'遠處的水面，輕輕動了一下。');
+  cue('invite-2',4.6,'霜汐：「你替我們守住了這片湖。」');
+  cue('invite-3',3,'霜汐：「跟我來。」');
+  cue('invite-4',3.8,'霜汐：「這次，換我帶你看月光。」');
+  cue('ending-0',4.2,'滄淵沉回深淵之前，停了下來。');
+  cue('ending-1',4.6,'他認出了船頭那盞舊提燈。');
+  cue('ending-2',4.4,'他一直以為，是人偷走了月潮。');
+  cue('ending-3',4.8,'他口中的「月潮」，\n是他的女兒——霜汐。');
+  cue('ending-4',4.2,'那一夜，月亮從雲後出來。');
+  cue('ending-5',4.6,'海面湧起銀色的大潮，\n一路往河口推過去。');
+  cue('ending-6',4.25,'河口的堤防，在浪裡一道一道裂開。');
+  cue('ending-7',4.5,'四十年來關住的門，終於開了。');
+  cue('ending-8',4.5,'月光順著河道流進湖裡。');
+  cue('ending-9',4.4,'銀光流過倒木區，流過深水中央。');
+  cue('ending-10',4.8,'沉在湖底四十年的月光，\n回來了。');
+  cue('ending-11',4.4,'浮萍灣的水面上，站著一個提燈的女孩。');
+  cue('ending-12',4.8,'她朝你點點頭，提著燈，\n往月光灣的方向走去。');
+  cue('ending-13',4.4,'浮萍灣的水面上，站著一個白衣女孩。');
+  cue('ending-14',4.6,'三十年來，她一直在這裡，\n等一盞燈。');
+  cue('ending-15',4,'她轉過身，往月光灣的方向走去。');
+  cue('ending-16',5,'霜汐：「四十年前，堤防關上的那晚，\n我回不去了。」');
+  cue('ending-17',5.95,'霜汐：「老漁人第一個發現我。他只說，\n『我會想辦法讓妳回家。』」');
+  cue('ending-18',6.4,'霜汐：「每個滿月，他都提燈來。後來他走不動了，\n就坐在碼頭上，把燈舉得高高的，讓我看得見。」','每個滿月，他都提燈來。後來走不動了，就在碼頭把燈舉得高高的。');
+  cue('ending-19',5.4,'霜汐：「他說，他欠一個女孩一盞燈。」');
+  cue('ending-20',4.2,'霜汐：「那個女孩叫林秋月，是他的女兒。」');
+  cue('ending-21',5.4,'霜汐：「三十年前的颱風夜，是她的生日。\n他答應過，那天會早點回家。」','三十年前，颱風那晚是她生日。他答應過，會早點回家。');
+  cue('ending-22',5.4,'霜汐：「可是那一夜，我被倒下的樹困住了。\n他冒著雨，划來救我……」','那晚我被倒下的樹困住了。他冒著雨，划來救我……');
+  cue('ending-23',3,'三十年前。');
+  cue('ending-24',5,'霜汐：「她提著燈，在浮萍灣等。」');
+  cue('ending-25',5,'霜汐：「等不到爸爸，她就自己划了出去。」');
+  cue('ending-26',5.4,'霜汐：「我聽見她的聲音，\n卻游不過那些倒木。」');
+  cue('ending-27',2.2,'燈，熄了。');
+  cue('ending-28',5.2,'霜汐：「我趕到的時候，\n只撈起了她的髮簪。」');
+  cue('ending-29',4.8,'霜汐：「堤防關著，月潮進不來。\n困在湖裡的，不只我一個。」','堤防關著，月潮進不來。困在湖裡的，不只我。');
+  cue('ending-30',4.35,'林秋月：「……幫我跟爸爸說，\n我不怪他。」');
+  cue('ending-31',3.4,'霜汐：「……爸爸。」');
+  cue('ending-32',4.8,'霜汐：「對不起。我只是想看看人類的燈。」');
+  cue('ending-33',5,'滄淵：「是我不好。四十年，\n我把整片海都翻了過來……」');
+  cue('ending-34',5,'滄淵：「卻沒想過，妳只是在等一盞燈，\n帶妳回家。」');
+  cue('ending-35',5,'霜汐：「謝謝你，替他把路走完。」');
+  cue('ending-36',4.2,'滄淵：「人類……謝謝你。」');
+  cue('ending-37',3.6,'她們回頭看了你一眼。');
+  cue('ending-38',4.3,'月潮帶著霜汐和林秋月，回到了大海。');
+  cue('ending-39',4.4,'天快亮的時候，你划回了碼頭。');
+  cue('ending-40',5.4,'碼頭盡頭，老漁人的舊椅子還在。\n椅邊靠著他的竹竿。');
+  cue('ending-41',3.6,'你把燈，放在椅子旁邊。');
+  cue('ending-42',3.8,'椅子上，多了一支舊髮簪——是林秋月的。');
+  cue('ending-43',4.2,'陽光照上了碼頭。');
+  cue('ending-44',4.2,'晨光裡，碼頭盡頭站著兩個人——\n老漁人，和林秋月。','晨光裡，老漁人和林秋月，站在碼頭盡頭。');
+  cue('ending-45',4.6,'林秋月：「爸，我們回家了。」');
+  cue('ending-46',3.8,'月潮回來了。');
+
+  // 手寫鏡頭，正文逐字出現約 17 秒，接著換成釣者的筆跡。
+  add('letter-old','old',16.7,'孩子，月潮回來了。我沒能帶秋月回家，所以想讓另一個孩子回家。對不起，也謝謝你。湖就交給你了。記得，湖會告訴你很多事，只要你願意等。');
+  add('letter-player','player',5,'月潮回來了。換我守著這片湖。');
+
+  // 湖上的交談。旁白用括號補充的身份不會跟著唸出來。
+  [
+    '「你的燈……好溫暖。」','「我叫霜汐。你呢？」','「謝謝你，沒有傷害我。」',
+    '「月亮圓的時候，我會再來。」','「人類的手，原來是暖的。」',
+    '「別告訴別人你看過我，好嗎？」','「湖底很安靜……但有點寂寞。」'
+  ].forEach((raw,i)=>add('mer-'+i,'mermaid',3.2,raw,({
+    0:'你這盞燈……好溫暖。',5:'別告訴別人你看過我，好不好？'
+  })[i]));
+  [
+    '……燈。','是爸爸的燈。','我等了好久……好久。','謝謝你，把燈提到這裡來。','替我跟他說——我要回家了。'
+  ].forEach((raw,i)=>add('lantern-'+i,'girl',3.2,raw));
+  [
+    '我回來看看你。海很好，爸爸（滄淵）也很好。',
+    '林秋月說，她在海的那一邊，也看得見碼頭的燈。',
+    '今晚的月潮，是為你亮的。',
+    '老漁人的椅子……你一直替他擦得很乾淨呢。',
+    '林秋月最近常常坐在浮萍灣，望著碼頭的方向。',
+    '謝謝你，把那盞燈帶給她（林秋月）。',
+    '河口的門外面就是海。我已經四十年沒聞過海的味道了。',
+    '如果你在海上遇見很大很大的影子……別怕他。',
+    '他（滄淵）其實不兇。他只是一直在找人。',
+    '颱風那年倒下的樹，到現在還橫在湖裡。',
+    '他（老漁人）說過，總有一天會有人把手記找齊。',
+    '浮萍灣那邊……夜裡別划太近。',
+    '……你也是來看燈的嗎？',
+    '這座湖，以前每個滿月都會有一盞燈。',
+    '你身上，有老漁人手記的味道。'
+  ].forEach((raw,i)=>add('bay-'+i,'mermaid',4.8,raw,
+    i===6?'門外就是海。四十年沒聞過海的味道了。':null));
+
+  // 「人魚之約」只說送禮的心情，獎勵、數值及操作留在畫面上。
+  [
+    '月光灣……只告訴你。',
+    '我還記得你。這是我在水底找到的餌。',
+    '這支釣竿送你。你看，竿子上還刻著字呢。',
+    '閉上眼睛。我唱一小段給你聽。',
+    '你看，連螢火蟲也來聽我唱歌了。',
+    '接好囉！像不像一把小星星？',
+    '潮水會告訴你，傳說在哪裡呼吸。',
+    '魚市的人會知道，這是被人魚祝福過的魚。',
+    '這只箱子，在那艘沉船裡躺了好久。',
+    '把手給我。這次，我想再唱久一點。',
+    '這些給你，滿月的晚上用。',
+    '爸爸要我把這個交給你。',
+    '仔細聽。海的那一頭，也在回應我呢。',
+    '這樣，湖裡的大家都知道你來了。',
+    '謝謝你，一直守著這片湖。'
+  ].forEach((raw,i)=>add('gift-'+(i+1),'mermaid',0,raw));
+  add('gift-again','mermaid',3.6,'路過這裡，來看看你。');
+
+  function chapters(rows){
+    for(const ch of rows){
+      const intro=ch.intro.split('\n')[0];
+      const line=(ch.id==='e4'||ch.id==='e5'||ch.id==='lantern')?intro.match(/「([^」]+)」/)?.[1]:null;
+      add('chapter-'+ch.id,line?'mermaid':'narrator',0,intro,line);
+      const page=ch.page.slice(ch.page.indexOf('\n')+1);
+      const voice=ch.id==='c7'?'narrator':ch.id==='e1'?'mermaid':ch.id.startsWith('e')?'player':'old';
+      const quote=ch.id==='e1'?page.match(/『([^』]+)——霜汐』/)?.[1]:null;
+      add('page-'+ch.id,voice,0,page,quote);
+    }
+  }
+  function books(bosses,moons,book){
+    bosses.forEach(b=>add('boss-'+b.id,'old',0,b.page));
+    moons.forEach((ch,i)=>add('moon-'+i,'mermaid',0,ch.b));
+    book.forEach((ch,i)=>add('book-'+i,'narrator',0,ch[1]));
+  }
+
+  // 配音工具與測試直接讀遊戲原稿的字串常值，不執行 DOM、遊戲或網路程式。
+  if(node){
+    function rows(file,name){
+      const source=require('node:fs').readFileSync(require.resolve('./'+file+'.js'),'utf8');
+      const at=source.indexOf('const '+name+'=[');
+      if(at<0)throw Error('Missing dialogue source '+name);
+      return source.slice(at,source.indexOf('];',at));
+    }
+    const props=(src,re)=>Array.from(src.matchAll(re),m=>m.slice(1).map(x=>x.replace(/\\n/g,'\n')));
+    const bosses=props(rows('o','BOSS'),/\{id:'([^']+)'[^]*?\bpage:'([^']+)'/g).map(([id,page])=>({id,page}));
+    const moons=props(rows('p','MOON_STORY'),/\bb:'([^']+)'/g).map(([b])=>({b}));
+    const book=props(rows('z','STORY_BOOK'),/\['([^']+)','([^']+)'\]/g);
+    const story=props(rows('v','CH'),/\{id:'([^']+)'[^]*?\bintro:'([^']+)'[^]*?\bpage:'([^']+)'/g);
+    books(bosses,moons,book);
+    chapters(story.map(([id,intro,page])=>({id,intro,page})));
+  }else{
+    // 在 z.js 後、d.js 前裝載。測試或精簡頁面可以只載入過場字幕。
+    books(typeof BOSS==='undefined'?[]:BOSS,
+          typeof MOON_STORY==='undefined'?[]:MOON_STORY,
+          typeof STORY_BOOK==='undefined'?[]:STORY_BOOK);
+  }
+  const api=Object.freeze({
+    get:id=>byId.get(id)||null,
+    lookup:caption=>typeof caption==='string'?byCaption.get(key(caption))||null:null,
+    get all(){return Array.from(byId.values());},
+    chapters
+  });
+  if(node)module.exports=api;
+  if(typeof window!=='undefined')window.VoiceScript=api;
+})();
+/* 收魚時的即興短句。使用漁獲卡已判定的結果，避免在圖鑑更新後重猜紀錄。
+   每一行只對應一段錄音。修改既有台詞時請一併重製對應的音檔。 */
+(function(){
+  'use strict';
+  const script={
+    first:['釣到了！我的第一尾！'],
+    king:['滄淵，原來你真的在這裡。','海裡的王，終於見到你了。'],
+    boss:['好傢伙，這回我贏了！','總算把你請上來了！'],
+    quest:['好，任務搞定！','太好了，這下能交差了。'],
+    story:['手記上又能記一筆了。','對了，跟著手記走就對了。'],
+    record:['哇，比上次那尾還重！','這重量，破紀錄了！','有了！新紀錄！'],
+    variant:['咦？這顏色可少見了！','看這身顏色，真漂亮！'],
+    fresh:['欸，這種我第一次釣到！','這下圖鑑又多了一筆。','新面孔耶！讓我瞧瞧。'],
+    protected:['拍張照，就讓你回去。','輕一點，別傷到牠。'],
+    fantasy:['這可不是在做夢吧？','傳說居然是真的！'],
+    rare:['今天手氣真好！','這可不常見啊！','哇，居然讓我碰上了！'],
+    bluegill:['哈，小太陽來了！'],
+    tilapia:['是吳郭魚，老朋友啦！'],
+    prawn:['好長的蝦鬚啊！'],
+    lobster:['龍蝦！這下可有得瞧了！'],
+    shark:['好傢伙，看這一口牙！'],
+    tuna:['鮪魚耶！今天沒白跑。'],
+    marlin:['這把劍可真威風！'],
+    puffer:['小河豚，別生氣啦。'],
+    ice:['總算把你拉出冰洞了！'],
+    streak:['又一尾！手感來了！'],
+    hook:['這一竿，時機剛剛好！'],
+    runs:['好會衝啊，差點讓你跑了！'],
+    long:['呼，手都快痠了。'],
+    metre:['哇，超過一公尺了！'],
+    catch:['有啦！上來了！','漂亮，穩穩收下。','好，釣到了！','嘿，讓我看看你。','來，別亂動啊。','這一竿，值得！'],
+    release:['好啦，回去吧。','下次再見啦！','慢慢游，不急。','走吧，自由了！']
+  };
+  const groups={};
+  const lines=[];
+  for(const [group,phrases] of Object.entries(script)){
+    groups[group]=phrases.map((text,i)=>Object.freeze({id:'fish-'+group+'-'+(i+1),role:'player',text,seconds:3.4}));
+    lines.push(...groups[group]);
+  }
+  Object.freeze(lines);
+  const species=new Map([
+    ['bluegill','bluegill'],['tilapia','tilapia'],['prawn','prawn'],['lobster','lobster'],['puffer','puffer'],
+    ['shark','shark'],['gwhite','shark'],['tuna','tuna'],['bigeye','tuna'],['yellowfin','tuna'],
+    ['marlin','marlin'],['sail','marlin'],['swordfish','marlin']
+  ]);
+  const eligible=fd=>fd?.sp?.id&&!fd.item&&fd.sp.id!=='item'&&fd.sp.id!=='mermaid'&&fd.sp.special!=='mermaid';
+  const king=sp=>sp.id==='seaking'||sp.special==='king';
+  function create(random=Math.random){
+    // 兩段各自記憶。連續放生不能讓上一尾的收魚台詞提早再出現。
+    const caught=[],released=[];
+    let rest=false;
+    function draw(names,history,limit){
+      const available=names.flatMap(name=>groups[name]).filter(line=>!history.includes(line));
+      if(!available.length)return null;
+      const chosen=available[Math.floor(random()*available.length)]||available[0];
+      history.push(chosen);
+      if(history.length>limit)history.shift();
+      return chosen;
+    }
+    function pick(fd,ctx={}){
+      if(!eligible(fd))return null;
+      const sp=fd.sp;
+      const say=name=>draw([name],caught,5);
+      // 海王是有台詞的角色。不能說要秤重、賣掉或請他上船。
+      if(king(sp))return say('king')||say('fantasy')||say('rare');
+      const highlights=[];
+      if(ctx.total===1)highlights.push('first');
+      if(fd.boss)highlights.push('boss');
+      if(ctx.quest)highlights.push('quest');
+      if(ctx.isRec)highlights.push('record');
+      if(ctx.variant||fd.vr)highlights.push('variant');
+      if(ctx.story)highlights.push('story');
+      if(ctx.isNew)highlights.push('fresh');
+      if(sp.noSell)highlights.push('protected');
+      if(sp.rar===5)highlights.push('fantasy');
+      for(const group of highlights){
+        const line=say(group);
+        if(line)return line;
+      }
+      const detail=species.get(sp.id);
+      if(detail){
+        const line=say(detail);
+        if(line)return line;
+      }
+      const cues=[];
+      if(sp.rar>=1)cues.push('rare');
+      if(ctx.loc==='ice')cues.push('ice');
+      if(ctx.combo>=3)cues.push('streak');
+      if(ctx.perfect)cues.push('hook');
+      if(ctx.runs>=3)cues.push('runs');
+      if(ctx.ft>=30)cues.push('long');
+      if(Number.isFinite(fd.L)&&fd.L>1)cues.push('metre');
+      // 六句一般反應比記憶多一句。任何合法漁獲都能找到一句未重複的。
+      return draw(cues,caught,5)||say('catch');
+    }
+    function release(fd){
+      if(!eligible(fd)||king(fd.sp))return null;
+      if(rest){rest=false;return null;}
+      rest=true;
+      return draw(['release'],released,3);
+    }
+    return {pick,release};
+  }
+  const api=Object.freeze({lines,create,...create()});
+  if(typeof window!=='undefined')window.CatchVoice=api;
+  if(typeof module!=='undefined'&&module.exports)module.exports=api;
+})();
+// All speech is local to this release. No microphone, network TTS, or
+// scheduling a chain of timers against a differently paced cutscene.
+(function(){
+'use strict';
+function createVoicePlayer(env){
+  let ctx,voice,world,score,save,master,active=null;
+  const store=new Map(),priorities={bay:0,fish:1,release:1,mer:2,gift:2,ledger:2,chapter:3,page:3,try:3,lantern:3,intro:4,film:4};
+  let bytes=0;
+  const cap=14*1024*1024;
+  const now=()=>env.performance.now()/1000;
+  const volume=()=>Number.isFinite(save?.voiceVol)?Math.min(1,Math.max(0,save.voiceVol/100)):.88;
+  const allowed=()=>!!ctx&&master()&&save.voice!==false&&volume()>0&&!env.document?.hidden;
+  const notify=()=>env.onChange?.(active?.line.id||null);
+  function attach(audio,output,effects,music,settings,on){
+    stop();ctx=audio;world=effects;score=music;save=settings;master=on;
+    voice=ctx.createGain();voice.gain.value=volume();voice.connect(output);
+  }
+  function move(gain,n,tc){
+    gain.cancelScheduledValues(ctx.currentTime);gain.setTargetAtTime(n,ctx.currentTime,tc);
+  }
+  function lower(yes){
+    move(score.gain,yes?.31:1,yes?.055:.21);
+    move(world.gain,yes?.61:1,yes?.04:.16);
+  }
+  function stop(group){
+    const job=active;
+    if(!job||group&&group!==job.group)return;
+    active=null;
+    if(job.source){
+      move(job.gain.gain,0,.009);
+      try{job.source.stop(ctx.currentTime+.045);}catch(_){}
+      lower(false);
+    }
+    notify();
+  }
+  function update(){
+    if(!allowed())stop();
+    if(ctx)move(voice.gain,volume(),.022);
+  }
+  function prune(){
+    for(const [id,entry] of store){
+      if(bytes<=cap&&store.size<=26)break;
+      if(id===active?.line.id||entry.pending)continue;
+      bytes-=entry.bytes;store.delete(id);
+    }
+  }
+  // The first subtitle starts on the same frame as the start gesture.
+  // Fetch just its compressed take while waiting. Decode after audio unlock.
+  let first=null;
+  function download(id){
+    const guard=new AbortController(),timer=setTimeout(()=>guard.abort(),9000);
+    return Promise.resolve().then(()=>env.fetch('voices/'+id+'.mp3?v=take1',{signal:guard.signal}))
+      .then(res=>{if(!res.ok)throw Error('no clip');return res.arrayBuffer();})
+      .finally(()=>clearTimeout(timer));
+  }
+  function primeIntro(){
+    if(!ctx&&!first&&!env.document?.hidden){
+      first=download('intro-0').catch(()=>{first=null;return null;});
+    }
+  }
+  function load(line){
+    const id=line.id;
+    const found=store.get(id);
+    if(found){store.delete(id);store.set(id,found);return found.pending||Promise.resolve(found.buffer);}
+    const entry={pending:null,bytes:0};
+    store.set(id,entry);
+    const primed=id==='intro-0'&&first;
+    if(primed)first=null;
+    entry.pending=(primed?primed.then(data=>data||download(id)):download(id))
+      .then(data=>ctx.decodeAudioData(data))
+      .then(buffer=>{
+        if(!buffer?.length)throw Error('empty clip');
+        entry.buffer=buffer;entry.pending=null;
+        bytes+=entry.bytes=buffer.length*buffer.numberOfChannels*4;
+        prune();
+        return buffer;
+      }).catch(()=>{store.delete(id);return null;});
+    return entry.pending;
+  }
+  function lineOf(x){
+    const line=typeof x==='string'?env.script?.get(x):x;
+    return line&&/^[\w-]+$/.test(line.id)?line:null;
+  }
+  function warm(list){
+    if(!allowed())return;
+    for(const x of list.slice(0,5)){
+      const line=lineOf(x);
+      if(line&&!store.has(line.id))load(line);
+    }
+  }
+  function say(input,group,seconds=0,delay=0){
+    const line=lineOf(input);
+    if(!line||!allowed()||save.voiceCatch===false&&['fish','release'].includes(group))return false;
+    if(active&&((priorities[active.group]||0)>(priorities[group]||0)||group==='release'))return false;
+    stop();
+    const job=active={line,group,at:now(),seconds};
+    notify();
+    load(line).then(buffer=>{
+      // Revoked by a tap, a skipped scene, a new catch or a visibility change.
+      if(active!==job)return;
+      if(!allowed()||!buffer){stop();if(!buffer)env.unavailable?.(group);return;}
+      const age=now()-job.at,wait=Math.max(0,delay-age);
+      const room=seconds>0?seconds-age-wait:Infinity;
+      const rate=Math.max(1,buffer.duration/Math.max(.01,room-.035));
+      if(room<=0||rate>1.115||age>5){stop();return;}
+      const src=ctx.createBufferSource(),trim=ctx.createGain();
+      src.buffer=buffer;src.playbackRate.value=rate;
+      job.source=src;job.gain=trim;job.start=ctx.currentTime+wait;job.rate=rate;
+      src.connect(trim);trim.connect(voice);
+      trim.gain.value=1;lower(true);
+      src.onended=()=>{
+        src.disconnect();trim.disconnect();
+        if(active===job){active=null;lower(false);notify();}
+      };
+      src.start(job.start);
+    }).catch(()=>{if(active===job)stop();});
+    return true;
+  }
+  // RMS in a 32 ms window follows the actual take, including silences. Read
+  // decoded PCM once per pose; no extra audio nodes or per-frame allocations.
+  function mouth(role){
+    const job=active;
+    if(!job||job.line.role!==role)return null;
+    if(!job.source)return 0;
+    const buf=job.source.buffer,x=buf.getChannelData(0);
+    const t=(ctx.currentTime-job.start)*job.rate;
+    if(t<0||t>=buf.duration)return 0;
+    const a=Math.max(0,Math.floor((t-.007)*buf.sampleRate)),b=Math.min(x.length,a+Math.ceil(.032*buf.sampleRate));
+    let energy=0;
+    for(let i=a;i<b;i+=4)energy+=x[i]*x[i];
+    return Math.min(.91,Math.max(0,3.65*Math.sqrt(energy*4/Math.max(1,b-a))-.028));
+  }
+  return {attach,say,warm,primeIntro,stop,update,mouth,current:()=>active?.line.id||null,
+    group:()=>active?.group||null,available:allowed};
+}
+if(typeof module!=='undefined'&&module.exports)module.exports=createVoicePlayer;
+if(typeof window==='undefined')return;
+const doc=window.document;
+function paint(id){
+  for(const btn of doc.querySelectorAll('[data-voice-id]')){
+    const playing=btn.dataset.voiceId===id;
+    btn.setAttribute('aria-pressed',playing?'true':'false');
+    btn.textContent=playing?'■ 停止朗讀':'▶ 朗讀';
+  }
+  const demo=doc.getElementById('voiceTry');
+  if(demo)demo.textContent=player.group()==='try'?'停止':'試聽';
+}
+const player=createVoicePlayer({
+  script:window.VoiceScript,document:doc,performance:window.performance,fetch:(...a)=>window.fetch(...a),onChange:paint,
+  unavailable(group){if(group==='try'||group==='page')player.notice?.('這段語音暫時無法載入，請再試一次');}
+});
+player.button=id=>window.VoiceScript.get(id)?'<button type="button" class="readVoice" data-voice-id="'+id+'" aria-pressed="false">▶ 朗讀</button>':'';
+doc.addEventListener('click',e=>{
+  const b=e.target.closest?.('[data-voice-id]');
+  if(!b)return;
+  const id=b.dataset.voiceId;
+  if(player.current()===id)player.stop();
+  else if(!player.say(id,'page'))player.notice?.('請先開啟音效和語音，並調高語音音量');
+});
+doc.addEventListener('visibilitychange',()=>{if(doc.hidden)player.stop();});
+window.addEventListener('pagehide',()=>player.stop());
+window.AnglerVoice=player;
+})();
 /* ===== 被咬特效：鱷魚或鯊魚咬到時，畫面閃紅、出現兩排咬痕與流下的血痕，再慢慢淡掉 ===== */
 function biteFX(kind){ try{
   const big=kind==='shark', el=document.createElement('div');
@@ -16774,7 +17299,11 @@ CatchRecords.hydrate(save);
 if(UNLOCK){ save.lv=Math.max(save.lv||1,60); save.coins=Math.max(save.coins||0,2000000); save.kayak=1; save.yacht=1; save.mer=Object.assign({n:20},save.mer||{}); if((save.mer.n||0)<20) save.mer.n=20; save.total=Math.max(save.total||0,500); save.intro=1; }
 function persist(){ if(window.__SAVE_LOCK) return; try{ localStorage.setItem(SAVE_KEY,JSON.stringify(save)); }catch(e){} if(window.__CLOUD&&!UNLOCK) window.__CLOUD.dirty(); }   /* 全開測試的存檔絕不上傳雲端 */
 
-/* ---------- 音效（全程序合成） ---------- */
+// 序幕的第一句緊接在「開始」之後。只在即將進序幕且語音已開啟時預取該句。
+if(!save.story?.intro&&save.sound!==false&&save.voice!==false&&save.voiceVol!==0&&!/[?&]ending=[1-9]/.test(location.search))
+  window.AnglerVoice?.primeIntro?.();
+
+/* ---------- 音效、配樂與角色語音 ---------- */
 const Snd=(()=>{
   let ctx=null,out=null,outdoor=null,immersion=null,soundBus=null,indoor=false,nb=null,rainG=null,AMB=null,on=save.sound!==false; const SMP={}; let reelSrc=null, reelG=null;
   // 捲線器循環：rate 決定轉速（收線慢轉、魚拉走線時高速尖叫），vol 0 就淡出
@@ -16787,8 +17316,16 @@ const Snd=(()=>{
     if(ctx){ if(ctx.state==='suspended') ctx.resume(); return; }
     const AC=window.AudioContext||window.webkitAudioContext; if(!AC) return;
     try{ ctx=new AC(); }catch(e){ return; }
-    out=ctx.createGain(); out.gain.value=on?.8:0; out.connect(ctx.destination);outdoor=ctx.createGain();outdoor.gain.value=indoor?0:1;immersion=ctx.createBiquadFilter();immersion.type='lowpass';immersion.frequency.value=20000;immersion.Q.value=.25;
-    outdoor.connect(immersion);immersion.connect(out);window.MoonScore?.attach(ctx,out,()=>on); if(indoor) setTimeout(()=>{ if(indoor) musicStart(); },0);
+    out=ctx.createGain();out.gain.value=on?.8:0;out.connect(ctx.destination);
+    outdoor=ctx.createGain();outdoor.gain.value=indoor?0:1;immersion=ctx.createBiquadFilter();immersion.type='lowpass';immersion.frequency.value=20000;immersion.Q.value=.25;
+    // Keep the spatial gate independent of speech ducking. UI, cabin and
+    // dialogue go directly to the master, never through the underwater LPF.
+    const scoreBus=ctx.createGain(),ambience=ctx.createGain();
+    scoreBus.connect(out);ambience.connect(out);
+    outdoor.connect(immersion);immersion.connect(ambience);
+    window.AnglerVoice?.attach(ctx,out,ambience,scoreBus,save,()=>on);
+    if(window.AnglerVoice)window.AnglerVoice.notice=text=>toast(text,'warn',2400);
+    window.MoonScore?.attach(ctx,scoreBus,()=>on); if(indoor) setTimeout(()=>{ if(indoor) musicStart(); },0);
     // 真實錄音音效（OpenGameArt「Fisheefects」，CC0）：捲線器、水花；載入失敗就沿用合成音
     ['reel','splash'].forEach(k=>fetch('sfx_'+k+'.mp3').then(r=>r.arrayBuffer()).then(b=>ctx.decodeAudioData(b)).then(buf=>{ SMP[k]=buf; }).catch(()=>{}));
     /* 實錄音效（sfx/名稱_編號.mp3）：同一種聲音有幾個不同的錄音，每次隨機挑一個並微調音高，不會每次都一模一樣。還沒載到或沒有錄音的，退回合成聲 */
@@ -16854,7 +17391,7 @@ const Snd=(()=>{
     eng.g.gain.setTargetAtTime(onE?.05+.12*rpm:0,t,onE?.3:.45); eng.wg.gain.setTargetAtTime(onE?.02*spd+.2*spd*spd:0,t,.4); eng.bp.frequency.setTargetAtTime(480+950*spd,t,.4);
     if(onE){ if(eng.offT){ clearTimeout(eng.offT); eng.offT=null; } }
     else if(!eng.offT){ const e=eng; e.offT=setTimeout(()=>{ if(eng===e) eng=null; for(const n of [e.o1,e.o2,e.sub,e.lfo,e.ns]){ try{ n.stop(); }catch(_){} } try{ e.g.disconnect(); e.wg.disconnect(); }catch(_){} },2200); } }
-  return { init,setIndoor,setBeach(active){if(outdoor)outdoor.gain.setTargetAtTime(active?0:1,ctx.currentTime,.16);},engine, isOn:()=>on, set(v){ on=v; if(out) out.gain.value=v?.8:0; },
+  return { init,setIndoor,setBeach(active){if(outdoor)outdoor.gain.setTargetAtTime(active?0:1,ctx.currentTime,.16);},engine, isOn:()=>on, set(v){ on=v; if(out)out.gain.value=v?.8:0; window.AnglerVoice?.update(); },
     whoosh:outdoors(function(){ nz(.4,'bandpass',2400,.9,.18,500); }),
     splash:outdoors(function(s){ s=s||1; if(sample('splash',Math.min(1,.25+.45*s),.85+Math.random()*.3+(s<.5?.25:0))) return; nz(.18+.3*s,'bandpass',1100,.7,.22*s,400); nz(.35+.4*s,'lowpass',700,.5,.16*s); tn(140,.12,'sine',.12*s,0,60); }),
     plop:outdoors(function(){ tn(320,.09,'sine',.14,0,120); nz(.06,'bandpass',1800,2,.05); }),
@@ -17324,6 +17861,7 @@ function land(){
   g.position.copy(G.landFrom); te.set(0,G.f.az0+G.f.theta+Math.PI/2,0); g.quaternion.setFromEuler(te); G.landQ.copy(g.quaternion); P.shadow.material.opacity=0;
 }
 function showCard(){
+  const pendingGoals=(save.quests||[]).filter(q=>q.prog<q.n), completed=save.story?.done?.length||0;
   if(G.fd&&!G.fd.item) depAdd(G.depK||depKey(),1+.5*G.fd.sp.rar);
   if(G.fd&&G.fd.boss&&window.__TAL) window.__TAL.bossWin(G.fd);
   if(window.__MOON) window.__MOON.onCatch(G.fd);
@@ -17343,7 +17881,7 @@ function showCard(){
     save.catchLog=save.catchLog||[]; save.catchLog.unshift({id:sp.id,L:+fd.L.toFixed(3),w:+fd.w.toFixed(3),t:Date.now(),h:+G.hour.toFixed(2),z:(WL.zoneId&&WL.zoneId())||'',loc:G.loc||'lake',wx:wn,b:bt.id||'',m:G.loc==='ice'?'冰釣':bt.lure?'路亞':G.bottom?'沉底':'浮標',dp:save.depth==null?1:save.depth,new:isNew,rec:isRec}); if(fd.vr) save.catchLog[0].vr=fd.vr;
     if(save.catchLog.length>300) save.catchLog.length=300; G.logRec=save.catchLog[0]; }
   persist();
-  if(window.__STORY&&!G.fd.item) window.__STORY.onCatch(fd,{zone:(SPOTS[G.spot]||{}).id,loc:G.loc,per:period(G.hour),rain:W.U.uRain.value>.25});
+  const storyStep=window.__STORY&&!G.fd.item&&window.__STORY.onCatch(fd,{zone:(SPOTS[G.spot]||{}).id,loc:G.loc,per:period(G.hour),rain:W.U.uRain.value>.25});
   { const xp=META.onCatch(fd,{perfect:!!(G.f&&G.f.perfect),per:period(G.hour)}), pm=window.__ECO?window.__ECO.priceMul(sp.id):1; $('cXp').textContent='+'+xp+' 經驗　'+(window.__ECO?window.__ECO.lastDrop():'')+(pm>1?'　🔥行情 ×'+pm:''); }
   ui.catch.style.setProperty('--rc',r.col);
   $('cLv').textContent=fd.lvl; $('cName').textContent=sp.name; $('cRar').textContent=r.name+' '+r.en+(fd.grade?'｜'+fd.grade:''); $('cSci').textContent=sp.sci;
@@ -17366,7 +17904,14 @@ function showCard(){
   const nb=$('cNew'); nb.textContent=isNew?'新魚種':'新紀錄'; nb.classList.toggle('hidden',!(isNew||isRec));
   const tag=$('tag'); tag.style.animation='none'; void tag.offsetWidth; tag.style.animation='';
   openCatchPanel();
-  Snd.fanfare(sp.rar); setTimeout(()=>$('bSell').focus({preventScroll:true}),50);
+  Snd.fanfare(sp.rar);
+  if(sp.special!=='mermaid'&&save.voiceCatch!==false&&window.AnglerVoice?.available()){
+    const quest=pendingGoals.some(q=>q.prog>=q.n)||(save.story?.done?.length||0)>completed;
+    const line=window.CatchVoice.pick(fd,{total:save.total,isNew,isRec,variant:!!vrGot,quest,
+      story:!!storyStep,loc:G.loc,combo:G.combo,perfect:G.f?.perfect,runs:G.f?.runs});
+    if(line)window.AnglerVoice.say(line,'fish',4.2,.19);
+  }
+  setTimeout(()=>$('bSell').focus({preventScroll:true}),50);
 }
 // 回家／出門：小屋是獨立場景，回家時改畫小屋，外面的湖照常運作；出門回到木碼頭
 // 回到小屋時：第一次會看到手記附頁；之後每天第一次回家，若收藏了 3 種以上的魚，釣友會來參觀並留下魚餌
@@ -17447,9 +17992,10 @@ function merPresent(dt){
 // 釣到美人魚時可以和她互動：點畫面上方（她所在的位置），她會有不同的反應和一句話
 const MER_LINES=[['「你的燈……好溫暖。」','smile'],['「我叫霜汐。你呢？」','talk'],['「謝謝你，沒有傷害我。」','smile'],['「月亮圓的時候，我會再來。」','wave'],['「人類的手，原來是暖的。」','smile'],['「別告訴別人你看過我，好嗎？」','look'],['「湖底很安靜……但有點寂寞。」','talk']];
 window.addEventListener('pointerdown',e=>{ const m=G.merShow; if(!m||m.leave||!document.body.classList.contains('merDialogue')||e.target.closest?.('button')||m.t<1.6||e.clientY>innerHeight*.62) return; const L=MER_LINES[(m.li=((m.li||0)+1+Math.floor(Math.random()*2))%MER_LINES.length)];
-  m.ctl.talk(2.6,L[0]); if(L[1]==='smile') m.ctl.smile(4); if(L[1]==='wave') m.ctl.wave(); if(L[1]==='look') m.ctl.look(); vib(12);
+  window.AnglerVoice?.say(window.VoiceScript?.lookup(L[0]),'mer',3.7);m.ctl.talk(2.6,L[0]); if(L[1]==='smile') m.ctl.smile(4); if(L[1]==='wave') m.ctl.wave(); if(L[1]==='look') m.ctl.look(); vib(12);
   const tx=document.getElementById('merTx'); if(tx) tx.innerHTML='<b>霜汐</b>'+L[0]+'<br><small>點她可以再說說話，送她回家，她會留下一份謝禮。</small>'; });
 function finishCatch(sell){
+  window.AnglerVoice?.stop('mer');
   const keep=sell==='keep'; if(keep) sell=false;   // 帶回家：不賣、也不算放生
   if(sell&&G.fd&&G.fd.sp&&(G.fd.sp.noSell||G.fd.sp.special==='mermaid')) sell=false;   // 保育類、美人魚：任何途徑都不能賣
   ui.catch.classList.add('hidden'); document.body.classList.remove('catching'); ui.actWrap.classList.remove('hidden'); ui.sub.classList.remove('hidden');
@@ -17460,7 +18006,11 @@ function finishCatch(sell){
   else if(keep){ Snd.coin(); }
   else { META.onRelease(); if(G.fd.sp.special==='mermaid'){ if(G.merShow){ document.body.classList.add('merDeparture'); G.merShow.leave=.01; G.merShow.ctl.wave(); G.merShow.ctl.smile(3); } const v=G.fd.value; save.coins+=v; persist(); Snd.coin(); coinFly(v); G.luck=.25;
     document.body.classList.remove('merDialogue'); $('mer').className='hidden';
-    FUN.merMeet(); setTimeout(()=>{ if(window.__MERGIFT&&window.__whenFree) window.__whenFree(()=>window.__MERGIFT.give()); },800); }   /* 送她回家：她留下一片月鱗畫像 */ else { G.luck=Math.min(.25,G.luck+.08); toast('放生了，下一竿稀有魚機率提高','good',1800); } }
+    FUN.merMeet(); setTimeout(()=>{ if(window.__MERGIFT&&window.__whenFree) window.__whenFree(()=>window.__MERGIFT.give()); },800); }   /* 送她回家：她留下一片月鱗畫像 */ else {
+      if(!G.fd.item&&save.voiceCatch!==false&&window.AnglerVoice?.available()&&!window.AnglerVoice.current()){
+        window.AnglerVoice.say(window.CatchVoice.release(G.fd),'release',3.6);
+      }
+      G.luck=Math.min(.25,G.luck+.08); toast('放生了，下一竿稀有魚機率提高','good',1800); } }
   W.scene.attach(g); G.state='post'; G.stT=0; G.postSell=sell||keep; G.from.copy(g.position);
 }
 function coinFly(v){ const el=document.createElement('div'); el.className='fly'; el.textContent='+'+v.toLocaleString()+' 🪙';
@@ -17472,7 +18022,7 @@ function coinFly(v){ const el=document.createElement('div'); el.className='fly';
 let actPtr=null, actX0=0, dragPtr=null, dragX0=0, yaw0=0;
 function actDown(){
   if(G.cinePan||G.merShow||G.state==='ending')return;
-  Snd.init(); G.held=true; ui.act.classList.add('held');
+  Snd.init();window.AnglerVoice?.stop('fish');window.AnglerVoice?.stop('release'); G.held=true; ui.act.classList.add('held');
   switch(G.state){
     case 'idle': if(G.loc==='ice'){ if(ICE.drilled()) iceDrop(); } else startCharge(); break;
     case 'lure': LURE.press(); break;
@@ -17520,7 +18070,11 @@ window.addEventListener('keyup',e=>{ keys[e.code]=false; if(e.code==='Space'&&G.
 $('startBtn').addEventListener('click',()=>{ Snd.init(); $('intro').classList.add('hidden'); G.state='idle';if(window.__DIAG)window.__DIAG.start();
   // 預覽結局：網址帶 ending 參數時，開始後直接播放結局（測試與重看用）
   if(/[?&]ending=[1-9]/.test(location.search)) window.__playEnding();  // 第一幀前取得鏡頭，避免新存檔先播放序幕
-  else if(G.spot===0&&!MERTEST&&!FORCE_FISH)practice.start();
+  else {
+    if(!save.story?.intro)window.AnglerVoice?.warm(['intro-0','intro-1']);
+    if(!save.total&&save.voiceCatch!==false)window.AnglerVoice?.warm(window.CatchVoice.lines.slice(0,1));
+    if(G.spot===0&&!MERTEST&&!FORCE_FISH)practice.start();
+  }
 });
 // 魚獲照片：截目前畫面縮成小圖（約 6KB），另存一個獨立的位置（不塞進存檔與雲端同步），最多保留 60 張
 const PHOTO_KEY='swampAngler.photos';

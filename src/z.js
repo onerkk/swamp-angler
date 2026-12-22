@@ -42,6 +42,7 @@ function say(txt,cls,d){
   sub.textContent=line?line[2]:txt;
   sub.className='sub show '+(cls||'');
   subT=d||4.2;
+  window.AnglerVoice?.say(window.VoiceScript?.lookup(txt),'film',subT);
 }
 function updSub(dt){
   if(subT>0&&(subT-=dt)<=0) sub.classList.remove('show');
@@ -68,6 +69,9 @@ function place(p,l){ W.player.position.copy(p); W.player.rotation.set(0,0,0); W.
   mtx.lookAt(p,l,W.camera.up); q.setFromRotationMatrix(mtx); W.player.quaternion.copy(q); W.player.updateMatrixWorld(true); W.syncOutdoorCamera?.(); }
 function startShot(i){ si=i; st=0; cur=shots[i]; if(!cur){ finish(false); return; }
   sub.classList.remove('show'); subT=0;
+  const nextLines=shots.slice(i,i+2).flatMap(s=>(s.subs||[]).map(x=>window.VoiceScript?.lookup(x[1])));
+  if(shots.length>5&&(i===19||i===20))nextLines.push('letter-old','letter-player');
+  window.AnglerVoice?.warm(nextLines);
   if(cur.sea!=null) c.setSea(cur.sea); if(cur.hour!=null) c.setHour(cur.hour);
   cue(); cur.subI=0;
   if(cur.enter) try{ cur.enter(); }catch(e){ console.warn('ending enter',e); }
@@ -94,12 +98,12 @@ function tick(dt){ if(!on) return; st+=dt; const s=cur; if(!s) return; const k=e
 
   if(st+1e-7>=s.d){ const remainder=Math.max(0,st-s.d); if(s.exit) try{ s.exit(); }catch(e){} startShot(si+1); st=remainder; } }
 function frame(dt){ if(on){ updSub(dt); if(skipArm&&performance.now()-skipArm>3000){ skipArm=0; skipB.textContent='略過 ›'; } } }
-function play(list,done){ if(on||closing) return; savedFov=W.camera.fov; creditsAt=0; shots=list; onDone=done; on=true; subT=0; skipArm=0; skipB.textContent='略過 ›';
+function play(list,done){ if(on||closing) return; window.AnglerVoice?.stop();savedFov=W.camera.fov; creditsAt=0; shots=list; onDone=done; on=true; subT=0; skipArm=0; skipB.textContent='略過 ›';
   document.body.classList.add('ending'); fx.classList.remove('hidden'); roll.style.transition='none'; roll.style.transform='none'; roll.innerHTML='';
   blk.style.transition='none'; blk.style.opacity=1;  hideRig(true); c.begin&&c.begin();
   stage=W.storyStage?.(shots.length===5?'invite':'ending');
   fx.classList.add('in'); startShot(0); }
-function finish(skipped){ if(!on) return; on=false; closing=true; window.MoonScore?.stop(); stage?.dispose(); stage=null; cast=null; frameHook=null; W.camera.fov=savedFov; W.camera.updateProjectionMatrix(); const cb=onDone; onDone=null; shots.forEach(s=>{ if(s.cleanup) try{ s.cleanup(); }catch(e){} });
+function finish(skipped){ if(!on) return; on=false; closing=true; window.AnglerVoice?.stop('film');window.MoonScore?.stop(); stage?.dispose(); stage=null; cast=null; frameHook=null; W.camera.fov=savedFov; W.camera.updateProjectionMatrix(); const cb=onDone; onDone=null; shots.forEach(s=>{ if(s.cleanup) try{ s.cleanup(); }catch(e){} });
   shots=[]; cur=null; roll.innerHTML=''; fx.classList.remove('in'); sub.classList.remove('show'); blk.style.opacity=1; hideRig(false);
   setTimeout(()=>{ closing=false; fx.classList.add('hidden'); document.body.classList.remove('ending'); blk.style.opacity=0; c.end&&c.end(); if(cb) cb(skipped); },1300); }
 // 片尾名單：由下往上慢慢捲動
@@ -114,6 +118,7 @@ const ENDING_CREDITS=`<h2>濕地垂釣</h2><div>Swamp Angler</div>
 <div class="r">原創配樂</div><div class="n">《潮汐的信》</div><div>鋼琴・弦樂・木管</div>
 <div class="r">鋼琴單音取樣</div><div>Centurion_of_war（CC0）</div>
 <div class="r">3D 模型與貼圖</div><div class="n">Poly Haven（CC0）</div><div class="n">ambientCG（CC0）</div><div class="r">手寫字體</div><div class="n">霞鶩文楷 LXGW WenKai（SIL OFL）</div><div class="n">NASA 月球影像（公有領域）</div>
+<div class="r">角色與旁白</div><div class="n">中文合成配音 · Kokoro</div>
 <div class="r">音效</div><div class="n">Kenney・OpenGameArt（CC0）</div>
 <div class="r">特別感謝</div><div class="n">每一個在碼頭上等過魚的人</div>
 <div class="last">謝謝你，陪老漁人走完這一段。</div>`;
@@ -696,7 +701,10 @@ function endingShots(E,c){
   const pageTxt=document.createElement('div'), pageMine=document.createElement('div'); pageMine.style.cssText='margin-top:14px;color:#1d3150;font-size:19px;border-top:1px dashed rgba(60,40,20,.35);padding-top:10px';
   page.appendChild(pageTxt); page.appendChild(pageMine);
   const FULL=LETTER.join('\n'); let pn=0, pm=0;
-  function writePage(dt){ if(pn<FULL.length){ pn=Math.min(FULL.length,pn+dt*7.5); } else if(pm<MINE.length){ pm=Math.min(MINE.length,pm+dt*5); }
+  function writePage(dt){
+    if(dt>0&&pn===0)window.AnglerVoice?.say('letter-old','film',16.7);
+    if(dt>0&&pn>=FULL.length&&pm===0)window.AnglerVoice?.say('letter-player','film',5);
+    if(pn<FULL.length){ pn=Math.min(FULL.length,pn+dt*7.5); } else if(pm<MINE.length){ pm=Math.min(MINE.length,pm+dt*5); }
     const a=FULL.slice(0,Math.floor(pn)); pageTxt.innerHTML=a.replace(/\n/g,'<br>')+(pn<FULL.length?'<span style="opacity:.35">▍</span>':'');
     pageMine.textContent=pn>=FULL.length?MINE.slice(0,Math.floor(pm)):''; pageMine.style.display=pn>=FULL.length?'block':'none'; return pn>=FULL.length&&pm>=MINE.length; }
   // 回憶：三十年前的颱風夜。畫面褪色、暴雨、閃電；浮萍灣的小木棧橋、林秋月划出去的小船
@@ -1027,9 +1035,9 @@ function showStoryBook(){ let i=0; const el=document.createElement('div');
   const pg=document.createElement('div'); pg.style.cssText="position:relative;width:min(380px,92vw);height:min(640px,82vh);display:flex;flex-direction:column;padding:28px 24px 18px;box-sizing:border-box;border-radius:4px;"+
     "background:linear-gradient(rgba(214,180,120,.42),rgba(150,110,60,.32)),url(end_paper.jpg) center/cover;box-shadow:0 18px 50px rgba(0,0,0,.7),inset 0 0 60px rgba(90,60,20,.45);color:#2c1e0e;font-family:'LXGW WenKai TC','Kaiti TC','STKaiti','BiauKai',serif";
   el.appendChild(pg); document.body.appendChild(el);
-  const draw=()=>{ const [t,b]=STORY_BOOK[i]; pg.innerHTML=`<div style="font-size:12px;letter-spacing:.3em;opacity:.6;text-align:center">月潮・老漁人的手記</div><h3 style="margin:10px 0 12px;text-align:center;font-weight:400;font-size:22px;letter-spacing:.12em">${t}</h3>`+
+  const draw=()=>{ const [t,b]=STORY_BOOK[i]; pg.innerHTML=`<div style="font-size:12px;letter-spacing:.3em;opacity:.6;text-align:center">月潮・老漁人的手記</div><h3 style="margin:10px 0 12px;text-align:center;font-weight:400;font-size:22px;letter-spacing:.12em">${t}</h3>${window.AnglerVoice?.button('book-'+i)||''}`+
     `<div style="flex:1;overflow:auto;font-size:17px;line-height:2.05;white-space:pre-line">${b}</div>`+
     `<div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-family:sans-serif"><button data-b="p" style="border:0;background:rgba(60,40,20,.15);padding:8px 14px;border-radius:999px;color:#2c1e0e;${i?'':'visibility:hidden'}">‹ 上一章</button><span style="font-size:12px;opacity:.6">${i+1} / ${STORY_BOOK.length}</span><button data-b="${i<STORY_BOOK.length-1?'n':'x'}" style="border:0;background:rgba(60,40,20,.25);padding:8px 14px;border-radius:999px;color:#2c1e0e">${i<STORY_BOOK.length-1?'下一章 ›':'闔上'}</button></div>`+
     `<button data-b="x" style="position:absolute;right:10px;top:8px;border:0;background:none;font-size:20px;color:#5a4028">✕</button>`; };
-  el.addEventListener('click',e=>{ const b=e.target.closest('[data-b]'); if(!b){ if(e.target===el) el.remove(); return; } const a=b.dataset.b; if(a==='x') el.remove(); else { i=Math.max(0,Math.min(STORY_BOOK.length-1,i+(a==='n'?1:-1))); draw(); } });
+  el.addEventListener('click',e=>{ const b=e.target.closest('[data-b]'); if(b||e.target===el)window.AnglerVoice?.stop('page'); if(!b){ if(e.target===el) el.remove(); return; } const a=b.dataset.b; if(a==='x') el.remove(); else { i=Math.max(0,Math.min(STORY_BOOK.length-1,i+(a==='n'?1:-1))); draw(); } });
   draw(); }

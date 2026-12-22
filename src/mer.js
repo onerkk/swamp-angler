@@ -1,5 +1,5 @@
 // 劇情用同一條秒數時間軸。依台詞標點停頓，用字音節奏控制開口與圓唇。
-function actorSpeech(){
+function actorSpeech(role){
   let syllables=[],span=0,at=0,weight=0;
   return {
     start(seconds,line){
@@ -11,9 +11,10 @@ function actorSpeech(){
     },
     sample(dt){
       at+=dt;const f=span?at/span*syllables.length:0,j=Math.floor(f),v=syllables[j]||0;
-      const target=v?(.08+.74*Math.sin(Math.PI*(f-j))**2)*Math.min(1,(span-at)*9):0;
+      const level=role&&typeof window!=='undefined'?window.AnglerVoice?.mouth(role):null;
+      const target=level!=null?level:v?(.08+.74*Math.sin(Math.PI*(f-j))**2)*Math.min(1,(span-at)*9):0;
       weight+=(target-weight)*(-Math.expm1(-dt*27));
-      return {open:weight,round:Math.max(0,v-1)*.74,active:at<span};
+      return {open:weight,round:Math.max(0,v-1)*.74,active:level!=null?level>.035:at<span};
     }
   };
 }
@@ -423,7 +424,7 @@ window.__MER=(()=>{ let T=null, FACE_RECT=null;   /* 3D 引擎（THREE）可能�
     // 控制
     const st={t:0,blink:0,nextBlink:2,talk:0,smile:0,look:0,lookT:6,wave:0,swim:.34,power:.34,ph:0,hy:0,hp:0,yaw:0,pitch:0,hz:opt.horiz?.()?1:0}, rest={}; list.forEach(b=>rest[b.name]=b.quaternion.clone());
     const q=new T.Quaternion(), e=new T.Euler(), rot=(b,x,y,z)=>{ e.set(x,y,z); q.setFromEuler(e); B[b].quaternion.copy(rest[b]).multiply(q); };
-    const voice=actorSpeech(),tail=['t1','t2','t3','t4','t5','t6','fin'], hair=['hr1','hr2','hr3','hr4'];
+    const voice=actorSpeech(opt.king?'king':'mermaid'),tail=['t1','t2','t3','t4','t5','t6','fin'], hair=['hr1','hr2','hr3','hr4'];
     // Shoulder-to-wrist targets in chest space. Compute the elbow from both
     // bone lengths, then transfer forearm rotation to the hand without shear.
     const V=()=>new T.Vector3();
