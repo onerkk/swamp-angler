@@ -32,7 +32,28 @@ function createMaterialQuality(){
   if(m.isMeshPhysicalMaterial){const on=budget.physicalCoat,has=Object.prototype.hasOwnProperty.call(m.defines||{},'PHYSICAL');if(on!==has){m.defines={...s.defines};if(!on)delete m.defines.PHYSICAL;changed=true;}}
   if(changed)m.needsUpdate=true;
  }
- function apply(root){if(root)root.traverse(o=>{const mats=o.material?(Array.isArray(o.material)?o.material:[o.material]):[];if(o.isMesh&&!o.isSkinnedMesh&&!o.isInstancedMesh&&!o.morphTargetInfluences?.length&&mats.some(m=>m?.isMeshStandardMaterial)){if(!objects.has(o))objects.set(o,o.frustumCulled);o.frustumCulled=budget.cullStatic?true:objects.get(o);}for(const m of mats)material(m);});}
+ // Many pieces share the same PBR material. Recheck it once per scan,
+ // including after late texture loads and when restoring a higher tier.
+ const checked=new WeakMap();let scan=0;
+ function visit(m){
+  if(!m || checked.get(m)===scan)return;
+  checked.set(m,scan);material(m);
+ }
+ function apply(root){
+  if(!root)return;
+  scan++;
+  root.traverse(o=>{
+   const m=o.material;
+   if(!m)return;
+   const many=Array.isArray(m);
+   if(o.isMesh&&!o.isSkinnedMesh&&!o.isInstancedMesh&&!o.morphTargetInfluences?.length&&
+      (many?m.some(v=>v?.isMeshStandardMaterial):m.isMeshStandardMaterial)){
+    if(!objects.has(o))objects.set(o,o.frustumCulled);
+    o.frustumCulled=budget.cullStatic?true:objects.get(o);
+   }
+   if(many){for(const v of m)visit(v);}else visit(m);
+  });
+ }
  return{set(level,tier){budget=effectBudget(level,tier);return budget;},apply,material};
 }
 if(typeof module!=='undefined'&&module.exports)module.exports={effectTier,effectBudget,createMaterialQuality};

@@ -28,24 +28,37 @@ function aquariumBodyBounds(box,length,bottom=false){
 }
 function createAquariumMotion(T,{min,max,floor}){
  const bodies=[],obstacles=[],matrix=new T.Matrix4(),one=new T.Vector3(1,1,1),margin=-.004;
- function shape(f,pos=f.o.position,q=f.o.quaternion){return f.body.clone().applyMatrix4(matrix.compose(pos,q,one));}
+ // Keep one persistent world box per resident. Probe sweeps, steering and
+ // navigation use separate scratch storage so nested calls cannot alias it.
+ const probeBox=new T.Box3(),turnBox=new T.Box3(),nav=new T.Vector3(),waypoint=new T.Vector3();
+ const aheadPos=new T.Vector3(),separation=new T.Vector3(),awayVec=new T.Vector3();
+ const endPos=new T.Vector3(),endQ=new T.Quaternion(),sizeV=new T.Vector3(),testPos=new T.Vector3(),testQ=new T.Quaternion(),pivotQ=new T.Quaternion();
+ const retreat=new T.Vector3(),retreatQ=new T.Quaternion(),retreatPoint=new T.Vector3(),escape=new T.Vector3();
+ const exits=[escape];
+ for(let i=0;i<12;i++)exits.push(new T.Vector3(Math.cos(i*Math.PI/6),0,Math.sin(i*Math.PI/6)));
+ exits.push(new T.Vector3(0,1,0),new T.Vector3(0,-1,0));
+ function shape(f,pos=f.o.position,q=f.o.quaternion,out=new T.Box3()){return out.copy(f.body).applyMatrix4(matrix.compose(pos,q,one));}
  function overlap(a,b){return a.min.x<b.max.x-margin&&a.max.x>b.min.x+margin&&a.min.y<b.max.y-margin&&a.max.y>b.min.y+margin&&a.min.z<b.max.z-margin&&a.max.z>b.min.z+margin;}
- function bottom(box){let y=min.y;if(floor)for(const x of [box.min.x,box.max.x])for(const z of [box.min.z,box.max.z])y=Math.max(y,floor(x,z));return y;}
+ function surface(x0,x1,z0,z1){return floor?Math.max(min.y,floor(x0,z0),floor(x0,z1),floor(x1,z0),floor(x1,z1)):min.y;}
+ function bottom(box){return surface(box.min.x,box.max.x,box.min.z,box.max.z);}
  function valid(f,pos=f.o.position,q=f.o.quaternion){
-  const box=shape(f,pos,q);if(box.min.x<min.x||box.max.x>max.x||box.min.z<min.z||box.max.z>max.z||box.min.y<bottom(box)||box.max.y>max.y)return false;
+  const box=shape(f,pos,q,probeBox);if(box.min.x<min.x||box.max.x>max.x||box.min.z<min.z||box.max.z>max.z||box.min.y<bottom(box)||box.max.y>max.y)return false;
   if(obstacles.some(b=>overlap(box,b)))return false;
   return !bodies.some(g=>g!==f&&overlap(box,g.box||shape(g)));
  }
  function add(f){bodies.push(f);f.box=shape(f);}
- function refresh(f){f.box=shape(f);}
- function ground(f,liftOnly=false){const b=shape(f),dy=bottom(b)-b.min.y+.002;f.o.position.y+=liftOnly?Math.max(0,dy):dy;refresh(f);}
+ function refresh(f){f.box=shape(f,undefined,undefined,f.box||new T.Box3());}
+ function ground(f,liftOnly=false){const b=shape(f,undefined,undefined,probeBox),dy=bottom(b)-b.min.y+.002;f.o.position.y+=liftOnly?Math.max(0,dy):dy;refresh(f);}
  function radius(f){const b=f.body;return Math.sqrt(Math.max(b.min.x*b.min.x,b.max.x*b.max.x)+Math.max(b.min.z*b.min.z,b.max.z*b.max.z)+(f.bottom?0:Math.max(b.min.y*b.min.y,b.max.y*b.max.y)))+.015;}
- function navPoint(f,p){const r=radius(f),v=p.clone();if(f.bottom){const b=f.body;let y=min.y;for(const x of [p.x-r,p.x+r])for(const z of [p.z-r,p.z+r])if(floor)y=Math.max(y,floor(x,z));v.y=y-b.min.y+.004;}return v;}
- function turnClear(f,p){const r=radius(f),v=navPoint(f,p),lo=v.clone().add(new T.Vector3(-r,f.bottom?f.body.min.y:-r,-r)),hi=v.clone().add(new T.Vector3(r,f.bottom?f.body.max.y:r,r));
-  if(lo.x<min.x||hi.x>max.x||lo.z<min.z||hi.z>max.z||lo.y<bottom({min:lo,max:hi})-.001||hi.y>max.y)return false;
-  return !obstacles.some(b=>overlap({min:lo,max:hi},b));
+ function navPoint(f,p,out=new T.Vector3()){out.copy(p);if(f.bottom){const r=radius(f);out.y=surface(p.x-r,p.x+r,p.z-r,p.z+r)-f.body.min.y+.004;}return out;}
+ function turnClear(f,p){const r=radius(f),v=navPoint(f,p,nav),lo=turnBox.min,hi=turnBox.max;
+  lo.set(v.x-r,v.y+(f.bottom?f.body.min.y:-r),v.z-r);
+  hi.set(v.x+r,v.y+(f.bottom?f.body.max.y:r),v.z+r);
+  if(lo.x<min.x||hi.x>max.x||lo.z<min.z||hi.z>max.z||lo.y<bottom(turnBox)-.001||hi.y>max.y)return false;
+  for(const b of obstacles)if(overlap(turnBox,b))return false;
+  return true;
  }
- function clearLeg(f,a,b){const n=Math.max(1,Math.ceil(a.distanceTo(b)/Math.max(.04,radius(f)*.5)));for(let i=0;i<=n;i++)if(!turnClear(f,a.clone().lerp(b,i/n)))return false;return true;}
+ function clearLeg(f,a,b){const n=Math.max(1,Math.ceil(a.distanceTo(b)/Math.max(.04,radius(f)*.5)));for(let i=0;i<=n;i++)if(!turnClear(f,waypoint.lerpVectors(a,b,i/n)))return false;return true;}
  function plan(f){
   const r=radius(f);
   for(let i=0;i<24;i++){const p=navPoint(f,new T.Vector3(min.x+r+Math.random()*(max.x-min.x-2*r),min.y+r+Math.random()*(max.y-min.y-2*r),(f.bottom?min.z+(max.z-min.z)*.52: min.z+r)+Math.random()*(f.bottom?(max.z-min.z)*.48-r:max.z-min.z-2*r)));if(p.distanceTo(f.o.position)>Math.max(.2,r*2)&&clearLeg(f,f.o.position,p)){f.path=[p];f.blockedTime=0;return true;}}
@@ -59,8 +72,11 @@ function createAquariumMotion(T,{min,max,floor}){
   const goal=candidates[Math.floor(Math.random()*candidates.length)],path=[];for(let i=goal;i>=0;i=prev.get(i))path.unshift(points[i]);
   const short=[];let anchor=f.o.position;while(path.length){let k=path.length-1;while(k>0&&!clearLeg(f,anchor,path[k]))k--;short.push(path[k]);anchor=path[k];path.splice(0,k+1);}f.path=short;f.blockedTime=0;return true;
  }
- function direction(f){if(!f.path||!f.path.length)plan(f);while(f.path&&f.path.length&&f.o.position.distanceTo(f.path[0])<.06)f.path.shift();if(!f.path||!f.path.length){plan(f);}
-  if(f.path&&f.path.length){return f.path[0].clone().sub(f.o.position).normalize();}return new T.Vector3();}
+ function direction(f,out=new T.Vector3()){
+  while(f.path&&f.path.length&&f.o.position.distanceToSquared(f.path[0])<.0036)f.path.shift();
+  if((!f.path||!f.path.length)&&!plan(f))return out.set(0,0,0);
+  return out.subVectors(f.path[0],f.o.position).normalize();
+ }
  function spawnClear(f){return turnClear(f,f.o.position)&&!bodies.some(g=>g!==f&&f.o.position.distanceTo(g.o.position)<radius(f)+radius(g)+.025);}
  function place(f,near=false){
   if(f.bottom)ground(f);
@@ -95,28 +111,40 @@ function createAquariumMotion(T,{min,max,floor}){
    if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();const b=o.geometry.boundingBox.clone().applyMatrix4(new T.Matrix4().multiplyMatrices(inv,o.matrixWorld));if(!b.isEmpty())obstacles.push(b.expandByScalar(.008));});
   if(bodies.length)pack();
  }
- function socialClear(f,p){return !bodies.some(g=>g!==f&&p.distanceTo(g.o.position)<radius(f)+radius(g)+.01);}
+ function socialClear(f,p){
+  const r=radius(f)+.01;
+  for(const g of bodies)if(g!==f){const limit=r+radius(g);if(p.distanceToSquared(g.o.position)<limit*limit)return false;}
+  return true;
+ }
  function steer(f,direction){
-  const ahead=Math.max(.1,radius(f)*.8),probe=f.o.position.clone().addScaledVector(direction,ahead),force=new T.Vector3();
-  for(const g of bodies){if(g===f)continue;const need=radius(f)+radius(g)+.08,d=probe.distanceTo(g.o.position);if(d>=need)continue;
-   const away=f.o.position.clone().sub(g.o.position).normalize();if(f.bottom)away.y=0;force.addScaledVector(away,3*(need-d)/need);
+  const r=radius(f),ahead=Math.max(.1,r*.8),probe=aheadPos.copy(f.o.position).addScaledVector(direction,ahead),force=separation.set(0,0,0);
+  for(const g of bodies){if(g===f)continue;const need=r+radius(g)+.08,d2=probe.distanceToSquared(g.o.position);if(d2>=need*need)continue;
+   const away=awayVec.subVectors(f.o.position,g.o.position).normalize();if(f.bottom)away.y=0;force.addScaledVector(away,3*(need-Math.sqrt(d2))/need);
   }
   if(f.bottom)force.y=0;return direction.add(force).normalize();
  }
  function move(f,from,rotation){
-  const end=f.o.position.clone(),q=f.o.quaternion.clone(),distance=from.distanceTo(end),angle=rotation.angleTo(q),size=f.body.getSize(new T.Vector3());
-  const step=Math.max(.004,Math.min(size.x,size.y,size.z)*.25),n=Math.max(1,Math.ceil(distance/step),Math.ceil(angle/.035)),pos=new T.Vector3(),quat=new T.Quaternion();
+  const end=endPos.copy(f.o.position),q=endQ.copy(f.o.quaternion),distance=from.distanceTo(end),angle=rotation.angleTo(q),size=f.body.getSize(sizeV);
+  const step=Math.max(.004,Math.min(size.x,size.y,size.z)*.25),n=Math.max(1,Math.ceil(distance/step),Math.ceil(angle/.035)),pos=testPos,quat=testQ;
   let accepted=0;
   for(let i=1;i<=n;i++){pos.lerpVectors(from,end,i/n);quat.copy(rotation).slerp(q,i/n);if(!valid(f,pos,quat)||!turnClear(f,pos)||!socialClear(f,pos))break;accepted=i/n;}
   f.o.position.lerpVectors(from,end,accepted);f.o.quaternion.copy(rotation).slerp(q,accepted);
   // A blocked forward step must not prevent turning away in place.
-  if(accepted<1){const pivot=f.o.quaternion.clone();for(let i=1;i<=Math.max(1,Math.ceil(angle/.035));i++){quat.copy(pivot).slerp(q,i/Math.max(1,Math.ceil(angle/.035)));if(!valid(f,f.o.position,quat))break;f.o.quaternion.copy(quat);}}
+  if(accepted<1){const pivot=pivotQ.copy(f.o.quaternion),steps=Math.max(1,Math.ceil(angle/.035));for(let i=1;i<=steps;i++){quat.copy(pivot).slerp(q,i/steps);if(!valid(f,f.o.position,quat))break;f.o.quaternion.copy(quat);}}
   refresh(f);return accepted===1;
  }
  function recover(f,dt){
-  const from=f.o.position.clone(),q=f.o.quaternion.clone(),away=new T.Vector3();for(const g of bodies){if(g===f)continue;const d=from.distanceToSquared(g.o.position);if(d<.5)away.addScaledVector(from.clone().sub(g.o.position),1/Math.max(.002,d));}
-  const dirs=[away.normalize()];for(let i=0;i<12;i++)dirs.push(new T.Vector3(Math.cos(i*Math.PI/6),0,Math.sin(i*Math.PI/6)));if(!f.bottom)dirs.push(new T.Vector3(0,1,0),new T.Vector3(0,-1,0));
-  for(const dir of dirs){if(dir.lengthSq()<.01)continue;const to=from.clone().addScaledVector(dir,(f.bottom?.035:.06)*dt);f.o.position.copy(f.bottom?navPoint(f,to):to);if(move(f,from,q)&&f.o.position.distanceTo(from)>1e-7){f.path=[];return true;}f.o.position.copy(from);f.o.quaternion.copy(q);refresh(f);}return false;
+  const from=retreat.copy(f.o.position),q=retreatQ.copy(f.o.quaternion);escape.set(0,0,0);
+  for(const g of bodies){if(g===f)continue;const d=from.distanceToSquared(g.o.position);if(d<.5)escape.addScaledVector(awayVec.subVectors(from,g.o.position),1/Math.max(.002,d));}
+  escape.normalize();
+  for(let i=0;i<exits.length-(f.bottom?2:0);i++){
+   const dir=exits[i];if(dir.lengthSq()<.01)continue;
+   const to=retreatPoint.copy(from).addScaledVector(dir,(f.bottom?.035:.06)*dt);
+   if(f.bottom)navPoint(f,to,f.o.position);else f.o.position.copy(to);
+   if(move(f,from,q)&&f.o.position.distanceTo(from)>1e-7){f.path=[];return true;}
+   f.o.position.copy(from);f.o.quaternion.copy(q);refresh(f);
+  }
+  return false;
  }
  return{add,addObstacle,place,pack,valid,move,steer,ground,refresh,shape,bodies,obstacles,plan,direction,turnClear,recover};
 }

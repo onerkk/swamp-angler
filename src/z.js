@@ -204,7 +204,7 @@ function createEndingWorld(W,c){
     load('models/lantern.glb',g=>{ const o=g.scene.clone(true); o.scale.setScalar(.2); o.position.y=lampBase*.2;   /* 燈的原點在正中央：往上抬半個燈高，底部剛好坐在木板上（原本沉進木板裡） */ o.traverse(m=>{ if(m.isMesh){ m.frustumCulled=false; const mt=m.material; if(mt&&mt.map){ m.material=mt.clone(); m.material.emissive=new T.Color(0xcfe0ff); m.material.emissiveMap=mt.map; m.material.emissiveIntensity=.75; lanternGlass(m.material); } } }); lamp.add(o); });
   }
   function update(dt){ const done=c.done(); if(!done&&!built) return; if(!built) build(); t+=dt;
-    const show=done&&c.lake()&&!c.ending(); mem.g.visible=show;
+    const show=done&&c.lake()&&!c.ending(); mem.g.visible=show; if(W.deckMemory)W.deckMemory.value=show?1:0;
     const hour=c.hour()%24, h=hour<0?hour+24:hour, night=h>=19.8||h<4.8, moon=window.__MOONPH?window.__MOONPH.illum():0;
     lampL.intensity=show?(night?1.8:.6)*(1+.08*Math.sin(t*5)):0;
     // 月潮只改湖水著色，離開湖面或進入分鏡時不可帶著餘光。

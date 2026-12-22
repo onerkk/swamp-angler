@@ -1002,7 +1002,7 @@ function syncOutdoorCamera(){
   seaGrid.position.copy(water.position);
 }
 function update(dt, t){
-  {const target=new T.Vector3();camera.getWorldPosition(target);target.y=0;sunLight.target.position.copy(target);sunLight.position.copy(target).addScaledVector(U.uSunDir.value,60);sunLight.target.updateMatrixWorld();}
+  {const target=sunLight.target.position;camera.getWorldPosition(target);target.y=0;sunLight.position.copy(target).addScaledVector(U.uSunDir.value,60);sunLight.target.updateMatrixWorld();}
   envTick(window.__frameSeconds||dt);optics.update();U.uTime.value = t; camera.getWorldPosition(U.uEye.value); U.uLightK.value = Math.min(1, Math.max(0, info.light));
   syncOutdoorCamera();
   { const w=U.uWind.value, k=(.002+.01*w.z)*dt; U.uCloudOff.value.x+=w.x*k; U.uCloudOff.value.y+=w.y*k; }
@@ -1014,6 +1014,7 @@ function resize(w, h){if(w===lw&&h===lh)return;lw = w; lh = h; camera.aspect = w
 function setPR(v){if(Math.abs(v-pr)<.001)return; pr = v; renderer.setPixelRatio(pr); }
 /* 水面倒影：鏡像相機只拍物體（不含天空、水面），水面依波紋扭曲取樣 */
 const reflRT=new T.WebGLRenderTarget(4,4,{minFilter:T.LinearFilter,magFilter:T.LinearFilter,format:T.RGBAFormat,depthBuffer:true,encoding:T.sRGBEncoding});
+const drawVisibility=createDrawVisibility(T);
 const reflCam=new T.PerspectiveCamera(), reflTM=new T.Matrix4();
 WU.uRefl={value:reflRT.texture}; WU.uReflMat={value:reflTM}; WU.uReflOn={value:0};
 const _rp=new T.Vector3(), _cp=new T.Vector3(), _rm=new T.Matrix4(), _la=new T.Vector3(), _tg=new T.Vector3(), _n=new T.Vector3(0,1,0), _vw=new T.Vector3();
@@ -1053,7 +1054,7 @@ function renderRefl(){
   try{
     // Reflection target stores linear radiance, so the water shader applies exposure once.
     renderer.toneMapping=T.NoToneMapping; renderer.outputEncoding=T.LinearEncoding;
-    renderer.setRenderTarget(reflRT);renderer.setClearColor(0x000000,0);renderer.clear();{const restore=window.__GEOLOD&&window.__GEOLOD.swapFar?window.__GEOLOD.swapFar():null;try{renderer.render(scene,reflCam);}finally{if(restore)restore();}}
+    renderer.setRenderTarget(reflRT);renderer.setClearColor(0x000000,0);renderer.clear();{const restore=window.__GEOLOD&&window.__GEOLOD.swapFar?window.__GEOLOD.swapFar():null;try{drawVisibility.draw(reflCam,()=>renderer.render(scene,reflCam));}finally{if(restore)restore();}}
     WU.uReflOn.value=1;
   }finally{
     renderer.setRenderTarget(ort);renderer.setClearColor(oc,oa);scene.background=bg;renderer.shadowMap.autoUpdate=sh;
@@ -1080,12 +1081,9 @@ function raysParams(){ if(!raysOn()) return null; const sd=U.uSunDir.value, vis=
   const mk=U.uMoonK?U.uMoonK.value:0; if(mk>.05&&U.uMoonDir){ _grDir.copy(U.uMoonDir.value).normalize(); _grCol.setRGB(.62,.72,.95); if(mk*.45<.1) return null; return {dir:_grDir,color:_grCol,strength:mk*.45,thresh:.16}; }
   return null; }
 const radiance=createSceneRadiance(T,renderer,prepareScene),interiorReflection=createInteriorReflection(T,renderer);let lastShadow=-Infinity;
-/* 戶外陰影：太陽方向、鏡頭位置與朝向都沒變的時候（等魚咬餌、看風景），每 0.5 秒才重算一次；一有變化就照原本的頻率。
-   畫面完全一樣，省下的是每秒十幾次重畫所有投影物（倒木、樹樁一個就 4～8 萬面） */
-let _shSig='', _shC=new T.Vector3(), _shD=new T.Vector3();
-function shadowSigChanged(){ camera.getWorldPosition(_shC); camera.getWorldDirection(_shD); const sd=U.uSunDir.value;
-  const sig=[sd.x,sd.y,sd.z].map(v=>Math.round(v*300)).join(',')+'|'+[_shC.x,_shC.y,_shC.z].map(v=>Math.round(v*5)).join(',')+'|'+[_shD.x,_shD.y,_shD.z].map(v=>Math.round(v*30)).join(',');
-  if(sig===_shSig) return false; _shSig=sig; return true; }
+// The light's orthographic camera follows the angler, not the direction
+// they look. A pure turn can reuse depth when the same casters are stationary.
+const shadowView=createShadowView(T);
 /* The rod and hands always draw in front of the boat. A held catch joins
    this pass for presentation and keeps its world and underwater layers. */
 const VM=2; let vmTick=0,heldCatch=null;
@@ -1107,12 +1105,23 @@ function storyStage(mode){
   stage=createMoonStage({T,renderer,scene,camera,U,sunLight,hemi,mode,finish:()=>{stage=null; invalidateEnvironment();}});
   return stage;
 }
-function render(){prepareScene(scene);const oldEnv=scene.environment;if(window.__effectBudget?.environment===false)scene.environment=null;const auto=renderer.shadowMap.autoUpdate,request=renderer.shadowMap.needsUpdate;
+function render(){prepareScene(scene);const updateWorld=scene.autoUpdate;const oldEnv=scene.environment;if(window.__effectBudget?.environment===false)scene.environment=null;const auto=renderer.shadowMap.autoUpdate,request=renderer.shadowMap.needsUpdate;
  try{
   if(heldCatch&&!window.__noVM)heldCatch.traverseVisible(o=>{
     if(o.isMesh||o.isSprite){catchLayers.set(o,o.layers.mask);o.layers.set(VM);}
   });
-  const now=U.uTime.value,hz=window.__effectBudget?.shadowHz??20;renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=renderer.shadowMap.enabled&&hz>0&&(!sunLight.shadow.map||now-lastShadow>=1/hz&&(shadowSigChanged()||now-lastShadow>=.5));if(renderer.shadowMap.needsUpdate)lastShadow=now;
+  // Simulation and input have already advanced. All passes in this frame
+  // share world transforms. Story staging can still move actors between passes.
+  if(!stage && updateWorld){scene.updateMatrixWorld();scene.autoUpdate=false;}
+  const now=U.uTime.value,hz=window.__effectBudget?.shadowHz??20;
+  renderer.shadowMap.autoUpdate=false;
+  renderer.shadowMap.needsUpdate=renderer.shadowMap.enabled&&hz>0&&
+    (!sunLight.shadow.map||now-lastShadow>=1/hz&&
+      (now-lastShadow>=.5||shadowView.changed(camera,U.uSunDir.value,scene,!!stage)));
+  if(renderer.shadowMap.needsUpdate){
+    lastShadow=now;
+    shadowView.capture(camera,U.uSunDir.value,scene);
+  }
   const shadowNow=renderer.shadowMap.needsUpdate;
   pass('sub',()=>submerged.render());
   if(reflEnabled){try{pass('refl',renderRefl);}catch(e){reflEnabled=false;WU.uReflOn.value=0;console.warn('refl off',e);}}
@@ -1120,13 +1129,13 @@ function render(){prepareScene(scene);const oldEnv=scene.environment;if(window._
   if(stage)pass('main',()=>stage.render(()=>radiance.render(scene,camera)));
   else{
   { const on=taaOn(); try{ taa.begin(camera,on); }catch(e){ window.__noTAA=true; } }
-  pass('main',()=>radiance.render(scene,camera));
+  pass('main',()=>drawVisibility.draw(camera,()=>radiance.render(scene,camera)));
   { const on=taaOn(); try{ taa.resolve(camera,on); }catch(e){ window.__noTAA=true; console.warn('taa off',e); } }
   { const rp=raysParams(); if(rp){ try{ godRays.render(rp); }catch(e){ window.__noRays=true; console.warn('rays off',e); } } }
   }
   renderViewModel();
   passStats.main.shadow=shadowNow;passStats.main.shadowSize=renderer.shadowMap.enabled?sunLight.shadow.mapSize.x:0;passStats.refl.w=reflRT.width;passStats.refl.h=reflRT.height;passStats.sub.w=submerged.target.width;passStats.sub.h=submerged.target.height;passStats.sub.on=WU.uSubmergedOn.value>0;passStats.refl.on=WU.uReflOn.value>0;
- }finally{for(const [o,mask] of catchLayers)o.layers.mask=mask;catchLayers.clear();scene.environment=oldEnv;renderer.shadowMap.autoUpdate=auto;renderer.shadowMap.needsUpdate=request;}
+ }finally{scene.autoUpdate=updateWorld;for(const [o,mask] of catchLayers)o.layers.mask=mask;catchLayers.clear();scene.environment=oldEnv;renderer.shadowMap.autoUpdate=auto;renderer.shadowMap.needsUpdate=request;}
 }
 // 每個繪製階段的提交時間與繪製次數，給診斷報告判斷瓶頸在哪一個階段（倒影、水下、主畫面＋陰影）
 const passStats=window.__passStats={sub:{ms:0,calls:0,tris:0},refl:{ms:0,calls:0,tris:0},main:{ms:0,calls:0,tris:0,shadow:false,shadowSize:0}};
@@ -1152,5 +1161,5 @@ function setWind(x,z,s){ U.uWind.value.set(x,z,s); }
 const WT={d:new T.Vector3(.010,.019,.011),s:new T.Vector3(.018,.045,.026)};
 function setWaterTint(d,s){ WT.d.set(d[0],d[1],d[2]); WT.s.set(s[0],s[1],s[2]); }
 function tintTick(dt){ const k=Math.min(1,dt*.6); WU.uDeep.value.lerp(WT.d,k); WU.uScatter.value.lerp(WT.s,k); }
-return { storyStage, syncOutdoorCamera,godRays,raysOn,setEffects,prepareScene,updateEnvironment,resetGraphics,suspendEffects,invalidateEnvironment,interiorReflection,radiance,qualityTextures,setWaterDetail,optics,setShadows,submerged,setWaterTint, tintTick, setIce, setRefl, reflHide:o=>reflHide.push(o), setSea, isSea:()=>seaMode, setPhotoHook, setPhotoActive, setWind, setWeather, renderer, scene, camera, player, head, U, EYE_Y, shoreR, lakeRadius:shoreR0, setTime, update, addRipple, swell, resize, setPR, getPR:()=>pr, setHeldCatch:o=>{heldCatch=o;}, render, info };
+return { drawVisibility,storyStage, syncOutdoorCamera,godRays,raysOn,setEffects,prepareScene,updateEnvironment,resetGraphics,suspendEffects,invalidateEnvironment,interiorReflection,radiance,qualityTextures,setWaterDetail,optics,setShadows,submerged,setWaterTint, tintTick, setIce, setRefl, reflHide:o=>reflHide.push(o), setSea, isSea:()=>seaMode, setPhotoHook, setPhotoActive, setWind, setWeather, renderer, scene, camera, player, head, U, EYE_Y, shoreR, lakeRadius:shoreR0, setTime, update, addRipple, swell, resize, setPR, getPR:()=>pr, setHeldCatch:o=>{heldCatch=o;}, render, info };
 }

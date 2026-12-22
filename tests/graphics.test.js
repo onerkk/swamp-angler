@@ -16,7 +16,19 @@ test('sustained severe FPS responds during warmup without treating a few stalls 
 test('returning to a slow scene reuses its stable quality instead of repeatedly starting high',()=>{
  const {c}=fixture();run(c,10,12,{scene:'lake'});const lake=c.status().level;run(c,15,15,{scene:'home-aquarium'});const tank=c.status().level;c.sample(1/60,{scene:'lake'});assert.equal(c.status().level,lake);c.sample(1/60,{scene:'home-aquarium'});assert.equal(c.status().level,tank);assert.equal(tank,0);
 });
-test('legacy fixed high on high-DPR phones recovers to auto once without changing game progress',()=>{const{recoverMobileGraphics}=require('../src/graphics.js'),save={gfx:'high',coins:9999999,lv:60};assert(recoverMobileGraphics(save,true,3.75));assert.equal(save.gfx,'auto');assert.equal(save.coins,9999999);assert.equal(save.lv,60);save.gfx='high';assert(!recoverMobileGraphics(save,true,3.75));assert.equal(save.gfx,'high');for(const args of[[false,3.75],[true,2]]){const s={gfx:'high'};assert(!recoverMobileGraphics(s,...args));assert.equal(s.gfx,'high');}});
+test('fixed high stays at full resolution even with long frames on a high-DPR phone',()=>{
+ const save={gfx:'high',coins:9999999,lv:64};
+ const ctl=createAdaptiveGraphics({cap:()=>3.75,apply:()=>{}});
+ ctl.configure(save.gfx);
+ for(const scene of ['lake','home','hall','lake']){
+  for(let i=0;i<135;i++)ctl.sample(.108,{scene});
+  assert.equal(ctl.status().level,7);
+  assert.equal(ctl.status().pr,3.75);
+ }
+ const src=require('fs').readFileSync(require.resolve('../src/d.js'),'utf8');
+ assert.doesNotMatch(src,/recoverMobileGraphics|save\.gfx\s*=\s*['"]auto/);
+ assert.deepEqual(save,{gfx:'high',coins:9999999,lv:64});
+});
 test('mobile starts at its safe budget without allocating an intermediate high framebuffer and can still improve',()=>{const applied=[],c=createAdaptiveGraphics({cap:()=>3,initialLevel:1,apply:s=>applied.push(s)});c.configure('auto');assert.deepEqual(applied.map(x=>x.level),[1]);assert(Math.abs(c.status().pr-.85)<1e-9);run(c,90,150);assert.equal(c.status().level,7);});
 test('sustained 28 FPS reduces effect quality during warmup rather than accepting a rate below 30',()=>{const{c}=fixture();run(c,28,1.1);assert(c.status().level<4);run(c,28,5);assert.equal(c.status().level,0);assert(c.status().pr<=.65);});
 test('mobile cabin auto adjusts resolution without toggling material shaders while outdoor and manual high remain intact',()=>{

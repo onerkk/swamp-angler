@@ -119,28 +119,102 @@ let on=false, yaw=0, pitch=-.08, yawT=0, pitchT=-.08, drag=null, t=0;
 const EYE=1.6, ROOM={x:4.4,zb:-4.2,zf:2.8,h:2.9}   /* 房間加寬（6.4→8.8 公尺），兩個水族箱升到最大也能並排、一樣大 */;
 // 站在房間中段：轉頭時左邊窗戶、右邊壁爐都在畫面中央
 cam.position.set(0,EYE,.9); scene.background=new T.Color(0x1a120c);
-// 真實木紋貼圖（碼頭用的那組），每個用途各自一份，才能設不同重複次數
+// Bake repeat/rotation into static UVs instead of uploading three copies of
+// the same PBR set for every grain direction. Other furniture uses the original wood material.
 const woodTexture=createTextureVariants(T,TL);
-const wood=(rx,ry,rot,tint)=>{const mk=f=>woodTexture(f,rx,ry,rot||0);const d=mk('dock_diff.jpg');d.encoding=T.sRGBEncoding;return new T.MeshStandardMaterial({map:d,normalMap:mk('dock_nor.jpg'),roughnessMap:mk('dock_rough.jpg'),roughness:.85,color:tint||0xffffff});};
+const wood=(rx,ry,rot,tint)=>{const mk=f=>woodTexture(f,rx,ry,rot||0);const d=mk('dock_diff.jpg');d.encoding=T.sRGBEncoding;return new T.MeshStandardMaterial({map:d,normalMap:mk('dock_nor.jpg'),roughnessMap:mk('dock_rough.jpg'),roughness:.91,envMapIntensity:.46,color:tint||0xffffff});};
+function shellWood(tint){
+ const m=wood(1,1,0,tint);
+ m.normalScale.set(.68,.68);
+ m.onBeforeCompile=sh=>{
+  sh.vertexShader='varying vec3 timberP;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n timberP=(modelMatrix*vec4(position,1.)).xyz;');
+  sh.fragmentShader='varying vec3 timberP;\n'+sh.fragmentShader.replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\n roughnessFactor=max(.53,roughnessFactor);');
+  // Distance to the second-nearest wall gives soft occlusion along seams.
+  sh.fragmentShader=sh.fragmentShader.replace('gl_FragColor = vec4( outgoingLight',`
+    vec3 edge=max(vec3(0.),vec3(4.4-abs(timberP.x),1.45-abs(timberP.y-1.45),3.5-abs(timberP.z+.7)));
+    float seam=max(min(edge.x,edge.y),min(max(edge.x,edge.y),edge.z));
+    outgoingLight*=.58+.42*smoothstep(.0,.38,seam);
+    gl_FragColor = vec4( outgoingLight`);
+ };
+ m.customProgramCacheKey=()=>'cabin-timber-1';return m;
+}
+function joinStatic(parts,root=scene){
+ const groups=mergeMeshesByMaterial(T,parts,root);
+ for(const p of parts){p.parent.remove(p);p.geometry.dispose();}
+ for(const p of groups)root.add(p);
+ return groups;
+}
+function woodUV(o,rx,ry,turn=0,dx=0,dy=0){
+ const transform=new T.Matrix3().setUvTransform(dx,dy,rx,ry,turn,0,0);
+ o.geometry.attributes.uv.applyMatrix3(transform);
+ return o;
+}
 const box=(w,h,d,m,x,y,z)=>{ const o=new T.Mesh(new T.BoxGeometry(w,h,d),m); o.position.set(x,y,z); o.receiveShadow=true; o.castShadow=true; scene.add(o); return o; };
 const plane=(w,h,m,x,y,z,ry,rx)=>{ const o=new T.Mesh(new T.PlaneGeometry(w,h),m); o.position.set(x,y,z); o.rotation.set(rx||0,ry||0,0); o.receiveShadow=true; scene.add(o); return o; };
 const RW=ROOM.x*2, RD=ROOM.zf-ROOM.zb, H=ROOM.h, cz=(ROOM.zf+ROOM.zb)/2;
 // 地板、牆、天花板
-plane(RW,RD,wood(3,4,0,0xd8c0a0),0,0,cz,0,-Math.PI/2);
-const wallM=wood(2,6,Math.PI/2,0xc8a888);
-plane(RW,H,wallM,0,H/2,ROOM.zb,0); plane(RW,H,wallM,0,H/2,ROOM.zf,Math.PI);
-plane(RD,H,wallM,ROOM.x,H/2,cz,-Math.PI/2);   // 左牆有窗，在下面分段做
-plane(RW,RD,wood(2,3,0,0x9a7a5a),0,H,cz,0,Math.PI/2);
-// 屋樑、牆角柱、踢腳板
-const beamM=wood(.5,3,Math.PI/2,0x8a6040);
-for(let z=ROOM.zb+.6;z<ROOM.zf;z+=1.3) box(RW,.18,.16,beamM,0,H-.09,z);
-for(const x of [-ROOM.x+.08,ROOM.x-.08]) for(const z of [ROOM.zb+.08,ROOM.zf-.08]) box(.16,H,.16,beamM,x,H/2,z);
-const trimM=new T.MeshStandardMaterial({color:0x5a3e28,roughness:.7});
+woodUV(plane(RW,RD,shellWood(0xd7be99),0,0,cz,0,-Math.PI/2),3,4);
+const wallM=shellWood(0xc2a681);
+function wall(w,h,x,y,z,r,offset=0){
+ // Window cut-outs must continue the surrounding plank seams.
+ return woodUV(plane(w,h,wallM,x,y,z,r),2*h/H,6*w/RW,Math.PI/2,2*(y-h/2)/H,offset);
+}
+wall(RW,H,0,H/2,ROOM.zb,0);wall(RW,H,0,H/2,ROOM.zf,Math.PI);wall(RD,H,ROOM.x,H/2,cz,-Math.PI/2);
+woodUV(plane(RW,RD,shellWood(0xa18565),0,H,cz,0,Math.PI/2),2,3);
+const beamM=shellWood(0x846248);
+for(let z=ROOM.zb+.6;z<ROOM.zf;z+=1.3)woodUV(box(RW,.18,.16,beamM,0,H-.09,z),.5,3,Math.PI/2,z);
+for(const x of [-ROOM.x+.08,ROOM.x-.08])for(const z of [ROOM.zb+.08,ROOM.zf-.08])woodUV(box(.16,H,.16,beamM,x,H/2,z),.5,3);
+const trimM=shellWood(0x62492e);
 box(RW,.12,.03,trimM,0,.06,ROOM.zb+.015); box(.03,.12,RD,trimM,-ROOM.x+.015,.06,cz); box(.03,.12,RD,trimM,ROOM.x-.015,.06,cz);
 // 窗戶（左牆）：窗外是真實湖景全景，依時段換成白天／黃昏／夜晚
-const WIN={w:1.6,h:1.1,y:1.55,z:.5}, winPt=new T.Vector3(-ROOM.x,1.55,.5), winRayCol=new T.Color(1,.88,.68), WINROT=+(new URLSearchParams(location.search).get('winrot')||1.2), winTex={}; ['day','dawn','night'].forEach(k=>{ const x=TL.load('env_'+k+'_band.jpg'); x.encoding=T.sRGBEncoding; winTex[k]=x; });
-const viewM=new T.MeshBasicMaterial({map:winTex.day,side:T.BackSide,fog:false});
-// 窗外：把湖景全景貼在房子外面一圈 60 公尺遠的大圓筒內側（比例與實景一致、遠近有視差），原本是一張貼在窗後 60 公分的平面照片，又近又被壓扁
+const WIN={w:1.6,h:1.1,y:1.55,z:.5}, winPt=new T.Vector3(-ROOM.x,1.55,.5), winRayCol=new T.Color(1,.88,.68), WINROT=+(new URLSearchParams(location.search).get('winrot')||.88);
+const winTex={},windowPhotos={};
+function cabinPhoto(key){
+ let photo=windowPhotos[key];if(photo)return photo;
+ const full=TL.load('env_'+key+'_full.jpg');full.encoding=T.sRGBEncoding;
+ return windowPhotos[key]={full,band:null};
+}
+// Borrow both outdoor exposures while at the lake. The marine and ice maps
+// may be active when returning home, so retain a lazy lake-only fallback.
+for(const key of ['day','dawn','night'])Object.defineProperty(winTex,key,{get(){return cabinPhoto(key).full;}});
+const viewM=new T.MeshBasicMaterial({map:winTex.day,fog:false});
+const sky={full:{value:null},fullB:{value:null},band:{value:null},bandB:{value:null},blend:{value:0},offset:{value:new T.Vector2()},angle:{value:WINROT}};
+function syncWindow(){
+ const u=W.U,shared=u?.uPhotoPhase?.value?.x>0&&u.uBandA?.value?.image&&u.uBandB?.value?.image&&u.uFullA?.value?.image&&u.uFullB?.value?.image;
+ if(shared){
+  sky.band.value=u.uBandA.value;sky.bandB.value=u.uBandB.value;
+  sky.full.value=u.uFullA.value;sky.fullB.value=u.uFullB.value;
+  sky.offset.value.copy(u.uPanoOffset.value);sky.blend.value=u.uPMix.value;
+ }else{
+  const key=viewM.map===windowPhotos.night?.full?'night':viewM.map===windowPhotos.dawn?.full?'dawn':'day';
+  const photo=cabinPhoto(key);
+  if(!photo.band){photo.band=TL.load('env_'+key+'_band.jpg');photo.band.wrapS=T.RepeatWrapping;}
+  sky.band.value=sky.bandB.value=photo.band.image?photo.band:photo.full;
+  sky.full.value=sky.fullB.value=photo.full;sky.offset.value.set(0,0);sky.blend.value=photo.band.image?0:-1;
+ }
+}
+// The old panorama radius equalled the camera far plane. A window-sized
+// portal never crosses the far clip and only shades pixels inside its frame.
+viewM.onBeforeCompile=sh=>{
+ Object.assign(sh.uniforms,sky);
+ sh.vertexShader='varying vec3 cabinRay;\n'+sh.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\n cabinRay=(vec4(mvPosition.xyz,0.)*viewMatrix).xyz;');
+ sh.fragmentShader=`varying vec3 cabinRay;
+ uniform sampler2D full,fullB,band,bandB;
+ uniform vec2 offset; uniform float blend,angle;
+ vec3 lakePhoto(sampler2D strip,sampler2D sphere,float u,float e){
+   float h=(e+.20943951)/1.04719755;
+   vec3 c=(h>.003&&h<.997&&blend>=0.)?texture2D(strip,vec2(fract(u),h)).rgb:texture2D(sphere,vec2(fract(u),.5+e*.31830989)).rgb;
+   return pow(c,vec3(2.2));
+ }
+ `+sh.fragmentShader.replace('#include <map_fragment>',`
+   vec3 ray=normalize(cabinRay);
+   float u=(atan(-ray.x,ray.z)+angle)*.15915494,e=asin(clamp(ray.y,-1.,1.));
+   vec3 lake=lakePhoto(band,full,u+offset.x,e);
+   if(blend>0.)lake=mix(lake,lakePhoto(bandB,fullB,u+offset.y,e),blend);
+   diffuseColor.rgb*=lake*.92+vec3(.014,.012,.009);
+ `);
+};
+viewM.customProgramCacheKey=()=>'cabin-portal-1';
 const rainGlass=(()=>{ const cv=document.createElement('canvas'); cv.width=256; cv.height=192; const g=cv.getContext('2d'), tex=new T.CanvasTexture(cv), drops=[];
   for(let i=0;i<70;i++) drops.push({x:Math.random()*256,y:Math.random()*192,r:1+Math.random()*2.6,v:0});
   const m=new T.Mesh(new T.PlaneGeometry(WIN.w,WIN.h),new T.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false,opacity:0})); m.rotation.y=Math.PI/2; m.position.set(-ROOM.x+.03,WIN.y,WIN.z); scene.add(m);
@@ -149,27 +223,64 @@ const rainGlass=(()=>{ const cv=document.createElement('canvas'); cv.width=256; 
       if(d.y>196||Math.random()<dt*.05){ d.x=Math.random()*256; d.y=Math.random()*150; d.r=1+Math.random()*2.6; d.v=0; }
       const gr=g.createRadialGradient(d.x-d.r*.3,d.y-d.r*.3,0,d.x,d.y,d.r); gr.addColorStop(0,'rgba(255,255,255,.75)'); gr.addColorStop(.6,'rgba(200,210,220,.35)'); gr.addColorStop(1,'rgba(60,70,80,.25)'); g.fillStyle=gr; g.beginPath(); g.arc(d.x,d.y,d.r,0,6.3); g.fill(); });
     tex.needsUpdate=true; }}; })();
-const view=(()=>{ const R=60, Hh=2*Math.PI*R*1366/8192, g=new T.CylinderGeometry(R,R,Hh,96,1,true), uv=g.attributes.uv; for(let i=0;i<uv.count;i++) uv.setX(i,1-uv.getX(i));   // 從內側看要左右翻
-  const m=new T.Mesh(g,viewM); m.position.set(0,1.45+.3*Hh,WIN.z);   /* 全景的地平線在圖的下方兩成：對齊到眼睛高度 */ m.rotation.y=WINROT; m.renderOrder=-1; scene.add(m);
-  const gr=new T.Mesh(new T.CircleGeometry(R,48).rotateX(-Math.PI/2),new T.MeshBasicMaterial({color:0x4a3f33,fog:false})); gr.position.set(0,1.45+.3*Hh-Hh/2+.05,WIN.z); scene.add(gr); return m; })();
-{ // 左牆分成窗戶上、下、前、後四塊，窗戶位置真的留空，才看得到窗外
-  const yb=WIN.y-WIN.h/2, yt=WIN.y+WIN.h/2, z0=WIN.z-WIN.w/2, z1=WIN.z+WIN.w/2, X=-ROOM.x, r=Math.PI/2;
-  plane(RD,yb,wallM,X,yb/2,cz,r); plane(RD,H-yt,wallM,X,(yt+H)/2,cz,r);
-  plane(z0-ROOM.zb,WIN.h,wallM,X,WIN.y,(ROOM.zb+z0)/2,r); plane(ROOM.zf-z1,WIN.h,wallM,X,WIN.y,(z1+ROOM.zf)/2,r);
-  plane(.3,WIN.h,wallM,X-.15,WIN.y,z0,0); plane(.3,WIN.h,wallM,X-.15,WIN.y,z1,Math.PI); }   // 窗框兩側的牆厚
-const frameM=new T.MeshStandardMaterial({color:0xe8dcc8,roughness:.6});
-box(.08,.08,WIN.w+.16,frameM,-ROOM.x+.04,WIN.y+WIN.h/2+.04,WIN.z); box(.12,.06,WIN.w+.24,frameM,-ROOM.x+.06,WIN.y-WIN.h/2-.03,WIN.z);
-box(.08,WIN.h,.08,frameM,-ROOM.x+.04,WIN.y,WIN.z-WIN.w/2-.04); box(.08,WIN.h,.08,frameM,-ROOM.x+.04,WIN.y,WIN.z+WIN.w/2+.04);
-box(.04,WIN.h,.04,frameM,-ROOM.x+.03,WIN.y,WIN.z); box(.04,.04,WIN.w,frameM,-ROOM.x+.03,WIN.y,WIN.z);
+const view=plane(WIN.w+.02,WIN.h+.02,viewM,-ROOM.x-.006,WIN.y,WIN.z,Math.PI/2);
+view.receiveShadow=false;view.onBeforeRender=syncWindow;
+// releaseSceneGPU already owns the pictures and material maps. The private
+// high-resolution fallback lives only in a uniform. Never dispose W.U maps.
+view.geometry.addEventListener('dispose',()=>{
+ for(const photo of Object.values(windowPhotos))photo.band?.dispose();
+ sky.band.value=sky.bandB.value=sky.full.value=sky.fullB.value=null;
+});
+{
+ const yb=WIN.y-WIN.h/2,yt=WIN.y+WIN.h/2,z0=WIN.z-WIN.w/2,z1=WIN.z+WIN.w/2,X=-ROOM.x,r=Math.PI/2;
+ wall(RD,yb,X,yb/2,cz,r);wall(RD,H-yt,X,(yt+H)/2,cz,r);
+ wall(z0-ROOM.zb,WIN.h,X,WIN.y,(ROOM.zb+z0)/2,r,-6*(ROOM.zf-z0)/RW);
+ wall(ROOM.zf-z1,WIN.h,X,WIN.y,(z1+ROOM.zf)/2,r);
+}
+const frameM=shellWood(0xc8a77b);
+const frame=(w,h,d,y,z)=>woodUV(box(d,h,w,frameM,-ROOM.x+d*.5-.008,y,z),
+ Math.max(.16,Math.min(w,h)),Math.max(w,h),w>h?Math.PI/2:0,y,z);
+for(const side of [-1,1]){
+ frame(.095,WIN.h+.08,.124,WIN.y,WIN.z+side*(WIN.w/2+.043));
+ frame(WIN.w+.23,.084,.124,WIN.y+side*(WIN.h/2+.036),WIN.z);
+ frame(.027,WIN.h,.064,WIN.y,WIN.z+side*(WIN.w/2-.012));
+ frame(WIN.w,.027,.064,WIN.y+side*(WIN.h/2-.012),WIN.z);
+}
+frame(WIN.w+.32,.048,.225,WIN.y-WIN.h/2-.088,WIN.z);
+frame(.036,WIN.h,.078,WIN.y,WIN.z);frame(WIN.w,.036,.078,WIN.y,WIN.z);
+joinStatic(scene.children.filter(o=>[wallM,beamM,trimM,frameM].includes(o.material)));
 // 壁爐（右牆）：石砌、爐火會閃爍
 // 壁爐：真實石牆貼圖（Poly Haven castle_brick_07，CC0）
 const pbr=(name,rx,ry,extra)=>{ const mk=f=>{ const x=TL.load('models/home/'+name+'_'+f+'.jpg'); x.wrapS=x.wrapT=T.RepeatWrapping; x.repeat.set(rx,ry); x.anisotropy=4; return x; };
   const d=mk('Diffuse'); d.encoding=T.sRGBEncoding; return new T.MeshStandardMaterial(Object.assign({map:d,normalMap:mk('nor_gl'),roughnessMap:mk('Rough'),roughness:1},extra||{})); };
-const stoneM=pbr('castle_brick_07',1.2,1.2);
+const stoneM=pbr('castle_brick_07',1,1,{color:0x977667,envMapIntensity:.22});
 // 壁爐（右牆）：左右石柱＋上方石樑，中間是真的爐口，爐火會閃爍
 const FP={z:.5}, FX=ROOM.x-.28;
 const fpParts=[];
-const fireBox=(...args)=>{const m=box(...args);m.userData.homeAction='grill';fpParts.push(m);return m;};
+const FU={uT:{value:0}};
+const sootM=stoneM.clone();sootM.color.set(0x221811).convertSRGBToLinear();sootM.envMapIntensity=.03;
+sootM.onBeforeCompile=sh=>{
+ // Reflected light falls away rapidly up the smoke-blackened firebox.
+ sh.uniforms.flicker=FU.uT;
+ sh.vertexShader='varying vec3 coalP;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n coalP=position;');
+ sh.fragmentShader='uniform float flicker; varying vec3 coalP;\n'+sh.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+  float glow=(1.-smoothstep(.12,.79,coalP.y))*(.84+.12*sin(flicker*9.)+.06*sin(flicker*23.));
+  totalEmissiveRadiance+=glow*vec3(.18,.025,.001)*texture2D(map,vUv).r;`);
+};
+sootM.customProgramCacheKey=()=>'coal-wall';
+function fireBox(...args){
+ const m=box(...args);
+ if(m.material===stoneM||m.material===sootM){
+  // One brick scale across lintel, reveals, chimney and hearth. Never squeeze
+  // a whole texture into the narrow side of one block.
+  const {position:p,normal:n,uv}=m.geometry.attributes;
+  for(let i=0;i<p.count;i++){
+   const x=p.getX(i)+m.position.x-ROOM.x,y=p.getY(i)+m.position.y,z=p.getZ(i)+m.position.z-FP.z;
+   uv.setXY(i,(n.getX(i)?-n.getX(i)*z:x)/2.75+.4,(n.getY(i)?z:y)/2.75);
+  }
+ }
+ fpParts.push(m);return m;
+}
 // 場景裡的指引標籤：輕輕上下浮動，告訴玩家哪裡可以點
 function drawTag(g,text,hot){ g.clearRect(0,0,512,128);
   g.fillStyle=hot?'rgba(120,70,10,.85)':'rgba(20,14,10,.72)'; g.beginPath(); g.roundRect?g.roundRect(8,14,496,100,50):g.rect(8,14,496,100); g.fill(); g.strokeStyle=hot?'rgba(255,214,110,.95)':'rgba(255,210,150,.6)'; g.lineWidth=hot?7:4; g.stroke();
@@ -200,72 +311,130 @@ const shopParts=[],sparkles=[];let shopBase=null;
   const glow=new T.PointLight(0xffe6bd,.45,3.2,2);glow.position.set(0,2.6,ROOM.zf-.55);scene.add(glow);
   const tg=makeTag('靜月之光｜點我逛蝦皮');tg.scale.set(1.08,.19,1);tg.position.set(0,2.84,ROOM.zf-.25);scene.add(tg);tags.push({s:tg,y:2.84,k:'shop'});
 }
-fireBox(.55,1.3,.32,stoneM,FX,.65,FP.z-.66); fireBox(.55,1.3,.32,stoneM,FX,.65,FP.z+.66);
-fireBox(.55,.5,1.0,stoneM,FX,1.05,FP.z); fireBox(.45,1.6,1.0,stoneM,ROOM.x-.22,2.1,FP.z);
-fireBox(.75,.08,1.9,new T.MeshStandardMaterial({color:0x5a4030,roughness:.8}),ROOM.x-.36,1.34,FP.z);
-fireBox(.06,.8,1.0,new T.MeshBasicMaterial({color:0x0a0604}),ROOM.x-.04,.4,FP.z);   // 爐口後壁燻黑，不受光
+for(const side of [-1,1]){
+ fireBox(.55,1.3,.32,stoneM,FX,.65,FP.z+side*.66);
+ fireBox(.52,.74,.016,sootM,FX,.43,FP.z+side*.493);
+}
+fireBox(.55,.5,1.,stoneM,FX,1.05,FP.z);
+fireBox(.22,H-1.38,1.,stoneM,ROOM.x-.11,(H+1.38)/2,FP.z);
+fireBox(.06,.74,1.,sootM,ROOM.x-.04,.43,FP.z);
 fireBox(.9,.06,1.8,stoneM,ROOM.x-.45,.03,FP.z);
-// 火焰貼圖：底部亮黃、往上變橘紅再透明，兩片交叉擺放
-const flameTex=(()=>{ const cv=document.createElement('canvas'); cv.width=128; cv.height=128; const g=cv.getContext('2d');
-  for(let i=0;i<5;i++){ const x=20+i*22, gr=g.createRadialGradient(x,118,2,x,80,46); gr.addColorStop(0,'rgba(255,240,170,1)'); gr.addColorStop(.35,'rgba(255,150,40,.9)'); gr.addColorStop(.7,'rgba(200,50,10,.5)'); gr.addColorStop(1,'rgba(120,20,0,0)');
-    g.fillStyle=gr; g.beginPath(); g.ellipse(x,85,20,44,0,0,Math.PI*2); g.fill(); }
-  const t=new T.CanvasTexture(cv); t.encoding=T.sRGBEncoding; return t; })();
-const fireM=new T.MeshBasicMaterial({map:flameTex,transparent:true,depthWrite:false,blending:T.AdditiveBlending,toneMapped:false});
-const fire=plane(.8,.55,fireM,ROOM.x-.3,.42,FP.z,-Math.PI/2); fpParts.push(fire);
-{ const hitBox=new T.Mesh(new T.BoxGeometry(.5,1.3,1.5),new T.MeshBasicMaterial({visible:false})); hitBox.position.set(ROOM.x-.45,.65,FP.z); scene.add(hitBox); fpParts.push(hitBox);
-  const tg=makeTag('🔥 點壁爐烤魚'); tg.position.set(ROOM.x-.55,1.62,FP.z); scene.add(tg); tags.push({s:tg,y:1.62,k:'grill'}); } plane(.7,.5,fireM,ROOM.x-.3,.4,FP.z,-Math.PI/2+.6);
-fire.visible=false; fireM.visible=false;
-// 火焰：每片是噪聲驅動、往上竄的火舌（底部白黃、中段橘、頂端暗紅漸透明），四片交叉成立體的火
-const FU={uT:{value:0},uK:{value:1}};
-const flameMat=new T.ShaderMaterial({uniforms:FU,transparent:true,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide,
-  vertexShader:'varying vec2 vU; void main(){ vU=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-  fragmentShader:`uniform float uT; uniform float uK; varying vec2 vU;
-    float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
-    float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
-    float fbm(vec2 p){ float v=0.0, a=0.5; for(int i=0;i<5;i++){ v+=a*n(p); p*=2.03; a*=0.5; } return v; }
-    void main(){ vec2 u=vU; float y=u.y;
-      vec2 q=vec2(u.x*3.0, y*2.2-uT*1.9); float d=fbm(q+vec2(0.0,fbm(q*1.7+uT*0.6)*0.9));
-      float w=1.0-abs(u.x-0.5)*2.0; w=smoothstep(0.05,0.9,w)*(1.0-y*0.55);
-      float shape=w*(1.05-y*1.15)+(d-0.5)*0.85; float f=smoothstep(0.12,0.6,shape)*smoothstep(1.0,0.45,y)*smoothstep(0.0,0.14,y)*uK;
-      vec3 c=mix(vec3(0.55,0.06,0.0),vec3(1.0,0.45,0.05),smoothstep(0.1,0.5,f)); c=mix(c,vec3(1.0,0.86,0.45),smoothstep(0.55,0.9,f)); c=mix(c,vec3(1.0,0.97,0.85),smoothstep(0.85,1.0,f)*(1.0-y));
-      gl_FragColor=vec4(c*f*0.55,f*0.8); }`});
-const flames=[]; for(let i=0;i<4;i++){ const fm=new T.Mesh(new T.PlaneGeometry(.7,.52),flameMat.clone()); fm.material.uniforms={uT:{value:i*3.1},uK:FU.uK}; fm.position.set(ROOM.x-.3+(i%2?.04:-.04),.4,FP.z+(i-1.5)*.05); fm.rotation.y=-Math.PI/2+(i-1.5)*.55; scene.add(fm); flames.push(fm); fpParts.push(fm); }
+woodUV(fireBox(.75,.08,1.9,beamM,ROOM.x-.38,1.34,FP.z),.5,1.4,Math.PI/2);
+woodUV(fireBox(.64,.055,1.77,beamM,ROOM.x-.33,1.275,FP.z),.4,1.4,Math.PI/2);
+const ironM=new T.MeshStandardMaterial({color:0x090707,roughness:.72,metalness:.54,envMapIntensity:.13});
+fireBox(.06,.065,1.1,ironM,ROOM.x-.55,.815,FP.z);
+for(const s of [-1,1]){
+ fireBox(.41,.028,.03,ironM,ROOM.x-.35,.123,FP.z+s*.245);
+ fireBox(.032,.22,.032,ironM,ROOM.x-.542,.17,FP.z+s*.245);
+ fireBox(.032,.09,.032,ironM,ROOM.x-.178,.105,FP.z+s*.245);
+}
+fireBox(.025,.027,.79,ironM,ROOM.x-.542,.21,FP.z);
+const fireM={opacity:1}; // heat multiplier read by updGrill
+const flameMat=new T.ShaderMaterial({uniforms:FU,vertexColors:true,transparent:true,depthWrite:false,side:T.DoubleSide,
+ vertexShader:`uniform float uT; varying vec2 vU; varying float age;
+ void main(){
+  float seed=color.r; age=uT*(1.+seed*.07)+seed*3.1;
+  vec3 p=position;vU=uv;
+  p.y+=(.05*sin(uT*(3.1+seed))+.025*sin(uT*11.+seed))*uv.y;
+  gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
+ }`,
+ fragmentShader:`varying vec2 vU; varying float age;
+ float h(vec2 p){vec3 a=fract(p.xyx*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
+ float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
+ void main(){
+  float y=vU.y;
+  vec2 q=vec2(vU.x*3.,y*2.-age*2.);
+  float drift=(n(q*.68)-.5)*y*1.68;
+  float d=n(q+drift)*.6+n(q*2.3+drift)*.27+n(q*5.)*.13;
+  float shape=1.-abs(vU.x*2.-1.+drift)*1.48-y*1.14+(d-.5)*1.37;
+  float f=smoothstep(.02,.47,shape)*smoothstep(.0,.16,y)*(1.-smoothstep(.77,.99,y));
+  vec3 c=mix(vec3(.85,.15,.01),vec3(1.,.52,.03),smoothstep(.0,.44,shape));
+  c=mix(c,vec3(1.,.92,.58),smoothstep(.41,.8,shape));
+  gl_FragColor=vec4(c,f*.93);
+ }`});
+for(let i=0;i<4;i++){
+ const m=plane(.4,.51,flameMat,ROOM.x-.37+(i%2?.076:-.094),.455,FP.z+(i-1.5)*.135,-Math.PI/2+(i-1.5)*.35);
+ m.geometry.setAttribute('color',new T.BufferAttribute(new Float32Array(12).fill(i),3));
+ fpParts.push(m);
+}
 // 木柴：真實樹皮貼圖、不規則形狀；燒焦端用燒過的地面貼圖，裂縫透出橘紅餘燼光
-const barkM=(()=>{ const ld=f=>{ const x=TL.load('models/home/bark_brown_02_'+f+'.jpg'); x.wrapS=x.wrapT=T.RepeatWrapping; x.repeat.set(1,2.2); return x; }; const d=ld('Diffuse'); d.encoding=T.sRGBEncoding; return new T.MeshStandardMaterial({map:d,normalMap:ld('nor_gl'),roughnessMap:ld('Rough'),roughness:1}); })();
-const emberU={uT:{value:0}};
+const barkM=(()=>{ const ld=f=>{ const x=TL.load('models/home/bark_brown_02_'+f+'.jpg'); x.wrapS=x.wrapT=T.RepeatWrapping; x.repeat.set(1,2.2); return x; }; const d=ld('Diffuse'); d.encoding=T.sRGBEncoding; return new T.MeshStandardMaterial({map:d,normalMap:ld('nor_gl'),roughnessMap:ld('Rough'),roughness:1,color:0x554441}); })();
+
 const charM=(()=>{ const ld=f=>{ const x=TL.load('models/home/burned_ground_01_'+f+'.jpg'); x.wrapS=x.wrapT=T.RepeatWrapping; x.repeat.set(.8,.8); return x; }; const d=ld('Diffuse'); d.encoding=T.sRGBEncoding;
   const m=new T.MeshStandardMaterial({map:d,normalMap:ld('nor_gl'),roughness:1,color:0x3a3430,emissive:0xff5a10});
-  m.onBeforeCompile=sh=>{ sh.uniforms.uT=emberU.uT; sh.fragmentShader='uniform float uT;\n'+sh.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
-      float lum_=dot(texture2D(map,vUv).rgb,vec3(0.33)); float crack_=smoothstep(0.32,0.12,lum_); float pulse_=0.65+0.35*sin(uT*2.3+vUv.x*17.0)*sin(uT*1.7+vUv.y*11.0);
-      totalEmissiveRadiance=vec3(1.0,0.32,0.05)*crack_*pulse_*1.6;`); }; m.customProgramCacheKey=()=>'ember'; return m; })();
-for(let i=0;i<3;i++){ const geo=new T.CylinderGeometry(.065,.075,.72,14,6); const ps=geo.attributes.position; for(let j=0;j<ps.count;j++){ const y=ps.getY(j), a=Math.atan2(ps.getZ(j),ps.getX(j)); const r=1+.08*Math.sin(a*3+i)+.05*Math.sin(y*9+a*2); ps.setX(j,ps.getX(j)*r); ps.setZ(j,ps.getZ(j)*r); } geo.computeVertexNormals();
-  const lg=new T.Mesh(geo,[barkM,charM,charM]); lg.rotation.x=Math.PI/2; lg.rotation.z=(i-1)*.18; lg.position.set(ROOM.x-.3,.11+(i===2?.11:0),FP.z+(i-1)*.12); scene.add(lg);
-  const coal=new T.Mesh(new T.CylinderGeometry(.055,.06,.5,12,1,true),charM); coal.rotation.copy(lg.rotation); coal.position.copy(lg.position); coal.position.y+=.012; coal.scale.set(1.12,1,1.12); scene.add(coal); }
-const bed=new T.Mesh(new T.CircleGeometry(.36,24).rotateX(-Math.PI/2),charM); bed.position.set(ROOM.x-.3,.035,FP.z); bed.scale.set(.8,1,1.3); scene.add(bed);
-// 火星：從火堆往上飄、一閃一閃
-const sparkTex=(()=>{ const cv=document.createElement('canvas'); cv.width=cv.height=16; const g=cv.getContext('2d'), rg=g.createRadialGradient(8,8,0,8,8,8); rg.addColorStop(0,'rgba(255,230,160,1)'); rg.addColorStop(.4,'rgba(255,140,40,.8)'); rg.addColorStop(1,'rgba(255,80,0,0)'); g.fillStyle=rg; g.fillRect(0,0,16,16); return new T.CanvasTexture(cv); })();
-const sparks=[]; for(let i=0;i<30;i++){ const s=new T.Sprite(new T.SpriteMaterial({map:sparkTex,transparent:true,depthWrite:false,blending:T.AdditiveBlending})); s.scale.set(.025,.025,1); s.visible=false; scene.add(s); sparks.push({s,v:new T.Vector3(),t:0,life:1}); }
-const fireL=new T.PointLight(0xff8a40,2.2,9,1.3); fireL.position.set(ROOM.x-1.1,.6,FP.z); scene.add(fireL);
+  m.onBeforeCompile=sh=>{ sh.uniforms.uT=FU.uT; sh.fragmentShader='uniform float uT;\n'+sh.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+      float lum_=dot(texture2D(map,vUv).rgb,vec3(0.33)); float crack_=1.-smoothstep(.12,.32,lum_); float pulse_=0.65+0.35*sin(uT*2.3+vUv.x*17.0)*sin(uT*1.7+vUv.y*11.0);
+      totalEmissiveRadiance=vec3(1.,.112,.008)*crack_*pulse_;`); }; m.customProgramCacheKey=()=>'ember'; return m; })();
+for(let i=0;i<3;i++){ const geo=new T.CylinderGeometry(.065,.075,.72,14,6,true); const ps=geo.attributes.position; for(let j=0;j<ps.count;j++){ const y=ps.getY(j), a=Math.atan2(ps.getZ(j),ps.getX(j)); const r=1+.08*Math.sin(a*3+i)+.05*Math.sin(y*9+a*2); ps.setX(j,ps.getX(j)*r); ps.setZ(j,ps.getZ(j)*r); } geo.computeVertexNormals();
+  const lg=new T.Mesh(geo,barkM); lg.rotation.x=Math.PI/2; lg.rotation.z=(i-1)*.14;
+  lg.position.set(ROOM.x-[.44,.24,.34][i],i===2?.313:.206,FP.z+(i-1)*.05);
+  scene.add(lg);fpParts.push(lg);
+  for(const side of [-1,1]){
+   const cap=new T.Mesh(new T.CircleGeometry(side>0?.065:.075,14).rotateX(-side*Math.PI/2).translate(0,side*.36,0),charM);
+   cap.position.copy(lg.position);cap.rotation.copy(lg.rotation);scene.add(cap);fpParts.push(cap);
+  }
+}
+// Individual cinders share the logs’ charred end-grain material and batch.
+const bed=new T.Mesh(new T.CircleGeometry(.36,32).rotateX(-Math.PI/2),charM);
+bed.position.set(ROOM.x-.36,.064,FP.z);bed.scale.set(.71,1,1.2);scene.add(bed);fpParts.push(bed);
+for(let j=0;j<27;j++){
+ const cinder=new T.Mesh(new T.DodecahedronGeometry(.041,0),charM),a=j*2.4,r=Math.sqrt((j+1)/27);
+ cinder.position.set(ROOM.x-.36+.26*r*Math.sin(a),.077,FP.z+.405*r*Math.cos(a));
+ cinder.scale.set(1+.3*Math.cos(3*a),.57+.14*Math.sin(a),1.3);cinder.rotation.y=a;
+ scene.add(cinder);fpParts.push(cinder);
+}
+const hearth=joinStatic(fpParts);
+fpParts.length=0;
+for(const p of hearth){p.userData.homeAction='grill';fpParts.push(p);}
+const hitBox=new T.Mesh(new T.BoxGeometry(.5,1.3,1.5),new T.MeshBasicMaterial({visible:false}));
+hitBox.position.set(ROOM.x-.45,.65,FP.z);scene.add(hitBox);fpParts.push(hitBox);
+{ const tg=makeTag('🔥 點壁爐烤魚');tg.position.set(ROOM.x-.55,1.62,FP.z);scene.add(tg);tags.push({s:tg,y:1.62,k:'grill'}); }
+// Fireflies of glowing ash. One draw. Emission follows elapsed time, even
+// when rendering slows down. Give the displaced points conservative bounds.
+const ashGeo=new T.BufferGeometry();
+const seeds=new Float32Array(30*3);
+for(let i=0;i<30;i++){seeds[i*3]=i/30;seeds[i*3+1]=Math.random();seeds[i*3+2]=Math.random();}
+ashGeo.setAttribute('position',new T.BufferAttribute(seeds,3));
+ashGeo.boundingSphere=new T.Sphere(new T.Vector3(0,.3,0),.56);
+const ashM=new T.ShaderMaterial({uniforms:{uT:FU.uT,pixels:{value:1}},transparent:true,depthWrite:false,blending:T.AdditiveBlending,
+ vertexShader:`uniform float uT,pixels; varying float alpha;
+ void main(){
+  float t=fract(uT*7./30.+position.x)*4.2857;
+  float a=t/(.58+.52*position.y),w=uT*6.+position.y*36.;
+  vec3 p=vec3(.08*position.y,.56*a,(position.z-.5)*.53+.055*a*sin(w));
+  vec4 mv=modelViewMatrix*vec4(p,1.);
+  alpha=max(0.,1.-a)*(.72+.28*sin(w*4.));
+  gl_Position=a<1.?projectionMatrix*mv:vec4(2.,2.,2.,1.);
+  gl_PointSize=max(1.,.012*pixels*projectionMatrix[1][1]/max(.1,-mv.z));
+ }`,
+ fragmentShader:`varying float alpha;
+ void main(){float l=1.-smoothstep(.06,.5,length(gl_PointCoord-.5));gl_FragColor=vec4(1.,.48,.09,l*alpha);}`});
+const ash=new T.Points(ashGeo,ashM);ash.position.set(ROOM.x-.425,.29,FP.z);ash.raycast=()=>{};
+ash.onBeforeRender=r=>{ashM.uniforms.pixels.value=r.domElement.height;};scene.add(ash);
+const fireL=new T.PointLight(0xff8128,1.,5,1.55);fireL.position.set(ROOM.x-.64,.43,FP.z);scene.add(fireL);
 // 家具：Poly Haven 真實模型（CC0），回家時才載入。位置以房間中央偏後的客廳區為主
 const GL=createHomeModelQueue(new T.GLTFLoader(),error=>console.error('home model callback',error),(fn,label)=>homeWork.add(fn,label)), mcache={}, glowM=[];
+// Every tier faces the same rock bank and tall plants on entry. Queue the
+// shared assets before distant props. Individual tanks join these jobs.
+for(const path of ['models/home/nettle_plant.glb','rock_moss_set_01.glb','fern_02.glb','grass_medium_01.glb'])GL.load(path);
 const ART={hanging_picture_frame_01:'mer_paint.jpg',hanging_picture_frame_02:'mer_paint.jpg'};   /* 小屋牆上的美人魚畫像：月光下坐在礁石上的全身畫 */
 function put(name,x,y,z,ry,sc,fn,failed){ const place=g=>{ const o=g.scene.clone(true); o.position.set(x,y,z); o.rotation.y=ry||0; o.scale.setScalar(sc||1);
-    o.traverse(m=>{ if(!m.isMesh) return; m.frustumCulled=false; m.castShadow=true; m.receiveShadow=true; m.material=Array.isArray(m.material)?m.material.map(k=>k.clone()):m.material.clone(); const mats=Array.isArray(m.material)?m.material:[m.material];
+    o.traverse(m=>{ if(!m.isMesh) return; m.frustumCulled=!(m.isSkinnedMesh||m.isInstancedMesh||m.morphTargetInfluences); m.castShadow=true; m.receiveShadow=true; m.material=Array.isArray(m.material)?m.material.map(k=>k.clone()):m.material.clone(); const mats=Array.isArray(m.material)?m.material:[m.material];
       mats.forEach((mm,i)=>{ if(!mm) return; if(mm.map) mm.map.anisotropy=4;
         if(/_artwork$/.test(mm.name)&&ART[name]){ const nm=mm.clone(); const tx=TL.load(ART[name]); tx.encoding=T.sRGBEncoding; tx.flipY=false; nm.map=tx; nm.color.set(0xffffff); if(Array.isArray(m.material)) m.material[i]=nm; else m.material=nm; }
         if(/_glass$/.test(mm.name)){ m.castShadow=false; const nm=new T.MeshStandardMaterial({color:0xffffff,transparent:true,opacity:.12,roughness:.05,metalness:0,depthWrite:false}); if(Array.isArray(m.material)) m.material[i]=nm; else m.material=nm; }
         if(/_lamp$/.test(mm.name)){ const nm=mm.clone(); nm.emissive=new T.Color(0xffd080); nm.emissiveIntensity=1.2; if(Array.isArray(m.material)) m.material[i]=nm; else m.material=nm; glowM.push(nm); } }); });
-    if(W.qualityTextures)W.qualityTextures(o);scene.add(o); addObs(o); if(fn) fn(o);
+    if(W.qualityTextures)W.qualityTextures(o);scene.add(o); if(fn) fn(o); if(o.parent===scene&&!OBS.some(v=>v.o===o)) addObs(o);
     // 小物不投影：家具定好大小之後，最大邊不到 0.6 公尺的（盆栽、書、油燈、鍋子、燈籠……）不參與陰影計算——它們的影子小到看不出來，卻佔了陰影圖大半的三角形
     { const b=new T.Box3().setFromObject(o), sz=b.getSize(new T.Vector3()); if(Math.max(sz.x,sz.y,sz.z)<.6) o.traverse(m=>{ if(m.isMesh) m.castShadow=false; }); } };
   if(mcache[name]) homeWork.add(()=>place(mcache[name]),'furniture '+name); else GL.load('models/home/'+name+'.glb',g=>{ mcache[name]=g; place(g); },undefined,()=>{console.warn('home model',name);if(failed)failed();}); }
 const LV={x:-.9,z:-.45};   /* 客廳區往前移：魚缸前留 1.4 公尺走道，可以走到玻璃前面看 */
 // 碰撞：落地的家具用實際模型的外框當障礙（升級換模型也自動跟著變），走路時不能穿過去
 const OBS=[];
-const contactTex=(()=>{const cv=document.createElement('canvas');cv.width=cv.height=128;const g=cv.getContext('2d'),r=g.createRadialGradient(64,64,18,64,64,64);r.addColorStop(0,'rgba(12,8,5,.32)');r.addColorStop(1,'rgba(12,8,5,0)');g.fillStyle=r;g.fillRect(0,0,128,128);return new T.CanvasTexture(cv);})();
+const contactTex=(()=>{const cv=document.createElement('canvas');cv.width=cv.height=128;const g=cv.getContext('2d'),r=g.createRadialGradient(64,64,18,64,64,64);r.addColorStop(0,'rgba(12,8,5,.48)');r.addColorStop(1,'rgba(12,8,5,0)');g.fillStyle=r;g.fillRect(0,0,128,128);return new T.CanvasTexture(cv);})();
 function addObs(o){ o.updateMatrixWorld(true); const b=homeVisibleBounds(T,o,scene); if(b.isEmpty()||b.min.y>.25||b.max.y-b.min.y<.12) return;
   const shadow=new T.Mesh(new T.PlaneGeometry(Math.max(.14,b.max.x-b.min.x)*1.18,Math.max(.14,b.max.z-b.min.z)*1.18).rotateX(-Math.PI/2),new T.MeshBasicMaterial({map:contactTex,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1}));
-  shadow.position.set((b.min.x+b.max.x)/2,.009,(b.min.z+b.max.z)/2);scene.add(shadow);
+  shadow.position.set((b.min.x+b.max.x)/2,.009,(b.min.z+b.max.z)/2);shadow.raycast=()=>{};scene.add(shadow);
   OBS.push({o,shadow,x0:b.min.x,x1:b.max.x,z0:b.min.z,z1:b.max.z}); }
 function dropObs(o){ for(let i=OBS.length-1;i>=0;i--) if(OBS[i].o===o){scene.remove(OBS[i].shadow);OBS[i].shadow.geometry.dispose();OBS[i].shadow.material.dispose();OBS.splice(i,1);} }
 if(shopBase)addObs(shopBase);
@@ -304,20 +473,21 @@ put('wooden_crate_01',0,0,0,.16,1,o=>{
 {
   const rack=new T.Group();rack.position.set(-2.72,0,ROOM.zf-.18);scene.add(rack);
   const dark=new T.MeshStandardMaterial({color:0x343a38,metalness:.45,roughness:.42});
+  const gripM=new T.MeshStandardMaterial({color:0x8d7555,roughness:.96});
   for(const y of [.16,1.25]){const m=new T.Mesh(new T.BoxGeometry(.82,.07,.13),beamM);m.position.set(0,y,0);rack.add(m);}
   for(let i=0;i<3;i++){
     const rod=new T.Group(),length=1.85+i*.08;rod.position.set((i-1)*.24,.12,-.13);rod.rotation.z=(i-1)*.035;rack.add(rod);
     const shaft=new T.Mesh(new T.CylinderGeometry(.003,.009,length,7),dark);shaft.position.y=length/2;rod.add(shaft);
-    const grip=new T.Mesh(new T.CylinderGeometry(.014,.016,.32,10),new T.MeshStandardMaterial({color:0x8d7555,roughness:.96}));grip.position.y=.18;rod.add(grip);
+    const grip=new T.Mesh(new T.CylinderGeometry(.014,.016,.32,10),gripM);grip.position.y=.18;rod.add(grip);
     const reel=new T.Mesh(new T.CylinderGeometry(.045,.045,.04,16),dark);reel.rotation.x=Math.PI/2;reel.position.set(.025,.4,-.035);rod.add(reel);
     for(let j=0;j<5;j++){const ring=new T.Mesh(new T.TorusGeometry(.008-j*.001,.0015,4,10),dark);ring.position.set(0,.65+j*.27,-.012);rod.add(ring);}
   }
-  rack.traverse(m=>{if(m.isMesh)m.castShadow=true;});
+  const pieces=[];rack.traverse(m=>{if(m.isMesh){m.castShadow=true;pieces.push(m);}});joinStatic(pieces,rack);
 }
 // Smaller wall pieces break up blank timber without obstructing the aquarium or trophy slots.
 for(const [x,z,rot,img] of [[-ROOM.x+.025,-2.25,Math.PI/2,'env_dawn_full.jpg'],[-ROOM.x+.025,1.9,Math.PI/2,'env_day_full.jpg']]){
   const fr=new T.Mesh(new T.BoxGeometry(.66,.43,.035),beamM);fr.position.set(x,2.3,z);fr.rotation.y=rot;scene.add(fr);
-  const tx=TL.load(img);tx.encoding=T.sRGBEncoding;const art=new T.Mesh(new T.PlaneGeometry(.6,.37),new T.MeshStandardMaterial({map:tx,roughness:.9}));art.position.copy(fr.position);art.position.x+=.022;art.rotation.y=rot;scene.add(art);
+  const tx=cabinPhoto(img.includes('dawn')?'dawn':'day').full;const art=new T.Mesh(new T.PlaneGeometry(.6,.37),new T.MeshStandardMaterial({map:tx,roughness:.9}));art.position.copy(fr.position);art.position.x+=.022;art.rotation.y=rot;scene.add(art);
 }
 // 家具依等級擺放：每一項標明屬於哪件家具、在哪幾級出現；升級時換模型或加擺件
 const FSLOT=homeFurnitureSlots(ROOM);
@@ -355,8 +525,8 @@ function syncFurn(){ const H=c.home&&c.home(); if(!H) return;
         if(!(H.furnLv(it.f)>=it.lv[0]&&H.furnLv(it.f)<=it.lv[1])){ discardFurniture(o); return; } it.obj=o;updFurnTags(); },()=>{it.loading=false;}); }
     else if(!want&&it.obj){ discardFurniture(it.obj);it.obj=null; } } }
 let clockObj=null;
-put('mantel_clock_01',ROOM.x-.36,1.38,FP.z+.45,-Math.PI/2,1,o=>{ o.userData.furn='clock';clockObj=o; });  // 壁爐架上：時鐘與木燈籠
-put('wooden_lantern_01',ROOM.x-.36,1.38,FP.z-.5,0,.8);
+put('mantel_clock_01',ROOM.x-.36,1.38,FP.z+.45,-Math.PI/2,1,o=>{ settle(o,ROOM.x-.49,1.38,FP.z+.49,.31);o.userData.furn='clock';clockObj=o; });  // 壁爐架上：時鐘與木燈籠
+put('wooden_lantern_01',ROOM.x-.36,1.38,FP.z-.5,0,.8,o=>settle(o,ROOM.x-.47,1.38,FP.z-.53,.31));
 // 美人魚的畫像：要真的釣到過美人魚，牆上才會掛出來
 const merArt=[], merSeen=()=>!!(c.save&&c.save.mer&&c.save.mer.n>0), merArtSync=()=>merArt.forEach(o=>{ o.visible=merSeen(); });
 put('hanging_picture_frame_01',-ROOM.x+.02,1.95,-1.0,Math.PI/2,1,o=>{ merArt.push(o); merArtSync(); });   // 掛畫：左牆、水族箱上方
@@ -378,10 +548,37 @@ function aquariumSand(water,w,d){const name=water==='sea'?'coral_gravel':'clean_
 function aquariumRock(root){root.traverse(mesh=>{if(!mesh.isMesh)return;const convert=material=>{const m=material.clone();m.map=aquariumTexture('rock_moss_set_01','Diffuse',false);m.normalMap=aquariumTexture('rock_moss_set_01','nor_gl',false);m.roughnessMap=aquariumTexture('rock_moss_set_01','Rough',false);m.metalness=0;m.metalnessMap=null;m.envMapIntensity=.45;return m;};mesh.material=Array.isArray(mesh.material)?mesh.material.map(convert):convert(mesh.material);mesh.castShadow=mesh.receiveShadow=true;});}
 
 const rockM=new T.MeshStandardMaterial({color:0x6a665e,roughness:.95});
-// 缸背景：像真正造景缸貼的霧面背景板——上亮下暗的柔和漸層，中間一團淡淡的光，沒有生硬的線條
+// 霧面背景板。暗部的草影與散射光只烘一次，和水中的活動物件分開。
 const bgTex=(sea)=>{ const cv=document.createElement('canvas'); cv.width=512; cv.height=256; const g=cv.getContext('2d'), gr=g.createLinearGradient(0,0,0,256);
   gr.addColorStop(0,sea?'#3f9cc8':'#3f8f86'); gr.addColorStop(.45,sea?'#145a8a':'#175650'); gr.addColorStop(1,sea?'#04182c':'#06201c'); g.fillStyle=gr; g.fillRect(0,0,512,256);
   const rg=g.createRadialGradient(256,70,10,256,90,260); rg.addColorStop(0,sea?'rgba(190,235,255,.35)':'rgba(200,250,225,.3)'); rg.addColorStop(1,'rgba(0,0,0,0)'); g.fillStyle=rg; g.fillRect(0,0,512,256);
+  let seed=sea?71:103;
+  const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+  g.save();
+  g.transform(1,0,-.27,1,0,0);
+  for(let i=0;i<28;i++){
+    const x=random()*585,w=5+random()*34;
+    const shaft=g.createLinearGradient(x,0,x+w,0);
+    shaft.addColorStop(0,'rgba(160,240,248,0)');
+    shaft.addColorStop(.58,'rgba(166,239,251,.065)');
+    shaft.addColorStop(1,'rgba(160,240,248,0)');
+    g.fillStyle=shaft;g.fillRect(x,0,w,256);
+  }
+  g.restore();
+  const veil=g.createLinearGradient(0,0,0,256);
+  veil.addColorStop(0,'rgba(0,25,31,0)');veil.addColorStop(1,'rgba(0,23,29,.82)');
+  g.fillStyle=veil;g.fillRect(0,0,512,256);
+  for(let i=0;i<180;i++){
+    const x=random()*512,edge=Math.abs(x-256)/256,h=(.25+.75*random())*(100+114*edge**2),s=14+random()*18;
+    g.fillStyle=sea?'rgba(0,26,53,.18)':'rgba(0,26,22,.2)';
+    g.beginPath();g.moveTo(x-5,256);
+    g.bezierCurveTo(x-14,256-h*.35,x+s,256-h*.56,x+s,256-h);
+    g.bezierCurveTo(x+s*1.24,256-h*.7,x,256-h*.35,x+4,256);g.fill();
+  }
+  for(let i=0;i<115;i++){
+    const r=.35+random()*.65;
+    g.fillStyle='rgba(206,249,252,.18)';g.fillRect(random()*512,random()*226,r,r);
+  }
   const vg=g.createRadialGradient(256,128,120,256,128,330); vg.addColorStop(0,'rgba(0,0,0,0)'); vg.addColorStop(1,'rgba(0,0,0,.55)'); g.fillStyle=vg; g.fillRect(0,0,512,256);
   const t=new T.CanvasTexture(cv); t.encoding=T.sRGBEncoding; return t; };
 // 圓形柔光氣泡
@@ -403,19 +600,30 @@ const brassM=new T.MeshStandardMaterial({color:0xb08a4a,roughness:.3,metalness:.
 const tankLightTime=W.U.uTime;
 const tankModels=new Map();
 function loadTankModel(file,fn){let item=tankModels.get(file);if(item){if(item.model)homeWork.add(()=>fn(item.model),'tank '+file);else item.wait.push(fn);return;}item={wait:[fn]};tankModels.set(file,item);GL.load(file,model=>{if(W.qualityTextures)W.qualityTextures(model.scene);item.model=model;for(const f of item.wait.splice(0))homeWork.add(()=>f(model),'tank '+file);},undefined,()=>tankModels.delete(file));}
-const tanks={}, causList=[], shaftList=[], tv2=new T.Vector3(), tv3=new T.Vector3();
+const tanks={}, tv2=new T.Vector3(), tv3=new T.Vector3();
 // 造景缸的木製底櫃：檯面板、門框、內嵌門片、黃銅把手、踢腳
 function standCabinet(g,W,Hs,D){ const add=(geo,m,px,py,pz)=>{ const o=new T.Mesh(geo,m); o.position.set(px,py,pz); g.add(o); return o; };
   const body=wood(1,1,0,0x4e3322), face=wood(1,1,Math.PI/2,0x5e3e28), top=wood(2,1,0,0x3e2818);
   add(new T.BoxGeometry(W-.04,Hs-.1,D-.04),body,0,(Hs-.1)/2+.06,0);
   add(new T.BoxGeometry(W+.04,.04,D+.04),top,0,Hs-.02,0);
-  add(new T.BoxGeometry(W-.02,.06,D-.06),new T.MeshStandardMaterial({color:0x1e140c,roughness:.8}),0,.03,-.01);
+  add(new T.BoxGeometry(W-.09,.06,D-.1),new T.MeshStandardMaterial({color:0x110d09,roughness:1,envMapIntensity:.12}),0,.03,-.01);
   const n=W>2.4?4:W>1.5?3:2, dw=(W-.1)/n, dh=Hs-.22, fz=D/2-.015;
   for(let i=0;i<n;i++){ const cx=-W/2+.05+dw*(i+.5), cy=.1+dh/2+.02;
     add(new T.BoxGeometry(dw-.02,dh,.02),face,cx,cy,fz);
     for(const [w2,h2,ox,oy] of [[dw-.06,.035,0,dh/2-.045],[dw-.06,.035,0,-dh/2+.045],[.035,dh-.06,-(dw-.06)/2+.0175,0],[.035,dh-.06,(dw-.06)/2-.0175,0]]) add(new T.BoxGeometry(w2,h2,.016),body,cx+ox,cy+oy,fz+.017);
-    const kb=add(new T.SphereGeometry(.014,12,8),brassM,cx+(i%2?-1:1)*(dw/2-.07),cy+.02,fz+.03); kb.scale.z=.7; } }
-function destroyTank(tk){if(!tk||!tk.life.alive)return;tk.life.cancel();for(const f of tk.fish)disposeAquariumResident(f.o,tk.optics);if(tk.optics)tk.optics.remove(tk.g);if(tk.plantBatch)tk.plantBatch.dispose();releaseSceneGPU(tk.g,{disposeMaterials:true});dropObs(tk.g);scene.remove(tk.g);for(let i=causList.length-1;i>=0;i--)if(causList[i].g===tk.g)causList.splice(i,1);for(let i=shaftList.length-1;i>=0;i--)if(shaftList[i].g===tk.g)shaftList.splice(i,1);}
+    const kb=add(new T.SphereGeometry(.014,12,8),brassM,cx+(i%2?-1:1)*(dw/2-.07),cy+.02,fz+.03); kb.scale.z=.7; }
+  batchAquariumTrim(T,g,new Set([body,face,brassM]),mergeMeshesByMaterial);
+}
+function destroyTank(tk){
+  if(!tk||!tk.life.alive)return;
+  tk.life.cancel();
+  for(const f of tk.fish)disposeAquariumResident(f.o,tk.optics);
+  if(tk.optics)for(const mesh of tk.wetBed||[])tk.optics.remove(mesh);
+  if(tk.beams)tk.beams.dispose();
+  if(tk.plantBatch)tk.plantBatch.dispose();
+  if(tk.foliage)for(const material of tk.foliage.values())material.dispose();
+  releaseSceneGPU(tk.g,{disposeMaterials:true});dropObs(tk.g);scene.remove(tk.g);
+}
 function buildTank(water,spec,x){
   destroyTank(tanks[water]);
   const life=createSceneLifetime(),load=(file,fn)=>loadTankModel(file,life.wrap(fn));
@@ -428,21 +636,45 @@ function buildTank(water,spec,x){
   // 底砂：前低後高的斜坡（真正造景的作法），表面有細微起伏；正面看得到底砂的斷面
   const sg=new T.PlaneGeometry(W-.03,D-.03,Math.round(W*14),8).rotateX(-Math.PI/2), sp=sg.attributes.position, hAt=(px,pz)=>{ const back=(D/2-.015-pz)/(D-.03); return .05+back*Math.min(.13,Hh*.14)+Math.sin(px*7.3+pz*5)*.006+Math.sin(px*15)*.003; };
   for(let i=0;i<sp.count;i++) sp.setY(i,hAt(sp.getX(i),sp.getZ(i))); sg.computeVertexNormals();
-  add(sg,sand,0,y,0);
+  const sandTop=add(sg,sand,0,y,0);
   const sf=new T.PlaneGeometry(W-.03,.05,Math.round(W*14),1), sfp=sf.attributes.position; for(let i=0;i<sfp.count;i++){ if(sfp.getY(i)>0) sfp.setY(i,hAt(sfp.getX(i),D/2-.016)-.025); }
-  const sfm=sand.clone(); sfm.color=new T.Color(0x9a9288); add(sf,sfm,0,y+.025,D/2-.016);
+  const sfm=sand.clone(); sfm.color=new T.Color(0x786b57); const sandFront=add(sf,sfm,0,y+.025,D/2-.016);
   // 石組：一大兩小呈三角構圖（岩組造景），放在黃金分割的位置
   // 每顆石頭取石組模型裡的單一顆（真實掃描岩石），依缸高決定大小，下半部埋進砂裡
   const rocks=[['rock04',-.19,-.14,.5,0],['rock02',.13,-.18,.3,1.3],['rock05',-.02,.02,.2,2.4],['rock06',.34,-.06,.22,4.1],['rock03',-.38,.06,.18,.7]].slice(0,W>2.5?5:W>1.5?4:3);
+  // Bake contact darkening into the existing substrate vertices. The rear
+  // planting bed gets less light, while the open swimming lane stays clear.
+  const sediment=new Float32Array(sp.count*3);
+  for(let i=0;i<sp.count;i++){
+    const px=sp.getX(i),pz=sp.getZ(i);
+    let shade=.88-.46*Math.pow(.5-pz/D,2)-.17*Math.pow(2*px/W,8);
+    for(const [,fx,,hk] of rocks){
+      const r=Math.min(hk*W*.43,D*.24);
+      shade*=1-.7*Math.exp(-((px-fx*W)**2+(pz+.22*D)**2)/(r*r));
+    }
+    sediment.set([shade*.89,shade,shade*.96],i*3);
+  }
+  sg.setAttribute('color',new T.BufferAttribute(sediment,3));sand.vertexColors=true;
   rocks.forEach(([nm,fx,fz,hk,ry])=>load('rock_moss_set_01.glb',gg=>{ const src=gg.scene.getObjectByName('rock_moss_set_01_'+nm); if(!src) return; const k=src.clone(true); k.position.set(0,0,0);aquariumRock(k);
     const b=new T.Box3().setFromObject(k), ctr=b.getCenter(new T.Vector3()); k.position.set(-ctr.x,0,-ctr.z); const o=new T.Group(); o.add(k);
     const px=W*fx, pz=D*Math.min(fz,-.22), sz=b.getSize(new T.Vector3()), sc=Math.min(Hh*hk*.72/Math.max(.2,b.max.y),W*hk*.55/Math.max(sz.x,sz.z),D*.36/Math.max(sz.x,sz.z)); o.position.set(px,y+hAt(px,pz)-.01,pz); o.rotation.y=ry; o.scale.setScalar(sc); o.traverse(m=>{ m.frustumCulled=false; }); g.add(o); motion.addObstacle(o,g); }));
   const woods=W>2.5?[[-.3,-.1,.6,.3],[.28,.05,2.6,.26]]:W>1.1?[[-.22,-.1,.6,.28]]:[];
   woods.forEach(([fx,fz,ry,sc])=>load('dry_branches_medium_01.glb',gg=>{ const o=gg.scene.clone(true),px=W*fx,pz=-D*.28;o.rotation.set(0,ry,0);o.scale.setScalar(sc);o.updateMatrixWorld(true);const size=homeVisibleBounds(T,o).getSize(new T.Vector3());o.scale.multiplyScalar(Math.min(1,W*.4/Math.max(.001,size.x),Hh*.48/Math.max(.001,size.y),D*.36/Math.max(.001,size.z)));o.position.set(px,y+hAt(px,pz),pz);o.traverse(m=>{m.frustumCulled=false;});g.add(o);motion.addObstacle(o,g); }));
-  const plants=[];let plantsDirty=false;const plantBatch=createAquariumPlantBatch(T,g,plants);tanks[water].plantBatch=plantBatch;
+  const plants=[],beds=new Map(),foliage=new Map(),plantBatch=createAquariumPlantBatch(T,g,plants);
+  tanks[water].plantBatch=plantBatch;tanks[water].foliage=foliage;
+  // 水中葉片的暗面仍會透出散射光。保留原始葉脈與法線，避免把室內香草箱共用的材質一起染色。
+  const underLight=source=>{
+    if(foliage.has(source))return foliage.get(source);
+    const m=source.clone();
+    if(m.emissive)m.emissive.setRGB(.007,.018,.009);
+    if(m.map&&m.transparent)m.alphaTest=Math.max(m.alphaTest,.12);
+    foliage.set(source,m);return m;
+  };
   // 水草分三層：後景高的有莖草（真實蕁麻草模型）、中景蕨類、前景低矮的草皮
-  const putP=(file,pick,px,pz,sc,ry)=>load(file,gg=>{ let o; if(pick){ const src=gg.scene.getObjectByName(pick); if(!src) return; o=new T.Group(); const k=src.clone(true); k.position.set(0,0,0); k.updateMatrixWorld(true); const c2=new T.Box3().setFromObject(k).getCenter(new T.Vector3()); k.position.set(-c2.x,0,-c2.z); o.add(k); } else o=gg.scene.clone(true);
-    o.position.set(px,y+hAt(px,pz)-.005,pz); o.rotation.y=ry; o.scale.setScalar(sc); o.traverse(m=>{ m.frustumCulled=false; }); g.add(o); plants.push({o,ph:Math.random()*6});plantsDirty=true; });
+  const putP=(file,pick,px,pz,sc,ry)=>{
+    if(!beds.has(file))beds.set(file,[]);
+    beds.get(file).push({pick,px,pz,sc,ry});
+  };
   // 後景有莖草一叢一叢種：每叢 4～7 株擠在一起、高矮不齊，兩側最高、往中間漸低（造景常用的凹形構圖）
   const stems=['nettle_plant_tall_a_LOD0','nettle_plant_tall_b_LOD0','nettle_plant_medium_a_LOD0','nettle_plant_medium_b_LOD0'], NC=Math.max(3,Math.round(W*2.6));
   for(let c2=0;c2<NC;c2++){ const cx=-W/2+.1+(W-.2)*(c2+.5)/NC+(Math.random()-.5)*.08, edge=Math.abs(cx)/(W/2), hk=.42+.38*edge*edge, n=4+Math.floor(Math.random()*4);
@@ -451,6 +683,28 @@ function buildTank(water,spec,x){
   for(let i=0;i<Math.round(W*3.2);i++){ const side=i%3===0, px=side?(Math.random()<.5?-1:1)*(W/2-.12-Math.random()*.15):(Math.random()-.5)*(W-.3), pz=-D/2+.08+Math.random()*D*(side?.6:.35);
     putP('fern_02.glb',null,px,pz,(side?.2:.13)+Math.random()*.12,Math.random()*6); }
   for(let i=0;i<Math.round(W*6);i++){ const px=(Math.random()-.5)*(W-.12), pz=D*(.05+Math.random()*.3); putP('grass_medium_01.glb',['grass_medium_01_small_a_LOD0','grass_medium_01_small_b_LOD0','grass_medium_01_mid_c_LOD0'][i%3],px,pz,.5+Math.random()*.3,Math.random()*6); }
+  // 每種來源只解析、置中一次。植株只保留擺動變換，避免一株一幀重建整缸的 GPU 緩衝。
+  for(const [file,bed] of beds)load(file,gg=>{
+    const variants=new Map(),cohort=[];
+    for(const {pick,px,pz,sc,ry} of bed){
+      if(!variants.has(pick)){
+        const src=pick?gg.scene.getObjectByName(pick):gg.scene;
+        if(!src)continue;
+        const template=src.clone(true);
+        template.traverse(m=>{if(m.isMesh)m.material=Array.isArray(m.material)?m.material.map(underLight):underLight(m.material);});
+        if(pick){
+          template.position.set(0,0,0);template.updateMatrixWorld(true);
+          const center=new T.Box3().setFromObject(template).getCenter(new T.Vector3());
+          template.position.set(-center.x,0,-center.z);
+        }
+        variants.set(pick,new T.Group().add(template));
+      }
+      const o=new T.Object3D();
+      o.position.set(px,y+hAt(px,pz)-.005,pz);o.rotation.y=ry;o.scale.setScalar(sc);
+      cohort.push({o,template:variants.get(pick),ph:Math.random()*6});
+    }
+    plants.push(...cohort);plantBatch.append(cohort);
+  });
   // 氣泡：一半從後角的氣石往上冒成一串，一半零星散在水裡
   const NB=34, bp=new Float32Array(NB*3); for(let i=0;i<NB;i++){ const col=i<18; bp[i*3]=col?W*.42+(Math.random()-.5)*.03:(Math.random()-.5)*W*.8; bp[i*3+1]=y+Math.random()*Hh; bp[i*3+2]=col?-D*.32+(Math.random()-.5)*.03:(Math.random()-.5)*D*.6; }
   const bg=new T.BufferGeometry(); bg.setAttribute('position',new T.BufferAttribute(bp,3));
@@ -458,18 +712,22 @@ function buildTank(water,spec,x){
   add(new T.CylinderGeometry(.018,.022,.02,12),new T.MeshStandardMaterial({color:0x8a8f94,roughness:.9}),W*.42,y+hAt(W*.42,-D*.32)+.005,-D*.32);
   // 沙底焦散：兩層慢慢漂移的水波光影
   const cm=new T.MeshBasicMaterial({map:causTex,transparent:true,opacity:.08,blending:T.AdditiveBlending,depthWrite:false,color:water==='sea'?0x9fdcff:0xbfeedd});
-  const cg=sg.clone(); cg.translate(0,.004,0); const ca=new T.Mesh(cg,cm); ca.position.y=y; g.add(ca); ca.renderOrder=2; causList.push({m:cm,s:W,g});
+  const cg=sg.clone(); cg.translate(0,.004,0); const ca=new T.Mesh(cg,cm); ca.position.y=y; g.add(ca); ca.renderOrder=2;
+  // The two tanks may be different widths. Tile in local UVs so the shared
+  // moving texture cannot override the other tank's physical scale.
+  const uv=cg.attributes.uv;
+  for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*W*1.6,uv.getY(i)*1.2);
+  ca.onBeforeRender=()=>{causTex.offset.set(t*.012,t*.009);};
   // 燈具打下來的光束
-  for(let i=0;i<Math.round(W*2.2);i++){ const sm=new T.MeshBasicMaterial({map:shaftTex,transparent:true,opacity:.07,blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide,color:water==='sea'?0xbfe6ff:0xdaf5e6});
-    const sh=add(new T.PlaneGeometry(.12+Math.random()*.12,Hh-.1),sm,-W/2+.15+(W-.3)*Math.random(),y+Hh/2,-D*.2+Math.random()*D*.4); sh.rotation.set(0,Math.random()*.6-.3,(Math.random()-.5)*.25); sh.renderOrder=3; shaftList.push({m:sm,ph:Math.random()*6,g}); }
+  const clock={value:t},beams=aquariumBeams(T,spec,shaftTex,water==='sea',clock);
+  beams.position.y=y;beams.onBeforeRender=()=>{clock.value=t;};g.add(beams);tanks[water].beams=beams;
   // 水面：細微反光；正面水線有一條亮亮的彎月面
-  const sm2=new T.MeshStandardMaterial({color:0xcfefff,transparent:true,opacity:.22,roughness:.05,metalness:.5,side:T.DoubleSide,depthWrite:false});
-  add(new T.PlaneGeometry(W-.03,D-.03).rotateX(-Math.PI/2),sm2,0,y+Hh-.07,0).renderOrder=3;
-  add(new T.PlaneGeometry(W-.03,.008),new T.MeshBasicMaterial({color:0xe8f8ff,transparent:true,opacity:.55,depthWrite:false}),0,y+Hh-.07,D/2-.008).renderOrder=5;
-  const waterM=new T.MeshStandardMaterial({color:water==='sea'?0x0a4a7a:0x0e4a4a,transparent:true,opacity:.055,roughness:.1,depthWrite:false});   // 水體只輕輕染色，不要把整缸刷淡
-  const wv=add(new T.BoxGeometry(W-.02,Hh-.08,D-.02),waterM,0,y+(Hh-.08)/2,0); wv.renderOrder=3;
+  const surface=aquariumSurface(T,spec,BG[water],sand.map);
+  surface.position.y=y+(Hh-.07)*.5;
+  surface.onBeforeRender=()=>{surface.material.uniforms.seconds.value=t;};g.add(surface);
   // 無框超白玻璃：幾乎透明，只有轉角的玻璃厚度透出淡綠色，接縫是黑色矽利康
-  const gl=add(new T.BoxGeometry(W,Hh,D),new T.MeshStandardMaterial({color:0xeaf8ff,transparent:true,opacity:.04,roughness:.03,metalness:.2,depthWrite:false}),0,y+Hh/2,0); gl.renderOrder=4; gl.userData.tank=water;
+  const gl=add(new T.BoxGeometry(W,Hh,D),aquariumGlass(T,spec,water==='sea',winPt,WIN),0,y+Hh/2,0);gl.renderOrder=4;gl.userData.tank=water;
+  gl.onBeforeRender=()=>{gl.material.uniforms.daylight.value=daylight();};
   for(const sx of [-1,1]) for(const sz of [-1,1]){ add(new T.BoxGeometry(.012,Hh,.012),glassEdgeM,sx*(W/2-.006),y+Hh/2,sz*(D/2-.006)).renderOrder=5; add(new T.BoxGeometry(.006,Hh-.01,.006),siliconeM,sx*(W/2-.014),y+Hh/2,sz*(D/2-.014)); }
   for(const sz of [-1,1]) add(new T.BoxGeometry(W,.012,.012),glassEdgeM,0,y+Hh-.006,sz*(D/2-.006)).renderOrder=5;
   for(const sx of [-1,1]) add(new T.BoxGeometry(.012,.012,D),glassEdgeM,sx*(W/2-.006),y+Hh-.006,0).renderOrder=5;
@@ -481,15 +739,21 @@ function buildTank(water,spec,x){
   if(!tags.some(q=>q.k==='tank_'+water)){ const tg=makeTag(water==='sea'?'👆 點海水缸觀賞':'👆 點水族箱觀賞'); tg.position.set(x,ly+.2,z); scene.add(tg); tags.push({s:tg,y:ly+.2,k:'tank_'+water}); } else { const tg=tags.find(q=>q.k==='tank_'+water); tg.s.position.set(x,ly+.2,z); tg.y=ly+.2; }
   if(false&&W>2.5){ const L2=new T.PointLight(0x9ad8ff,.6,3,1.4); L2.position.set(-W*.3,y+Hh-.05,0); g.add(L2); const L3=L2.clone(); L3.position.x=W*.3; g.add(L3); }
   const L=new T.PointLight(water==='sea'?0x8ad0ff:0x9ad8ff,.75,3,1.4); L.position.set(0,y+Hh-.05,0); g.add(L);
-  const tankOptics=createWaterOptics({uTime:tankLightTime,uWind:{value:new T.Vector3(1,0,0)},uSea:{value:0},uLightCol:{value:new T.Vector3(.5,.72,.85)},uSunDir:{value:new T.Vector3(.1,1,.1)},uDay:{value:1}},{surface:y+Hh-.07,flat:true,bounds:{min:new T.Vector3(x-W/2,y,z-D/2),max:new T.Vector3(x+W/2,y+Hh,z+D/2)}});tanks[water].optics=tankOptics;tankOptics.add(g);
-  tanks[water]={life,g,spec,x,y,z,fish:[],plants,bub,glass:gl,sig:'',hAt,optics:tankOptics,motion,plantBatch,flushPlants:()=>{if(plantsDirty){plantsDirty=false;plantBatch.rebuild();}else plantBatch.update();}}; addObs(g);
+  batchAquariumTrim(T,g,new Set([glassEdgeM,siliconeM,metalBlack]),mergeMeshesByMaterial);
+  // Keep glass and light shafts out of the opaque shadow map. Cabinet,
+  // braces and handles still receive and cast shadows. Water lighting
+  // applies to objects in the water, not to the dry wooden doors.
+  for(const m of g.children)if(m.isMesh&&!m.material.transparent)m.castShadow=m.receiveShadow=true;
+  const tankOptics=createWaterOptics({uTime:tankLightTime,uWind:{value:new T.Vector3(1,0,0)},uSea:{value:water==='sea'?1:0},uLightCol:{value:new T.Vector3(.5,.72,.85)},uSunDir:{value:new T.Vector3(.1,1,.1)},uDay:{value:1}},{surface:y+Hh-.07,flat:true,bounds:{min:new T.Vector3(x-W/2,y,z-D/2),max:new T.Vector3(x+W/2,y+Hh,z+D/2)}});tanks[water].optics=tankOptics;
+  const wetBed=[sandTop,sandFront];tanks[water].wetBed=wetBed;wetBed.forEach(tankOptics.add);
+  tanks[water]={life,g,spec,x,y,z,fish:[],plants,bub,beams,glass:gl,sig:'',hAt,optics:tankOptics,wetBed,motion,plantBatch,foliage,flushPlants:plantBatch.update}; addObs(g);
   }catch(error){destroyTank(tanks[water]);delete tanks[water];throw error;}
 }
 
 // 把水族箱裡記錄的魚做成會游的模型（用遊戲同一個魚模型，按實際體長縮放）
 function fishObj(rec){ const sp=c.species(rec.id); if(!sp) return null;
   // 龍蝦、泰國蝦：每隻用自己的骨架（腳、螯、觸角各有關節），不能用複製的靜態模型，否則腳不會動
-  if(sp.crust&&window.__MDL&&window.__MDL.fish){ const f=window.__MDL.fish(sp); if(f){ f.group.userData.uni=f.uni; f.group.userData.aquariumProcedural=true; f.group.userData.crustModel=true; crustInTank.add(f.group); return f.group; } }
+  if(sp.crust&&window.__MDL&&window.__MDL.fish){ const f=window.__MDL.fish(sp); if(f){ f.group.userData.uni=f.uni; f.group.userData.aquariumProcedural=true; f.group.userData.crustModel=true; return f.group; } }
   if(BENTHIC[rec.id]){if(!window.__TIDE||!window.__TIDE.makeModel)return null;const m=window.__TIDE.makeModel(rec.id);if(!m)return null;m.group.userData.uni=m.uni;m.group.userData.aquariumProcedural=true;return m.group;}
   const source=c.getFish(sp).group, swimmer=window.__MDL?.swimmer?.(source);
   if(swimmer){
@@ -563,6 +827,7 @@ function syncFish(){ const hd=c.data(), want={fresh:hd.fresh,sea:hd.seaTank?hd.s
       const body=aquariumBodyBounds(aquariumModelBounds(T,o,procedural),length,bottom);
       if(o.userData.flatSwimmer){body.min.y-=length*.115;body.max.y+=length*.115;}
       const f={o,rec,body,bottom,sourceSig:sourceSig(rec),yaw:Math.random()<.5?0:Math.PI,tgt:new T.Vector3(),sp:.09+Math.random()*.08,ph:Math.random()*6,uni:o.userData.uni};
+      if(model.userData.crustModel)f.crustRig=model;
       o.rotation.y=f.yaw; const b=bounds(tk,rec.L);o.position.set(0,(b.y0+b.y1)/2,tk.spec.d*.2);
       if(W.qualityTextures)W.qualityTextures(o);tk.g.add(o);if(tk.optics)tk.optics.add(o);tk.motion.add(f);pickTarget(f,tk);tk.fish.push(f);tk.motion.pack();
       }catch(err){if(created){for(let i=tk.motion.bodies.length-1;i>=0;i--)if(tk.motion.bodies[i].o===created)tk.motion.bodies.splice(i,1);disposeAquariumResident(created,tk.optics);}tk.pending.push(rec);if(tk.lastError!==String(err)){tk.lastError=String(err);console.error('tank fish',rec&&rec.id,err);}}},'aquarium resident '+rec.id);}); } }
@@ -614,7 +879,7 @@ function benthic(f,tk,dt){ const o=f.o, kind=BENTHIC[f.rec.id], b=bounds(tk,f.re
   if(kind==='razor'){ o.position.y=floorY(o.position.x,o.position.z); o.rotation.set(0,f.yaw,0); return; }
   // 會走動的：在缸底慢慢走向一個點，到了停一下再換點
   f.bt=(f.bt||0)-dt;if(f.bt<=0||!f.path||!f.path.length){tk.motion.plan(f);f.bt=6+Math.random()*6;f.wait=0;}
-  const walk=tk.motion.steer(f,tk.motion.direction(f));f.bT=o.position.clone().add(walk);
+  const walk=tk.motion.steer(f,tk.motion.direction(f,f.tgt));f.bT=(f.bT||new T.Vector3()).copy(o.position).add(walk);
   if(f.wait>0){ f.wait-=dt; if(u.uAmp) u.uAmp.value=.02; }
   else { const dx=f.bT.x-o.position.x, dz=f.bT.z-o.position.z, dd=Math.hypot(dx,dz); if(dd>.02){ const sp=(kind==='crab'?.05:kind==='worm'?.015:kind==='walk'?.035:.03)*Math.min(1,dd*4);
       const head=Math.atan2(-dz,dx); if(kind==='crab'){ const want=head+Math.PI/2; let dy=want-f.yaw; while(dy>Math.PI) dy-=Math.PI*2; while(dy<-Math.PI) dy+=Math.PI*2; f.yaw+=dy*Math.min(1,dt*1.5); }   // 螃蟹橫著走：身體側面朝前進方向
@@ -622,19 +887,21 @@ function benthic(f,tk,dt){ const o=f.o, kind=BENTHIC[f.rec.id], b=bounds(tk,f.re
       o.position.x+=dx/dd*sp*dt; o.position.z+=dz/dd*sp*dt; if(u.uAmp){ u.uAmp.value=kind==='crab'?.18:kind==='worm'?.15:kind==='walk'?.13:.06; u.uSwim.value+=dt*(kind==='crab'?10:kind==='walk'?7:6); } } }
   let hop=0; if(kind==='skip'){ f.hp=(f.hp||0)-dt; if(f.hp<=0&&Math.random()<dt*.3){ f.hp=.5; } if(f.hp>0) hop=Math.sin((1-f.hp/.5)*Math.PI)*.04; }
   o.position.y=floorY(o.position.x,o.position.z)+hop; o.rotation.set(0,f.yaw,0); }   /* 貼著缸底，不浮在水中 */
-const crustInTank=new Set();
-function updTanks(dt){ if(typeof crustInTank!=='undefined') for(const g of crustInTank){ if(!g.parent){ crustInTank.delete(g); continue; } if(window.__MDL&&window.__MDL.poseRig) window.__MDL.poseRig(g,dt); }
+function updTanks(dt){
   for(const w of ['fresh','sea']){ const tk=tanks[w]; if(!tk) continue;
   tk.plants.forEach(p=>{ p.o.rotation.z=Math.sin(t*1.2+p.ph)*.06; p.o.rotation.x=Math.sin(t*.9+p.ph)*.04; });if(tk.flushPlants)tk.flushPlants();
-  causList.forEach(c2=>{ c2.m.map.offset.set(t*.012,t*.009); c2.m.map.repeat.set(c2.s*1.6,1.2); });
-  shaftList.forEach(q=>{ q.m.opacity=.05+.035*Math.sin(t*.35+q.ph); });
   const bp=tk.bub.geometry.attributes.position; for(let i=0;i<bp.count;i++){ let yy=bp.getY(i)+dt*(.12+(i%5)*.03); if(yy>tk.y+tk.spec.h-.08) yy=tk.y+.1; bp.setY(i,yy); } bp.needsUpdate=true;
   const fs=tk.fish;
-  fs.forEach(f=>{ const o=f.o, from=o.position.clone(), rotation=o.quaternion.clone(); f.v=f.v||0; f.rest=f.rest||0; if(BENTHIC[f.rec.id]){ benthic(f,tk,dt);tk.motion.ground(f,true);if(!tk.motion.move(f,from,rotation)){tk.motion.recover(f,dt);f.yaw=o.rotation.y;f.blockedTime=(f.blockedTime||0)+dt;if(f.blockedTime>.7){f.bt=0;f.path=[];}} return; }
+  fs.forEach(f=>{
+    // Track the live rig itself. Its centering pivot still has a parent even
+    // after the resident is removed, so a global set would animate stale rigs.
+    if(f.crustRig&&window.__MDL?.poseRig)window.__MDL.poseRig(f.crustRig,dt);
+    const o=f.o,from=tv2.copy(o.position),rotation=(f.lastOrientation||(f.lastOrientation=new T.Quaternion())).copy(o.quaternion);
+    f.v=f.v||0; f.rest=f.rest||0; if(BENTHIC[f.rec.id]){ benthic(f,tk,dt);tk.motion.ground(f,true);if(!tk.motion.move(f,from,rotation)){tk.motion.recover(f,dt);f.yaw=o.rotation.y;f.blockedTime=(f.blockedTime||0)+dt;if(f.blockedTime>.7){f.bt=0;f.path=[];}} return; }
     // 偶爾停下來懸浮一會兒
     if(f.rest>0){ f.rest-=dt; f.v+=(0.015-f.v)*Math.min(1,dt*2); }
     else if(Math.random()<dt*.06){ f.rest=1.5+Math.random()*3; }
-    tv.copy(tk.motion.direction(f));
+    tk.motion.direction(f,tv);
     // 提前避讓完整魚身、造景及玻璃；最後仍由掃掠碰撞攔住接觸。
     tk.motion.steer(f,tv);
     tv.y*=.6; tv.normalize();
@@ -660,7 +927,7 @@ function daylight(){ const h=((c.hour()%24)+24)%24; return Math.max(0,Math.min(1
 function syncTime(){ const dl=daylight(), h=((c.hour()%24)+24)%24;
   const map=dl>.6?winTex.day:dl>.05?winTex.dawn:winTex.night;if(viewM.map!==map){viewM.map=map;viewM.needsUpdate=true;} viewM.color.setScalar(.35+.65*dl);
   const lk=lightsOff()?0:1;
-  hemi.intensity=(.3+.14*dl)*(lk?1:.45+.55*dl); sun.intensity=.9*dl; ceilL.intensity=(1.8-.7*dl)*lk; wallLs.forEach(w=>w.intensity=(2.6-1.3*dl)*lk); lampL.intensity=(1.6-.8*dl)*lk; glowM.forEach(m=>m.emissiveIntensity=(1.6-1.2*dl)*lk); }
+  hemi.intensity=(.3+.14*dl)*(lk?1:.45+.55*dl); sun.intensity=.63*dl; ceilL.intensity=(1.8-.7*dl)*lk; wallLs.forEach(w=>w.intensity=(2.6-1.3*dl)*lk); lampL.intensity=(1.6-.8*dl)*lk; glowM.forEach(m=>m.emissiveIntensity=(1.6-1.2*dl)*lk); }
 // 吊燈：點它開關燈（關燈時只剩爐火和窗外的光）
 function lightsOff(){ const H=c.home&&c.home(); return !!(H&&H.data().lightOff); }
 function resize(){ const s=R.getSize(new T.Vector2()), a=s.x/s.y; cam.aspect=a;
@@ -948,10 +1215,8 @@ function render(dt){t+=dt;if(W.prepareScene)W.prepareScene(scene);if(window.__ef
     pDive.copy(DV.p); pDive.y+=Math.sin(t*.9)*.006; eul.set(dPitch,dYaw,0); qDive.setFromEuler(eul);
     cam.position.copy(aquariumCameraPosition(T,tk,DV.p,pDive));cam.quaternion.slerp(qDive,Math.min(1,dt*4)); }
   else { const k=vb*vb*(3-2*vb); cam.position.lerpVectors(pRoom,pView,k); cam.quaternion.copy(qRoom).slerp(qView,k); }
-  const fl=.85+.15*Math.sin(t*9)+.08*Math.sin(t*23)+.05*Math.sin(t*41); fireL.intensity=2.2*fl; fireM.opacity=.7+.3*fl;
-  flames.forEach((f,i)=>{ f.material.uniforms.uT.value=t*(1+i*.07)+i*3.1; f.scale.y=.92+.12*Math.sin(t*(3.1+i))+.06*Math.sin(t*11+i); }); emberU.uT.value=t; FU.uK.value=1;
-  if(Math.random()<dt*7){ const S=sparks.find(q=>!q.s.visible); if(S){ S.s.position.set(ROOM.x-.3+(Math.random()-.5)*.15,.25,FP.z+(Math.random()-.5)*.4); S.v.set((Math.random()-.5)*.15,.5+Math.random()*.6,(Math.random()-.5)*.15); S.t=0; S.life=.8+Math.random()*1.2; S.s.visible=true; } }
-  sparks.forEach(S=>{ if(!S.s.visible) return; S.t+=dt; if(S.t>S.life){ S.s.visible=false; return; } S.v.x+=Math.sin(t*5+S.life*9)*dt*.3; S.s.position.addScaledVector(S.v,dt); S.s.material.opacity=(1-S.t/S.life)*(.6+.4*Math.sin(t*30+S.life*50)); });
+  const fl=.85+.15*Math.sin(t*9)+.08*Math.sin(t*23)+.05*Math.sin(t*41); fireL.intensity=1.14*fl; fireM.opacity=.7+.3*fl;
+  FU.uT.value=t;
   if((syncT+=dt)>1){ syncT=0; try{ syncTime(); syncFish(); syncMounts(); }catch(err){ console.error('home sync',err); } }   // 每秒同步一次：剛帶回的魚、升級的缸、晚一步載好的真實模型
   if(c.crackle&&Math.random()<dt*2.2) c.crackle();
   tags.forEach((g,j)=>{ g.s.position.y=g.y+Math.sin(t*2+j)*.03; g.s.visible=cam.position.distanceTo(g.s.position)<5.5&&mode==='room'&&!GR.on&&pickUI.classList.contains('hidden')&&furnUI.classList.contains('hidden')&&(!g.f||g.ready); });

@@ -1,5 +1,3 @@
-/* Recover a legacy fixed-high setting once on high-DPR touch devices. */
-function recoverMobileGraphics(save,touch,dpr){if(!touch||dpr<2.5||save.gfx!=='high'||save.gfxRecoveryVersion)return false;save.gfx='auto';save.gfxRecoveryVersion=1;return true;}
 /* Raw RAF timing, independent of the simulation's capped timestep. */
 function graphicsProfiles(cap){
  const scales=[.3,.4,.5,.62,.75,.88,1,1],effects=['low','low','mid','mid','high','high','high','high'],shadows=['off','low','mid','mid','auto','high','high','ultra'],refl=[0,0,.24,.32,.5,.65,.85,1],water=[.38,.48,.6,.7,.8,.9,1,1];
@@ -34,7 +32,7 @@ function createAdaptiveGraphics({cap,apply,onSample=()=>{},profile=null,initialL
  return{configure,sample,pause,status,refresh:()=>apply(status())};
 }
 function graphicsStatusText(s){const a=typeof window!=='undefined'?window.__materialLightingAudit:null;return `${s.mode==='auto'?'自動':'固定'}畫質：${s.name}${typeof window!=='undefined'&&window.__effectTier?'・材質'+({high:'高',mid:'中',low:'低'})[window.__effectTier]:''}（${s.level+1}/${s.maxLevel+1}）・${s.pr.toFixed(2)} 倍解析度・${Math.round(s.fps||0)} FPS・上限 120`+(s.effectLevel!==undefined?'・木屋材質固定流暢':'')+(a?`・受光材質 ${a.lit}／法線 ${a.normalMapped}／凹凸 ${a.bumpMapped}`:'');}
-if(typeof module!=='undefined'&&module.exports)module.exports={recoverMobileGraphics,graphicsProfiles,createAdaptiveGraphics,graphicsStatusText};
+if(typeof module!=='undefined'&&module.exports)module.exports={graphicsProfiles,createAdaptiveGraphics,graphicsStatusText};
 
 function waterDetailSettings(quality){return{low:[24,48],mid:[112,192],high:[160,256],ultra:[224,320]}[quality]||[112,192];}
 function tuneTextureSampling(T,texture,maxAnisotropy,atlas=false){

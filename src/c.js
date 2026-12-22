@@ -31,20 +31,73 @@ const m4=new T.Matrix4(), q4=new T.Quaternion(), eu=new T.Euler(), pv=new T.Vect
 const woodTex=dataTex(256,256,(u,v,o)=>{ const n=fbm(u*3,v*20,3); const gr=Math.sin((v*46+n*6+fbm(u*12,v*3,2)*2.5)*Math.PI); const wt=fbm(u*5+3,v*5,3);
   const k=.62+.12*gr+.28*(n-.5); o[0]=118*k+40*wt; o[1]=96*k+34*wt; o[2]=74*k+30*wt; });
 const plankMat=new T.MeshStandardMaterial({map:woodTex, roughness:.9, metalness:0});
-const NPL=46, planks=new T.InstancedMesh(new T.BoxGeometry(2.5,.055,.19), plankMat, NPL);
+const NPL=46, planks=new T.InstancedMesh(new T.BoxGeometry(2.5,.055,.198), plankMat, NPL);
 { const R=rng(7); for(let i=0;i<NPL;i++){ eu.set((R()-.5)*.02,(R()-.5)*.03,(R()-.5)*.015); q4.setFromEuler(eu);
   pv.set((R()-.5)*.06,.8+R()*.01,-3.2+i*.205); sv.set(1+R()*.03,1,1); m4.compose(pv,q4,sv); planks.setMatrixAt(i,m4);
   const c=.72+R()*.38; planks.setColorAt(i,new T.Color(c,c*(.95+R()*.06),c*(.9+R()*.08))); } }
-// 每片木板取照片上不同的一段（隨機錯開紋理），不會每片長得一模一樣、排成一格一格的地磚
-{ const off=new Float32Array(NPL*2), R=rng(19); for(let i=0;i<NPL;i++){ off[i*2]=R(); off[i*2+1]=R(); }
+// Fastened across the stringers. Sample one strip of the vertical-grain photo
+// per board. All material channels use the same rotated UV frame.
+const deckMemory=W.deckMemory={value:0};
+const deckAO=(()=>{
+  // Two channels store contact with the permanent props and the post-story
+  // chair/lantern respectively. No additional translucent geometry or passes.
+  const w=128,h=512,texels=new Uint8Array(w*h*4).fill(255);
+  function contact(x,z,rx,rz,amount,channel=0){
+    const cx=(x+1.5)*w/3,cy=(z+3.5)*h/10,a=rx*w/3,b=rz*h/10;
+    for(let j=Math.max(0,Math.floor(cy-b));j<Math.min(h,cy+b);j++)
+    for(let i=Math.max(0,Math.floor(cx-a));i<Math.min(w,cx+a);i++){
+      const d=((i+.5-cx)/a)**2+((j+.5-cy)/b)**2;
+      if(d<1)texels[4*(j*w+i)+channel]*=1-amount*(1-d)**2;
+    }
+  }
+  for(const [x,z,a,b] of [[-.98,-2.5,.17,.17],[.98,-1.9,.28,.19],[.95,.7,.23,.15],
+    [-.92,1.5,.32,.32],[.82,4.9,.35,.35],[.2,5.3,.17,.17]]){
+    contact(x,z,a+.12,b+.12,.79);
+    contact(x,z,a+.28,b+.28,.34);
+  }
+  contact(.365,-2.75,.17,.17,.86,1);
+  contact(.87,-2.55,.55,.67,.33,1);
+  for(const x of [.59,1.15])contact(x,-2.55,.085,.34,.68,1);
+  const tex=new T.DataTexture(texels,w,h,T.RGBAFormat);
+  tex.magFilter=T.LinearFilter;tex.minFilter=T.LinearMipmapLinearFilter;
+  tex.generateMipmaps=true;tex.needsUpdate=true;
+  return tex;
+})();
+{ const off=new Float32Array(NPL*2), R=rng(19);
+  for(let i=0;i<NPL;i++){off[i*2]=Math.floor(R()*9)/9-.039;off[i*2+1]=R();}
   planks.geometry.setAttribute('iOff',new T.InstancedBufferAttribute(off,2));
-  plankMat.onBeforeCompile=sh=>{ sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nattribute vec2 iOff;').replace('#include <uv_vertex>','#include <uv_vertex>\n#ifdef USE_UV\nvUv += iOff;\n#endif'); };
-  plankMat.customProgramCacheKey=()=>'plankOff'; }
+  plankMat.onBeforeCompile=sh=>{
+    sh.uniforms.deckAO={value:deckAO};sh.uniforms.deckMemory=deckMemory;
+    sh.vertexShader='attribute vec2 iOff; varying vec3 vDeck;\n'+sh.vertexShader
+      .replace('#include <uv_vertex>',`#ifdef USE_UV
+        vUv=(uvTransform*vec3(uv.y,1.0-uv.x,1.0)).xy+iOff;
+       #endif`)
+      .replace('#include <begin_vertex>',`#include <begin_vertex>
+        vDeck=vec3((instanceMatrix*vec4(position,1.)).xz,position.z);`);
+    sh.fragmentShader='uniform sampler2D deckAO; uniform float deckMemory; varying vec3 vDeck;\n'+sh.fragmentShader
+      .replace('#include <color_fragment>',`#include <color_fragment>
+        vec2 contact=texture2D(deckAO,(vDeck.xy+vec2(1.5,3.5))/vec2(3.,10.)).rg;
+        float edge=smoothstep(.079,.099,abs(vDeck.z));
+        diffuseColor.rgb*=contact.r*mix(1.,contact.g,deckMemory)*(1.-.21*edge);
+        // A pair of countersunk, weathered fasteners with pixel-width filtering.
+        float nail=length(vec2(abs(vDeck.x)-1.,abs(vDeck.z)-.054));
+        float aa=max(.0009,fwidth(nail));
+        float pin=(1.-smoothstep(.005-aa,.005+aa,nail))*min(1.,.006/aa);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.026,.018,.013),pin);`);
+  };
+  plankMat.customProgramCacheKey=()=>'plank-contact-2'; }
+planks.receiveShadow=true;
 planks.userData.lake=true; scene.add(planks);
 /* 碼頭上的真實道具（實物掃描）：水桶、魚箱和上面的漁夫帽、工具箱、救生圈、橡木桶。都靠邊放，不擋拋竿 */
-if(typeof realProp==='function'){ const dockProps=new T.Group(); dockProps.userData.lake=true; dockProps.visible=planks.visible; scene.add(dockProps); const DY=.88;
-  const put=(name,x,z,ry,rx,y)=>realProp(T,name,o=>dockProps.add(seatProp(T,o,x,y==null?DY:y,z,ry,rx)));
-  put('wooden_bucket_01',-.98,-2.5,.4); put('plastic_crate_01',.98,-1.9,.15); put('fishermans_hat',.98,-1.9,.9,0,DY+.26);
+if(typeof realProp==='function'){ const dockProps=new T.Group(); dockProps.userData.lake=true; dockProps.visible=planks.visible; scene.add(dockProps); // Match the slightly tilted top face below each object instead of the taller collision box.
+  const deckY=(x,z)=>{
+    const i=clamp(Math.round((z+3.2)/.205),0,NPL-1);
+    planks.getMatrixAt(i,m4);
+    const e=m4.elements;
+    return e[13]+(.0275-e[4]*(x-e[12])-e[6]*(z-e[14]))/e[5]-.001;
+  };
+  const put=(name,x,z,ry,rx,y)=>realProp(T,name,o=>dockProps.add(seatProp(T,o,x,y==null?deckY(x,z):y,z,ry,rx)));
+  put('wooden_bucket_01',-.98,-2.5,.4); put('plastic_crate_01',.98,-1.9,.15); put('fishermans_hat',.98,-1.9,.9,0,deckY(.98,-1.9)+.26);
   put('metal_toolbox',.95,.7,-.2); put('lifebuoy',-.92,1.5,.8,-Math.PI/2); put('wine_barrel_01',.82,4.9,0); put('wooden_bucket_01',.2,5.3,1.1); }
 PH.addBox({x:-1.3,y:.77,z:-3.31},{x:1.3,y:.88,z:6.2},()=>planks.visible,"碼頭木板");
 const postTex=dataTex(64,128,(u,v,o)=>{ const n=fbm(u*8,v*30,3), g=sstep(.58,.66,v), w=[34,38,24], dr=[96,80,62];
@@ -214,7 +267,7 @@ const FLOWER_PADS=[3,12,25,40,57,70,96,121,144,158,185].map(k=>k%padPos.length),
   }
   const cm=new T.Mesh(new T.SphereGeometry(.022,10,8),coreMat); cm.position.y=.041; g.add(cm); flowerParts.push(cm);
   // 一朵花（花瓣、花心各一個網格）做成實例，花朵跟著各自的荷葉一起被推開、傾斜
-  for(const part of mergeMeshesByMaterial(T,flowerParts,g)){ const im=new T.InstancedMesh(part.geometry,part.material,FLOWER_PADS.length); im.frustumCulled=false; im.userData.lake=true; im.renderOrder=1; im.castShadow=false; scene.add(im); flowerInst.push(im); } }
+  for(const part of mergeMeshesByMaterial(T,flowerParts,g)){ const im=new T.InstancedMesh(part.geometry,part.material,FLOWER_PADS.length); im.frustumCulled=false; im.userData.lake=true; im.renderOrder=1; im.castShadow=false; scene.add(im); flowerInst.push(im); W.drawVisibility?.add(im,.15); } }
 
 /* ---------- 荷葉被船推開、沖破 ----------
    荷葉是長在水底的，船撞上去會被擠到一邊、邊緣被壓進水裡傾斜翹起；船夠快時葉子會被沖破成幾片碎葉，碎葉漂著、慢慢沉下去；
@@ -227,7 +280,7 @@ function writePad(i){ const p=padPos[i], th=padS.th[i]; pqY.setFromAxisAngle(pUp
   if(th>1e-3){ pN.set(-padS.tx[i]*Math.sin(th),Math.cos(th),-padS.tz[i]*Math.sin(th)); pqT.setFromUnitVectors(pUp,pN); pqY.premultiply(pqT); }
   const y=.013+i*.00003-.06*th, r=p[2]*padS.sc[i]; pV.set(p[0]+padS.ox[i],y,p[1]+padS.oz[i]); pS.set(r,1,r); pM.compose(pV,pqY,pS); pads.setMatrixAt(i,pM); padsDirty=true;
   const fj=flowerOf.get(i); if(fj!==undefined){ pV.add(pN.set(.05,.004,0).applyQuaternion(pqY).multiplyScalar(padS.sc[i])); pS.set(padS.sc[i],padS.sc[i],padS.sc[i]); fM.compose(pV,pqT,pS); for(const im of flowerInst) im.setMatrixAt(fj,fM); flowersDirty=true; } }
-FLOWER_PADS.forEach(writePad); flowerInst.forEach(im=>{ im.instanceMatrix.needsUpdate=true; }); pads.frustumCulled=false;
+FLOWER_PADS.forEach(writePad); flowerInst.forEach(im=>{ im.instanceMatrix.needsUpdate=true; }); pads.frustumCulled=false; W.drawVisibility?.add(pads,.3);
 const shreds=[]; let padClock=0;
 function hullPush(px,pz,R,bx,bz,c,s,seed,out){
   const dx=px-bx, dz=pz-bz; if(dx*dx+dz*dz>36) return false;
@@ -369,28 +422,50 @@ floatOnLake(dwMat,'duckweedPush');
   // renderOrder 1：浮萍毯排在水面之後畫，風浪起伏的浪頭才不會蓋過浮萍
   mergeMeshesByMaterial(T,parts,null).forEach(mm=>{ mm.position.y=.006; mm.renderOrder=1; mm.userData.lake=true; mm.userData.flatOnWater=true; mm.receiveShadow=true; scene.add(mm); if(W.reflHide) W.reflHide(mm); }); }
 
-const bladeGeo=new T.PlaneGeometry(.022,1,1,5); bladeGeo.translate(0,.5,0);
-{ const p=bladeGeo.attributes.position; for(let i=0;i<p.count;i++){ const y=p.getY(i); p.setX(i,p.getX(i)*(1-y*.9)); p.setZ(i,y*y*.06); } bladeGeo.computeVertexNormals(); }
-const reedMat=new T.MeshStandardMaterial({color:0xffffff, roughness:.75, side:T.DoubleSide});
-reedMat.onBeforeCompile=(s)=>{ s.uniforms.uReel=U.uReel; s.uniforms.uTime=U.uTime; s.uniforms.uWind=U.uWind; s.vertexShader='uniform vec4 uReel;\nuniform float uTime;\nuniform vec3 uWind;\n'+s.vertexShader.replace('#include <begin_vertex>',
- `#include <begin_vertex>
- float ph_ = 0.0;
- #ifdef USE_INSTANCING
- // Fold the foreground blades below water before they cross the travelling lens.
- if(uReel.x>.5)transformed.y-=3.8*(1.-smoothstep(3.2,4.9,distance((modelMatrix*instanceMatrix[3]).xz,cameraPosition.xz)));
- ph_ = instanceMatrix[3].x*0.9 + instanceMatrix[3].z*0.6;
- #endif
- float ws_ = 0.3 + uWind.z*2.2;
- float sw_ = (sin(uTime*(1.4 + uWind.z*2.0) + ph_)*0.6 + sin(uTime*2.3 + ph_*1.7)*0.4)*ws_;
- transformed.x += (sw_*0.07 + uWind.x*uWind.z*0.14)*position.y*position.y;
- transformed.z += (cos(uTime*1.1 + ph_)*0.03*ws_ + uWind.y*uWind.z*0.14)*position.y*position.y;`); };
+// Folded, tapered leaves emerge in pairs. The shorter leaf curves away
+// from the stem and both respond to the same world-space gust.
+const bladeGeo=(()=>{
+  const xyz=[],colors=[],idx=[];
+  for(const [side,bend,h,w] of [[1,.16,1,.016],[-1,.29,.72,.014]]){
+    const base=xyz.length/3;
+    for(let j=0;j<=5;j++){
+      const t=j/5,reach=side*bend*t*t,half=w*(1-t*t*.989);
+      const sun=.43+.57*sstep(.0,.62,t);
+      for(const k of [-1,1]){
+        xyz.push(k*half+reach*.29,h*t-Math.abs(reach)*.38,reach+k*half*(t-.3));
+        colors.push(sun*(.96+.15*t),sun*(1.06-.16*t),sun*(1-.24*t));
+      }
+      const p=base+j*2;
+      if(j)idx.push(p-2,p-1,p,p,p-1,p+1);
+    }
+  }
+  const geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.Float32BufferAttribute(xyz,3));
+  geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  geo.setIndex(idx);geo.computeVertexNormals();
+  return geo;
+})();
+const reedMat=new T.MeshStandardMaterial({vertexColors:true,roughness:.82,side:T.DoubleSide});
+reedMat.onBeforeCompile=s=>{
+  s.uniforms.uReel=U.uReel;s.uniforms.uTime=U.uTime;s.uniforms.uWind=U.uWind;
+  s.vertexShader='uniform vec4 uReel; uniform float uTime; uniform vec3 uWind;\n'+s.vertexShader.replace('#include <begin_vertex>',
+   `#include <begin_vertex>
+    #ifdef USE_INSTANCING
+      vec2 root=instanceMatrix[3].xz;
+      if(uReel.x>.5)transformed.y-=3.8*(1.-smoothstep(3.2,4.9,distance(root,cameraPosition.xz)));
+      float phase=dot(root,vec2(.9,.6));
+      float gust=.65*sin(uTime*(1.35+uWind.z*1.8)+phase)+.35*sin(uTime*2.4+phase*1.71);
+      vec2 gustXZ=uWind.xy*(uWind.z*(.15+.11*gust)+.025*gust);
+      transformed.xz+=vec2(dot(instanceMatrix[0].xz,gustXZ),dot(instanceMatrix[2].xz,gustXZ))*position.y*position.y;
+    #endif`);
+};
 const reedPos=[];
 { const R=rng(23); const cl=[[-3.4,-5.2,1.4,150],[-3.6,-9.5,1.4,90],[3.6,-4.4,1.2,120],[4.4,-8.5,1.2,70],[-6.5,-2,2,80],[7,-4,2,70]];
   for(const c of cl) for(let i=0;i<c[3];i++){ const a=R()*6.283, r=Math.sqrt(R())*c[2]; reedPos.push([c[0]+Math.cos(a)*r, c[1]+Math.sin(a)*r, .9+R()*1.1, R()]); } }
 const reeds=new T.InstancedMesh(bladeGeo,reedMat,reedPos.length);
-{ const R=rng(5); reedPos.forEach((p,i)=>{ eu.set((R()-.5)*.25,R()*6.283,(R()-.5)*.25); q4.setFromEuler(eu); pv.set(p[0],-.05,p[1]); sv.set(1,p[2],1); m4.compose(pv,q4,sv); reeds.setMatrixAt(i,m4);
-  const t=p[3]; reeds.setColorAt(i,new T.Color().setRGB(lerp(.24,.46,t),lerp(.32,.42,t),lerp(.1,.16,t))); }); }
-reeds.userData.lake=true; scene.add(reeds);
+{ const R=rng(5); reedPos.forEach((p,i)=>{ eu.set((R()-.5)*.4,R()*6.283,(R()-.5)*.41); q4.setFromEuler(eu); pv.set(p[0],-.05,p[1]); sv.set(1,p[2],1); m4.compose(pv,q4,sv); reeds.setMatrixAt(i,m4);
+  const t=p[3]; reeds.setColorAt(i,new T.Color().setRGB(lerp(.11,.38,t),lerp(.21,.34,t),lerp(.035,.095,t))); }); }
+reeds.userData.lake=true; scene.add(reeds); W.drawVisibility?.add(reeds,.34,()=>U.uReel.value.x<=.5);
 
 /* ---------- 釣竿（藍色碳纖竿、導環、紡車捲線器） ---------- */
 const rod={pitch:0, pitchT:0, side:0, bend:0, bendT:0, spin:0, end:null, tipW:new T.Vector3(), spoolW:new T.Vector3(), guidesW:[]};

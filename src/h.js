@@ -147,7 +147,7 @@ W.setPhotoHook((h,wx)=>{
 const rep=(t,x,y,srgb)=>{ t.wrapS=t.wrapT=T.RepeatWrapping; t.repeat.set(x,y); t.anisotropy=8; if(srgb) t.encoding=T.sRGBEncoding; return t; };
 const dDiff=tl.load('dock_diff.jpg'), dNor=tl.load('dock_nor.jpg'), dRough=tl.load('dock_rough.jpg');
 if(P.dockMats){ const {plankMat,postMat,beamMat}=P.dockMats;
-  Object.assign(plankMat,{map:rep(dDiff,.55,.09,true),normalMap:rep(dNor,.55,.09),roughnessMap:rep(dRough,.55,.09),roughness:1}); plankMat.needsUpdate=true;   // 一片木板只對到照片上一塊板子，少掉一節一節的接縫
+  Object.assign(plankMat,{map:rep(dDiff,.078,1.035,true),normalMap:rep(dNor,.078,1.035),roughnessMap:rep(dRough,.078,1.035),roughness:1}); plankMat.needsUpdate=true;   // 一片木板只對到照片上一塊板子，少掉一節一節的接縫
   for(const m of [postMat,beamMat]){ Object.assign(m,{map:rep(dDiff.clone(),.4,1.6,true),normalMap:rep(dNor.clone(),.4,1.6),roughnessMap:rep(dRough.clone(),.4,1.6),roughness:1,color:new T.Color(.75,.72,.68)});
     m.map.needsUpdate=m.normalMap.needsUpdate=m.roughnessMap.needsUpdate=true; m.needsUpdate=true; }
   // 木樁：泡水多年的圓木樁——深褐、木紋直向、霧面不反光（原本用木板照片橫貼，加上反射天空，看起來像金屬管）
@@ -179,11 +179,13 @@ const cove=lakeCove(T),groundY=cove.surface;
 const bank=new T.Mesh(cove.geometry,mudMat);
 bank.name='CoveBank';bank.receiveShadow=true;bank.userData.lake=true;
 bank.visible=!(W.isSea&&W.isSea());bank.renderOrder=-3;
-W.scene.add(bank);
+W.scene.add(bank);W.drawVisibility?.shore(bank);
 W.coveShoreZ=x=>x>=-43&&x<=45?cove.shoreZ(x):Infinity;
 const fringe=[],ridge=distantShore(T,W.lakeRadius,mudMat,fringe);
 for(const stand of [...coveGrove(T,cove,U,fringe),coveSedges(T,cove,U),ridge]){
   stand.visible=bank.visible;W.scene.add(stand);
+  if(stand.isInstancedMesh)W.drawVisibility?.add(stand,.65);
+  else if(stand!==ridge)W.drawVisibility?.shore(stand,.2);
 }
 U.uCoveField.value=cove.tex;U.uCoveUV.value.copy(cove.uvMap);
 if(W.fishingPhysics){
@@ -290,7 +292,7 @@ if(T.GLTFLoader){
           }
           batch.colors.forEach((c,i)=>im.setColorAt(i,c));
           im.receiveShadow=true;im.renderOrder=-2;im.userData.lake=true;im.userData.veg=true;
-          im.visible=bank.visible;W.scene.add(im);
+          im.visible=bank.visible;W.scene.add(im);W.drawVisibility?.add(im);
           if(!rock&&W.reflHide)W.reflHide(im);
         }
       }
