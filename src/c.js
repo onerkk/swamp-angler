@@ -372,10 +372,12 @@ floatOnLake(dwMat,'duckweedPush');
 const bladeGeo=new T.PlaneGeometry(.022,1,1,5); bladeGeo.translate(0,.5,0);
 { const p=bladeGeo.attributes.position; for(let i=0;i<p.count;i++){ const y=p.getY(i); p.setX(i,p.getX(i)*(1-y*.9)); p.setZ(i,y*y*.06); } bladeGeo.computeVertexNormals(); }
 const reedMat=new T.MeshStandardMaterial({color:0xffffff, roughness:.75, side:T.DoubleSide});
-reedMat.onBeforeCompile=(s)=>{ s.uniforms.uTime=U.uTime; s.uniforms.uWind=U.uWind; s.vertexShader='uniform float uTime;\nuniform vec3 uWind;\n'+s.vertexShader.replace('#include <begin_vertex>',
+reedMat.onBeforeCompile=(s)=>{ s.uniforms.uReel=U.uReel; s.uniforms.uTime=U.uTime; s.uniforms.uWind=U.uWind; s.vertexShader='uniform vec4 uReel;\nuniform float uTime;\nuniform vec3 uWind;\n'+s.vertexShader.replace('#include <begin_vertex>',
  `#include <begin_vertex>
  float ph_ = 0.0;
  #ifdef USE_INSTANCING
+ // Fold the foreground blades below water before they cross the travelling lens.
+ if(uReel.x>.5)transformed.y-=3.8*(1.-smoothstep(3.2,4.9,distance((modelMatrix*instanceMatrix[3]).xz,cameraPosition.xz)));
  ph_ = instanceMatrix[3].x*0.9 + instanceMatrix[3].z*0.6;
  #endif
  float ws_ = 0.3 + uWind.z*2.2;

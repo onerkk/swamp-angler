@@ -46,6 +46,8 @@ uniform vec3 uPhotoDayDir;
 uniform vec3 uPanoOffset; // phase A, phase B, exposure used for relief
 uniform vec3 uPhotoPhase; // lake, daytime photo blend, night photo blend
 uniform float uMoonK;
+uniform vec4 uReel; // story, sunrise, storm, lightning
+uniform vec3 uReelSun;
 uniform float uBio;
 uniform sampler2D uRefl;
 uniform mat4 uReflMat;
@@ -349,9 +351,61 @@ void main(){ vec4 wp = modelMatrix*vec4(position, 1.0); vDir = wp.xyz - cameraPo
 `;
 SH.skyFS = `
 varying vec3 vDir;
+uniform sampler2D uReelMoon;
+// Panoramic cloud plates with angular, moving silver linings and a spherical moon.
+vec3 reelSky(vec3 rd,vec3 env){
+  float h=max(0.,rd.y), dawn=uReel.y, storm=uReel.z;
+  vec3 l=uReelSun;
+  float arc=length(rd-l);
+  vec2 st=vec2(atan(rd.x,-rd.z)*.159155+.496,asin(clamp(h,0.,1.))*.31831+.50);
+  st.x=fract(st.x+uTime*.00081);
+  float heavy=texture2D(uOvcB,st).g;
+  float linen=texture2D(uOvcA,vec2(fract(st.x*1.4-uTime*.0014),st.y)).g;
+  float puff=fbm3(rd.xz*(2.7/(h+.21))+vec2(-.017,.003)*uTime);
+  float opacity=smoothstep(.33,.76,.35*puff+.68*heavy+.15*(linen-.55));
+  float rim=(1.-smoothstep(.07,.34,abs(heavy-.56)))*puff;
+  float haze=exp(-6.7*h), axis=exp(-3.2*arc);
+  vec3 cold=mix(vec3(.003,.011,.036),vec3(.039,.092,.147),haze);
+  vec3 warm=mix(vec3(.07,.17,.29),vec3(.83,.371,.159),haze);
+  vec3 clear=mix(cold,warm,dawn);
+  vec3 silver=vec3(.29,.52,.83), gold=vec3(1.,.53,.181);
+  vec3 tint=mix(silver,gold,dawn);
+  vec3 clouds=mix(vec3(.019,.044,.085),vec3(.46,.275,.222),dawn)*(.21+.96*linen);
+  clouds+=tint*rim*(.034+.64*axis+1.2*dawn*axis);
+  vec3 sky=mix(clear,clouds,opacity*.87);
+  sky+=tint*(.16*axis+.66*exp(-arc*17.))*(1.-.69*opacity)*(1.+dawn*1.7);
+  sky+=env*(.016+.14*dawn);
+  float lace=fbm3(rd.xz*(16./(h+.16))+vec2(-.083,.013)*uTime);
+  sky*=mix(.50,1.23,smoothstep(.22,.86,.55*lace+.45*linen))*(.83+.28*dawn);
+  float radius=mix(.033,.026,dawn);
+  if(arc<radius+.003){
+    vec3 tangent=normalize(cross(l,vec3(0.,1.,0.)));
+    vec2 xy=vec2(dot(rd,tangent),dot(rd,cross(tangent,l)))/radius;
+    float k=sqrt(max(0.,1.-dot(xy,xy)));
+    float lunar=texture2D(uReelMoon,vec2(.48+atan(xy.x,k+.00001)*.159155,.5+asin(clamp(xy.y,-1.,1.))*.31831)).r;
+    vec3 disk=mix(vec3(.74,.9,1.)*(.45+1.9*lunar*lunar),vec3(4.,3.,1.52),dawn);
+    sky=mix(sky,disk,(1.-smoothstep(radius-.001,radius+.0004,arc))*(1.-.51*opacity));
+  }
+  sky=mix(sky,vec3(.014,.024,.05)*(.62+.92*heavy)+vec3(.07,.114,.16)*pow(heavy,4.)+haze*.032,storm);
+  sky+=vec3(.45,.63,.87)*uReel.w*heavy;
+  float az=atan(rd.x,-rd.z);
+  // Three receding ridge lines on the lake. Keep the ocean horizon open.
+  if(uSea<.5){
+    for(int j=0;j<3;j++){
+      float layer=float(j);
+      float m=fbm5(vec2(az*5.+13.*layer,layer*2.1));
+      float ridge=.007+(.109-.026*layer)*m;
+      vec3 land=mix(vec3(.024,.047,.076),vec3(.323,.239,.209),dawn);
+      land*=1.-.22*layer; land+=tint*axis*(.064+.32*dawn);
+      sky=mix(land,sky,smoothstep(ridge-.0017,ridge+.0017,rd.y));
+    }
+  }
+  return sky;
+}
 void main(){
   vec3 rd = normalize(vDir);
   vec3 col = envRay(cameraPosition, rd, true, false);
+  if(uReel.x>.5) col=reelSky(rd,col);
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <encodings_fragment>
@@ -694,7 +748,7 @@ void main(){
     float front=exp(-.68*abs(head+.6));
     float spill=uStoryFlow.z*(1.-smoothstep(18.,44.,length(p-vec2(-8.,-28.))));
     float facet=smoothstep(.018,.096,length(N.xz))*(1.-smoothstep(.12,.55,footprint));
-    float track=pow(max(0.,dot(R,uMoonDir)),43.)*uStoryFlow.w;
+    float track=pow(max(0.,dot(R,uReelSun)),43.)*uStoryFlow.w;
     col+=vec3(.46,.75,.97)*(surge*(.024+eddy*(.19+.39*front)+.09*front)
          +spill*(.008+eddy*(.046+facet*.1))+track*(.03+.33*facet));
   }
@@ -730,6 +784,23 @@ void main(){
   // reflection and local ripple contrast intact.
   col = mix(col,fogC,unresolved*F*.34);
   col = mix(col, fogC, clamp((fogF(dist)*0.9 + mist)*(1.0 - 0.6*uSea), 0.0, 0.95));
+  if(uReel.x>.5){
+    // Only facets reflecting the low lunar/solar disc sparkle. Fade subpixel facets with distance.
+    float day=uReel.y;
+    vec3 radiance=mix(vec3(.38,.65,.98),vec3(1.,.546,.208),day);
+    float spec=clamp(dot(R,uReelSun),0.,1.);
+    float path=dot(normalize(R.xz+vec2(.00001)),normalize(uReelSun.xz));
+    float longGlint=pow(max(0.,path),112.)*(1.-smoothstep(.11,.82,R.y));
+    float crest=noise2(p*6.+N.xz*13.-uTime*.5);
+    float broken=smoothstep(.28,.87,crest)*longGlint;
+    float farK=smoothstep(8.,115.,dist);
+    vec3 lake=mix(vec3(.007,.046,.065),vec3(.066,.135,.142),day);
+    vec3 farTint=mix(vec3(.044,.089,.14),vec3(.21,.169,.157),day);
+    float lit=.62+.38*smoothstep(.15,.93,dot(N,V));
+    col=mix(col,mix(lake*lit,farTint,farK),mix(.19,.6,farK));
+    col+=radiance*(pow(spec,1220.)*1.17+pow(spec,74.)*.103+broken*(.29+day*.3)+longGlint*.07)*(1.-uReel.z*.88);
+    col+=vec3(.23,.38,.61)*uReel.w*(.33+.87*F);
+  }
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <encodings_fragment>
@@ -776,7 +847,7 @@ const head = new T.Group(); head.rotation.x = -0.16; player.add(head); head.add(
 const V = () => new T.Vector3();
 const U = { uTime:{value:0}, uSunDir:{value:new T.Vector3(0,1,0)}, uLightCol:{value:V()}, uSunDisk:{value:new T.Vector3(0,1,0)},
   uSunCol:{value:V()}, uMoonDir:{value:new T.Vector3(0,1,0)}, uMoonCol:{value:V()}, uZenith:{value:V()}, uHorizon:{value:V()},
-  uGlow:{value:V()}, uFogCol:{value:V()}, uFogDen:{value:0.01}, uMist:{value:0.5}, uDay:{value:1}, uCloud:{value:0.45}, uOvcA:{value:null}, uOvcB:{value:null}, uOvcK:{value:0}, uSunVis:{value:1}, uEye:{value:new T.Vector3(0,2.4,0)}, uRain:{value:0},uDetail:{value:1},uWaterLOD:{value:0},uBoat:{value:new T.Vector4(0,0,0,0)}, uWind:{value:new T.Vector3(1,0,.15)}, uCloudOff:{value:new T.Vector2()}, uCShadow:{value:0}, uBandA:{value:null}, uBandB:{value:null}, uHzA:{value:null}, uHzB:{value:null}, uFullA:{value:null}, uFullB:{value:null}, uCoveField:{value:null}, uCoveUV:{value:new T.Vector4()}, uPMix:{value:0}, uPhoto:{value:0}, uYaw:{value:.25}, uExpo:{value:1}, uSea:{value:0}, uSeaCol:{value:new T.Vector3(.012,.075,.13)}, uReef:{value:0}, uNight:{value:0}, uNightDeep:{value:.1}, uLakeRelief:{value:null}, uHasRelief:{value:0}, uPhotoDayDir:{value:V()}, uPhotoPhase:{value:V()}, uPanoOffset:{value:V()}, uMoonK:{value:0}, uBio:{value:0}, uMoonTide:{value:0},uStoryFlow:{value:new T.Vector4(0,0,0,0)}, uLightK:{value:1} };
+  uGlow:{value:V()}, uFogCol:{value:V()}, uFogDen:{value:0.01}, uMist:{value:0.5}, uDay:{value:1}, uCloud:{value:0.45}, uOvcA:{value:null}, uOvcB:{value:null}, uOvcK:{value:0}, uSunVis:{value:1}, uEye:{value:new T.Vector3(0,2.4,0)}, uRain:{value:0},uDetail:{value:1},uWaterLOD:{value:0},uBoat:{value:new T.Vector4(0,0,0,0)}, uWind:{value:new T.Vector3(1,0,.15)}, uCloudOff:{value:new T.Vector2()}, uCShadow:{value:0}, uBandA:{value:null}, uBandB:{value:null}, uHzA:{value:null}, uHzB:{value:null}, uFullA:{value:null}, uFullB:{value:null}, uCoveField:{value:null}, uCoveUV:{value:new T.Vector4()}, uPMix:{value:0}, uPhoto:{value:0}, uYaw:{value:.25}, uExpo:{value:1}, uSea:{value:0}, uSeaCol:{value:new T.Vector3(.012,.075,.13)}, uReef:{value:0}, uNight:{value:0}, uNightDeep:{value:.1}, uLakeRelief:{value:null}, uHasRelief:{value:0}, uPhotoDayDir:{value:V()}, uPhotoPhase:{value:V()}, uPanoOffset:{value:V()}, uMoonK:{value:0}, uBio:{value:0}, uMoonTide:{value:0},uReel:{value:new T.Vector4(0,0,0,0)},uReelSun:{value:V()},uReelMoon:{value:null},uStoryFlow:{value:new T.Vector4(0,0,0,0)}, uLightK:{value:1} };
 
 // 天空球（含樹林遠景）
 const skyMat = new T.ShaderMaterial({uniforms:U, vertexShader:SH.skyVS, fragmentShader:SH.common+SH.skyFS, side:T.BackSide, depthWrite:false, depthTest:false});
@@ -1030,6 +1101,12 @@ function renderViewModel(){ if(window.__noVM) return; if(vmTick--<=0){ vmTick=30
   catch(e){ window.__noVM=true; console.warn('viewmodel off',e); }
   finally{ submerged.pass.value=subPass; camera.layers.set(0); scene.background=bg; renderer.autoClear=ac; renderer.toneMapping=tone; renderer.outputEncoding=enc; } }
 const catchLayers=new Map();
+let stage=null;
+function storyStage(mode){
+  stage?.dispose();
+  stage=createMoonStage({T,renderer,scene,camera,U,sunLight,hemi,mode,finish:()=>{stage=null; invalidateEnvironment();}});
+  return stage;
+}
 function render(){prepareScene(scene);const oldEnv=scene.environment;if(window.__effectBudget?.environment===false)scene.environment=null;const auto=renderer.shadowMap.autoUpdate,request=renderer.shadowMap.needsUpdate;
  try{
   if(heldCatch&&!window.__noVM)heldCatch.traverseVisible(o=>{
@@ -1040,10 +1117,13 @@ function render(){prepareScene(scene);const oldEnv=scene.environment;if(window._
   pass('sub',()=>submerged.render());
   if(reflEnabled){try{pass('refl',renderRefl);}catch(e){reflEnabled=false;WU.uReflOn.value=0;console.warn('refl off',e);}}
   frameGrab.next();
+  if(stage)pass('main',()=>stage.render(()=>radiance.render(scene,camera)));
+  else{
   { const on=taaOn(); try{ taa.begin(camera,on); }catch(e){ window.__noTAA=true; } }
   pass('main',()=>radiance.render(scene,camera));
   { const on=taaOn(); try{ taa.resolve(camera,on); }catch(e){ window.__noTAA=true; console.warn('taa off',e); } }
   { const rp=raysParams(); if(rp){ try{ godRays.render(rp); }catch(e){ window.__noRays=true; console.warn('rays off',e); } } }
+  }
   renderViewModel();
   passStats.main.shadow=shadowNow;passStats.main.shadowSize=renderer.shadowMap.enabled?sunLight.shadow.mapSize.x:0;passStats.refl.w=reflRT.width;passStats.refl.h=reflRT.height;passStats.sub.w=submerged.target.width;passStats.sub.h=submerged.target.height;passStats.sub.on=WU.uSubmergedOn.value>0;passStats.refl.on=WU.uReflOn.value>0;
  }finally{for(const [o,mask] of catchLayers)o.layers.mask=mask;catchLayers.clear();scene.environment=oldEnv;renderer.shadowMap.autoUpdate=auto;renderer.shadowMap.needsUpdate=request;}
@@ -1072,5 +1152,5 @@ function setWind(x,z,s){ U.uWind.value.set(x,z,s); }
 const WT={d:new T.Vector3(.010,.019,.011),s:new T.Vector3(.018,.045,.026)};
 function setWaterTint(d,s){ WT.d.set(d[0],d[1],d[2]); WT.s.set(s[0],s[1],s[2]); }
 function tintTick(dt){ const k=Math.min(1,dt*.6); WU.uDeep.value.lerp(WT.d,k); WU.uScatter.value.lerp(WT.s,k); }
-return { syncOutdoorCamera,godRays,raysOn,setEffects,prepareScene,updateEnvironment,resetGraphics,suspendEffects,invalidateEnvironment,interiorReflection,radiance,qualityTextures,setWaterDetail,optics,setShadows,submerged,setWaterTint, tintTick, setIce, setRefl, reflHide:o=>reflHide.push(o), setSea, isSea:()=>seaMode, setPhotoHook, setPhotoActive, setWind, setWeather, renderer, scene, camera, player, head, U, EYE_Y, shoreR, lakeRadius:shoreR0, setTime, update, addRipple, swell, resize, setPR, getPR:()=>pr, setHeldCatch:o=>{heldCatch=o;}, render, info };
+return { storyStage, syncOutdoorCamera,godRays,raysOn,setEffects,prepareScene,updateEnvironment,resetGraphics,suspendEffects,invalidateEnvironment,interiorReflection,radiance,qualityTextures,setWaterDetail,optics,setShadows,submerged,setWaterTint, tintTick, setIce, setRefl, reflHide:o=>reflHide.push(o), setSea, isSea:()=>seaMode, setPhotoHook, setPhotoActive, setWind, setWeather, renderer, scene, camera, player, head, U, EYE_Y, shoreR, lakeRadius:shoreR0, setTime, update, addRipple, swell, resize, setPR, getPR:()=>pr, setHeldCatch:o=>{heldCatch=o;}, render, info };
 }

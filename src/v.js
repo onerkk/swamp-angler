@@ -258,9 +258,11 @@ function showIntro(){
   const dock=c.G?.spot===0&&(!c.G.loc||c.G.loc==='lake');
   const reduced=!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const camera=c.W&&c.G?storyCamera(c.W,c.G,dock,reduced):null;
+  const stage=camera&&dock?c.W.storyStage?.('intro'):null;
   if(camera&&dock){
     try{releaseIntro=storyJournal(THREE,c.W.scene);}
     catch(error){console.warn('Journal cover unavailable',error);}
+    if(stage){const journal=releaseIntro;releaseIntro=()=>{stage.dispose();journal?.();};}
   }
   cin.innerHTML=`<div class="filmFade"></div>
     <button class="sk" data-c="end">略過 ›</button>
@@ -288,12 +290,14 @@ function showIntro(){
     if(!cinOn||!cin.classList.contains('film'))return;
     elapsed+=Math.max(0,dt);
     if(elapsed>=duration[n]&&n<OPEN.length-1)next();
+    window.MoonScore?.sync('intro',n,elapsed);
     if(portrait!==(c.W?.camera?.aspect<.89)){portrait=!portrait;sub.textContent=caption();}
     const left=duration[n]-elapsed,last=n===OPEN.length-1;
     const reveal=Math.min(1,elapsed/.38,last?1:Math.max(0,left/.38));
     fade.style.opacity=reduced?'0':String(1-reveal);
     sub.style.opacity=String(reduced?1:reveal);
     camera?.(n,Math.min(1,elapsed/duration[n]));
+    stage?.update(n,elapsed,dt,null,null,Math.min(1,elapsed/duration[n]));
     if(last&&left<2.1&&go.hidden)go.hidden=false;
   }
   cin.classList.add('film');cin.classList.remove('hidden');document.body.classList.add('cine');
@@ -302,7 +306,7 @@ function showIntro(){
 function endIntro(){
   if(!cinOn)return;
   cin.classList.add('hidden');cin.classList.remove('film');document.body.classList.remove('cine');
-  cinOn=false;c.pan(false);releaseIntro?.();releaseIntro=null;
+  window.MoonScore?.stop();cinOn=false;c.pan(false);releaseIntro?.();releaseIntro=null;
   if(!st.intro){ st.intro=1; c.persist(); }
   cardAt=performance.now()+1200;
 }

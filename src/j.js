@@ -403,5 +403,5 @@ function update(dt,t){
       speed:G.boatV||0,turn:G.boatW,bow:-2.35,stern:1.65,beam:.67}:null);
   }
 }
-return {recordPhoto,photoTarget,hullClear,hullOut,hullDims:()=>({HX,HZ0,HZ1}),setLoc,update,onHook,endChase,stolen:()=>{ const v=stolenF; stolenF=false; return v; },loc:()=>loc};
+return {yacht,recordPhoto,photoTarget,hullClear,hullOut,hullDims:()=>({HX,HZ0,HZ1}),setLoc,update,onHook,endChase,stolen:()=>{ const v=stolenF; stolenF=false; return v; },loc:()=>loc};
 }

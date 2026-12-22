@@ -36,7 +36,7 @@ const Snd=(()=>{
     const AC=window.AudioContext||window.webkitAudioContext; if(!AC) return;
     try{ ctx=new AC(); }catch(e){ return; }
     out=ctx.createGain(); out.gain.value=on?.8:0; out.connect(ctx.destination);outdoor=ctx.createGain();outdoor.gain.value=indoor?0:1;immersion=ctx.createBiquadFilter();immersion.type='lowpass';immersion.frequency.value=20000;immersion.Q.value=.25;
-    outdoor.connect(immersion);immersion.connect(out); if(indoor) setTimeout(()=>{ if(indoor) musicStart(); },0);
+    outdoor.connect(immersion);immersion.connect(out);window.MoonScore?.attach(ctx,out,()=>on); if(indoor) setTimeout(()=>{ if(indoor) musicStart(); },0);
     // 真實錄音音效（OpenGameArt「Fisheefects」，CC0）：捲線器、水花；載入失敗就沿用合成音
     ['reel','splash'].forEach(k=>fetch('sfx_'+k+'.mp3').then(r=>r.arrayBuffer()).then(b=>ctx.decodeAudioData(b)).then(buf=>{ SMP[k]=buf; }).catch(()=>{}));
     /* 實錄音效（sfx/名稱_編號.mp3）：同一種聲音有幾個不同的錄音，每次隨機挑一個並微調音高，不會每次都一模一樣。還沒載到或沒有錄音的，退回合成聲 */
@@ -801,13 +801,13 @@ window.__GRILL=()=>HOME3D.grill();
 // 開始時：天氣改晴、月亮固定滿月、漁船停在原點；結束時全部恢復，並回到原本釣點的海或湖
 const ENDSV={};
 const END=createEnding(W,{rig:()=>[P.rodGroup,bob],soundOn:()=>save.sound!==false,setSea:on=>{ if(G.loc!==(on?'sea':'lake')) SEA.setLoc(on?'sea':'lake'); },setHour:h=>{ G.hour=h; W.setTime(h,true); },
-  begin:()=>{ ENDSV.hour=G.hour; ENDSV.override=window.__wxOverride; ENDSV.loc=G.loc||'lake'; ENDSV.base=G.base.clone(); G.state='ending'; window.__wxOverride={c:.08,r:0,f:.055}; G.base.set(0,0,0); if(window.__MOONPH&&window.__MOONPH.fix) window.__MOONPH.fix(.5); },
-  end:()=>{ G.state='idle'; W.player.rotation.set(0,0,0); window.__wxOverride=ENDSV.override; G.base.copy(ENDSV.base); G.hour=ENDSV.hour; W.setTime(G.hour,true); if(window.__MOONPH&&window.__MOONPH.fix) window.__MOONPH.fix(null); if((G.loc||'lake')!==ENDSV.loc) SEA.setLoc(ENDSV.loc); if(window.__applyGfx) window.__applyGfx(save.gfx||'high'); }});
+  begin:()=>{ ENDSV.head=G.head; G.head=0; ENDSV.hour=G.hour; ENDSV.override=window.__wxOverride; ENDSV.loc=G.loc||'lake'; ENDSV.base=G.base.clone(); G.state='ending'; window.__wxOverride={c:.08,r:0,f:.055}; G.base.set(0,0,0); if(window.__MOONPH&&window.__MOONPH.fix) window.__MOONPH.fix(.5); },
+  end:()=>{ G.head=ENDSV.head; G.state='idle'; W.player.rotation.set(0,0,0); window.__wxOverride=ENDSV.override; G.base.copy(ENDSV.base); G.hour=ENDSV.hour; W.setTime(G.hour,true); if(window.__MOONPH&&window.__MOONPH.fix) window.__MOONPH.fix(null); if((G.loc||'lake')!==ENDSV.loc) SEA.setLoc(ENDSV.loc); if(window.__applyGfx) window.__applyGfx(save.gfx||'high'); }});
 window.__END=END;
 const SCH=createSchools(W,P,{loc:()=>G.loc||'lake',period:()=>period(G.hour),ok:()=>(G.loc==='lake'||G.loc==='sea'||!G.loc)&&G.state!=='home'&&!END.on()&&!UW.active()}); window.__saveNow=()=>persist(); window.__SAVE=save; window.__ENDON=()=>END.on();
 // 結局之後的湖：碼頭盡頭的紀念與滿月夜的月潮
 const AFTER=createEndingWorld(W,{done:()=>!!(save.story&&save.story.ending),lake:()=>(G.loc||'lake')==='lake'&&G.state!=='home',ending:()=>END.on(),hour:()=>G.hour});
-window.__playEnding=done=>{ if(END.busy())return; if(G.state==='home'){ leaveHome(()=>window.__playEnding(done)); return; } END.play(endingShots(END,{save,W,P,G}),done); };
+window.__playEnding=done=>{ if(END.busy())return; if(G.state==='home'){ leaveHome(()=>window.__playEnding(done)); return; } END.play(endingShots(END,{save,W,P,G,yacht:SEA.yacht}),done); };
 // 後日談終幕〈霜汐的邀請〉：同一套結局演出系統，在真實的月光灣演出後接真人美人魚影片
 window.__playMermaidInvite=done=>{ if(END.busy())return; if(G.state==='home'){ leaveHome(()=>window.__playMermaidInvite(done)); return; } END.play(endingShots(END,{save,W,P,G,Snd,mode:'mermaid'}),done); };
 // 靜月之光：作者的水晶小店（遊戲免費，喜歡的話可以支持作者）
@@ -1083,6 +1083,11 @@ function navReadout(s,zone){
 }
 const iceWalk=window.WalkFeel?window.WalkFeel({stride:.7,vol:.5}):{update:()=>({dy:0})};
 function updateKayak(dt){
+  if(G.state==='ending'){
+    // A memory plays at fixed coordinates. Keep the player's steering and engine out of the soundtrack.
+    G.boatV=G.boatW=G.boatDrive=0;
+    Snd.engine(false,0,0);return;
+  }
   if(HOME3D.active()){ if(G.voyaging)stopVoyage();boatStationButton.hidden=boatView.hidden=true;joy.classList.remove('hidden'); Snd.engine(false,0,0); return; }
   const s=SPOTS[G.spot], onIce=s.loc==='ice', can=(s.kayak||onIce||(s.yacht&&G.boatStation==='helm'))&&G.state==='idle'&&!document.body.classList.contains('catching');
   { const lb=joy.querySelector('span'); if(lb){ const t=onIce?'走動':s.yacht?'駕駛':'划船'; if(lb.textContent!==t){lb.textContent=t;joy.setAttribute('aria-label',t+'搖桿');} } }
@@ -1344,7 +1349,7 @@ function update(dt,elapsed=dt){
   if(G.prevSt==='fight'&&G.state!=='fight'){ G.yawT=G.aimYaw||0; G.rodSideT=0; }
   if(G.state==='fight'&&G.prevSt!=='fight') G.aimYaw=G.aimYawCast!=null?G.aimYawCast:G.yawT; G.prevSt=G.state;
   G.t+=elapsed; if(G.state!=='intro'&&G.state!=='ending')G.hour+=elapsed/(G.state==='tide'?240:40);   // 在泥灘上時間放慢 6 倍
-  G.hSave=(G.hSave||0)+(G.state==='intro'?0:elapsed); if(G.hSave>10){ G.hSave=0; save.hour=((G.hour%24)+24)%24; persist(); }
+  G.hSave=(G.hSave||0)+(G.state==='intro'||G.state==='ending'?0:elapsed); if(G.hSave>10){ G.hSave=0; save.hour=((G.hour%24)+24)%24; persist(); }
   const info=W.setTime(G.hour);if(G.state==='tide'){if(G.voyaging)stopVoyage();W.updateEnvironment(dt,G.t);return;}
   if(G.state==='home'){W.updateEnvironment(dt,G.t);updateKayak(dt);return;}W.update(dt,G.t); updateKayak(dt);
   if(keys.ArrowLeft||keys.ArrowRight){ const k=(keys.ArrowRight?1:0)-(keys.ArrowLeft?1:0); if(G.boatExterior)chase.rotate(k*dt*1.5);else if(G.state==='fight') G.rodSideT=k; else if(G.state==='idle'||G.state==='charge'||G.state==='wait'||G.state==='bite'||G.state==='lure') G.yawT=clamp(G.yawT-k*dt*1.2,-.95,.95); }

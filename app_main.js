@@ -1,4 +1,4 @@
-/*APPV:20261222091657*/
+/*APPV:20261222100003*/
 // A restored species may be known without a measured catch. Keep this state
 // separate from zero, from an undiscovered species and from a measured record.
 const CatchRecords=(()=>{
@@ -3033,6 +3033,8 @@ uniform vec3 uPhotoDayDir;
 uniform vec3 uPanoOffset; // phase A, phase B, exposure used for relief
 uniform vec3 uPhotoPhase; // lake, daytime photo blend, night photo blend
 uniform float uMoonK;
+uniform vec4 uReel; // story, sunrise, storm, lightning
+uniform vec3 uReelSun;
 uniform float uBio;
 uniform sampler2D uRefl;
 uniform mat4 uReflMat;
@@ -3336,9 +3338,61 @@ void main(){ vec4 wp = modelMatrix*vec4(position, 1.0); vDir = wp.xyz - cameraPo
 `;
 SH.skyFS = `
 varying vec3 vDir;
+uniform sampler2D uReelMoon;
+// Panoramic cloud plates with angular, moving silver linings and a spherical moon.
+vec3 reelSky(vec3 rd,vec3 env){
+  float h=max(0.,rd.y), dawn=uReel.y, storm=uReel.z;
+  vec3 l=uReelSun;
+  float arc=length(rd-l);
+  vec2 st=vec2(atan(rd.x,-rd.z)*.159155+.496,asin(clamp(h,0.,1.))*.31831+.50);
+  st.x=fract(st.x+uTime*.00081);
+  float heavy=texture2D(uOvcB,st).g;
+  float linen=texture2D(uOvcA,vec2(fract(st.x*1.4-uTime*.0014),st.y)).g;
+  float puff=fbm3(rd.xz*(2.7/(h+.21))+vec2(-.017,.003)*uTime);
+  float opacity=smoothstep(.33,.76,.35*puff+.68*heavy+.15*(linen-.55));
+  float rim=(1.-smoothstep(.07,.34,abs(heavy-.56)))*puff;
+  float haze=exp(-6.7*h), axis=exp(-3.2*arc);
+  vec3 cold=mix(vec3(.003,.011,.036),vec3(.039,.092,.147),haze);
+  vec3 warm=mix(vec3(.07,.17,.29),vec3(.83,.371,.159),haze);
+  vec3 clear=mix(cold,warm,dawn);
+  vec3 silver=vec3(.29,.52,.83), gold=vec3(1.,.53,.181);
+  vec3 tint=mix(silver,gold,dawn);
+  vec3 clouds=mix(vec3(.019,.044,.085),vec3(.46,.275,.222),dawn)*(.21+.96*linen);
+  clouds+=tint*rim*(.034+.64*axis+1.2*dawn*axis);
+  vec3 sky=mix(clear,clouds,opacity*.87);
+  sky+=tint*(.16*axis+.66*exp(-arc*17.))*(1.-.69*opacity)*(1.+dawn*1.7);
+  sky+=env*(.016+.14*dawn);
+  float lace=fbm3(rd.xz*(16./(h+.16))+vec2(-.083,.013)*uTime);
+  sky*=mix(.50,1.23,smoothstep(.22,.86,.55*lace+.45*linen))*(.83+.28*dawn);
+  float radius=mix(.033,.026,dawn);
+  if(arc<radius+.003){
+    vec3 tangent=normalize(cross(l,vec3(0.,1.,0.)));
+    vec2 xy=vec2(dot(rd,tangent),dot(rd,cross(tangent,l)))/radius;
+    float k=sqrt(max(0.,1.-dot(xy,xy)));
+    float lunar=texture2D(uReelMoon,vec2(.48+atan(xy.x,k+.00001)*.159155,.5+asin(clamp(xy.y,-1.,1.))*.31831)).r;
+    vec3 disk=mix(vec3(.74,.9,1.)*(.45+1.9*lunar*lunar),vec3(4.,3.,1.52),dawn);
+    sky=mix(sky,disk,(1.-smoothstep(radius-.001,radius+.0004,arc))*(1.-.51*opacity));
+  }
+  sky=mix(sky,vec3(.014,.024,.05)*(.62+.92*heavy)+vec3(.07,.114,.16)*pow(heavy,4.)+haze*.032,storm);
+  sky+=vec3(.45,.63,.87)*uReel.w*heavy;
+  float az=atan(rd.x,-rd.z);
+  // Three receding ridge lines on the lake. Keep the ocean horizon open.
+  if(uSea<.5){
+    for(int j=0;j<3;j++){
+      float layer=float(j);
+      float m=fbm5(vec2(az*5.+13.*layer,layer*2.1));
+      float ridge=.007+(.109-.026*layer)*m;
+      vec3 land=mix(vec3(.024,.047,.076),vec3(.323,.239,.209),dawn);
+      land*=1.-.22*layer; land+=tint*axis*(.064+.32*dawn);
+      sky=mix(land,sky,smoothstep(ridge-.0017,ridge+.0017,rd.y));
+    }
+  }
+  return sky;
+}
 void main(){
   vec3 rd = normalize(vDir);
   vec3 col = envRay(cameraPosition, rd, true, false);
+  if(uReel.x>.5) col=reelSky(rd,col);
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <encodings_fragment>
@@ -3681,7 +3735,7 @@ void main(){
     float front=exp(-.68*abs(head+.6));
     float spill=uStoryFlow.z*(1.-smoothstep(18.,44.,length(p-vec2(-8.,-28.))));
     float facet=smoothstep(.018,.096,length(N.xz))*(1.-smoothstep(.12,.55,footprint));
-    float track=pow(max(0.,dot(R,uMoonDir)),43.)*uStoryFlow.w;
+    float track=pow(max(0.,dot(R,uReelSun)),43.)*uStoryFlow.w;
     col+=vec3(.46,.75,.97)*(surge*(.024+eddy*(.19+.39*front)+.09*front)
          +spill*(.008+eddy*(.046+facet*.1))+track*(.03+.33*facet));
   }
@@ -3717,6 +3771,23 @@ void main(){
   // reflection and local ripple contrast intact.
   col = mix(col,fogC,unresolved*F*.34);
   col = mix(col, fogC, clamp((fogF(dist)*0.9 + mist)*(1.0 - 0.6*uSea), 0.0, 0.95));
+  if(uReel.x>.5){
+    // Only facets reflecting the low lunar/solar disc sparkle. Fade subpixel facets with distance.
+    float day=uReel.y;
+    vec3 radiance=mix(vec3(.38,.65,.98),vec3(1.,.546,.208),day);
+    float spec=clamp(dot(R,uReelSun),0.,1.);
+    float path=dot(normalize(R.xz+vec2(.00001)),normalize(uReelSun.xz));
+    float longGlint=pow(max(0.,path),112.)*(1.-smoothstep(.11,.82,R.y));
+    float crest=noise2(p*6.+N.xz*13.-uTime*.5);
+    float broken=smoothstep(.28,.87,crest)*longGlint;
+    float farK=smoothstep(8.,115.,dist);
+    vec3 lake=mix(vec3(.007,.046,.065),vec3(.066,.135,.142),day);
+    vec3 farTint=mix(vec3(.044,.089,.14),vec3(.21,.169,.157),day);
+    float lit=.62+.38*smoothstep(.15,.93,dot(N,V));
+    col=mix(col,mix(lake*lit,farTint,farK),mix(.19,.6,farK));
+    col+=radiance*(pow(spec,1220.)*1.17+pow(spec,74.)*.103+broken*(.29+day*.3)+longGlint*.07)*(1.-uReel.z*.88);
+    col+=vec3(.23,.38,.61)*uReel.w*(.33+.87*F);
+  }
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <encodings_fragment>
@@ -3763,7 +3834,7 @@ const head = new T.Group(); head.rotation.x = -0.16; player.add(head); head.add(
 const V = () => new T.Vector3();
 const U = { uTime:{value:0}, uSunDir:{value:new T.Vector3(0,1,0)}, uLightCol:{value:V()}, uSunDisk:{value:new T.Vector3(0,1,0)},
   uSunCol:{value:V()}, uMoonDir:{value:new T.Vector3(0,1,0)}, uMoonCol:{value:V()}, uZenith:{value:V()}, uHorizon:{value:V()},
-  uGlow:{value:V()}, uFogCol:{value:V()}, uFogDen:{value:0.01}, uMist:{value:0.5}, uDay:{value:1}, uCloud:{value:0.45}, uOvcA:{value:null}, uOvcB:{value:null}, uOvcK:{value:0}, uSunVis:{value:1}, uEye:{value:new T.Vector3(0,2.4,0)}, uRain:{value:0},uDetail:{value:1},uWaterLOD:{value:0},uBoat:{value:new T.Vector4(0,0,0,0)}, uWind:{value:new T.Vector3(1,0,.15)}, uCloudOff:{value:new T.Vector2()}, uCShadow:{value:0}, uBandA:{value:null}, uBandB:{value:null}, uHzA:{value:null}, uHzB:{value:null}, uFullA:{value:null}, uFullB:{value:null}, uCoveField:{value:null}, uCoveUV:{value:new T.Vector4()}, uPMix:{value:0}, uPhoto:{value:0}, uYaw:{value:.25}, uExpo:{value:1}, uSea:{value:0}, uSeaCol:{value:new T.Vector3(.012,.075,.13)}, uReef:{value:0}, uNight:{value:0}, uNightDeep:{value:.1}, uLakeRelief:{value:null}, uHasRelief:{value:0}, uPhotoDayDir:{value:V()}, uPhotoPhase:{value:V()}, uPanoOffset:{value:V()}, uMoonK:{value:0}, uBio:{value:0}, uMoonTide:{value:0},uStoryFlow:{value:new T.Vector4(0,0,0,0)}, uLightK:{value:1} };
+  uGlow:{value:V()}, uFogCol:{value:V()}, uFogDen:{value:0.01}, uMist:{value:0.5}, uDay:{value:1}, uCloud:{value:0.45}, uOvcA:{value:null}, uOvcB:{value:null}, uOvcK:{value:0}, uSunVis:{value:1}, uEye:{value:new T.Vector3(0,2.4,0)}, uRain:{value:0},uDetail:{value:1},uWaterLOD:{value:0},uBoat:{value:new T.Vector4(0,0,0,0)}, uWind:{value:new T.Vector3(1,0,.15)}, uCloudOff:{value:new T.Vector2()}, uCShadow:{value:0}, uBandA:{value:null}, uBandB:{value:null}, uHzA:{value:null}, uHzB:{value:null}, uFullA:{value:null}, uFullB:{value:null}, uCoveField:{value:null}, uCoveUV:{value:new T.Vector4()}, uPMix:{value:0}, uPhoto:{value:0}, uYaw:{value:.25}, uExpo:{value:1}, uSea:{value:0}, uSeaCol:{value:new T.Vector3(.012,.075,.13)}, uReef:{value:0}, uNight:{value:0}, uNightDeep:{value:.1}, uLakeRelief:{value:null}, uHasRelief:{value:0}, uPhotoDayDir:{value:V()}, uPhotoPhase:{value:V()}, uPanoOffset:{value:V()}, uMoonK:{value:0}, uBio:{value:0}, uMoonTide:{value:0},uReel:{value:new T.Vector4(0,0,0,0)},uReelSun:{value:V()},uReelMoon:{value:null},uStoryFlow:{value:new T.Vector4(0,0,0,0)}, uLightK:{value:1} };
 
 // 天空球（含樹林遠景）
 const skyMat = new T.ShaderMaterial({uniforms:U, vertexShader:SH.skyVS, fragmentShader:SH.common+SH.skyFS, side:T.BackSide, depthWrite:false, depthTest:false});
@@ -4017,6 +4088,12 @@ function renderViewModel(){ if(window.__noVM) return; if(vmTick--<=0){ vmTick=30
   catch(e){ window.__noVM=true; console.warn('viewmodel off',e); }
   finally{ submerged.pass.value=subPass; camera.layers.set(0); scene.background=bg; renderer.autoClear=ac; renderer.toneMapping=tone; renderer.outputEncoding=enc; } }
 const catchLayers=new Map();
+let stage=null;
+function storyStage(mode){
+  stage?.dispose();
+  stage=createMoonStage({T,renderer,scene,camera,U,sunLight,hemi,mode,finish:()=>{stage=null; invalidateEnvironment();}});
+  return stage;
+}
 function render(){prepareScene(scene);const oldEnv=scene.environment;if(window.__effectBudget?.environment===false)scene.environment=null;const auto=renderer.shadowMap.autoUpdate,request=renderer.shadowMap.needsUpdate;
  try{
   if(heldCatch&&!window.__noVM)heldCatch.traverseVisible(o=>{
@@ -4027,10 +4104,13 @@ function render(){prepareScene(scene);const oldEnv=scene.environment;if(window._
   pass('sub',()=>submerged.render());
   if(reflEnabled){try{pass('refl',renderRefl);}catch(e){reflEnabled=false;WU.uReflOn.value=0;console.warn('refl off',e);}}
   frameGrab.next();
+  if(stage)pass('main',()=>stage.render(()=>radiance.render(scene,camera)));
+  else{
   { const on=taaOn(); try{ taa.begin(camera,on); }catch(e){ window.__noTAA=true; } }
   pass('main',()=>radiance.render(scene,camera));
   { const on=taaOn(); try{ taa.resolve(camera,on); }catch(e){ window.__noTAA=true; console.warn('taa off',e); } }
   { const rp=raysParams(); if(rp){ try{ godRays.render(rp); }catch(e){ window.__noRays=true; console.warn('rays off',e); } } }
+  }
   renderViewModel();
   passStats.main.shadow=shadowNow;passStats.main.shadowSize=renderer.shadowMap.enabled?sunLight.shadow.mapSize.x:0;passStats.refl.w=reflRT.width;passStats.refl.h=reflRT.height;passStats.sub.w=submerged.target.width;passStats.sub.h=submerged.target.height;passStats.sub.on=WU.uSubmergedOn.value>0;passStats.refl.on=WU.uReflOn.value>0;
  }finally{for(const [o,mask] of catchLayers)o.layers.mask=mask;catchLayers.clear();scene.environment=oldEnv;renderer.shadowMap.autoUpdate=auto;renderer.shadowMap.needsUpdate=request;}
@@ -4059,7 +4139,7 @@ function setWind(x,z,s){ U.uWind.value.set(x,z,s); }
 const WT={d:new T.Vector3(.010,.019,.011),s:new T.Vector3(.018,.045,.026)};
 function setWaterTint(d,s){ WT.d.set(d[0],d[1],d[2]); WT.s.set(s[0],s[1],s[2]); }
 function tintTick(dt){ const k=Math.min(1,dt*.6); WU.uDeep.value.lerp(WT.d,k); WU.uScatter.value.lerp(WT.s,k); }
-return { syncOutdoorCamera,godRays,raysOn,setEffects,prepareScene,updateEnvironment,resetGraphics,suspendEffects,invalidateEnvironment,interiorReflection,radiance,qualityTextures,setWaterDetail,optics,setShadows,submerged,setWaterTint, tintTick, setIce, setRefl, reflHide:o=>reflHide.push(o), setSea, isSea:()=>seaMode, setPhotoHook, setPhotoActive, setWind, setWeather, renderer, scene, camera, player, head, U, EYE_Y, shoreR, lakeRadius:shoreR0, setTime, update, addRipple, swell, resize, setPR, getPR:()=>pr, setHeldCatch:o=>{heldCatch=o;}, render, info };
+return { storyStage, syncOutdoorCamera,godRays,raysOn,setEffects,prepareScene,updateEnvironment,resetGraphics,suspendEffects,invalidateEnvironment,interiorReflection,radiance,qualityTextures,setWaterDetail,optics,setShadows,submerged,setWaterTint, tintTick, setIce, setRefl, reflHide:o=>reflHide.push(o), setSea, isSea:()=>seaMode, setPhotoHook, setPhotoActive, setWind, setWeather, renderer, scene, camera, player, head, U, EYE_Y, shoreR, lakeRadius:shoreR0, setTime, update, addRipple, swell, resize, setPR, getPR:()=>pr, setHeldCatch:o=>{heldCatch=o;}, render, info };
 }
 // 劇情用同一條秒數時間軸。依台詞標點停頓，用字音節奏控制開口與圓唇。
 function actorSpeech(){
@@ -4098,7 +4178,7 @@ function actorClock(sk,pose){
   return {adv:step,advance:dt=>{manual=true;step(dt);}};
 }
 /* ===== 美人魚的骨架與表情（依新設定圖生成的模型，載入後在執行時自動加骨架）=====
-   骨架：臀→腰→胸→頸→頭；左右肩→上臂→前臂→手；尾巴 6 節＋尾鰭；頭髮 3 節
+   骨架：臀→腰→胸→頸→頭；左右肩→上臂→前臂→手腕→五指各兩節；尾巴 6 節＋尾鰭；頭髮 4 節
    表情：臉部那一小塊改用高解析度表情貼圖（平常／閉眼／說話啊／說話喔／微笑／看旁邊）混合，會眨眼、說話嘴巴開合、微笑、偶爾看旁邊
    用法：window.__MER.rig(載入的模型根節點) → 回傳控制器（自己跟著畫面更新；可呼叫 talk(秒)、wave()、smile(秒)、look(秒)、swim(0~1)） */
 window.__MER=(()=>{ let T=null, FACE_RECT=null;   /* 3D 引擎（THREE）可能比這段程式晚載好：用到時才取用，不能在載入時就碰 THREE */
@@ -4106,10 +4186,17 @@ window.__MER=(()=>{ let T=null, FACE_RECT=null;   /* 3D 引擎（THREE）可能�
   const faceTexs={}; const faceT=(u)=>{ init(); u=u||'mer_face2.jpg'; if(!faceTexs[u]){ const t=new T.TextureLoader().load(u); t.encoding=T.sRGBEncoding; t.anisotropy=8; faceTexs[u]=t; } return faceTexs[u]; };
   function faceMat(mat,W){
     mat.onBeforeCompile=sh=>{
-      Object.assign(sh.uniforms,{tFace:{value:faceT(W.face)},uRect:{value:W.rect||FACE_RECT},uFW:W.a,uFW2:W.b,uFigure:{value:W.figure}});
-      sh.vertexShader='uniform vec4 uFigure; varying vec2 vBodyUV;\n'+sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
-        vBodyUV=vec2((position.x-uFigure.z)*uFigure.w,(uFigure.x-position.y)*uFigure.y);`);
-      sh.fragmentShader='varying vec2 vBodyUV;\n'+sh.fragmentShader.replace('#include <map_pars_fragment>',`#include <map_pars_fragment>
+      Object.assign(sh.uniforms,{tFace:{value:faceT(W.face)},uRect:{value:W.rect||FACE_RECT},uFW:W.a,uFW2:W.b,uFigure:{value:W.figure},uBack:{value:W.cz}});
+      sh.vertexShader='attribute vec4 castDetail; varying vec4 vCast; uniform float uBack; uniform vec4 uFigure,uFW; varying vec2 vBodyUV;\n'+sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+        vCast=castDetail;vBodyUV=vec2((position.x-uFigure.z)*uFigure.w,(uFigure.x-position.y)*uFigure.y);
+        // Mouth and chin follow the syllable envelope in bind space. Use
+        // position, never the face UV rectangle, to keep seam vertices joined.
+        float jawDepth=(position.z-uBack)*uFigure.y;
+        float jaw=smoothstep(.028,.046,jawDepth)*(1.-smoothstep(.037,.115,abs(vBodyUV.x)));
+        float level=vBodyUV.y-${W.face?'.011':'.0'};
+        jaw*=smoothstep(.087,.099,level)*(1.-smoothstep(.105,.141,level));
+        transformed.y-=(uFW.y+uFW.z)*.00265*jaw/uFigure.y;`);
+      sh.fragmentShader='varying vec4 vCast; varying vec2 vBodyUV;\n'+sh.fragmentShader.replace('#include <map_pars_fragment>',`#include <map_pars_fragment>
         uniform sampler2D tFace;
         uniform vec4 uRect,uFW,uFW2;
         vec3 cellC(int i,vec2 f){
@@ -4129,6 +4216,10 @@ window.__MER=(()=>{ let T=null, FACE_RECT=null;   /* 3D 引擎（THREE）可能�
           portrait=mix(portrait,cellC(1,fMer),uFW.x*(1.-lips));
           float speech=uFW.y+uFW.z;
           if(speech>.003)portrait=mix(portrait,mix(cellC(2,fMer),cellC(3,fMer),uFW.z/speech),min(1.,speech)*max(lips,uFW2.y));
+          vec2 iris=fMer-${W.face?'vec2(.265,.319)':'vec2(.238,.265)'};
+          if(fMer.x>.5)iris.x-=${W.face?'.481':'.562'};
+          float sparkle=1.-smoothstep(.007,.018,length((iris+vec2(.005,.007))*vec2(1.,1.47)));
+          portrait+=vec3(.42,.53,.62)*sparkle*(1.-uFW.x)*(1.-uFW2.x);
           diffuseColor.rgb=mix(diffuseColor.rgb,portrait,faceMix);
         }
         float tailSkin=smoothstep(.34,.42,vBodyUV.y)*(1.-smoothstep(.85,.94,vBodyUV.y));
@@ -4139,23 +4230,273 @@ window.__MER=(()=>{ let T=null, FACE_RECT=null;   /* 3D 引擎（THREE）可能�
         vec2 arc=vec2(fract(row.x)-.5,fract(row.y));
         float rim=1.-smoothstep(.02,.16,abs(length(arc*vec2(1.3,.92))-.78));
         float scaleEdge=tailSkin*detail*rim;
-        diffuseColor.rgb*=1.+scaleEdge*vec3(.09,.17,.21);`)
+        diffuseColor.rgb*=1.+scaleEdge*vec3(.09,.17,.21);
+        ${W.face?'':`
+        // Neutralize the silver cast the hair left on the forearm albedo.
+        float forearm=smoothstep(.30,.49,abs(vBodyUV.x))*smoothstep(.16,.24,vBodyUV.y)*(1.-smoothstep(.30,.326,vBodyUV.y));
+        float chalk=1.-smoothstep(.01,.17,diffuseColor.r-diffuseColor.b);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.794,.574,.494),forearm*(.26+.52*chalk));`}
+        float metalCast=0.;
+        if(vCast.w>.5){
+          tailSkin=0.; scaleEdge=0.;
+          diffuseColor.rgb=vCast.rgb;
+          metalCast=step(1.5,vCast.w)*(1.-step(3.5,vCast.w));
+        }`)
       .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
         #ifdef USE_EMISSIVEMAP
           totalEmissiveRadiance=mix(totalEmissiveRadiance,portrait*emissive,faceMix);
         #endif
-        totalEmissiveRadiance*=1.-tailSkin*.68;`)
+        totalEmissiveRadiance*=1.-tailSkin*.68;
+        if(vCast.w>.5)totalEmissiveRadiance=emissive*diffuseColor.rgb+secondaryCast;`)
       .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-        roughnessFactor=mix(max(roughnessFactor,.49),.38-.115*scaleEdge,tailSkin);`)
+        roughnessFactor=mix(mix(max(roughnessFactor,.49),.38-.115*scaleEdge,tailSkin),.265,metalCast);`)
       .replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
-        metalnessFactor=mix(min(metalnessFactor,.035),.24+scaleEdge*.16,tailSkin);`)
+        metalnessFactor=mix(mix(min(metalnessFactor,.035),.24+scaleEdge*.16,tailSkin),.61,metalCast);`)
       .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+        vec3 secondaryCast=vec3(0.);
         float fresnelMer=1.-abs(dot(normal,normalize(vViewPosition)));
         diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.81,1.04,1.09),vec3(1.11,.94,1.15),fresnelMer),tailSkin);
+        if(vCast.w>.5&&vCast.w<1.5){
+          // Warm backscatter at the thinner edges of the fingers. Scale it
+          // with ambient illumination so the hands do not glow in darkness.
+          vec3 fill=max(vec3(0.),ambientLightColor);
+          #if NUM_HEMI_LIGHTS > 0
+            fill+=.62*hemisphereLights[0].skyColor;
+          #endif
+          secondaryCast+=min(fill,vec3(.8))*vec3(.159,.081,.059)*vCast.rgb*(.75+fresnelMer);
+          diffuseColor.rgb*=vec3(1.064,1.012,.991);
+        }
+        if(vCast.w>2.5&&vCast.w<3.5){
+          float facet=max(0.,dot(normal,vec3(-.46,.51,.725)));
+          diffuseColor.rgb*=.72+fresnelMer*2.8;
+          secondaryCast+=vec3(.71,.92,1.)*pow(facet,45.)*.69+vCast.rgb*.18;
+        }
         normal=normalize(normal+vec3(arc.x,-.45,0.)*scaleEdge*.09);`);
     };
-    mat.customProgramCacheKey=()=>'tidePortrait3'+(W.face||'');
+    mat.customProgramCacheKey=()=>'tidePortrait4'+(W.face||'');
     mat.needsUpdate=true;
+  }
+  // castDetail.xyz is linear albedo. The final component selects scan (0),
+  // skin (1), metal (2), gemstone (3), or hair (4) in the material above.
+  // The two scans end in fused fingertips, and a stray triangle on the king
+  // connects a fingertip to the tail. Use the measured wrist as a cutting plane.
+  // All dimensions below are in thousandths of character height, positive y down.
+  function sculpt(geo,king,B,H,top,cx,cz){
+    const P=geo.attributes.position,I=geo.index?.array||Array.from({length:P.count},(_,i)=>i);
+    const ix=[],p=[],uv=[],faces=[],skin=[],weights=[],colour=[];
+    const sides=[['L',-1],['R',1]],ids=Object.fromEntries(Object.keys(B).map((s,i)=>[s,i]));
+    const pos=(x,y,z)=>new T.Vector3(cx+x*H*.001,top-y*H*.001,cz+z*H*.001);
+    const wristCentre=B.haR.userData.w;
+    const end=[(wristCentre.x-cx)*1000/H,(top-wristCentre.y)*1000/H];
+    const reject=new Uint8Array(P.count);
+    for(let j=0;j<P.count;j++){
+      const x=Math.abs(P.getX(j)-cx)*1000/H, y=(top-P.getY(j))*1000/H;
+      reject[j]=y<470&&x>146&&.656*(x-end[0])+.755*(y-end[1])>1;
+    }
+    for(let j=0;j<I.length;j+=3){
+      const a=I[j],b=I[j+1],c=I[j+2];
+      if(!reject[a]&&!reject[b]&&!reject[c])ix.push(a,b,c);
+    }
+    const handAxes={},digits=[];
+    // Loft successive elliptical profiles. The same vertex stream carries the
+    // scan and all additions, so they share skinning, water clipping and shadows.
+    const extra=(point,bones,rgb,kind)=>{
+      p.push(...point.toArray());uv.push(0,0);colour.push(...rgb,kind);
+      for(let j=0;j<4;j++){skin.push(bones[j]?ids[bones[j][0]]:0);weights.push(bones[j]?.[1]||0);}
+    };
+    function bands(profiles,n,sign,palm=false,chevron=false){
+      const start=p.length/3;
+      let prev=-1;
+      for(const [centre,u,v,bones,rgb,kind] of profiles){
+        const row=p.length/3;
+        for(let j=0;j<n;j++){
+          const a=j*Math.PI*2/n;
+          let x=Math.cos(a),z=Math.sin(a),tone=rgb;
+          if(palm){
+            // Rounded rectangular palm. A ridge runs from each knuckle into
+            // the back of the hand, softer and closer together near the wrist.
+            const distal=smooth(1,6,(row-start)/n);
+            const ridge=Math.cos(x*12.57);
+            z=Math.sign(z)*Math.abs(z)**(1-distal*.46);
+            z*=1-distal*.079*ridge;
+            const f=1-distal*ridge*.073-.18*x*x;
+            tone=[rgb[0]*(.91+.09*f),rgb[1]*f,rgb[2]*f];
+          }
+          const point=centre.clone().addScaledVector(u,x).addScaledVector(v,z);
+          if(chevron){
+            point.y+=H*.001*(8.3*Math.abs(x)+3*x);
+            tone=shade(rgb,1-.36*Math.abs(x)+.19*Math.sin(x*18));
+          }
+          extra(point,bones,tone,kind);
+          if(prev>=0){
+            const next=(j+1)%n, a=prev+j,b=prev+next,c=row+j,d=row+next;
+            if(sign>0)faces.push(a,c,b,b,c,d);else faces.push(a,b,c,b,d,c);
+          }
+        }
+        prev=row;
+      }
+    }
+    const metal=king?[.65,.357,.108]:[.69,.49,.31],pale=king?[.93,.71,.32]:[.95,.81,.63];
+    const aqua=king?[.019,.18,.39]:[.108,.52,.61];
+    const shade=(rgb,f)=>rgb.map(c=>c*f);
+    const smooth=(lo,hi,x)=>{const u=Math.max(0,Math.min(1,(x-lo)/(hi-lo)));return u*u*(3-2*u);};
+    for(const [s,k]of sides){
+      const wrist=B['ha'+s].userData.w;
+      if(king){
+        // Both old hands are also painted directly on the flanks of the tail.
+        // Overlapping lamellar tassets follow the same pelvis-to-tail weights.
+        // Each plate is arched against the flank and bordered in worn gold.
+        const steel=[.089,.183,.328],rim=[.69,.455,.186];
+        for(let j=4;j>=0;j--){
+          const z=13-j*.25,w=30-j*.86;
+          const plate=(q,b,r,tone)=>{
+            const y=327+j*14.2+q, f=Math.max(0,(y-360)/80);
+            return [pos(k*(71+j*.42),y,z),new T.Vector3(0,0,H*.001*w*b),
+              new T.Vector3(k*r*H*.000984,0,0),[['hips',1-f],['t1',f]],tone,2];
+          };
+          bands([plate(-6,.5,4,shade(steel,.45)),plate(2,.95,10,steel),
+            plate(6,1,14,shade(rim,.72)),plate(7,1.02,14.2,pale),
+            plate(9,.99,14.7,shade(steel,.58)),plate(14,.94,14.2,steel),
+            plate(18,.92,13.7,shade(steel,1.6)),plate(19,.89,13.9,pale),
+            plate(22,.69,13,rim),plate(26,.22,11.6,shade(rim,.65)),
+            plate(27,.015,.1,shade(rim,.35))],24,k,false,true);
+        }
+      }
+      const D=new T.Vector3(k*.656,-.755,0).normalize();
+      const radial=new T.Vector3(k*.755,.656,0).normalize();
+      const W=new T.Vector3(0,0,.685).addScaledVector(radial,-.7286).normalize();
+      const N=new T.Vector3(0,0,.7286).addScaledVector(radial,.685).normalize();
+      handAxes[s]={D};
+      const unit=H*.001*(king?1.14:1),vec=(v,x)=>v.clone().multiplyScalar(unit*x);
+      const point=(d,w,n)=>wrist.clone().addScaledVector(D,d*unit).addScaledVector(W,w*unit).addScaledVector(N,n*unit);
+      const hand='ha'+s,fore='fo'+s,dorsal=king?[.649,.476,.403]:[.812,.601,.534];
+      const mix=(a,b,r)=>[[a,1-r],[b,r]];
+      const trunk=(rows,kind,sides=16)=>{
+        bands(rows.map(([d,b,h,col,w=0,n=0])=>[point(d,w,n),vec(W,b),vec(N,h),
+          mix(fore,hand,smooth(-4,12,d)),col,kind]),sides,k,kind===1);
+      };
+      // Thenar and hypothenar swell, narrow wrist, arched knuckle line.
+      trunk([[-14,9,8,shade(dorsal,.68)],[-3,king?14:11.2,king?12:9.4,dorsal],[6,12,8.1,shade(dorsal,.72)],
+        [11,12.6,8.3,shade(dorsal,.86)],[17,14.7,8.4,dorsal,.28,-.6],[26,16.2,8.2,shade(dorsal,.9),.5,-1],
+        [32,17.4,7.6,dorsal,.3,-1.2],[37,17.3,6.8,dorsal,0,-1.2],
+        [41,16.2,5.04,shade(dorsal,.94),.6,-1.7],[44,11.9,3.5,shade(dorsal,.82),1,-2],
+        [46,.4,.5,shade(dorsal,.52),1,-2]],1,32);
+      const c=king?15.5:11.8;
+      trunk([[-13,c*.76,c*.76,shade(metal,.55)],[-10,c+2,c+1,pale],[-8,c+1,c,metal],
+        [-7,c+.7,c-.3,shade(metal,.4)],[-6,c+.4,c-.6,pale],[-4,c,c-1,metal],
+        [-1,c-.27,c-1.3,shade(metal,.6)],[.6,c,c-.5,pale],[2,c-1,c-1.6,metal],[2.1,c-5,c-5,metal]],2,20);
+      // Five digits have individually weighted knuckles and distal joints.
+      for(let j=0;j<5;j++){
+        const thumb=j===4,width=[4.97,5.14,4.84,4.26,6.65][j];
+        const widthAtRoot=[11.68,3.86,-3.67,-10.81,8][j],splay=[2.3,.76,-1.47,-3.84,11.7][j];
+        const root=[37,39,38,35,13][j],length=[33.8,37.6,34.6,29,32.3][j],curl=[3.5,5.4,8.2,9.2,11.1][j];
+        const base='kn'+s+j,tip='ip'+s+j;
+        const frame=t=>[root+t*length,widthAtRoot+splay*(thumb?1-(1-t)**2:t),-1.4-curl*(thumb?t:t*t)-.004*widthAtRoot**2];
+        B[base].userData.w.copy(point(...frame(0)));B[tip].userData.w.copy(point(...frame(.51)));
+        digits.push({k,j,base,tip,axis:W});
+        const profile=(t,size,dep,color,back=0)=>{
+          const xyz=frame(t);
+          return [point(xyz[0],xyz[1],xyz[2]+back),vec(W,width*size),vec(N,width*dep),
+            t<.27?mix(hand,base,smooth(-.14,.27,t)):mix(base,tip,smooth(.35,.69,t)),color,1];
+        };
+        const nail=king?[.612,.381,.34]:[.876,.59,.551];
+        const outline=[[-.31,.25,.27,.61],[-.146,.86,1.05,.7],[0,1.09,1.23,.98],
+          [.12,1.056,1.17,.94],[.22,.95,1,.81],[.36,.86,.91,.91],
+          [.47,.93,.96,1],[.52,.88,.9,.83],[.58,.87,.86,.98],[.73,.74,.77,.95],[.8,.74,.8,1],
+          [.94,.65,.61,.94],[.99,.37,.35,.9],[1.01,.04,.04,.89]];
+        bands(outline.map(([t,size,dep,r])=>profile(t,size,dep,[dorsal[0]*(.45+.55*r),dorsal[1]*r,dorsal[2]*r])),10,k);
+        bands([[.787,.07,.03,.77],[.82,.43,.06,.75],[.925,.52,.075,.65],[.984,.34,.044,.49],[.991,.04,.03,.42]]
+          .map(([t,size,dep,n])=>profile(t,size,dep,nail,n*width)),8,k);
+      }
+    }
+    // Sculpted crown settings, wet tresses and pearl drops use the same basis as
+    // the body. The lock tips trail the head on the existing four hair joints.
+    const H1=H*.001,head=[['head',1]],strand=(y)=>{
+      const f=(y-28)/112;
+      if(f<=0)return head;
+      if(f<1)return [['head',1-f],['hr1',f]];
+      const r=Math.min(3.999,1+(y-140)/90),j=Math.floor(r);
+      return [['hr'+j,1-(r-j)],['hr'+(j+1),r-j]];
+    };
+    const front=new T.Vector3(0,0,1);
+    function thread(coords,width,colour,kind,attach,steps=14,round=5){
+      const path=new T.CatmullRomCurve3(coords.map(q=>pos(...q)));
+      const rows=[];
+      for(let i=0;i<=steps;i++){
+        const f=i/steps,c=path.getPoint(f),d=path.getTangent(f);
+        const w=d.clone().cross(front).normalize(),n=w.clone().cross(d);
+        const r=H1*width*(kind===4?(.14+.86*Math.sin(Math.PI*f)**.58)*(1-.61*f):1);
+        const rgb=shade(colour,kind===4?.83+.17*Math.sin(f*16+coords[0][0]):1);
+        rows.push([c,w.multiplyScalar(r),n.multiplyScalar(kind===4?r*.57:r),
+          attach((top-c.y)/H1),rgb,kind]);
+      }
+      bands(rows,round,1);
+    }
+    function bead(x,y,z,w,h,d,rgb,kind,bones=head,n=9){
+      const rows=[[-1,.015],[-.66,.735],[-.24,.96],[.25,.98],[.76,.67],[1,.02]];
+      bands(rows.map(([dy,r])=>[pos(x,y+h*dy,z),new T.Vector3(H1*w*r,0,0),
+        new T.Vector3(0,0,H1*d*r),bones,shade(rgb,1-.16*dy),kind]),n,-1);
+    }
+    const pearl=[.81,.861,.83],frost=[.473,.469,.481],ice=[.752,.77,.81];
+    const cy=king?46:19,czTop=king?59:55;
+    bead(0,cy,czTop,king?7.7:5.6,king?10.6:7,2.4,pale,2);
+    bead(0,cy,czTop+1.7,king?6.6:4.6,king?9.3:5.8,3.6,aqua,3);
+    for(const [,k] of sides){
+      if(!king){
+        thread([[k*34,85,29],[k*39,95,23],[k*39.4,101,23]],.6,metal,2,()=>head,5);
+        bead(k*39,96,24,1.25,1.28,1.46,pale,2);
+        bead(k*39.1,102,23,1.95,4.1,2,pearl,3);
+        bead(k*39.6,108,23,1,1.1,1,aqua,3);
+        thread([[k*3,20,54],[k*16,21,49],[k*29,26,40],[k*40,35,29]],.75,pale,2,()=>head);
+        for(let j=1;j<=6;j++){
+          const x=5+j*4.45;
+          bead(k*x,21+10*(x/36)**2,56-.016*x*x,1.18,1.42,1.12,pearl,3);
+        }
+        // A pendant hangs under the moon-scale setting.
+        thread([[k*1,23,55],[k*.9,30,56],[0,39,56]],.43,pale,2,()=>head,6);
+        if(k>0)bead(0,39,56,1.69,2.77,1.35,pearl,3);
+      }else{
+        bead(k*18,47,51,3.2,3.7,2.5,metal,2);
+        bead(k*18,47,53,2.5,2.7,1.55,aqua,3);
+
+        // Beard strands follow the jaw and sternum.
+        for(let j=0;j<6;j++){
+          const x=j*3.75+1.31;
+          thread([[k*(x+2),109,62-x*.36],[k*(x+4),129,71-x*.4],
+            [k*(x+1),149,78-x*.28],[k*(x*1.13),163,82-x*.25],
+            [k*(x*.62+4),189-x*.79,85-x*.23],[k*(x*.6-1),203-x*.78,84-x*.18]],
+            j%3===0?.88:.67,j%2?ice:frost,4,y=>{
+              const r=smooth(122,198,y);return [['head',1-r],['chest',r]];
+            },12);
+        }
+      }
+      for(let j=0;j<8;j++){
+        const v=(j+1)*.125,dx=Math.sin(j*1.37+k)*3.2,tall=241+37*v+4*dx;
+        const locks=king?
+          [[k*(33+dx),65,27],[k*(44+dx),82,24+dx],[k*(53+dx),102,13+dx],
+           [k*(58+13*v),130,13-dx],[k*(70+dx),164,-12-12*v],
+           [k*(68+dx),202,-37],[k*(54+dx),225,-51],[k*(51+dx),tall,-65]]:
+          [[k*(16+4*v),13,39],[k*(36+dx*.5),39,38],[k*(37.5+dx),57,31+dx],
+           [k*(34+4*v+dx),77,29+dx],[k*(43+dx),105,9+dx],[k*(45+dx),133,1-14*v],
+           [k*(56+dx),175,-33-12*v],[k*(54+dx),212,-53],[k*(47+dx),tall,-62]];
+        if(j<3&&!king)locks.splice(5,4,[k*(39+dx),127,11+dx],[k*(47+dx),140,16+dx],[k*(51+dx),163+dx,24+dx]);
+        thread(locks,j%3===0?1.35:.73,j%3===1?frost:ice,4,strand,32,5);
+      }
+    }
+
+    const add=new T.BufferGeometry();
+    add.setAttribute('position',new T.Float32BufferAttribute(p,3));add.setIndex(faces);add.computeVertexNormals();
+    function append(key,values,columns,Type=Float32Array){
+      const base=geo.getAttribute(key),start=P.count*columns,attr=new Type(start+values.length);
+      if(base)attr.set(base.array);
+      attr.set(values,start);
+      geo.setAttribute(key,new T.BufferAttribute(attr,columns));
+    }
+    append('position',p,3);append('normal',add.attributes.normal.array,3);append('uv',uv,2);
+    append('skinIndex',skin,4,Uint16Array);append('skinWeight',weights,4);append('castDetail',colour,4);
+    for(const i of faces)ix.push(i+P.count);
+    geo.setIndex(ix);geo.computeBoundingSphere();add.dispose();
+    return {handAxes,digits};
   }
   function rig(root,opt){ init(); opt=opt||{}; faceT(opt.face); root.updateMatrixWorld(true);   /* 表情貼圖一開始就下載（第一次畫到臉之前要載好，否則那塊會是黑的） */ let src=null; root.traverse(o=>{ if(o.isMesh&&!src) src=o; }); if(!src) return null;
     const geo=src.geometry.clone(); geo.applyMatrix4(new T.Matrix4().copy(root.matrixWorld).invert().multiply(src.matrixWorld)); geo.computeBoundingBox();
@@ -4165,30 +4506,131 @@ window.__MER=(()=>{ let T=null, FACE_RECT=null;   /* 3D 引擎（THREE）可能�
     // 骨頭（位置用設定圖的身體比例）
     const B={}, mk=(n,p,x,f,z)=>{ const b=new T.Bone(); b.name=n; b.userData.w=new T.Vector3(cx+x*Wd,Y(f),cz+(z||0)); B[n]=b; if(p) B[p].add(b); return b; };
     mk('root',null,0,.36); mk('hips','root',0,.36); mk('spine','hips',0,.29); mk('chest','spine',0,.21); mk('neck','chest',0,.155); mk('head','neck',0,.125);
-    for(const [s,k] of [['L',-1],['R',1]]){ mk('sh'+s,'chest',k*.14,.17); mk('up'+s,'sh'+s,k*.27,.18); mk('fo'+s,'up'+s,k*.58,.3); mk('ha'+s,'fo'+s,k*.86,.36); mk('he'+s,'ha'+s,k*1,.38); }
+    // Joint centres from the narrow wrist and elbow cross sections of each mesh.
+    const king=!!opt.king;
+    for(const [s,k] of [['L',-1],['R',1]]){
+      const arm=(n,parent,x,y,z)=>mk(n+s,parent,k*x*H*.001/Wd,y*.001,z*H*.001);
+      arm('sh','chest',40,151,0);
+      arm('up','sh'+s,...(king?[101,177,-1]:[73,170,-10]));
+      arm('fo','up'+s,...(king?[141,250,2]:[137,254,-7]));
+      arm('ha','fo'+s,...(king?[191,310,4]:[184,308,-2]));
+      for(let j=0;j<5;j++){mk('kn'+s+j,'ha'+s,0,.3);mk('ip'+s+j,'kn'+s+j,0,.3);}
+    }
     let pr='hips'; ['t1','t2','t3','t4','t5','t6'].forEach((n,i)=>{ mk(n,pr,0,.44+i*.085); pr=n; }); mk('fin','t6',0,.94);
     mk('hr1','head',0,.14,-.07); mk('hr2','hr1',0,.24,-.08); mk('hr3','hr2',0,.33,-.07); mk('hr4','hr3',0,.42,-.06);
-    const list=Object.values(B); list.forEach(b=>{ const pw=b.parent&&b.parent.isBone?b.parent.userData.w:new T.Vector3(); b.position.copy(b.userData.w).sub(pw); });
-    // 權重
+    const list=Object.values(B);
+    // Weight only the original mesh first, then append the reconstructed hands.
+    // Every duplicate on a UV seam receives exactly the same blend.
     const P=geo.attributes.position, n=P.count, si=new Uint16Array(n*4), sw=new Float32Array(n*4), idx=n2=>list.indexOf(B[n2]);
-    const segD=(p,a,b)=>{ const ab=b.clone().sub(a), t=Math.max(0,Math.min(1,p.clone().sub(a).dot(ab)/ab.lengthSq())); return [a.clone().addScaledVector(ab,t).distanceTo(p),t]; };
-    const v=new T.Vector3(); const chain=['head','neck','chest','spine','hips','t1','t2','t3','t4','t5','t6','fin'];
-    for(let i=0;i<n;i++){ v.fromBufferAttribute(P,i); const f=(top-v.y)/H, ax=Math.abs(v.x-cx)/Wd; let out=null;
-      // 手臂：A 字張開的手臂離身體中線夠遠
-      if(f>.15&&f<.46&&ax>.23){ const s=v.x<cx?'L':'R'; const segs=[['up'+s,'fo'+s],['fo'+s,'ha'+s],['ha'+s,'he'+s]]; let best=9,bi=0,bt=0; segs.forEach((sg,k)=>{ const [d,t]=segD(v,B[sg[0]].userData.w,B[sg[1]].userData.w); if(d<best){ best=d; bi=k; bt=t; } });
-        if(best<(ax>.75?.1:.04)*H){   /* 手掌、手指離骨頭線比較遠，也要算進手臂 */ const a=segs[bi][0], b=segs[bi][1]; out=bt>.85&&bi<2?[[a,1-(bt-.85)/.3],[segs[bi+1][0],(bt-.85)/.3]]:bt<.15&&bi>0?[[a,.5+bt/.3],[segs[bi-1][0],.5-bt/.3]]:[[a,1]]; if(bi===0&&bt<.3) out=[['up'+s,.3+bt*2.33],['chest',.7-bt*2.33]]; } }   // 肩膀附近和胸部平滑過渡，舉手時腋下不會拉出一大片
-      // 頭髮：頭後面垂下來的長髮
-      if(!out&&v.z<cz-(f>.3?.055:.02)&&f>.13&&f<.43&&ax<.24){ const k=Math.min(3,Math.max(0,(f-.14)/.09)), a=Math.floor(Math.min(2.999,k)); out=[['hr'+(a+1),1-(k-a)],['hr'+(a+2),k-a]]; if(f>.37){ const g=(f-.37)/.06; out=[[out[0][0],out[0][1]*(1-g)],[out[1][0],out[1][1]*(1-g)],['hips',g]]; } }   // 長髮到腰，髮尾和腰慢慢過渡
-      if(!out){ const ys=chain.map(c2=>B[c2].userData.w.y); let a=0; while(a<chain.length-2&&v.y<ys[a+1]) a++; const t=Math.max(0,Math.min(1,(ys[a]-v.y)/Math.max(1e-4,ys[a]-ys[a+1]))); out=[[chain[a],1-t],[chain[a+1],t]]; }
-      out.slice(0,4).forEach(([b,w],k)=>{ si[i*4+k]=idx(b); sw[i*4+k]=Math.max(0,w); }); const s2=sw[i*4]+sw[i*4+1]+sw[i*4+2]+sw[i*4+3]||1; for(let k=0;k<4;k++) sw[i*4+k]/=s2; }
+    const ramp=(l,h,v)=>{const r=Math.max(0,Math.min(1,(v-l)/(h-l)));return r*r*(3-2*r);};
+    const chain=['head','neck','chest','spine','hips','t1','t2','t3','t4','t5','t6','fin'];
+    const ys=chain.map(b=>B[b].userData.w.y),indices=chain.map(idx);
+    for(let i=0;i<n;i++){
+      const vy=P.getY(i),dx=(P.getX(i)-cx)/H,ax=Math.abs(dx),z=(P.getZ(i)-cz)/H,f=(top-vy)/H;
+      let c=0;
+      while(c<chain.length-2&&vy<ys[c+1])c++;
+      const w=Math.max(0,Math.min(1,(ys[c]-vy)/(ys[c]-ys[c+1])));
+      let a=indices[c],b=indices[c+1],t=w;
+      const side=dx<0?'L':'R';
+      const cut=king?.069+.046*ramp(.197,.29,f):.051+.039*ramp(.19,.272,f);
+      const arm=ramp(cut,cut+.030,ax)*ramp(.131,.19,f)*(1-ramp(.365,.44,f))*
+        ramp(king?-.048:-.046,king?-.023:-.027,z);
+      if(arm<1&&z<-.013&&f>.12&&f<.44){
+        const hair=ramp(.012,.048,-z)*ramp(.12,.155,f)*(1-ramp(.343,.445,f));
+        if(hair>.01){
+          const k=Math.min(2.999,Math.max(0,(f-.14)/.09)), q=Math.floor(k);
+          // Back tresses blend progressively back into the torso at the ends.
+          if(arm<.01){
+            si[4*i+2]=idx('hr'+(q+1));si[4*i+3]=idx('hr'+(q+2));
+            sw[4*i+2]=hair*(1-k+q);sw[4*i+3]=hair*(k-q);
+            si[4*i]=a;si[4*i+1]=b;sw[4*i]=(1-hair)*(1-t);sw[4*i+1]=(1-hair)*t;
+            continue;
+          }
+        }
+      }
+      si[4*i]=a;si[4*i+1]=b;sw[4*i]=(1-arm)*(1-t);sw[4*i+1]=(1-arm)*t;
+      if(arm>0){
+        const e=king?.141:.137,u=king?.25:.254;
+        const dist=(ax-e)*.595+(f-u)*.804;
+        const bend=ramp(-.025,.026,dist);
+        si[4*i+2]=idx('up'+side);si[4*i+3]=idx('fo'+side);
+        sw[4*i+2]=arm*(1-bend);sw[4*i+3]=arm*bend;
+      }
+    }
     geo.setAttribute('skinIndex',new T.Uint16BufferAttribute(si,4)); geo.setAttribute('skinWeight',new T.Float32BufferAttribute(sw,4));
-    const W={figure:new T.Vector4(top,1/H,cx,1/Wd),a:{value:new T.Vector4()},b:{value:new T.Vector4()},face:opt.face,rect:opt.rect?new T.Vector4(...opt.rect):null}, mat=src.material.clone(); mat.skinning=true; faceMat(mat,W);   /* r128 要明確開啟 skinning */
+    const anatomy=sculpt(geo,king,B,H,top,cx,cz);
+    list.forEach(b=>{const parent=b.parent?.isBone?b.parent.userData.w:new T.Vector3();b.position.copy(b.userData.w).sub(parent);});
+    const W={cz,figure:new T.Vector4(top,1/H,cx,1/Wd),a:{value:new T.Vector4()},b:{value:new T.Vector4()},face:opt.face,rect:opt.rect?new T.Vector4(...opt.rect):null}, mat=src.material.clone(); mat.skinning=true; faceMat(mat,W);   /* r128 要明確開啟 skinning */
     const sk=new T.SkinnedMesh(geo,mat); sk.frustumCulled=false; src.parent.remove(src); root.add(sk);   // 幾何已轉到根節點座標，蒙皮網格直接掛在根節點下
     sk.add(B.root); sk.updateMatrixWorld(true); sk.bind(new T.Skeleton(list));   // 先放好位置再綁定，綁定姿勢才正確
     // 控制
     const st={t:0,blink:0,nextBlink:2,talk:0,smile:0,look:0,lookT:6,wave:0,swim:.34,power:.34,ph:0,hy:0,hp:0,yaw:0,pitch:0,hz:opt.horiz?.()?1:0}, rest={}; list.forEach(b=>rest[b.name]=b.quaternion.clone());
     const q=new T.Quaternion(), e=new T.Euler(), rot=(b,x,y,z)=>{ e.set(x,y,z); q.setFromEuler(e); B[b].quaternion.copy(rest[b]).multiply(q); };
     const voice=actorSpeech(),tail=['t1','t2','t3','t4','t5','t6','fin'], hair=['hr1','hr2','hr3','hr4'];
+    // Shoulder-to-wrist targets in chest space. Compute the elbow from both
+    // bone lengths, then transfer forearm rotation to the hand without shear.
+    const V=()=>new T.Vector3();
+    const motions=['L','R'].map((s,i)=>{
+      const k=i?1:-1,upp=B['up'+s],low=B['fo'+s],hand=B['ha'+s];
+      return {k,upp,low,hand,A:upp.userData.w,
+        upDir:low.position.clone().normalize(),loDir:hand.position.clone().normalize(),
+        lu:low.position.length(),ll:hand.position.length(),...anatomy.handAxes[s]};
+    });
+    const dir=V(),pole=V(),elbow=V(),target=V(),dest=V(),fwd=V(),upQ=new T.Quaternion(),loQ=upQ.clone(),haQ=upQ.clone(),twist=upQ.clone();
+    let speech=0,stream=0,offer=0,inviting=false,gift=0;
+    const desired=new T.Quaternion();
+    function follow(bone,q,dt){
+      const angle=bone.quaternion.angleTo(q);
+      if(angle>1e-6)bone.quaternion.slerp(q,Math.min(-Math.expm1(-dt*12),4.65*dt/angle));
+    }
+    function poseArms(t,dt,ph,power,wave,talking,roar,grief){
+      speech+=(talking-speech)*(-Math.expm1(-dt*2.6));
+      stream+=(Math.max(0,(power-.59)/.41)-stream)*(-Math.expm1(-dt*3.2));
+      offer+=((inviting?1:0)-offer)*(-Math.expm1(-dt*3.4));
+      const glide=stream;
+      for(const o of motions){
+        const {k,A,lu,ll}=o, beat=Math.sin(ph*.58+k*1.52);
+        const gesture=Math.max(k>0?gift:0,speech*(k>0?.875+.12*Math.sin(t*1.78):.085+.08*Math.sin(t*.95)))*(1-glide);
+        const waveSide=k>0?wave:0;
+        const aim=(x,y,z,weight)=>{
+          dest.set(cx+k*x*H*.001,top-y*H*.001,cz+z*H*.001);
+          target.lerp(dest,weight);
+        };
+        aim((king?133:105)+11*beat,(king?320:314)-8*beat,19+13*Math.sin(t*.72+k),1);
+        aim(king?125:44,king?201:146,king?129:102,gesture);
+        aim((king?148:121)+beat*19,(king?237:216)-beat*15,king?130:136,(k>0?Math.max(gift,offer):offer)*gesture);
+        aim(198,245,122,roar);
+        aim(112,266,119,grief);
+        aim((king?185:149)+9*beat,171-4*Math.sin(t*5.7),82,waveSide);
+        aim((king?140:111)+beat*25,300,-50+beat*20,glide);
+        dir.copy(target).sub(A);
+        const d=Math.max(Math.abs(lu-ll)+1e-5,Math.min(dir.length(),(lu+ll)*.988));
+        dir.normalize();
+        pole.set(k*(.13+gesture*.43),-.94,-1.23+.65*waveSide).addScaledVector(dir,-pole.dot(dir)).normalize();
+        const reach=(lu*lu-ll*ll+d*d)/(2*d);
+        elbow.copy(dir).multiplyScalar(reach).addScaledVector(pole,Math.sqrt(Math.max(0,lu*lu-reach*reach)));
+        upQ.setFromUnitVectors(o.upDir,dest.copy(elbow).normalize());
+        fwd.copy(dir).multiplyScalar(d).sub(elbow).normalize();
+        loQ.setFromUnitVectors(o.loDir,fwd);
+        follow(o.upp,upQ,dt);
+        follow(o.low,desired.copy(upQ).invert().multiply(loQ),dt);
+        dest.set(k*(.11+.065*beat),-1,.27+.07*beat);
+        dest.lerp(target.set(k*(king?-.58:-.82),king?.39:.45,.35),gesture);
+        dest.lerp(target.set(k*.27,.32,.78),(k>0?Math.max(gift,offer):offer)*gesture);
+        dest.lerp(target.set(k*.37,.13,.72),roar);
+        dest.lerp(target.set(k*(.12+.32*Math.sin(t*6)),1,.22),waveSide);
+        dest.lerp(target.set(0,-1,-.28),glide).normalize();
+        haQ.setFromUnitVectors(o.D,dest);
+        twist.setFromAxisAngle(dest,k*(-.2+.27*beat-.52*gesture+1.22*waveSide-.3*glide-.78*offer*gesture));
+        follow(o.hand,desired.copy(loQ).invert().multiply(twist).multiply(haQ),dt);
+      }
+      for(const {k,j,base,tip,axis} of anatomy.digits){
+        const open=(k>0?wave:0)*.68+(k>0?.22:.08)*speech+.17*glide;
+        const flex=((j===4?.033:.198+j*.076)+.092*Math.sin(ph*.87+j*.78+k)+roar*.31)*(1-open);
+        B[base].quaternion.setFromAxisAngle(axis,-k*flex);
+        B[tip].quaternion.setFromAxisAngle(axis,-k*flex*1.34);
+      }
+    }
     const tick=dt=>{
       st.t+=dt;const t=st.t;
       const hz=opt.horiz?.()?1:0;
@@ -4220,12 +4662,13 @@ window.__MER=(()=>{ let T=null, FACE_RECT=null;   /* 3D 引擎（THREE）可能�
       rot('head',.035*Math.sin(t*.92)+st.pitch*.6-.48*st.hz+.11*sd-.16*rr+tk*.03*Math.sin(t*4.1),Math.sin(t*.29)*.08*eye+st.yaw*.46+lk*.08,Math.sin(t*.64)*.03);
       hair.forEach((nm,i)=>rot(nm,.036+Math.sin(ph*.68-1.5-i*.65)*.038*(i+1)-st.pitch*.12,Math.sin(t*.7-i*.5)*.067-st.yaw*.075,Math.sin(ph*.48-i*.6)*.04));
       st.wave=Math.max(0,st.wave-dt); const wv=st.wave>0?Math.min(1,Math.min(st.wave,2.4-st.wave)*2.5):0;
-      for(const [s,k] of [['L',-1],['R',1]]){ const paddle=Math.sin(ph*.6+(k>0?0:Math.PI))*(.15+sw2*.25), w=k>0?wv:0;
-        const relax=(opt.relax??-.62)*(1-w), stream=Math.max(0,sw2-.55)/.45;   // 手臂從 A 字放下到身體兩側；游得快時手往後收貼著身體
-        rot('up'+s,stream*.24-.085-paddle*.19,0,k*(relax-stream*.075+paddle*.35+.04*Math.sin(t*.9+k))+k*w*1.19); rot('fo'+s,-(.18+.12*Math.cos(ph*.6))* (1-stream)*(1-w),-k*(.25+paddle*.25+.1*Math.sin(t*.7))*(1-w)*(opt.bend??1),k*w*(.83+Math.sin(t*6)*.21)+k*.08*Math.sin(t*.6)); rot('ha'+s,0,k*.15*Math.sin(t*1.1+k)*(opt.bend??1),k*(paddle*.3+.15)*(opt.bend??1)); }   // 右手揮手時舉起來左右擺
+      poseArms(t,dt,ph,sw2,wv,tk,rr,sd);
     };
     const clock=actorClock(sk,tick);
-    return {head:(y,p)=>{ st.hy=y; st.hp=p; },...clock,mesh:sk,bones:B,talk:(s,line)=>voice.start(s||2.5,line),smile:s=>{ st.smile=Math.max(st.smile,s||3); },wave:()=>{ st.wave=2.4; },look:()=>{ st.look=1.6; },roar:s=>{ st.roar=s||1.5; },sad:s=>{ st.sad=s||3; },swim:k=>{ st.swim=k; }}; }
+    return {head:(y,p)=>{ st.hy=y; st.hp=p; },...clock,mesh:sk,bones:B,offerScale:v=>{gift=v;},talk:(s,line)=>{
+      inviting=!!line&&/回家|那晚|燈|看見|你|妳|爸爸|父親|原諒/.test(line);
+      voice.start(s||2.5,line);
+    },smile:s=>{ st.smile=Math.max(st.smile,s||3); },wave:()=>{ st.wave=2.4; },look:()=>{ st.look=1.6; },roar:s=>{ st.roar=s||1.5; },sad:s=>{ st.sad=s||3; },swim:k=>{ st.swim=k; }}; }
   const KING={face:'king_face.jpg',rect:[.1656,.0633,.1999,.1164],relax:-.25,bend:.25,king:1};   /* 滄淵的表情貼圖與臉的位置 */
   return {rig,king:(root,o)=>rig(root,Object.assign({},KING,o||{}))};
 })();
@@ -4254,33 +4697,468 @@ window.__HUMAN=(()=>{ let T=null, RECT=null; const init=()=>{ if(!T){ T=window.T
   { vec2 f=(vUv-uRect.xy)/(uRect.zw-uRect.xy); if(uVeil>0.&&f.x>-.15&&f.x<1.15&&f.y>-.3&&f.y<1.25) totalEmissiveRadiance*=1.-uVeil*.85; }   /* 發光圖也換成表情臉，否則烘焙的臉會從發光層透出來 */
   #endif`); };
     mat.customProgramCacheKey=()=>'humanFace'+(U.key||''); mat.needsUpdate=true; }
+  // 手記的父女。以實際 GLB 身高為單位，在手肘以下接上有腕骨、掌弓、指節的立體模型。
+  // 同一套截面網格用於袖口、髮帶與斗笠，合併同一關節上的小零件，避免每根手指各出一次圖。
+  function sections(){
+    const p=[],c=[],idx=[];
+    function grid(n,m,point,wrap=true){
+      const off=p.length/3;
+      for(let j=0;j<=m;j++)for(let i=0;i<n;i++){
+        const [x,y,z,col,b=1]=point(i/(wrap?n:n-1),j/m,i,j);
+        p.push(x,y,z);c.push(col.r*b,col.g*b,col.b*b);
+        if(j===m||(!wrap&&i===n-1))continue;
+        const a=off+j*n+i,d=off+j*n+(i+1)%n;
+        idx.push(a,d,a+n,d,d+n,a+n);
+      }
+    }
+    function ring(rows,col,n=12){
+      grid(n,rows.length-1,(u,v,i,j)=>{
+        const [x,y,z,rx,rz,angle=0,b=1]=rows[j],w=u*Math.PI*2,dx=Math.cos(w)*rx;
+        return [x+Math.cos(angle)*dx,y+Math.sin(angle)*dx,z+Math.sin(w)*rz,col,b];
+      });
+    }
+    function tube(path,col,n=6){
+      const V=T.Vector3,axis=new V(),e1=new V(),e2=new V(),m=path.length-1;
+      grid(n,m,(u,v,i,j)=>{
+        if(!i){
+          axis.fromArray(path[Math.min(m,j+1)]).sub(new V().fromArray(path[Math.max(0,j-1)])).normalize();
+          e1.set(0,0,1);if(Math.abs(axis.z)>.97)e1.set(0,1,0);
+          e1.cross(axis).normalize();e2.crossVectors(axis,e1);
+        }
+        const [x,y,z,r]=path[j],q=2*Math.PI*u,a=r*Math.cos(q),b=r*Math.sin(q);
+        return [x+a*e1.x+b*e2.x,y+a*e1.y+b*e2.y,z+a*e1.z+b*e2.z,col];
+      });
+    }
+    function bake(bone,scale,closed,rough=.7){
+      const g=new T.BufferGeometry(),make=v=>new T.Float32BufferAttribute(v,3);
+      g.setAttribute('position',make(p));g.setAttribute('color',make(c));g.setIndex(idx);g.computeVertexNormals();
+      if(closed){
+        const q=new T.BufferGeometry();q.setIndex(idx);q.setAttribute('position',make(closed.p));q.computeVertexNormals();
+        g.morphAttributes.position=[q.attributes.position];g.morphAttributes.normal=[q.attributes.normal];
+      }
+      const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:rough,side:T.DoubleSide,
+        morphTargets:!!closed,morphNormals:!!closed});
+      const mesh=new T.Mesh(g,mat);mesh.scale.setScalar(scale);mesh.frustumCulled=false;
+      bone.add(mesh);return mesh;
+    }
+    return {p,grid,ring,tube,bake};
+  }
+  const color=n=>new T.Color(n).convertSRGBToLinear();
+  // 四指依指長展開，握拳時分別繞掌指、近端及遠端指節捲起。拇指由虎口包向掌心。
+  function sculptHand(k,closed,skin){
+    const g=sections();
+    g.ring([
+      [0,.017,0,.006,.009,0,.68],[0,.006,0,.012,.018,0,.93],
+      [0,-.003,0,.0121,.0174],[0,-.014,0,.0125,.0205],
+      [-k*.001,-.03,.0007,.0123,.025],[0,-.042,-.001,.0115,.0255],
+      [0,-.049,.001,.0082,.0236,0,.94],[0,-.052,.002,.002,.019,0,.73]
+    ],skin,16);
+    const lens=[.042,.05,.055,.05],rad=[.005,.0058,.006,.0058];
+    const nail=skin.clone().lerp(color(0xffddc6),.27);
+    for(let f=0;f<4;f++){
+      const rows=[],r=rad[f],l=lens[f],base=(f-1.5)*.012,dip=.125*(3-f);
+      let x=0,y=-.044+.004*(f===0),z=base;
+      const angles=closed?[.38,1.05,1.63,2.35,2.86,3.13]:[.1,.15+dip*.3,.22+dip*.5,.29+dip,.38+dip,.39+dip];
+      const widths=[.91,1,.93,1,.84,.79,.44];
+      for(let j=0;j<=6;j++){
+        const a=angles[Math.min(j,5)];
+        rows.push([x,y,z,r*widths[j],r*widths[j]*.96,-k*a,j===2?.86:j===4?.9:1]);
+        if(j===6)break;
+        const h=l*[.17,.23,.16,.19,.19,.06][j];
+        x-=k*Math.sin(a)*h;y-=Math.cos(a)*h;z+=(f-1.5)*h*(closed?.006:.04);
+      }
+      const a=angles[5];
+      rows.push([x-k*Math.sin(a)*r*.18,y-Math.cos(a)*r*.18,z,.0001,.0001,-k*a]);
+      g.ring(rows,skin,9);
+      g.grid(5,3,(u,v)=>{
+        const dl=r*(.12+v*1.64),arc=Math.sin(Math.PI*u),h=r*(.62+.23*arc);
+        return [x+k*(Math.sin(a)*dl+Math.cos(a)*h),y+Math.cos(a)*dl-Math.sin(a)*h,
+          z+(u-.5)*1.22*r,nail];
+      },false);
+    }
+    const x=closed?.030:.018;
+    g.ring([[0,-.009,.011,.004,.004],[-k*.005,-.018,.017,.0095,.008],
+      [-k*.011,-.028,.022,.009,.0084],[-k*x*.66,-.038,.025,.0075,.007,-.24*k],
+      [-k*x*.9,-.049,closed?.021:.031,.0066,.0068,-.47*k],
+      [-k*x,-.058,closed?.014:.033,.006,.006,-.07*k],[-k*x,-.062,closed?.011:.033,.0002,.0002]],skin,10);
+    return g;
+  }
+  function familyLimbs(sk,B,H,child){
+    const hands={},skin=color(child?0xe7b49c:0xbc7d60);
+    const vec=()=>new T.Vector3(),q=()=>new T.Quaternion(),down=new T.Vector3(0,-1,0);
+    for(const [s,k] of [['L',-1],['R',1]]){
+      const up=B['up'+s],fo=B['fo'+s],ha=B['ha'+s],L=fo.position.length(),M=ha.position.length();
+      const wristRatio=child?.9:1,arm=sections(),h=M/H,r=child?.019:.026;
+      arm.ring([[-.001*k,.020,0,.0002,.0002,0,.76],[0,.017,0,r*.58,r*.58],[0,.012,0,r*.88,r*.9],
+        [0,.003,0,r*1.02,r*1.01],[0,-.016,0,r*1.045,r],[0,-.041,0,r*.96,r*.98],
+        [0,-.067,0,r*.76,r*.88],[0,-h*.8,0,.013*wristRatio,.018*wristRatio],
+        [0,-h*.96,0,.012*wristRatio,.017*wristRatio],[0,-h-.006,0,.011*wristRatio,.015*wristRatio],
+        [0,-h-.01,0,.005,.008]],skin,16);
+      const fore=arm.bake(fo,H);fore.name='forearm_'+s;
+      fore.quaternion.setFromUnitVectors(down,ha.position.clone().normalize());
+      const palm=sculptHand(k,false,skin).bake(ha,H*wristRatio,sculptHand(k,true,skin));
+      palm.name='hand_'+s;
+      const anchor=new T.Object3D();anchor.name='grip_'+s;anchor.position.set(-k*.019,-.051,0);palm.add(anchor);
+      for(const m of [fore,palm]){
+        m.material.onBeforeCompile=shader=>{
+          shader.vertexShader='varying vec3 vArm;\n'+shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvArm=position;');
+          shader.fragmentShader='varying vec3 vArm;\n'+shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
+            #include <roughnessmap_fragment>
+            {
+              float m=sin(vArm.z*370.+vArm.x*135.+sin(vArm.y*93.))*sin(vArm.y*222.-vArm.z*70.);
+              float mottled=sin(vArm.x*117.+vArm.z*249.+vArm.y*101.)*m;
+              diffuseColor.rgb*=vec3(1.,.95,.92)*(.94+m*.043+mottled*.068);
+            }`);
+        };
+        m.material.customProgramCacheKey=()=>'hands-v1';
+      }
+      const a=vec(),d=vec(),elbow=vec(),bend=vec(),goal=vec(),offset=vec(),qb=q(),inv=q();
+      const p=fo.position.clone().normalize(),w=ha.position.clone().normalize();
+      function aim(b,rest,v){
+        b.parent.getWorldQuaternion(inv).invert();
+        b.quaternion.setFromUnitVectors(rest,v.normalize().applyQuaternion(inv));
+      }
+      // 在角色座標中做兩節骨 IK。由肘部朝後的極向量選擇彎曲平面，保持骨長不縮放。
+      hands[s]={anchor,pose(x,y,z,orientation,grasp,contact){
+        const scale=sk.getWorldScale(offset).y;
+        sk.getWorldQuaternion(qb);
+        if(contact){
+          goal.copy(contact).sub(offset.set(-k*.011,-.046,0).multiplyScalar(scale*H*wristRatio)
+            .applyQuaternion(orientation).applyQuaternion(qb));
+        }else{
+          goal.copy(B.hips.userData.w).add(offset.set(x,.5-y,z).multiplyScalar(H));
+          sk.localToWorld(goal);
+        }
+        up.getWorldPosition(a);
+        d.subVectors(goal,a);
+        const l=L*scale,m=M*scale,lim=l+m;
+        // 接近完全伸直時漸緩，避免肘部餘弦解在直線附近突然彈跳。
+        const reach=contact?d.length():Math.min(d.length(),lim*.92)+lim*.067*(-Math.expm1(-Math.max(0,d.length()/lim-.92)/.067));
+        const r=Math.min(lim-.0001,Math.max(Math.abs(l-m)+.0001,reach));
+        d.normalize();
+        bend.set(contact?(child?-k*.68:-k*.16):k*.35,contact?-.97:-.42,-1).applyQuaternion(qb);
+        bend.addScaledVector(d,-bend.dot(d)).normalize();
+        const u=(l*l-m*m+r*r)/(2*r);
+        elbow.copy(d).multiplyScalar(u).addScaledVector(bend,Math.sqrt(Math.max(0,l*l-u*u)));
+        goal.copy(d).multiplyScalar(r).sub(elbow);
+        aim(up,p,elbow);aim(fo,w,goal);
+        ha.quaternion.copy(fo.getWorldQuaternion(inv).invert()).multiply(qb).multiply(orientation);
+        palm.morphTargetInfluences[0]=grasp;
+      }};
+    }
+    const dir=q(),e=new T.Euler(),anchor=vec(),axis=vec(),world=q();
+    function move(st){
+      for(const [s,k] of [['L',-1],['R',1]]){
+        const phase=st.stroke*k,drive=k*Math.cos(phase),pull=Math.sin(phase);
+        const swing=Math.sin(st.wph)*st.walk*k;
+        if(st.row){
+          hands[s].pose(k*(.145+drive*.026),.333+.122*pull,.156+.075*drive,
+            dir.setFromEuler(e.set(.65+.16*pull,Math.PI*.5,.68*Math.sin(st.stroke),'ZXY')),1);
+        }else{
+          const breath=.006*Math.sin(st.t*1.28+k*.62);
+          hands[s].pose(k*((child?.183:.172)+breath),child?.443:.478,
+            .043+breath*1.6+swing*.041,dir.setFromEuler(e.set(-.1-swing*.15,-k*.21,k*.04)),.1+breath*4);
+        }
+      }
+    }
+    function grip(s,target){return hands[s].anchor.getWorldPosition(target);}
+    function carry(lamp,t,side='R'){
+      const k=side==='R'?1:-1;
+      const swing=Math.sin(2.75*t+.19*Math.sin(t*1.4))*.075;
+      const y=.443+.005*Math.sin(t*3);
+      hands[side].pose(k*.184,y,.055+swing*.22,dir.setFromEuler(e.set(-.05,.92*k,.16*k,'YXZ')),1);
+      grip(side,anchor);sk.getWorldQuaternion(world);
+      lamp.quaternion.copy(world).multiply(dir.setFromEuler(e.set(swing, k*(.92-Math.PI/2),.05*Math.sin(t*2.4),'YXZ')));
+      lamp.position.copy(anchor).sub(axis.set(-.004,.141,-.004).applyQuaternion(lamp.quaternion));
+      sk.updateMatrixWorld(true);sk.skeleton.update();
+    }
+    function clasp(contact,side,roll){
+      hands[side].pose(0,0,0,dir.setFromEuler(e.set(child?.12:-.12,child?.19:-.12,roll,'YXZ')),child?.54:.73,contact);
+      sk.updateMatrixWorld(true);sk.skeleton.update();
+    }
+    return {move,grip,carry,clasp};
+  }
+  // 一個世界座標握點，兩人共用。腳步頻率不同，兩隻手仍維持接觸。
+  function join(father,daughter,t){
+    if(!father?.clasp||!daughter?.clasp)return;
+    const a=father.mesh.getWorldPosition(new T.Vector3()),b=daughter.mesh.getWorldPosition(new T.Vector3());
+    const pace=Math.min(1,Math.max(0,(t-9.5)*1.4)),swing=pace*Math.sin((t-9.5)*3.5);
+    const hand=a.lerp(b,.482);
+    hand.y+=.061+.009*Math.sin(t*1.36)+.009*swing;
+    hand.z-=.045+.035*swing;
+    father.clasp(hand,'R',.04);
+    daughter.clasp(hand,'L',-1.12);
+  }
+  // 近景配件從掃描件的局部座標長出，跟著父親胸口、孩子髮際及腰身，不黏在鏡頭上。
+  function wardrobe(B,H,child){
+    let seed=child?183:59;
+    const rnd=()=>((seed=1664525*seed+1013904223>>>0)/4294967296);
+    const tau=Math.PI*2,loop=(n,f)=>Array.from({length:n+1},(_,j)=>f(tau*j/n,j/n));
+    const straw=color(0xc49359),linen=color(0xefe2cc),cord=color(0x704829);
+    const top=sections(),silver=color(0xb4b0a6),dark=color(0x463c3c);
+    // 頭髮輪廓以多束不同長度的細股收邊，髮夾與前一鏡留在椅上的白花呼應。
+    for(let i=0;i<(child?49:52);i++){
+      const a=(rnd()-.5)*3.72,p=i%2?1:-1,w=rnd();
+      const hair=child?dark.clone().multiplyScalar(.32+w*.9):silver.clone().multiplyScalar(.28+w*.78);
+      const depth=child?.145+rnd()*.019:.106+rnd()*.009;
+      top.tube(loop(8,(b,u)=>{
+        const f=.02+u*(depth-.02),k=a+p*(.08*Math.sin(u*3.4)+.018*Math.cos(u*5));
+        const r=child?.055+.019*Math.pow(u,.55):.055*Math.sqrt(Math.max(0,1-((f-.06)/.064)**2));
+        const z=child?.007:.040;
+        return [Math.sin(k)*r,(child?.158:.13)-f,z-(child?0:.046)-Math.cos(k)*r*1.05,
+          (.00012+.00029*Math.sin(u*Math.PI))*(.7+w*.6)];
+      }),hair,4);
+    }
+    if(child){
+      const pearl=color(0xfff0d0),gold=color(0xc3975a);
+      for(let i=0;i<5;i++){
+        const angle=tau*i/5;
+        top.grid(9,7,(u,v)=>{
+          const f=v*.017,r=.0055*Math.sin(Math.PI*v);
+          return [.036+f*Math.cos(angle)-Math.sin(angle)*r*Math.cos(tau*u),.067+f*Math.sin(angle)+Math.cos(angle)*r*Math.cos(tau*u),
+            -.060+f*.23*Math.cos(angle)+.5*r*Math.sin(tau*u)-.005*v,pearl,.72+.25*v];
+        });
+      }
+      top.ring([[.036,.072,-.064,.0001,.0001],[.036,.067,-.064,.005,.004],[.036,.062,-.064,.0001,.0001]],gold);
+    }
+    const fringe=top.bake(B.head,H,null,.95);
+    fringe.name='hairDetail';fringe.material.flatShading=false;
+    fringe.material.onBeforeCompile=shader=>{
+      shader.fragmentShader=shader.fragmentShader.replace('#include <lights_fragment_end>',
+        '#include <lights_fragment_end>\n reflectedLight.directSpecular*=.008; reflectedLight.indirectSpecular*=.03; totalEmissiveRadiance+=vec3(.021,.022,.025);');
+    };
+    const wear=sections();
+    if(!child){
+      // 竹編斗笠的立體帽緣、綁繩、放射狀竹篾與交織的壓線。
+      const rib=(angle,r,z)=>[r*Math.cos(angle),.043+r*Math.sin(angle),z+.007*Math.sin(angle)];
+      for(let i=0;i<32;i++){
+        const a=tau*i/32;
+        wear.tube(loop(9,(b,u)=>{
+          const r=.01+u*.097;
+          return [...rib(a+.013*Math.sin(3*b),r,-.146+.76*r),.00062+.0003*rnd()];
+        }),i%3===0?cord:straw,4);
+      }
+      for(const [r,z,w,tone] of [[.014,-.137,.002,cord],[.072,-.091,.001,straw],[.109,-.061,.0018,cord],[.112,-.056,.0019,straw],[.113,-.053,.0012,cord]]){
+        wear.tube(loop(88,a=>[...rib(a,r+.0008*Math.sin(17*a),z),w]),tone);
+      }
+      for(const side of [-1,1]){
+        wear.tube([[side*.067,.13,-.062,.003],[side*.082,.135,-.052,.003],
+          [side*.092,.117,-.029,.003],[side*.105,.099,-.016,.003]],cord);
+      }
+      wear.bake(B.chest,H,null,.8).name='bambooRibs';
+    }else{
+      // 褪色的青緞腰帶、縫邊和蝴蝶結。流蘇有自己的樞紐，晚半拍擺動。
+      const blue=color(0x719a9d),light=color(0xb7d3c7);
+      const belt=[[.095,.076,.065],[.089,.076,.066],[.077,.078,.066],[.065,.080,.069],[.061,.081,.071]];
+      wear.grid(52,4,(u,v,i,j)=>{
+        const [y,rx,rz]=belt[j],a=tau*u;
+        return [Math.cos(a)*rx*(1+.13*Math.sin(2*a)**2),y+.0016*Math.cos(a*4),.017+Math.sin(a)*rz*(1+.1*Math.sin(2*a)**2),j===0||j===4?light:blue,.83+.11*Math.cos(4*a)];
+      });
+      for(let side of [-1,1]){
+        wear.grid(14,10,(u,v)=>{
+          const b=tau*u,r=.014*Math.sin(v*2.46+.45);
+          return [side*(.004+v*.052),.077+.012*v+r*Math.cos(b),-.056-.007*Math.sin(4*v)+v*v*.009+r*Math.sin(b)*.56,blue,.65+.34*Math.sin(5*v)];
+        });
+      }
+      wear.ring([[0,.088,-.056,.002,.004],[0,.084,-.056,.011,.009],[0,.071,-.056,.011,.008],[0,.068,-.056,.005,.003]],light);
+      wear.bake(B.spine,H,null,.55).name='satinSash';
+      const ends=sections();
+      for(const k of [-1,1]){
+        ends.grid(7,15,(u,v)=>{
+          const edge=Math.min(u,1-u),f=(k>0?.112:.093)*v;
+          return [k*(.007+.017*Math.sin(18*f)+.021*(u-.5)), -f+.013*Math.abs(u-.5)*v*v,
+            -.62*f-.014*Math.sin(v*3.4)+.003*Math.sin(6*u+v*4.2),edge<.1?linen:blue];
+        },false);
+      }
+      const bow=ends.bake(B.spine,H,null,.58);
+      bow.position.set(0,.073*H,-.059*H);bow.name='ribbonEnds';
+      return st=>bow.rotation.set(.035*Math.sin(st.t*2.9)+.115*st.walk*Math.cos(st.wph-.68),.08*Math.sin(st.t*2.1),.067*Math.sin(st.t*2.86));
+    }
+  }
+  // 原圖把部分手臂投影在衣料側邊。使用模型空間區分布和皮膚，讓衣服在抬手後仍是完整布面。
+  function tailor(mat,child,cx,top,cz,H){
+    const prior=mat.onBeforeCompile, key=mat.customProgramCacheKey();
+    mat.onBeforeCompile=shader=>{
+      prior(shader);
+      shader.uniforms.familyBounds={value:new T.Vector4(cx,top,cz,H)};
+      shader.vertexShader='uniform vec4 familyBounds; varying vec3 vCut;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\n vCut=(position-familyBounds.xyz)*vec3(1.,-1.,1.)/familyBounds.w;');
+      shader.fragmentShader='varying vec3 vCut;\n'+shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
+        #include <roughnessmap_fragment>
+        {
+          float f=vCut.y,x=abs(vCut.x),z=vCut.z;
+          ${child?`
+          // 投影在髮束外側的膚色在轉頭時會形成亮斑，保留耳朵、臉頰和領口。
+          float hair=smoothstep(.039,.052,x)*(1.-smoothstep(.078,.09,x))*(1.-smoothstep(.028,.046,z))
+            *smoothstep(.129,.144,f)*(1.-smoothstep(.187,.203,f));
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.015,.011,.011)*(.73+.27*sin(x*1730.+f*72.)),hair);
+          float hem=.67+.004*sin(atan(z,vCut.x)*12.);
+          float cloth=smoothstep(.193,.225,f)*(1.-smoothstep(hem,hem+.018,f));
+          float side=1.-smoothstep(.085,.11,x)*(1.-smoothstep(.372,.405,f));
+          float bake=smoothstep(.03,.17,diffuseColor.r-diffuseColor.b)*side*cloth;
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.74,.70,.63),bake);
+          float band=(1.-smoothstep(.001,.0025,abs(f-hem+.014)))+.48*(1.-smoothstep(.0008,.002,abs(f-hem+.022)));
+          diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.73,.68,.59),vec3(.55,.64,.62),band),cloth);
+          `:`
+          // 模型頜下有烘入的白色毛巾邊，在頸線轉動後重新給下頜自然陰影。
+          float nape=smoothstep(.106,.118,f)*(1.-smoothstep(.147,.16,f))*
+            (1.-smoothstep(.045,.053,x))*smoothstep(.001,.011,z)*(1.-smoothstep(.084,.095,z));
+          float scarf=smoothstep(.018,.072,diffuseColor.b)*(1.-smoothstep(.05,.18,diffuseColor.r-diffuseColor.b));
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.255,.109,.061)*(.94+.06*sin(f*783.)),nape*(.55+.45*scarf));
+          float cloth=smoothstep(.16,.23,f)*(1.-smoothstep(.49,.54,f));
+          float side=smoothstep(.069,.091,x)*(1.-smoothstep(.117,.13,x))*smoothstep(.28,.334,f)*cloth;
+          float bake=smoothstep(.02,.1,diffuseColor.r-diffuseColor.b)*side;
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.091,.14,.19)*(.95+.05*sin(f*270.+x*85.)),bake);
+          float under=smoothstep(.03,.06,-z)*(1.-smoothstep(.06,.16,length(vec2(x,f-.26))));
+          diffuseColor.rgb*=1.-under*.17;
+          `}
+          float cranial=1.-smoothstep(.16,.22,f);
+          diffuseColor.rgb*=1.-cranial*smoothstep(.21,.75,diffuseColor.r)*${child?'.19':'.079'};
+          roughnessFactor=mix(roughnessFactor,.71,cranial*.74);
+          roughnessFactor=mix(roughnessFactor,.83,cloth);
+          vec2 gaze=(vUv-uRect.xy)/(uRect.zw-uRect.xy);
+          vec2 delta=vec2(abs(gaze.x-.496)-.25,gaze.y-.313);
+          if (dot(delta,delta)<.0018){
+            float glint=.21*(1.-smoothstep(.004,.017,length(delta)))*(1.-uW1.x);
+            totalEmissiveRadiance+=vec3(glint);
+          }
+          float weave=sin((x+z)*1890.)*sin(f*1700.);
+          diffuseColor.rgb*=1.+.037*cloth*weave*(1.-smoothstep(.001,.004,fwidth(f)));
+        }`);
+    };
+    mat.customProgramCacheKey=()=>key+'-wardrobe';
+  }
+  // 一小段會散去的月光從碼頭延伸。足下接觸影留在木板上，兩行不同步的足跡留在各自落腳處。
+  function footlights(tex){
+    const group=new T.Group(),shadows=[],steps=[];
+    for(const x of [-.225,-.81]){
+      const mat=new T.MeshBasicMaterial({map:tex,color:0x160e08,transparent:true,depthWrite:false});
+      const s=new T.Mesh(new T.PlaneGeometry(.67,.53),mat);
+      s.rotation.x=-Math.PI/2;s.position.set(x,.84,-3.04);group.add(s);shadows.push(s);
+    }
+    const mat=new T.SpriteMaterial({map:tex,color:0xffd093,transparent:true,depthWrite:false,blending:T.AdditiveBlending});
+    for(const [x,span,s] of [[-.255,.37,.122],[-.785,.30,.074]]){
+      for(let i=0;i<10;i++){
+        const m=steps.length?mat.clone():mat,step=new T.Sprite(m),d=.22+i*span;
+        step.position.set(x+(i%2?1:-1)*s,.863+.085*(d-.12),-3.08-d);
+        group.add(step);steps.push({step,d});
+      }
+    }
+    const n=150,geo=new T.BufferGeometry(),p=new T.BufferAttribute(new Float32Array(n*3),3);
+    geo.setAttribute('position',p);
+    const flecks=new T.Points(geo,new T.PointsMaterial({map:tex,color:0xffdaa2,size:.026,
+      transparent:true,depthWrite:false,blending:T.AdditiveBlending}));
+    flecks.frustumCulled=false;group.add(flecks);
+    return {group,update(w,a,t){
+      for(const s of shadows)s.material.opacity=a*.76*Math.max(0,1-w*3.8);
+      for(const {step,d} of steps){
+        const space=w-d,amount=Math.max(0,Math.min(1,(space+.46)*3))*Math.max(0,1-Math.max(0,space-.06)*1.45);
+        step.visible=amount>0;step.material.opacity=.87*amount*a;
+        step.scale.set(.55+.26*space,.093+.072*amount,1);
+      }
+      flecks.visible=w>0;flecks.material.opacity=a*.76*Math.min(1,w*3);
+      for(let i=0;i<n;i++){
+        const u=(t*.72+i*.618034)%1,d=w-u*.52;
+        p.setXYZ(i,(i%2?-.25:-.79)+.22*Math.cos(i*4.79)+.045*Math.sin(16*u+i),
+          d>0?.872+.09*d+u*u*(.14+.14*Math.sin(i*6.64)):-1,-3.17-d);
+      }
+      p.needsUpdate=true;
+    }};
+  }
+
   function rig(root,opt){ init(); opt=opt||{}; const U={tA:{value:faceT(opt.faceA||'lin_face_alive.jpg')},tB:{value:faceT(opt.faceB||opt.faceA||'lin_face_ghost.jpg')},rect:opt.rect?new T.Vector4(...opt.rect):null,key:opt.faceA||'',mix:{value:opt.ghost?1:0},w1:{value:new T.Vector4()},w2:{value:new T.Vector4()},pale:{value:opt.ghost?.55:0},veil:{value:0}};
     root.updateMatrixWorld(true); let src=null; root.traverse(o=>{ if(o.isMesh&&!src) src=o; }); if(!src) return null;
     const geo=src.geometry.clone(); geo.applyMatrix4(new T.Matrix4().copy(root.matrixWorld).invert().multiply(src.matrixWorld)); geo.computeBoundingBox();
+    const child=opt.cast==="girl",family=child||opt.cast==="old";
     const bb=geo.boundingBox, H=bb.max.y-bb.min.y, top=bb.max.y, Y=f=>top-f*H, Wd=(bb.max.x-bb.min.x)/2, cx=(bb.max.x+bb.min.x)/2, cz=(bb.max.z+bb.min.z)/2;
     // 清掉異常拉長的薄面（生成工具偶爾留下一條從手拉到腳的細線）
     if(geo.index){ const I=geo.index.array, P0=geo.attributes.position, a=new T.Vector3(), b=new T.Vector3(), c=new T.Vector3(), keep=[];
-      for(let k=0;k<I.length;k+=3){ a.fromBufferAttribute(P0,I[k]); b.fromBufferAttribute(P0,I[k+1]); c.fromBufferAttribute(P0,I[k+2]); if(Math.max(a.distanceTo(b),b.distanceTo(c),c.distanceTo(a))>H*.12) continue; keep.push(I[k],I[k+1],I[k+2]); } geo.setIndex(keep); }
+      for(let k=0;k<I.length;k+=3){ a.fromBufferAttribute(P0,I[k]); b.fromBufferAttribute(P0,I[k+1]); c.fromBufferAttribute(P0,I[k+2]); if(family){
+        const y=(top-(a.y+b.y+c.y)/3)/H,x=Math.abs((a.x+b.x+c.x)/3-cx)/H;
+        if(y>(child?.369:.376)&&y<.555&&x>(child?.119+.37*(y-.37):.134+.37*(y-.37)))continue;
+      }
+      if(Math.max(a.distanceTo(b),b.distanceTo(c),c.distanceTo(a))>H*.12) continue; keep.push(I[k],I[k+1],I[k+2]); } geo.setIndex(keep); }
     const B={}, mk=(n,p,x,f,z)=>{ const b=new T.Bone(); b.name=n; b.userData.w=new T.Vector3(cx+x*Wd,Y(f),cz+(z||0)); B[n]=b; if(p) B[p].add(b); return b; };
     mk('root',null,0,.5); mk('hips','root',0,.5); mk('spine','hips',0,.42); mk('chest','spine',0,.3); const CH=opt.chin??.14; mk('neck','chest',0,CH+.04); mk('head','neck',0,CH);   /* 下巴的位置依角色（臉的大小不同） */
     for(const [s,k] of [['L',-1],['R',1]]){ mk('sh'+s,'chest',k*.16,.215); mk('up'+s,'sh'+s,k*.3,.225); mk('fo'+s,'up'+s,k*.6,.35); mk('ha'+s,'fo'+s,k*.86,.47); mk('he'+s,'ha'+s,k*.98,.5);
       mk('th'+s,'hips',k*.11,.52); mk('kn'+s,'th'+s,k*.12,.74); mk('an'+s,'kn'+s,k*.12,.95); }
     mk('hr1','chest',0,.13,-.09);   /* 長髮掛在身體上，不掛在頭上：轉頭、歪頭時背後的頭髮和洋裝不會被甩出去 */ mk('hr2','hr1',0,.25,-.1); mk('hr3','hr2',0,.38,-.09); mk('hr4','hr3',0,.5,-.08);
+    if(family){
+      // 兩張掃描網格的肩寬、髮線和關節高度不同。以各自實測的身高比例標定。
+      const mark=(bone,x,f,z)=>B[bone].userData.w.set(cx+x*H,Y(f),cz+z*H);
+      mark('head',0,child?.158:.13,child?0:.058);
+      mark('neck',0,child?.184:.156,child?0:.022);
+      for(const [s,k] of [['L',-1],['R',1]]){
+        mark('up'+s,k*(child?.094:.098),child?.22:.193,child?.002:.013);
+        mark('fo'+s,k*(child?.152:.167),child?.347:.342,child?-.003:.009);
+        mark('ha'+s,k*(child?.217:.234),child?.459:.458,child?.005:.033);
+        mark('th'+s,k*(child?.046:.054),.541,child?.012:.039);
+        mark('kn'+s,k*(child?.051:.073),.764,child?-.014:.023);
+        mark('an'+s,k*(child?.055:.076),.941,child?-.019:.007);
+      }
+    }
     const list=Object.values(B); list.forEach(b=>{ const pw=b.parent&&b.parent.isBone?b.parent.userData.w:new T.Vector3(); b.position.copy(b.userData.w).sub(pw); });
     const P=geo.attributes.position, n=P.count, si=new Uint16Array(n*4), sw=new Float32Array(n*4), idx=nm=>list.indexOf(B[nm]), v=new T.Vector3();
     const segD=(p,a,b)=>{ const ab=b.clone().sub(a), t=Math.max(0,Math.min(1,p.clone().sub(a).dot(ab)/ab.lengthSq())); return [a.clone().addScaledVector(ab,t).distanceTo(p),t,a.clone().addScaledVector(ab,t)]; };
     const spineC=['head','neck','chest','spine','hips'];
     for(let i=0;i<n;i++){ v.fromBufferAttribute(P,i); const f=(top-v.y)/H, ax=Math.abs(v.x-cx)/Wd; let out=null;
-      // 手臂與垂掛的寬袖：從正面看，在手臂線上方一點到下方 0.3H 之間、肩膀以外的部分（只看 x、y，不看前後）
-      if(f>.19&&f<.86&&ax>.3){ const s=v.x<cx?'L':'R', ch=['up'+s,'fo'+s,'ha'+s,'he'+s].map(nm=>B[nm].userData.w), dx=Math.abs(v.x-cx);
+      if(family){
+        const x=Math.abs(v.x-cx)/H, z=(v.z-cz)/H, s=v.x<cx?'L':'R';
+        const blend=t=>Math.min(1,Math.max(0,t));
+        // 頜骨必須與整個臉一起轉。從耳後沿頸線漸變到衣領，不能橫切嘴唇。
+        const chin=child?blend((z-.013)*37):blend((z-.047)*21);
+        const nape=child?.21+.02*chin+.011*blend((-z-.008)*22):.136+.058*chin;
+        if(f<nape){
+          const w=blend((nape-f)/(child?.047:.035))*blend(((child?.109:.096)-x)*34);
+          const chest=blend((f-(child?.161:.095))/(child?.046:.066))*(1-w);
+          out=[['head',w],['neck',1-w-chest],['chest',chest]];
+        }else if(f<.4&&x>(child?(f>.32?.100:.076):(f>.31?.114:.084))&&z>-.045&&f>(child?.2:.165)){
+          const amount=blend((x-(child?.073:.084))/.035)*blend((f-(child?.20:.16))/.065);
+          const elbow=blend((f-(child?.313:.312))/.05);
+          if(f>.325&&x>.115){
+            const q=B['fo'+s].userData.w, d=B['ha'+s].userData.w;
+            const w=blend((f-(child?.325:.343))/.027), u=(v.y-q.y)/(d.y-q.y);
+            const rad=Math.min(.8,w*w*.87);
+            v.x=v.x*(1-rad)+rad*(q.x+(d.x-q.x)*u);
+            v.z=v.z*(1-rad)+rad*(q.z+(d.z-q.z)*u);
+            P.setXYZ(i,v.x,v.y,v.z);
+          }
+          out=[['up'+s,amount*(1-elbow)],['fo'+s,amount*elbow],['chest',1-amount]];
+        }else if(f<.508){
+          const split=child?.295:.31;
+          if(f<split)out=[['chest',1]];
+          else if(f<.417){const u=blend((f-split)/(.417-split));out=[['chest',1-u],['spine',u]];}
+          else {const u=blend((f-.417)/.091);out=[['spine',1-u],['hips',u]];}
+        }
+      }
+      // lin_v1 的寬袖與裙襬分離。沿袖子的橫向距離分配關節權重，
+      // 讓垂到膝下的布料也連續彎曲。直接切換骨頭會把袖口撕成鋸齒。
+      if(!family&&opt.ghost){
+        const edge=(a,b,x)=>{const u=Math.min(1,Math.max(0,(x-a)/(b-a)));return u*u*(3-2*u);};
+        const sleeve=edge(.249,.415,ax)*edge(.137,.21,f)*(1-edge(.81,.91,f))*
+          (1-edge(.289,.39,f-Math.max(0,ax-.34)*2.53));
+        if(sleeve>0){
+          const s=v.x<cx?'L':'R', lower=edge(.397,.769,ax), palm=edge(.752,.961,ax);
+          out=[['chest',1-sleeve],['up'+s,sleeve*(1-lower)],
+               ['fo'+s,sleeve*lower*(1-palm)],['ha'+s,sleeve*lower*palm]];
+        }
+      }else if(!family&&f>.19&&f<.86&&ax>.3){ const s=v.x<cx?'L':'R', ch=['up'+s,'fo'+s,'ha'+s,'he'+s].map(nm=>B[nm].userData.w), dx=Math.abs(v.x-cx);
         let k=0; while(k<2&&dx>Math.abs(ch[k+1].x-cx)) k++; const A=ch[k], Bb=ch[k+1], t=Math.max(0,Math.min(1,(dx-Math.abs(A.x-cx))/Math.max(1e-4,Math.abs(Bb.x-cx)-Math.abs(A.x-cx)))), ly=A.y+(Bb.y-A.y)*t;
         if(v.y<ly+.05*H&&v.y>ly-(ax>.68?Math.max(opt.sleeve??.42,.2):(opt.sleeve??.42))*H){   /* 垂下的袖子長度依角色：短袖的小女孩、老漁人只算手臂附近，不會把裙子或褲子當成袖子 */ const nm=['up'+s,'fo'+s,'ha'+s][k], soft=Math.min(1,Math.max(0,(ax-.3)/.1)), body=f<.5?'chest':'hips';
           out=k===0&&t<.35?[[nm,soft*(.35+t*1.85)],['chest',1-soft*(.35+t*1.85)]]:[[nm,soft],[body,1-soft]]; } }
       // 長髮
-      if(!out&&v.z<B.neck.userData.w.z-.045&&f>.12&&f<(opt.hairMax??.58)&&ax<.24){   /* 頭髮的長度依角色：短髮的小女孩、老漁人不能把背部衣服當成頭髮 */ const k=Math.min(3,Math.max(0,(f-.13)/.12)), a=Math.floor(Math.min(2.999,k)); out=[['hr'+(a+1),1-(k-a)],['hr'+(a+2),k-a]]; if(f>.5){ const g=(f-.5)/.08; out=[[out[0][0],out[0][1]*(1-g)],[out[1][0],out[1][1]*(1-g)],['hips',g]]; } }
+      if(!family&&!out&&v.z<B.neck.userData.w.z-.045&&f>.12&&f<(opt.hairMax??.58)&&ax<.24){   /* 頭髮的長度依角色：短髮的小女孩、老漁人不能把背部衣服當成頭髮 */ const k=Math.min(3,Math.max(0,(f-.13)/.12)), a=Math.floor(Math.min(2.999,k)); out=[['hr'+(a+1),1-(k-a)],['hr'+(a+2),k-a]]; if(f>.5){ const g=(f-.5)/.08; out=[[out[0][0],out[0][1]*(1-g)],[out[1][0],out[1][1]*(1-g)],['hips',g]]; } }
       // 下半身：裙子跟著左右腿擺動（越往下越跟腿，中間兩腿混合）
-      if(!out&&f>.5){ const s=v.x<cx?'L':'R', o=s==='L'?'R':'L', side=Math.min(1,ax/.18), g=Math.min(1,(f-.5)/.12); const leg=f<.74?'th':(f<.95?'kn':'an');
-        const wl=g*(.5+.5*side); out=[['hips',1-g],[leg+s,wl],[leg+o,g-wl]]; }
+      if(!out&&f>.5){ const s=v.x<cx?'L':'R', o=s==='L'?'R':'L', side=Math.min(1,ax/.18), g=Math.min(1,(f-.5)/.12); if(family){
+          const skirt=child&&f<.687, w=skirt?.34*Math.min(1,(f-.50)/.17):g;
+          const bias=skirt?Math.min(1,ax/.56):side;
+          const intersect=skirt?0:Math.max(0,Math.min(1,(f-.731)/.066));
+          if(f<.711)out=[['hips',1-w],['th'+s,w*(.5+.5*bias)],['th'+o,w*(.5-.5*bias)]];
+          else if(f<.91)out=[['th'+s,1-intersect],['kn'+s,intersect]];
+          else {const u=Math.max(0,Math.min(1,(f-.91)/.05));out=[['an'+s,u],['kn'+s,1-u]];}
+        }else{
+        const leg=f<.74?'th':(f<.95?'kn':'an');
+        const wl=g*(.5+.5*side); out=[['hips',1-g],[leg+s,wl],[leg+o,g-wl]]; }}
       // 頭與兩側垂下的頭髮整塊跟頭走：轉頭、歪頭時臉和頭髮不會被扯開（原本兩側頭髮綁在脖子和胸口，頭一轉就拉出長長的貼圖）
       if(!out&&f<(opt.headMax??.3)){ const hx=Math.abs(v.x-cx)/Wd, chinF=CH;
         if(f<chinF) out=[['head',1]];
@@ -4293,6 +5171,9 @@ window.__HUMAN=(()=>{ let T=null, RECT=null; const init=()=>{ if(!T){ T=window.T
     const mat=src.material.clone(); mat.skinning=true; faceMat(mat,U);
     if(opt.debugW){ const col=new Float32Array(n*3); for(let i=0;i<n;i++){ const nm=list[si[i*4]].name; const c=/^(up|fo|ha|he[LR]|sh)/.test(nm)?[1,.1,.1]:/^hr/.test(nm)?[.2,.3,1]:/^(th|kn|an)/.test(nm)?[.1,1,.2]:[1,1,1]; col.set(c,i*3); } geo.setAttribute('color',new T.Float32BufferAttribute(col,3)); mat.vertexColors=true; mat.map=null; mat.emissiveMap=null; mat.onBeforeCompile=()=>{}; }
     const sk=new T.SkinnedMesh(geo,mat); sk.frustumCulled=false; src.parent.remove(src); root.add(sk); sk.add(B.root); sk.updateMatrixWorld(true); sk.bind(new T.Skeleton(list));
+    const limbs=family?familyLimbs(sk,B,H,child):null;
+    const outfit=family?wardrobe(B,H,child):null;
+    if(family&&!opt.debugW)tailor(mat,child,cx,top,cz,H);
     const rest={}; list.forEach(b=>rest[b.name]=b.quaternion.clone()); const q=new T.Quaternion(), e=new T.Euler(0,0,0,'YXZ');
     const rot=(b,x,y,z)=>{ e.set(x,y,z,'YXZ'); q.setFromEuler(e); B[b].quaternion.copy(rest[b]).multiply(q); };
     // 狀態：可由劇情設定的姿勢參數（0～1 平滑過渡）
@@ -4310,9 +5191,10 @@ window.__HUMAN=(()=>{ let T=null, RECT=null; const init=()=>{ if(!T){ T=window.T
       const gait=st.walk*Math.sin(st.wph);
       const br=Math.sin(t*1.6)*.02+v.open*.015;
       B.hips.position.y=B.hips.userData.w.y-B.root.userData.w.y+st.walk*Math.abs(Math.sin(st.wph))*.016;
-      rot('hips',st.crawl*1.35,gait*.055,gait*.025); rot('spine',(st.lean+st.reach*.6)*.25+br*.5+jit(),jit(),jit()); rot('chest',br+st.crawl*-.2+jit(),-.10*gait,jit());
-      rot('neck',st.hp*.35+jit(),st.hy*.3,st.hr*.35); rot('head',st.hp*.65+Math.sin(t*.5)*.03*(1-tw)+jit(),st.hy*.7+jit(),st.hr*.65+jit());
-      for(const [s,k] of [['L',-1],['R',1]]){ const relax=(opt.relax||0)*(1-st.reach)*(1-st.armUp);   /* 寬袖和洋裝是連在一起的：手臂只微微放下（女鬼略張的雙手），避免把布料拉開 */
+      rot('hips',st.crawl*1.35,gait*.055,gait*.025); rot('spine',(st.lean+st.reach*.6)*.25+br*.5+jit(),jit(),jit()); const follow=family?st.hy*(child?.27:.34):0;
+      rot('chest',br+st.crawl*-.2+jit(),-.10*gait+follow,jit());
+      rot('neck',st.hp*.35+jit(),(st.hy-follow)*.3,st.hr*.35); rot('head',st.hp*.65+Math.sin(t*.5)*.03*(1-tw)+jit(),(st.hy-follow)*.7+jit(),st.hr*.65+jit());
+      for(const [s,k] of [['L',-1],['R',1]]){ if(!family){ const relax=(opt.relax||0)*(1-st.reach)*(1-st.armUp);   /* 寬袖和洋裝是連在一起的：手臂只微微放下（女鬼略張的雙手），避免把布料拉開 */
         const sw=(opt.sway??.07)*(1-st.reach)*(1-st.walk*.5); rot('up'+s,-k*gait*.14-st.reach*.25-st.crawl*1.0+sw*Math.sin(t*.85+(k>0?2.2:0))+jit(),0,k*(relax+st.armUp*.9+.035*Math.sin(t*.8+k))+jit());   /* 雙手隨呼吸自然前後輕擺 */   /* 這個模型手臂往下的方向和美人魚相反 */   // 伸手往前抓／爬行時手撐地
         rot('fo'+s,-st.reach*1.1-sw*.6*Math.max(0,Math.sin(t*.85+(k>0?2.2:0)-.6)),-k*(opt.bend??.15),k*st.crawl*.6+jit()); rot('ha'+s,-st.reach*.5,0,k*.1+jit()+k*st.reach*.3*Math.sin(t*14));   /* 手指一抓一抓 */
         if(st.row>0){
@@ -4321,14 +5203,16 @@ window.__HUMAN=(()=>{ let T=null, RECT=null; const init=()=>{ if(!T){ T=window.T
           rot('fo'+s,-.71-.28*load,-k*(.29+.23*drive),k*.08);
           rot('ha'+s,-.18+.19*drive,-k*.09,0);
         }
+        }
         const wl=st.walk*Math.sin(st.wph+(k>0?Math.PI:0)); rot('th'+s,-st.crawl*1.4-wl*.22,0,0); rot('kn'+s,st.crawl*2.0+Math.max(0,k*Math.cos(st.wph))*.38*st.walk,0,0);   /* 走路：兩腿交替跨步 */ rot('an'+s,wl*.12,0,0); }
+      if(limbs)limbs.move(st); if(outfit)outfit(st);
       ['hr1','hr2','hr3','hr4'].forEach((nm,i)=>rot(nm,.05+Math.sin(t*.9-i*.6)*.04*(i+1)-st.hairFace*(i===0?2.6:.25),Math.sin(t*.5-i*.4)*.05,0));   /* 頭歪時長髮仍然往下垂，不會跟著頭橫出去 */   // 頭髮垂到臉前
     };
     const clock=actorClock(sk,tick);
-    return {mesh:sk,bones:B,step:d=>{ st.wph+=d; },set:(k,v2)=>{ tg[k]=v2; },now:(k,v2)=>{ tg[k]=v2; st[k]=v2; },talk:(s,line)=>voice.start(s||2.5,line),expr:i=>{ st.expr=i; },ghost:k=>{ U.mix.value=k; U.pale.value=k*.55; },veil:k=>{ U.veil.value=k; },...clock}; }
+    return {mesh:sk,bones:B,grip:limbs?.grip,carry:limbs?.carry,clasp:limbs?.clasp,step:d=>{ st.wph+=d; },set:(k,v2)=>{ tg[k]=v2; },now:(k,v2)=>{ tg[k]=v2; st[k]=v2; },talk:(s,line)=>voice.start(s||2.5,line),expr:i=>{ st.expr=i; },ghost:k=>{ U.mix.value=k; U.pale.value=k*.55; },veil:k=>{ U.veil.value=k; },...clock}; }
   // 其他角色：小女孩（生前的林秋月）、老漁人
-  const PRESET={girl:{faceA:'girl_face.jpg',rect:[.1424,.0638,.1964,.1641],relax:-.6,hairMax:.27,chin:.155,bend:.03,sway:.09,sleeve:.09},old:{faceA:'old_face.jpg',rect:[.1479,.0451,.1937,.1292],relax:-.12,hairMax:.12,chin:.13,bend:.06,sleeve:.07}};
-  return {rig,preset:(name,root,o)=>rig(root,Object.assign({},PRESET[name]||{},o||{})),PRESET};
+  const PRESET={girl:{cast:'girl',faceA:'girl_face.jpg',rect:[.1424,.0638,.1964,.1641],relax:-.6,hairMax:.27,chin:.155,bend:.03,sway:.09,sleeve:.09},old:{cast:'old',faceA:'old_face.jpg',rect:[.1479,.0451,.1937,.1292],relax:-.12,hairMax:.12,chin:.13,bend:.06,sleeve:.07}};
+  return {join,footlights,rig,preset:(name,root,o)=>rig(root,Object.assign({},PRESET[name]||{},o||{})),PRESET};
 })();
 const SCAN_TINT=`#include <map_fragment>
 { vec3 al_ = diffuseColor.rgb; float L_ = dot(al_, vec3(0.3, 0.59, 0.11));
@@ -4704,10 +5588,12 @@ floatOnLake(dwMat,'duckweedPush');
 const bladeGeo=new T.PlaneGeometry(.022,1,1,5); bladeGeo.translate(0,.5,0);
 { const p=bladeGeo.attributes.position; for(let i=0;i<p.count;i++){ const y=p.getY(i); p.setX(i,p.getX(i)*(1-y*.9)); p.setZ(i,y*y*.06); } bladeGeo.computeVertexNormals(); }
 const reedMat=new T.MeshStandardMaterial({color:0xffffff, roughness:.75, side:T.DoubleSide});
-reedMat.onBeforeCompile=(s)=>{ s.uniforms.uTime=U.uTime; s.uniforms.uWind=U.uWind; s.vertexShader='uniform float uTime;\nuniform vec3 uWind;\n'+s.vertexShader.replace('#include <begin_vertex>',
+reedMat.onBeforeCompile=(s)=>{ s.uniforms.uReel=U.uReel; s.uniforms.uTime=U.uTime; s.uniforms.uWind=U.uWind; s.vertexShader='uniform vec4 uReel;\nuniform float uTime;\nuniform vec3 uWind;\n'+s.vertexShader.replace('#include <begin_vertex>',
  `#include <begin_vertex>
  float ph_ = 0.0;
  #ifdef USE_INSTANCING
+ // Fold the foreground blades below water before they cross the travelling lens.
+ if(uReel.x>.5)transformed.y-=3.8*(1.-smoothstep(3.2,4.9,distance((modelMatrix*instanceMatrix[3]).xz,cameraPosition.xz)));
  ph_ = instanceMatrix[3].x*0.9 + instanceMatrix[3].z*0.6;
  #endif
  float ws_ = 0.3 + uWind.z*2.2;
@@ -8353,7 +9239,7 @@ function update(dt,t){
       speed:G.boatV||0,turn:G.boatW,bow:-2.35,stern:1.65,beam:.67}:null);
   }
 }
-return {recordPhoto,photoTarget,hullClear,hullOut,hullDims:()=>({HX,HZ0,HZ1}),setLoc,update,onHook,endChase,stolen:()=>{ const v=stolenF; stolenF=false; return v; },loc:()=>loc};
+return {yacht,recordPhoto,photoTarget,hullClear,hullOut,hullDims:()=>({HX,HZ0,HZ1}),setLoc,update,onHook,endChase,stolen:()=>{ const v=stolenF; stolenF=false; return v; },loc:()=>loc};
 }
 /* ===== 雨打水面、大白鯊奪魚、閃避 ===== */
 const SH4={};
@@ -9738,7 +10624,7 @@ function update(dt){ W.camera.getWorldPosition(cam); merNight();
   const th=2*Math.PI*phase(), il=illum(); toV.copy(MD).negate(); rgt.crossVectors(MD,upY).normalize();
   uL.value.copy(toV).multiplyScalar(-Math.cos(th)).addScaledVector(rgt,Math.sin(th)).normalize();
   W.U.uMoonDir.value.copy(MD); W.U.uMoonK.value=vis*Math.max(0,il)*(above?Math.min(1,MD.y*8+.2):0); if(W.U.uMoonCol) W.U.uMoonCol.value.set(0,0,0);   // 關掉天空著色器裡的程序化滿月，避免從暗面透出
-  moon.visible=halo.visible=vis>.02&&il>.03&&above; if(moon.visible){ moon.position.copy(cam).addScaledVector(MD,780); moon.scale.setScalar(26); { const k=Math.min(1,vis*1.3); moon.material.color.setRGB(1.7*k,1.7*k,1.75*k); }
+  moon.visible=halo.visible=!W.U.uReel?.value.x&&vis>.02&&il>.03&&above; if(moon.visible){ moon.position.copy(cam).addScaledVector(MD,780); moon.scale.setScalar(26); { const k=Math.min(1,vis*1.3); moon.material.color.setRGB(1.7*k,1.7*k,1.75*k); }
     halo.position.copy(cam).addScaledVector(MD,770); halo.scale.set(150,150,1); halo.material.opacity=vis*(.25+.75*il); }
   act+=((active()?1:0)-act)*Math.min(1,dt*.8);
   { const ended=c.save&&c.save.story&&c.save.story.ending, nightK=Math.max(0,Math.min(1,(.25-W.info.day)*5)), want=ended&&c.G&&c.G.loc==='lake'?.35*nightK:0;   // 月潮回來後：湖上夜晚永遠帶著淡淡的生物螢光
@@ -10312,6 +11198,611 @@ function createDiag(W,c){
  return{timed,scene,frame,beginFrame,stage,action,event,report,compact,copy,download,clear,add,previous,start(){started=true;clean=false;action('game','done');},count:()=>current.length};
 }
 if(typeof module!=='undefined'&&module.exports)module.exports={readDiagnosticJournal,diagnosticValue,auditResources,createDiag};
+/* 《潮汐的信》｜原創配樂。所有樂器、環境音與混響都已離線混音，手機只解碼正在播放與即將接上的段落。 */
+window.MoonScore=(()=>{
+  'use strict';
+  // Each row is one continuous recording. Numbers are shot lengths from the
+  // scene clock, not timers. Held titles and handwriting have their own tails.
+  const movements={
+    intro:[['prologue',3.7,5.4,4.55,3.9,3.65,4.6]],
+    invite:[['title',5],['invitation',10.5,10,8.5,6.8]],
+    ending:[
+      ['title',6],['king',13,11],['breach',12,15],['current',11,13,16],
+      ['memory',15,15,18],['storm',11,11,12],['pardon',17],
+      ['reunion',25],['scale',12,15],['dawn',14,9],['letter',12],
+      ['home',12,17],['credits',30]
+    ]
+  };
+  const sheets={};
+  for(const [sequence,rows] of Object.entries(movements)){
+    const sheet=sheets[sequence]=[];
+    rows.forEach(([name,...lengths],index)=>{
+      const end=lengths.reduce((a,b)=>a+b,0), next=rows[index+1]?.[0];
+      let offset=0;
+      for(const length of lengths){
+        sheet.push({name,next,offset,end});
+        offset+=length;
+      }
+    });
+  }
+  let ctx=null,output=null,enabled=null,voice=null,scene=null,position=0,ended=false;
+  const clips=new Map();
+  function retire(duration){
+    if(!voice)return;
+    const {source,gain}=voice;
+    voice=null;
+    const now=ctx.currentTime;
+    gain.gain.cancelScheduledValues(now);
+    gain.gain.setTargetAtTime(0,now,duration/5);
+    source.stop(now+duration);
+  }
+  function discardExcept(name,next){
+    for(const [key,entry] of clips){
+      if(key===name||key===next)continue;
+      clips.delete(key);
+      entry.controller?.abort();
+    }
+  }
+  function stop(){
+    retire(.23);
+    discardExcept();
+    scene=null;
+    ended=false;
+  }
+  function attach(audioContext,bus,isEnabled){
+    stop();
+    ctx=audioContext;
+    output=bus;
+    enabled=isEnabled;
+  }
+  function start(buffer){
+    if(position>=buffer.duration-.02){ended=true;return;}
+    const now=ctx.currentTime;
+    const source=ctx.createBufferSource(), gain=ctx.createGain();
+    source.buffer=buffer;
+    source.connect(gain);
+    gain.connect(output);
+    gain.gain.value=0;
+    gain.gain.setTargetAtTime(1,now,.038);
+    source.onended=()=>{
+      source.disconnect();
+      gain.disconnect();
+      if(voice?.source===source){voice=null;ended=true;}
+    };
+    source.start(now,position);
+    voice={source,gain,zero:now-position,started:now};
+  }
+  function request(name){
+    const old=clips.get(name);
+    if(old&&(!old.retryAt||ctx.currentTime<old.retryAt))return;
+    const entry={controller:new AbortController()};
+    clips.set(name,entry);
+    const engine=ctx;
+    // A late decode must not start an old cue after skip, mute or replay.
+    fetch('music/'+name+'.mp3?v=moon1',{
+      signal:entry.controller.signal,
+      priority:name===scene.name?'high':'auto'
+    })
+      .then(response=>{
+        if(!response.ok)throw Error('HTTP '+response.status);
+        return response.arrayBuffer();
+      })
+      .then(bytes=>clips.get(name)===entry?engine.decodeAudioData(bytes):null)
+      .then(buffer=>{
+        if(!buffer||clips.get(name)!==entry)return;
+        entry.buffer=buffer;
+        entry.controller=null;
+      })
+      .catch(error=>{
+        if(error.name==='AbortError'||clips.get(name)!==entry)return;
+        // One delayed retry per cue. Never retry from a timer after leaving.
+        if(!old)entry.retryAt=ctx.currentTime+2.5;
+        else console.warn('Score unavailable',name,error.message);
+      });
+  }
+  function sync(sequence,index,seconds){
+    if(!ctx)return;
+    const shot=sheets[sequence]?.[index];
+    if(!shot||!enabled()){
+      if(scene)stop();
+      return;
+    }
+    const {name,offset,next,end}=shot;
+    if(scene?.name!==name){
+      retire(.72);
+      discardExcept(name,next);
+      ended=false;
+    }
+    scene=shot;
+    position=offset+seconds;
+    // The handwriting and titles can wait for assets / text. Never restart
+    // their sustained note when the director holds the final frame.
+    const freeTail=name==='letter'||name==='title';
+    if(next&&position>=end-4.5)request(next);
+    if(ended)return;
+    if(voice){
+      const drift=ctx.currentTime-voice.zero-position;
+      if(freeTail||Math.abs(drift)<.38)return;
+      // If frames are scarce, avoid chopping the melody into repeated notes.
+      if(ctx.currentTime-voice.started<2.5&&Math.abs(drift)<2.5)return;
+      retire(.13);
+    }
+    const clip=clips.get(name);
+    if(!clip||clip.retryAt)request(name);
+    else if(clip.buffer)start(clip.buffer);
+  }
+  return {attach,sync,stop};
+})();
+/* Story lighting, staged scenery and physical focus. Nothing is attached to the
+   angler's camera. All three sets share lake metres and the existing reflections. */
+function createMoonStage({T,renderer:R,scene,camera,U,sunLight,hemi,mode,finish}){
+  const group=new T.Group(),sets=new T.Group();
+  group.name='Moon Tide';group.add(sets);scene.add(group);
+  const reel=U.uReel.value,light=U.uReelSun.value;
+  const loader=new T.TextureLoader(),gl=new T.GLTFLoader(),assets=new Set();
+  let gone=false,clock=0,shot=-1,dawn=0,storm=0,flash=0;
+  const intro=mode==='intro',ending=mode==='ending',invite=mode==='invite';
+  function own(v){assets.add(v);return v;}
+  function tex(url){
+    const a=own(loader.load(url));
+    a.wrapS=a.wrapT=T.RepeatWrapping;
+    return a;
+  }
+  U.uReelMoon.value=tex('moon.jpg');
+  const timber=tex('models/home/wood_plank_wall_diff.jpg');
+  timber.encoding=T.sRGBEncoding;
+  const grain=tex('models/home/wood_plank_wall_nor.jpg');
+  const plank=tex('models/home/dark_wood_diff.jpg');
+  plank.encoding=T.sRGBEncoding;
+  const iron=tex('models/home/roof_planks_rough.jpg');
+  const crane=new T.Group();crane.position.set(12,0,-99);crane.rotation.y=-Math.atan2(12,99);
+  group.add(crane);
+  const loadSet=(name,parent,x,y,z)=>{
+    gl.load('models/story/'+name+'.glb',g=>{
+      const o=g.scene;
+      o.traverse(m=>{
+        if(!m.isMesh)return;
+        const a=m.material;
+        if(gone){a.dispose();m.geometry.dispose();return;}
+        own(a);own(m.geometry);m.receiveShadow=true;
+        if(a.name==='WarmGlass'){
+          a.emissive.setHex(0xff8e34);a.emissiveIntensity=1.85;
+        }else if(['Cedar','Pitch'].includes(a.name)){
+          a.map=a.name==='Cedar'?timber:plank;a.normalMap=grain;
+          a.normalScale.set(.65,.65);a.roughness=.71;
+        }else if(a.name==='Tin'||a.name==='Bronze'||a.name==='Slate'){
+          a.roughnessMap=iron;a.roughness=.78;a.metalness=.47;
+        }
+      });
+      if(!gone){o.position.set(x,y,z);parent.add(o);}
+    },undefined,()=>console.warn('Missing story set',name));
+  };
+  if(!invite){
+    loadSet('quay',sets,0,0,0);
+    loadSet('inlet',sets,.25,0,6.9);
+    if(ending)loadSet('hoist',crane,0,0,0);
+  }
+  const ports=new T.PointLight(0xff923e,0,6.5,1.8);
+  ports.position.set(.4,2.49,5.25);group.add(ports);
+  const rim=new T.DirectionalLight(0x8ccfff,1.27);
+  rim.position.set(-2,.79,-1);group.add(rim);
+  const optics=storyLens(T,R,camera);
+  const tide=ending?storyBreakingWave(T,crane,own):null;
+  const air=storyMist(T,group,own);
+  const wash=!intro?storyWash(T,group,own,U):null;
+  const practical=ending?storyPractical(T,group,own,plank,crane):null;
+  const p=new T.Vector3(),look=new T.Vector3(),focus=new T.Vector3();
+  const cool=new T.Color(0xb4dbff),warm=new T.Color(0xffc175);
+  const cSun=new T.Color(),cSky=new T.Color(),cBounce=new T.Color();
+  const mix=(a,b,x)=>a+(b-a)*x;
+  const pulse=(time,at)=>Math.exp(-Math.max(0,time-at)*8)*(time>=at?1:0);
+  const rack=new T.Vector2();
+  function update(i,t,dt,eye,target,k,cast){
+    if(gone)return;
+    clock+=dt;
+    const cut=i!==shot;shot=i;
+    if(eye){p.copy(eye);look.copy(target);}
+    else{camera.getWorldPosition(p);camera.getWorldDirection(look);look.multiplyScalar(i===2?.77:i===3?.44:i===4?.34:4).add(p);}
+    storm=ending&&i>=11&&i<=13?1:0;
+    flash=storm?Math.min(1,i===11?pulse(t,6.19)+pulse(t,6.48)*.68:i===12?pulse(t,3)+pulse(t,8.08):pulse(t,2.29)):0;
+    dawn=ending?(i<18?0:i===18?.32+.26*k:i<21?.58:i===21?.64+.23*k:i===22?.91:1):intro?.83:0;
+    reel.set(1,dawn,storm,flash);
+    // The sea, the estuary and the lake share one rising moon.
+    light.set(-.246,.226,-1).normalize();
+    if(invite)light.copy(U.uMoonDir.value).normalize();
+    if(dawn>0)light.set(.071,.076+dawn*.071,-1).normalize();
+    if(i===23&&ending)light.set(.09,.133,-1).normalize();
+    sets.visible=!invite&&(intro||i>=5);
+    crane.visible=ending&&(i===4||i===5);
+    ports.intensity=!sets.visible?0:dawn>.8?.26:2.4;
+    rim.color.copy(cool).lerp(warm,dawn);
+    rim.intensity=(ending&&i===22?.57:.56+.79*dawn)+flash*2.3;
+    rim.position.set(-.52,.32,-1);
+    if(dawn>.1)rim.position.set(.1,.33,-1);
+    if(ending&&i>=18&&i<=21)rim.position.set(-.48,.46,-1);
+    tide?.update(i,t);
+    wash?.update(cast,i,t,clock,ending);
+    practical?.update(cast,i,t,p);
+    air.update(p,look,clock,storm,dawn,ending?i:-1);
+    focus.copy(look);
+    if(ending&&i===19)focus.set(mix(-.085,.42,k),mix(1.11,1.297,k),mix(-2.75,-2.7,k));
+    let dist=focus.distanceTo(p);
+    if(ending&&i===2&&t<=5.48)dist=p.distanceTo(cast.lampG.position);
+    const iris=ending?[0,3.2,5,.7,2,1.5,1.6,4.3,4.1,6.6,4.2,4.2,2.8,4.5,4.6,4.7,4.1,2,2,5.7,3,3,4.3,1][i]:intro?1.38:3.8;
+    if(cut||Math.abs(rack.x-dist)>Math.max(1,dist*.65))rack.set(dist,iris);else rack.lerp(focus2.set(dist,iris),-Math.expm1(-dt*11));
+
+  }
+  const focus2=new T.Vector2();
+  function render(draw){
+    // Save the actual frame's lighting, including weather and the quality tier.
+    cSun.copy(sunLight.color);cSky.copy(hemi.color);cBounce.copy(hemi.groundColor);
+    const direct=sunLight.intensity,ambient=hemi.intensity,exposure=R.toneMappingExposure;
+    const moon=U.uMoonK.value;
+    try{
+      U.uMoonK.value=0;
+      sunLight.color.copy(cool).lerp(warm,dawn);
+      sunLight.intensity=.19+.19*dawn;
+      hemi.color.setRGB(.29+.32*dawn,.45+.19*dawn,.66);
+      hemi.groundColor.setRGB(.043+.25*dawn,.086+.14*dawn,.112+.05*dawn);
+      hemi.intensity=.47+.26*dawn;
+      R.toneMappingExposure=(ending&&shot===22?.84:.93+.03*dawn)+.21*flash;
+      optics.draw(draw,rack,reel,clock,ending&&shot===23);
+    }finally{
+      sunLight.color.copy(cSun);sunLight.intensity=direct;
+      hemi.color.copy(cSky);hemi.groundColor.copy(cBounce);hemi.intensity=ambient;
+      R.toneMappingExposure=exposure;U.uMoonK.value=moon;
+    }
+  }
+  function dispose(){
+    if(gone)return;
+    gone=true;scene.remove(group);reel.set(0,0,0,0);U.uReelMoon.value=null;
+    optics.dispose();
+    for(const asset of assets)asset.dispose();
+    assets.clear();finish();
+  }
+  return {update,render,dispose};
+}
+
+// Use a depth texture from the same beauty pass. Keep the focal plane sharp.
+// A missing depth attachment falls back to the normal colour pass.
+function storyLens(T,R,camera){
+  const tier=globalThis.window?.__effectTier;
+  const samples=tier==='low'?6:tier==='mid'?9:12;
+  const size=new T.Vector2();
+  let bypass=!R.capabilities.isWebGL2&&!R.extensions.has('WEBGL_depth_texture');
+  const rt=new T.WebGLRenderTarget(2,2,{encoding:R.outputEncoding,minFilter:T.LinearFilter,magFilter:T.LinearFilter});
+  rt.depthTexture=new T.DepthTexture(2,2,T.UnsignedIntType);
+  const post=new T.Scene(),ortho=new T.OrthographicCamera(-1,1,1,-1,0,1);
+  const u={colour:{value:rt.texture},depth:{value:rt.depthTexture},inv:{value:new T.Vector2()},
+    clipZ:{value:new T.Vector2()},focus:{value:new T.Vector2()},reel:{value:null},tm:{value:0},endCard:{value:0}};
+  const mat=new T.ShaderMaterial({defines:{LENS_SAMPLES:samples},uniforms:u,depthWrite:false,depthTest:false,toneMapped:false,
+    vertexShader:'varying vec2 pix;void main(){pix=uv;gl_Position=vec4(position.xy,0.,1.);}',
+    fragmentShader:`
+      varying vec2 pix;
+      uniform sampler2D colour,depth;
+      uniform vec2 inv,clipZ,focus;
+      uniform vec4 reel;
+      uniform float tm,endCard;
+      float noiseP(vec2 p){return fract(52.982*fract(dot(p,vec2(.06711056,.00583715))));}
+      float depthZ(vec2 u){float d=texture2D(depth,u).r;return clipZ.x*clipZ.y/(clipZ.y-d*(clipZ.y-clipZ.x));}
+      void main(){
+        float d=depthZ(pix);
+        float delta=abs(1.-focus.x/max(.05,d));
+        float coc=focus.y*smoothstep(.10,.98,delta);
+        float fog=smoothstep(10.,116.,d)*(1.-smoothstep(168.,460.,d));
+        vec3 src=texture2D(colour,pix).rgb;
+        vec3 acc=src;float weight=1.;
+        vec3 gleam=vec3(0.);
+        float phi=noiseP(gl_FragCoord.xy)*6.283;
+        vec2 p=vec2(cos(phi),sin(phi));
+        for(int i=0;i<LENS_SAMPLES;i++){
+          p=mat2(-.73737,-.67549,.67549,-.73737)*p;
+          float r=sqrt((float(i)+.5)/float(LENS_SAMPLES));
+          vec2 off=inv*p*r;
+          vec2 at=pix+off*max(.63,coc);
+          vec3 a=texture2D(colour,at).rgb;
+          float lum=dot(a,vec3(.2,.7,.1));
+          float w=1.+3.*smoothstep(.7,1.,lum);
+          if(coc>1.&&d>focus.x&&depthZ(at)<focus.x*1.15)w*=.08;
+          acc+=a*w;weight+=w;
+          vec3 nearLight=texture2D(colour,pix+off*(4.+18.*r)).rgb;
+          gleam+=max(nearLight-.66,0.)*(1.-.54*r);
+        }
+        vec3 col=mix(src,acc/weight,smoothstep(.05,1.15,coc));
+        vec3 mist=mix(vec3(.239,.385,.483),vec3(.86,.63,.47),reel.y);
+        col=mix(col,mist,fog*.49);
+        col+=gleam*(.043-.020*reel.y)*(12./float(LENS_SAMPLES));
+        vec2 uv=(pix-.5)*1.5;
+        col*=1.-.245*dot(uv,uv);
+        float y=dot(col,vec3(.24,.66,.1));
+        col=mix(vec3(y),col,1.075-.29*reel.z);
+        col+=vec3(-.014,.011,.026)*(1.-smoothstep(.03,.41,y));
+        col+=vec3(.028,.006,-.025)*smoothstep(.35,.94,y);
+        col*=1.-.57*endCard;
+        col+=(noiseP(gl_FragCoord.xy+floor(tm*22.))-.5)*.011;
+        gl_FragColor=vec4(col,1.);
+      }`});
+  const quad=new T.Mesh(new T.PlaneGeometry(2,2),mat);quad.frustumCulled=false;post.add(quad);
+  function draw(beauty,rack,reel,clock,credits){
+    if(bypass){beauty();return;}
+    const prev=R.getRenderTarget();
+    try{
+      R.getDrawingBufferSize(size);
+      const w=size.x,h=size.y;
+      if(!w||!h)return;
+      if(rt.width!==w||rt.height!==h)rt.setSize(w,h);
+      R.setRenderTarget(rt);
+      const gl=R.getContext();
+      if(!rt.userDataChecked){
+        if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('No depth framebuffer');
+        rt.userDataChecked=true;
+      }
+      beauty();
+      u.clipZ.value.set(camera.near,camera.far);u.focus.value.copy(rack);u.reel.value=reel;
+      u.inv.value.set(1/w,1/h).multiplyScalar(Math.max(.6,Math.min(w,h)/570));
+      u.tm.value=clock;u.endCard.value=credits?1:0;
+      R.setRenderTarget(prev);R.render(post,ortho);
+    }catch(e){R.setRenderTarget(prev);bypass=true;console.warn('Lens disabled',e);beauty();}
+  }
+  return {draw,dispose(){rt.dispose();mat.dispose();quad.geometry.dispose();}};
+}
+
+function storyMist(T,group,own){
+  const n=44, mesh=new T.InstancedMesh(own(new T.PlaneGeometry(1,1)),own(new T.ShaderMaterial({
+    uniforms:{time:{value:0},size:{value:new T.Vector2()},tone:{value:new T.Color()}},
+    transparent:true,depthWrite:false,side:T.DoubleSide,fog:false,
+    vertexShader:`
+      varying vec2 vUv;varying float id;varying float dist;
+      void main(){vUv=uv;
+        vec4 center=modelViewMatrix*instanceMatrix*vec4(0.,0.,0.,1.);
+        id=instanceMatrix[3].x+instanceMatrix[3].z;
+        dist=-center.z;
+        center.xy+=position.xy*vec2(instanceMatrix[0].x,instanceMatrix[1].y);
+        gl_Position=projectionMatrix*center;
+      }`,
+    fragmentShader:`
+      varying vec2 vUv;varying float id;varying float dist;
+      uniform float time;uniform vec2 size;uniform vec3 tone;
+      float hash(vec2 p){vec3 p3=fract(vec3(p.xyx)*.1031);p3+=dot(p3,p3.yzx+33.33);return fract((p3.x+p3.y)*p3.z);}
+      float n(vec2 p){vec2 a=floor(p),b=fract(p);b=b*b*(3.-2.*b);
+        return mix(mix(hash(a),hash(a+vec2(1,0)),b.x),mix(hash(a+vec2(0,1)),hash(a+vec2(1)),b.x),b.y);}
+      void main(){vec2 q=vUv*2.-1.;
+        vec2 p=vec2(vUv.x*6.-time*.083,vUv.y*1.65)+id;
+        float f=.6*n(p)+.25*n(p*2.4+time*.13)+.15*n(p*6.);
+        float a=(1.-smoothstep(.02,1.,dot(q,q)))*smoothstep(.14,.87,f)*smoothstep(4.,13.,dist);
+        gl_FragColor=vec4(tone,a*size.x);
+        #include <encodings_fragment>
+      }`
+  })),n);
+  if(mesh.dispose)own(mesh);
+  mesh.frustumCulled=false;mesh.renderOrder=3;group.add(mesh);
+  const m=new T.Matrix4(),u=mesh.material.uniforms;
+  let seed=292;
+  function r(){seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296;}
+  for(let j=0;j<n;j++){
+    const x=(r()-.5)*93,z=-r()*120+13;
+    mesh.setMatrixAt(j,m.makeScale(11+r()*33,1.17+r()*2.18,1).setPosition(x,.48+r()*.69,z));
+  }
+  return {update(p,look,t,storm,dawn,i){
+    u.time.value=t;u.size.value.x=.21+.11*storm;
+    u.tone.value.setRGB(.087+.39*dawn,.21+.13*dawn,.28+.053*dawn);
+  }};
+}
+
+// The gate faces +Z in local coordinates. Model the head difference, overturning
+// crest and entrained air separately from the distant water normal map.
+function storyBreakingWave(T,root,own){
+  const t={value:0};
+  const glsl=`
+    float hash(vec2 p){vec3 v=fract(p.xyx*.1031);v+=dot(v,v.zyx+31.3);return fract((v.x+v.y)*v.z);}
+    float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+      return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1)),f.x),f.y);}
+    uniform float time;
+    varying vec2 stream;varying float rise;
+  `;
+  const g=own(new T.PlaneGeometry(2,1,72,96));
+  const m=own(new T.ShaderMaterial({uniforms:{time:t},transparent:true,depthWrite:true,side:T.DoubleSide,
+    vertexShader:glsl+`
+    void main(){
+      float a=max(time,0.),x=position.x;
+      float z=uv.y*(1.+min(18.,a*6.9));
+      float surge=1.-smoothstep(1.,5.,a)*.76;
+      float r=smoothstep(0.,1.,a*2.1);
+      float w=1.92+.235*z+.41*n(vec2(z*1.6-a*5.,1.));
+      float q=x*w;
+      float l=z-a*5.9+.38*sin(q*3.)+.22*sin(q*8.);
+      float curl=exp(-l*l*.78)*.82;
+      float noise=n(vec2(q*3.1,z*2.2-10.*a));
+      float bore=surge*(.42+noise*.63+.18*sin(q*3.5-z*2.+a*8.))*exp(-.2*z);
+      rise=(bore+curl+.16*noise)*r*(1.-smoothstep(.25,1.,abs(x)))*(1.-smoothstep(-.46,.97,l));
+      stream=vec2(q,z);
+      float y=rise-.033-.19*smoothstep(.02,1.,l)-.29*smoothstep(14.,19.,z);
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(q,y,z+.57,1.);
+    }`,
+    fragmentShader:glsl+`
+    void main(){
+      vec2 p=stream+vec2(.068,.49)*rise;
+      float a=time;
+      vec2 run=p*.93-vec2(.03,4.35)*a;
+      float l=n(run*2.)+.55*n(run*4.5)+.34*n(p*11.-a*7.7);
+      float lace=n(p*23.+l-a*11.)*.35+n(run*6.9)*.45+.21*n(run*3.);
+      float cap=smoothstep(.46,1.35,l*.57+rise*.59+lace*.6);
+      vec3 col=mix(vec3(.004,.017,.031),vec3(.024,.101,.132),cap*.7);
+      float flecks=.54*n(p*35.-a*19.)+.28*n(p*76.-a*14.)+.18*n(p*170.+a);
+      col+=vec3(.39,.54,.66)*smoothstep(.65,1.12,lace+.23*cap+.28*flecks)*(.14+.86*cap);
+      col+=vec3(.13,.19,.22)*smoothstep(.61,.91,flecks)*cap;
+      float mask=smoothstep(.006,.24,rise)*(1.-smoothstep(12.,18.,p.y));
+      if(mask<.04)discard;
+      gl_FragColor=vec4(col,mask);
+      #include <encodings_fragment>
+    }`}));
+  const wave=new T.Mesh(g,m);wave.frustumCulled=false;wave.renderOrder=3;root.add(wave);
+  // Broken sheets follow separate parabolic trajectories as each pier falls.
+  const count=2480,geom=own(new T.BufferGeometry()),seeds=new Float32Array(count*4);
+  let seed=1294;
+  for(let j=0;j<seeds.length;j++){
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    seeds[j]=seed/4294967296;
+  }
+  geom.setAttribute('position',new T.BufferAttribute(new Float32Array(count*3),3));
+  geom.setAttribute('seed',new T.BufferAttribute(seeds,4));
+  const drops=new T.Points(geom,own(new T.ShaderMaterial({
+    uniforms:{time:t},transparent:true,depthWrite:false,
+    vertexShader:`
+      uniform float time;
+      attribute vec4 seed;varying float life;
+      void main(){
+        float s=sign(seed.x-.275);
+        float age=time-.2-1.3*seed.y-.23*seed.w;
+        float y=age*(1.8+6.65*seed.z-4.905*age);
+        vec3 a=vec3(s*(2.24+seed.y+(seed.w-.55)*5.6*age),y,1.8+(1.+8.7*seed.x)*age);
+        // A second spray band travels with the crest and falls back into
+        // the forward foam. Each droplet keeps its own launch time.
+        if(seed.x>.55){
+          float q=(seed.x-.775)*8.89;
+          age=time-.042-1.9*seed.y;
+          float start=seed.y*1.9;
+          float side=q*(1.56+start*.98);
+          y=.56+age*(.88+2.32*seed.z-4.905*age);
+          a=vec3(side+q*age*1.3,y,.91+5.9*start-.38*sin(side*3.)+age*(4.1+3.26*seed.w));
+          if(age<0.)y=-1.;
+        }
+        vec4 view=modelViewMatrix*vec4(a,1.);
+        gl_Position=projectionMatrix*view;
+        life=smoothstep(0.,.24,y)*max(.0,1.-age*.49);
+        gl_PointSize=clamp((15.+78.*pow(seed.w,3.))/max(1.,-view.z),1.,11.);
+      }`,
+    fragmentShader:`varying float life;void main(){
+      float a=(1.-smoothstep(.025,.23,dot(gl_PointCoord-.5,gl_PointCoord-.5)))*life;
+      if(a<.03)discard;
+      gl_FragColor=vec4(.73,.895,1.,a*.82);
+    }`
+  })));
+  drops.frustumCulled=false;drops.renderOrder=6;root.add(drops);
+  return {update(i,time){
+    t.value=i===4?time-8.44:time+6.56;
+    wave.visible=(i===4||i===5)&&t.value>0;
+    drops.visible=wave.visible&&t.value<3.5;
+  }};
+}
+
+// Follow the displaced water, including its timebase and wind. The wash is
+// depth tested against the body and the rising edge gets a thin silver crest.
+function storyWash(T,root,own,U){
+  const geo=own(new T.PlaneGeometry(1,1,72,28));
+  function ring(radius){
+    const m=own(new T.ShaderMaterial({uniforms:{uTime:U.uTime,uWind:U.uWind,uSea:U.uSea,
+      radius:{value:radius},force:{value:0},phase:{value:0}},
+      side:T.DoubleSide,transparent:true,depthWrite:false,
+      vertexShader:waterWaveGLSL()+`
+        uniform float radius,force,phase,uTime,uSea;
+        uniform vec3 uWind;
+        varying vec3 surf;
+        varying float swellK;
+        void main(){
+          float a=uv.x*6.283185;
+          float r=uv.y;
+          float j=.057*sin(5.*a+phase)+.033*sin(9.*a-phase*2.)+.02*sin(16.*a+phase*4.);
+          vec2 off=vec2(cos(a),sin(a))*(.49+r*3.46+j)*radius;
+          vec3 p=(modelMatrix*vec4(off.x,0.,off.y,1.)).xyz;
+          float h=waterSample(p.xz,uTime,uWind,uSea).y;
+          float theta=r*26.-phase*4.2+.11*sin(6.*a+phase*3.)+j*6.;
+          float crest=pow(.5+.5*cos(theta),4.);
+          float trim=exp(-abs(r-.175-j*.34)*21.);
+          swellK=(.044+.104*force)*trim+(.041+.091*force)*crest*(1.-r);
+          p.y=h+.009+swellK*radius;
+          surf=vec3(off/radius,r);
+          gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+        }`,
+      fragmentShader:`
+        uniform float force,phase;
+        varying vec3 surf;
+        varying float swellK;
+        float hash(vec2 p){vec3 v=fract(vec3(p.xyx)*.1031);v+=dot(v,v.zyx+33.33);return fract((v.x+v.z)*v.y);}
+        float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+          return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1)),f.x),f.y);}
+        void main(){
+          float r=surf.z;
+          float foam=.65*n(surf.xy*15.-phase*1.25)+.35*n(surf.xy*41.+phase*2.);
+          float k=smoothstep(.013,.12,swellK);
+          float wash=smoothstep(.42,.86,foam+.29*k)*(.41+force*.4);
+          vec3 col=mix(vec3(.013,.075,.095),vec3(.34,.56,.72),wash+.09*k);
+          float mask=(.074+.52*k+.32*wash)*(1.-smoothstep(.28,1.,r))*smoothstep(.0,.095,r);
+          gl_FragColor=vec4(col,mask);
+          #include <encodings_fragment>
+        }`}));
+    const o=new T.Mesh(geo,m);o.frustumCulled=false;o.visible=false;o.renderOrder=4;root.add(o);
+    return (subject,tm,strength,scale=1)=>{
+      o.visible=!!subject;
+      if(!o.visible)return;
+      subject.getWorldPosition(o.position);o.position.y=0;
+      m.uniforms.phase.value=tm;
+      m.uniforms.force.value=strength;
+      m.uniforms.radius.value=radius*scale;
+    };
+  }
+  const lord=ring(.93),daughter=ring(.145),child=ring(.201);
+  return {update(cast,shot,t,clock,ending){
+    const {king,merG,merW,heng}=cast||{};
+    const deep=king?.position.y??-10;
+    lord(king?.parent&&deep>-4.47&&king,clock,shot===1&&t<7.4?.82:shot===15&&t<5?.96:.32,deep<0?1.27:1.);
+    daughter(merG?.parent&&merG.visible&&merW.position.y>-1.48&&merW,clock,
+      shot===17||!ending&&shot!==3?.88:.22,shot===17?1.6:1);
+    child(ending&&heng?.parent&&[7,10,14,15,16,17].includes(shot)&&heng,clock,.08);
+  }};
+}
+
+// Lantern hardware shares the same coordinate frame as the prop, not the camera.
+function storyPractical(T,root,own,plank,crane){
+  const metal=own(new T.MeshStandardMaterial({color:0x493828,metalness:.67,roughness:.38}));
+  const wood=own(new T.MeshStandardMaterial({map:plank,color:0x9c8065}));
+  const stand=new T.Group(),pad=new T.Group();
+  function rod(parent,x,y,z,r,h,material=metal){
+    const o=new T.Mesh(own(new T.CylinderGeometry(r,r,h,14)),material);
+    o.position.set(x,y,z);parent.add(o);return o;
+  }
+  rod(stand,.155,-.24,0,.021,1.047);
+  rod(stand,.07,.275,0,.016,.23).rotation.z=1.571;
+  rod(stand,0,.238,0,.013,.094);
+  rod(stand,.155,-.735,0,.067,.085);
+  rod(pad,0,-.296,0,.228,.073,wood);
+  rod(pad,0,-.697,0,.134,.823,wood);
+  rod(pad,0,-.337,0,.173,.046);
+  rod(pad,0,-.495,0,.146,.029);
+  const harbor=new T.PointLight(0xffad55,0,6.3,1.48);
+  crane.add(harbor);harbor.position.set(0,3.87,2.45);
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=96;
+  const ctx=canvas.getContext('2d'),r=ctx.createRadialGradient(48,48,0,48,48,48);
+  for(const [pos,a] of [[0,1],[.08,.87],[.22,.35],[.48,.113],[.8,.023],[1,0]])r.addColorStop(pos,'rgba(255,255,255,'+a+')');
+  ctx.fillStyle=r;ctx.fillRect(0,0,96,96);
+  const tex=own(new T.CanvasTexture(canvas));
+  function halo(parent,size){
+    const m=own(new T.SpriteMaterial({map:tex,color:0xffb55b,opacity:.58,fog:false,depthWrite:false,blending:T.AdditiveBlending}));
+    const sp=new T.Sprite(m);sp.scale.set(size,size,1);sp.renderOrder=6;
+    parent.add(sp);return sp;
+  }
+  for(const sign of [-1,1])halo(crane,2.42).position.set(sign*4.31,5.58,1.69);
+  root.add(stand,pad);
+  const glows=[halo(root,1.35),halo(root,.73)],offset=new T.Vector3();
+  return {update(cast,i,t,p){
+    const {lampG,lamp2}=cast||{};
+    stand.visible=!!lampG?.parent&&i<=2;
+    pad.visible=!!lampG?.parent&&(i===8||i===9||i===10||i===16||i===17);
+    if(stand.visible){stand.position.copy(lampG.position);stand.quaternion.copy(lampG.quaternion);}
+    if(pad.visible)pad.position.copy(lampG.position);
+    harbor.intensity=i===4?1.8+.3*Math.sin(t*2.3):0;
+    for(let j=0;j<2;j++){
+      const o=j?lamp2:lampG,g=glows[j],lamp=o?.children[0];
+      g.visible=!!o?.parent&&o.visible&&lamp?.intensity>0;
+      if(!g.visible)continue;
+      const a=g.position.copy(o.position);
+      a.y-=j?.021:.04;
+      a.addScaledVector(offset.subVectors(p,a).normalize(),j?.069:.132);
+      g.material.color.copy(lamp.color);
+      g.material.opacity=Math.min(.45,.24+.18*lamp.intensity)*(.94+.048*Math.sin(t*8.4)+.03*Math.cos(t*11.1));
+    }
+  }};
+}
 // A worn journal on the actual pier, beside the toolbox. Built only during the
 // prologue. Its cover and contact shadow are the only two transient textures.
 function storyJournal(T,scene){
@@ -10572,9 +12063,11 @@ function showIntro(){
   const dock=c.G?.spot===0&&(!c.G.loc||c.G.loc==='lake');
   const reduced=!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const camera=c.W&&c.G?storyCamera(c.W,c.G,dock,reduced):null;
+  const stage=camera&&dock?c.W.storyStage?.('intro'):null;
   if(camera&&dock){
     try{releaseIntro=storyJournal(THREE,c.W.scene);}
     catch(error){console.warn('Journal cover unavailable',error);}
+    if(stage){const journal=releaseIntro;releaseIntro=()=>{stage.dispose();journal?.();};}
   }
   cin.innerHTML=`<div class="filmFade"></div>
     <button class="sk" data-c="end">略過 ›</button>
@@ -10602,12 +12095,14 @@ function showIntro(){
     if(!cinOn||!cin.classList.contains('film'))return;
     elapsed+=Math.max(0,dt);
     if(elapsed>=duration[n]&&n<OPEN.length-1)next();
+    window.MoonScore?.sync('intro',n,elapsed);
     if(portrait!==(c.W?.camera?.aspect<.89)){portrait=!portrait;sub.textContent=caption();}
     const left=duration[n]-elapsed,last=n===OPEN.length-1;
     const reveal=Math.min(1,elapsed/.38,last?1:Math.max(0,left/.38));
     fade.style.opacity=reduced?'0':String(1-reveal);
     sub.style.opacity=String(reduced?1:reveal);
     camera?.(n,Math.min(1,elapsed/duration[n]));
+    stage?.update(n,elapsed,dt,null,null,Math.min(1,elapsed/duration[n]));
     if(last&&left<2.1&&go.hidden)go.hidden=false;
   }
   cin.classList.add('film');cin.classList.remove('hidden');document.body.classList.add('cine');
@@ -10616,7 +12111,7 @@ function showIntro(){
 function endIntro(){
   if(!cinOn)return;
   cin.classList.add('hidden');cin.classList.remove('film');document.body.classList.remove('cine');
-  cinOn=false;c.pan(false);releaseIntro?.();releaseIntro=null;
+  window.MoonScore?.stop();cinOn=false;c.pan(false);releaseIntro?.();releaseIntro=null;
   if(!st.intro){ st.intro=1; c.persist(); }
   cardAt=performance.now()+1200;
 }
@@ -12567,7 +14062,7 @@ const PWA=(()=>{ let deferred=null, installed=matchMedia('(display-mode: standal
   window.addEventListener('appinstalled',()=>{ installed=true; deferred=null; });
 /* 自動偵測新版本：網頁內建這次部署的版本號，定時（開啟時、每 10 分鐘、切回畫面時）比對伺服器上的 version.json；
    有新版就在畫面上方跳出「有新版本」，玩家按下後清掉舊快取並重新載入（存檔在 localStorage，不受影響） */
-(()=>{ const APP_VER='20261222091657'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
+(()=>{ const APP_VER='20261222100003'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
   { const tag=document.createElement('div'); tag.id='verTag'; tag.textContent='版本 '+APP_VER.slice(4,8)+'-'+APP_VER.slice(8,12); tag.style.cssText='position:fixed;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 6px);z-index:95;font:11px system-ui;color:rgba(255,255,255,.45);pointer-events:none';
     document.body.appendChild(tag); const sb=document.getElementById('startBtn'); if(sb) sb.addEventListener('click',()=>setTimeout(()=>tag.remove(),400)); }   /* 標題畫面右下角顯示版本號：一眼就能確認手機上跑的是不是最新版 */
   const bar=document.createElement('div');bar.id='updateNotice'; bar.style.cssText='position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translateX(-50%);z-index:90;display:none;align-items:center;gap:10px;padding:9px 14px;border-radius:999px;background:rgba(20,30,48,.92);border:1px solid rgba(255,214,120,.6);color:#ffe3a3;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.45);font-family:sans-serif';
@@ -12612,24 +14107,25 @@ const PWA=(()=>{ let deferred=null, installed=matchMedia('(display-mode: standal
 function createEnding(W,c){
 'use strict';
 const T=THREE;
-let on=false, shots=[], si=0, st=0, cur=null, onDone=null, hidden=[], frameHook=null;
+let cast=null,on=false, shots=[], si=0, st=0, cur=null, onDone=null, hidden=[], frameHook=null;
 const camP=new T.Vector3(), camL=new T.Vector3(), tA=new T.Vector3(), tB=new T.Vector3(), mtx=new T.Matrix4(), q=new T.Quaternion();
 // 畫面層：上下黑邊、字幕、全黑轉場、略過鈕、片尾名單
 const css=document.createElement('style');
 css.textContent=`#endFX{position:fixed;inset:0;z-index:40;pointer-events:none;font-family:'Noto Serif TC','Songti TC',serif;color:#f2ecdf}
 #endFX.hidden{display:none}
-#endFX .bar{position:absolute;left:0;right:0;height:clamp(32px,9.5vh,108px);background:#000;transition:transform 1.6s ease}
+#endFX .bar{position:absolute;left:0;right:0;height:clamp(26px,5vh,75px);background:#000;transition:transform 1.6s ease}
 #endFX .bt{top:0;transform:translateY(-100%)}#endFX .bb{bottom:0;transform:translateY(100%)}
 #endFX.in .bt,#endFX.in .bb{transform:none}
 #endFX .blk{position:absolute;inset:0;background:#000;opacity:0;transition:opacity 1.2s ease}
-#endFX .sub{position:absolute;left:5%;right:5%;bottom:calc(5.3vh + env(safe-area-inset-bottom));text-align:center;font-weight:500;font-size:clamp(15px,4.15vw,24px);line-height:1.58;text-wrap:balance;text-shadow:0 2px 12px #000,0 0 3px #000;opacity:0;transition:opacity .16s linear;white-space:pre-line}
+#endFX .sub{position:absolute;left:5%;right:5%;bottom:calc(6.3vh + env(safe-area-inset-bottom));text-align:center;font-weight:500;font-size:clamp(15px,4.15vw,24px);line-height:1.58;text-wrap:balance;text-shadow:0 2px 12px #000,0 0 3px #000;opacity:0;transition:opacity .16s linear;white-space:pre-line}
 #endFX .sub.show{opacity:1}
 #endFX .sub:not([data-actor=""])::before{display:block;content:attr(data-actor);font-size:.72em;color:#ffdc98;letter-spacing:.25em;margin-bottom:4px}
 #endFX .sub::after{content:"";position:absolute;z-index:-1;inset:-6em -6vw -10vh;background:linear-gradient(transparent,rgba(0,5,10,.68) 55%,#000)}
 #endFX .sub.q{color:#fff4df}#endFX .sub.big{font-size:clamp(16px,4.6vw,26px);letter-spacing:.08em}
 #endFX .skip{position:absolute;right:14px;top:max(12px,env(safe-area-inset-top));pointer-events:auto;background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.25);color:#ddd;border-radius:999px;padding:6px 14px;font-size:13px;font-family:sans-serif}
-#endFX .roll{position:absolute;left:0;right:0;top:100%;text-align:center;line-height:2.1;font-size:16px;text-shadow:0 2px 10px #000}
-#endFX .roll h2{font-size:30px;letter-spacing:.25em;margin:0 0 6px;color:#ffe3a3}#endFX .roll .r{opacity:.65;font-size:13px;letter-spacing:.2em;margin-top:26px}
+#endFX .roll{position:absolute;left:0;right:0;top:100%;padding-inline:6vw;text-align:center;line-height:2.1;font-size:16px;text-shadow:0 2px 10px #000}
+#endFX .roll{z-index:0}#endFX .bar{z-index:1}#endFX .sub,#endFX .skip{z-index:2}
+#endFX .roll h2{font-size:30px;letter-spacing:.25em;margin:0 0 6px;color:#ffe3a3}#endFX .roll .r{opacity:.9;color:#f5c582;font-size:13px;letter-spacing:.2em;margin-top:26px}
 #endFX .roll .n{font-size:18px}#endFX .roll .last{margin-top:60px;font-size:19px;color:#ffe7b0}
 body.ending>*:not(#endFX):not(canvas):not(#toast){visibility:hidden!important}
 #endFX>*{visibility:visible!important}`;
@@ -12640,12 +14136,9 @@ document.body.appendChild(fx);
 const blk=fx.querySelector('.blk'), sub=fx.querySelector('.sub'), roll=fx.querySelector('.roll'), skipB=fx.querySelector('.skip');
 let skipArm=0;
 skipB.addEventListener('click',()=>{ if(!skipArm){ skipArm=performance.now(); skipB.textContent='再按一次略過'; return; } finish(true); });
-// 配樂：兩首 CC0 鋼琴曲（Centurion_of_war〈Emotional Piano〉獨奏版與弦樂版），淡入淡出切換
-const MUS={piano:new Audio('end_piano.mp3'),theme:new Audio('end_theme.mp3')}; Object.values(MUS).forEach(a=>{ a.preload='none'; a.volume=0; });
-let musWant=null, musVol=.75;
-function music(k,vol){ musWant=k; if(vol!=null) musVol=vol; const a=MUS[k]; if(a&&c.soundOn()){ if(a.paused){ a.currentTime=0; a.play().catch(()=>{}); } } }
-function updMusic(dt){ for(const [k,a] of Object.entries(MUS)){ const tg=on&&k===musWant&&c.soundOn()?musVol:0; a.volume=Math.max(0,Math.min(1,a.volume+(tg-a.volume)*Math.min(1,dt*.8)));
-  if(!on&&a.volume<.01&&!a.paused) a.pause(); if(on&&k===musWant&&a.ended){ a.currentTime=0; a.play().catch(()=>{}); } } }
+// 章節與結局共用遊戲已解鎖的 AudioContext。音樂與視覺共用分鏡時鐘。
+function cue(){window.MoonScore?.sync(shots.length===5?'invite':'ending',si,st);}
+let stage=null;
 // 每句按分鏡的時間點切換。停頓與標點也會送給角色控制器。
 let subT=0, savedFov=0, closing=false, creditsAt=0, creditHeight=0;
 function say(txt,cls,d){
@@ -12681,10 +14174,10 @@ function place(p,l){ W.player.position.copy(p); W.player.rotation.set(0,0,0); W.
 function startShot(i){ si=i; st=0; cur=shots[i]; if(!cur){ finish(false); return; }
   sub.classList.remove('show'); subT=0;
   if(cur.sea!=null) c.setSea(cur.sea); if(cur.hour!=null) c.setHour(cur.hour);
-  if(cur.music) music(cur.music,cur.vol); cur.subI=0;
+  cue(); cur.subI=0;
   if(cur.enter) try{ cur.enter(); }catch(e){ console.warn('ending enter',e); }
   if(i>0) blk.style.opacity=transition(si)>0?1:0; }
-function tick(dt){ if(!on) return; st+=dt; const s=cur; if(!s) return; const k=ease(st/s.d); lens(k);
+function tick(dt){ if(!on) return; st+=dt; const s=cur; if(!s) return; const k=ease(st/s.d); lens(k); cue();
   if(si>0){
     const open=transition(si), close=s.fadeOut===false?0:transition(si+1);
     blk.style.opacity=Math.max(open?1-ease(st/open):0,close?1-ease((s.d-st)/close):0);
@@ -12700,31 +14193,33 @@ function tick(dt){ if(!on) return; st+=dt; const s=cur; if(!s) return; const k=e
   tA.fromArray(s.from[0]).lerp(tB.fromArray(s.to[0]),k); camP.copy(tA); camL.fromArray(s.from[1]).lerp(tB.fromArray(s.to[1]),k);
   if(frameHook) frameHook(st,si,dt,false);
   let hold=false; if(s.tick) try{ hold=s.tick(st,k,camP,camL)==='hold'; }catch(e){ console.warn('ending tick',e); }
-  if(frameHook) frameHook(st,si,dt,true);
+  if(frameHook) frameHook(st,si,dt,true,camL);
   if(hold) st=Math.min(st,s.d-1.4);
-  place(camP,camL); if(s.hour!=null&&s.hourTo!=null) c.setHour(s.hour+(s.hourTo-s.hour)*k);
+  place(camP,camL); stage?.update(si,st,dt,camP,camL,k,cast); if(s.hour!=null&&s.hourTo!=null) c.setHour(s.hour+(s.hourTo-s.hour)*k);
 
   if(st+1e-7>=s.d){ const remainder=Math.max(0,st-s.d); if(s.exit) try{ s.exit(); }catch(e){} startShot(si+1); st=remainder; } }
-function frame(dt){ updMusic(dt); if(on){ updSub(dt); if(skipArm&&performance.now()-skipArm>3000){ skipArm=0; skipB.textContent='略過 ›'; } } }
+function frame(dt){ if(on){ updSub(dt); if(skipArm&&performance.now()-skipArm>3000){ skipArm=0; skipB.textContent='略過 ›'; } } }
 function play(list,done){ if(on||closing) return; savedFov=W.camera.fov; creditsAt=0; shots=list; onDone=done; on=true; subT=0; skipArm=0; skipB.textContent='略過 ›';
   document.body.classList.add('ending'); fx.classList.remove('hidden'); roll.style.transition='none'; roll.style.transform='none'; roll.innerHTML='';
   blk.style.transition='none'; blk.style.opacity=1;  hideRig(true); c.begin&&c.begin();
+  stage=W.storyStage?.(shots.length===5?'invite':'ending');
   fx.classList.add('in'); startShot(0); }
-function finish(skipped){ if(!on) return; on=false; closing=true; frameHook=null; W.camera.fov=savedFov; W.camera.updateProjectionMatrix(); const cb=onDone; onDone=null; shots.forEach(s=>{ if(s.cleanup) try{ s.cleanup(); }catch(e){} });
+function finish(skipped){ if(!on) return; on=false; closing=true; window.MoonScore?.stop(); stage?.dispose(); stage=null; cast=null; frameHook=null; W.camera.fov=savedFov; W.camera.updateProjectionMatrix(); const cb=onDone; onDone=null; shots.forEach(s=>{ if(s.cleanup) try{ s.cleanup(); }catch(e){} });
   shots=[]; cur=null; roll.innerHTML=''; fx.classList.remove('in'); sub.classList.remove('show'); blk.style.opacity=1; hideRig(false);
   setTimeout(()=>{ closing=false; fx.classList.add('hidden'); document.body.classList.remove('ending'); blk.style.opacity=0; c.end&&c.end(); if(cb) cb(skipped); },1300); }
 // 片尾名單：由下往上慢慢捲動
 function credits(lines,dur){ roll.innerHTML=lines; roll.style.transition='none'; roll.style.transform='translateY(0)'; void roll.offsetWidth;
   creditHeight=roll.offsetHeight+window.innerHeight; creditsAt=dur; }
 // 結局裡的片名、手記等畫面元素要放進演出層，才不會被「演出時隱藏其他介面」的規則一起藏掉
-return {layer:()=>fx,setFrameHook:f=>{ frameHook=f; },play,tick,frame,on:()=>on,busy:()=>on||closing,say,music,credits,fade:v=>{ blk.style.opacity=v; },finish};
+return {layer:()=>fx,setCast:value=>{cast=value;},setFrameHook:f=>{ frameHook=f; },play,tick,frame,on:()=>on,busy:()=>on||closing,say,credits,fade:v=>{ blk.style.opacity=v; },finish};
 }
 const ENDING_CREDITS=`<h2>濕地垂釣</h2><div>Swamp Angler</div>
 <div class="r">製作</div><div class="n">歐那</div>
 <div class="r">故事</div><div class="n">老漁人的手記</div>
-<div class="r">音樂</div><div class="n">Emotional Piano — Centurion_of_war（CC0）</div>
+<div class="r">原創配樂</div><div class="n">《潮汐的信》</div><div>鋼琴・弦樂・木管</div>
+<div class="r">鋼琴單音取樣</div><div>Centurion_of_war（CC0）</div>
 <div class="r">3D 模型與貼圖</div><div class="n">Poly Haven（CC0）</div><div class="n">ambientCG（CC0）</div><div class="r">手寫字體</div><div class="n">霞鶩文楷 LXGW WenKai（SIL OFL）</div><div class="n">NASA 月球影像（公有領域）</div>
-<div class="r">音效</div><div class="n">OpenGameArt（CC0）</div>
+<div class="r">音效</div><div class="n">Kenney・OpenGameArt（CC0）</div>
 <div class="r">特別感謝</div><div class="n">每一個在碼頭上等過魚的人</div>
 <div class="last">謝謝你，陪老漁人走完這一段。</div>`;
 /* ===== 角色自動綁骨：AI 生成的角色模型本身沒有骨架，載入時依身高比例自動建立脊椎鏈（尾巴、臀、腰、胸、頸、頭），
@@ -12775,7 +14270,7 @@ function lanternGlass(mat){
       #include <emissivemap_fragment>
       vec3 qLamp=lampPos+vec3(.015,.235,.025);
       float mantle=(1.-smoothstep(.17,.39,abs(qLamp.y)))*(1.-smoothstep(.33,.43,length(qLamp.xz)));
-      totalEmissiveRadiance+=emissive*mantle*(.32+2.9*diffuseColor.r);
+      totalEmissiveRadiance+=emissive*mantle*(.18+1.81*diffuseColor.r);
     `);
   };
   mat.customProgramCacheKey=()=>'story-lantern-1';
@@ -12825,13 +14320,14 @@ function endingShots(E,c){
   // 角色骨架：每格依各角色的姿勢參數擺動（呼吸、轉頭、點頭、尾巴、裙擺）
   const smooth01=x=>x<=0?0:x>=1?1:x*x*(3-2*x);
   const rigs=[], RP={mer:{},heng:{},ghost:{},king:{},old:{}}; let rt=0, frameDt=0, disposed=false;
-  E.setFrameHook((t,i,dt,pose)=>{
+  E.setFrameHook((t,i,dt,pose,camTarget)=>{
     if(!pose){
       frameDt=dt;rt+=dt;
       if(c.mode!=='mermaid'&&i!==3)flow.w=0;
       return;
     }
     if(c.mode!=='mermaid'){
+      window.__merCtlE?.offerScale?.(i===16?smooth01(t/1.49)*(1-smooth01((t-2.35)/2.5)):0);
       if(i===8||i===9){
         RP.mer.headYaw=Math.sin(t*.71)*.105;
         RP.mer.headPitch=i===9?.18*smooth01((t-7)/3)+.035*Math.sin(t*1.3):.035*Math.sin(t*1.9);
@@ -12840,6 +14336,8 @@ function endingShots(E,c){
       if(i===11||i===12||i===13){
         const light=flash.style.opacity*1;
         moonL.intensity=.62+light*4.5; fillL.intensity=.27+light;
+      }else if((i>=8&&i<=10)||i===14||i===16){
+        moonL.intensity=.79;fillL.intensity=.38;
       }else if(i>=14){moonL.intensity=i>=18?.15:1.18;fillL.intensity=i>=18?.14:.46;}
     }
     for(const r of rigs){
@@ -12852,6 +14350,25 @@ function endingShots(E,c){
       ctrl?.advance(dt);
     }
     if(c.mode!=='mermaid'&&i===12)strokeOar(t);
+    if(c.mode!=='mermaid'&&i===14)RP.ghost.reach=.38*smooth01(t/3);
+    if(c.mode!=='mermaid'&&i===16&&moonScale.visible){
+      const hand=window.__merCtlE?.bones?.ipR1;
+      const u=smooth01((t-1.65)/3.38);
+      if(hand)hand.getWorldPosition(scaleOrigin);
+      else scaleOrigin.set(BAY.x+.25,.62,BAY.z+.13);
+      scaleOrigin.y+=.012;
+      scaleEnd.copy(lampG.position);scaleEnd.y+=.093;
+      moonScale.position.lerpVectors(scaleOrigin,scaleEnd,u);
+      moonScale.position.y+=.31*Math.sin(u*Math.PI);
+      jewel.rotation.set(-.21+.23*Math.cos(t*4),.5+u*5.2,.29*Math.sin(t*3));
+      aura.material.opacity=.17+.15*Math.sin(u*Math.PI);
+      if(t>1.73&&t<6.15){
+        const follow=smooth01((t-1.73)/.31);
+        camTarget.lerp(moonScale.position,follow*.965);
+      }
+    }
+    if(c.mode!=='mermaid'&&i===22)window.__HUMAN?.join?.(window.__oldCtlE,window.__girlCtlE,t);
+    if(c.mode!=='mermaid'&&lamp2.parent===S&&lamp2.visible&&hAlive.children[0]?.visible&&i!==12&&i!==13)window.__girlCtlE?.carry?.(lamp2,t,i===11?'L':'R');
   });
   let pending=0; const load=(u,f)=>{ if(cache[u]) return f(cache[u]); pending++; GL.load(u,g=>{ pending--; if(disposed)return; cache[u]=g; f(g); },undefined,()=>{ pending--; console.warn('ending model',u); }); };
   const keep=o=>{ S.add(o); made.push(o); return o; };
@@ -12869,6 +14386,13 @@ function endingShots(E,c){
     made.splice(0).forEach(o=>{ S.remove(o); o.traverse&&o.traverse(m=>{ release(m.skeleton);release(m.geometry);
       if(m.material){for(const a of [].concat(m.material)){if(a.map?.isCanvasTexture)release(a.map); release(a);}} }); }); };
   const sw=(x,z,t)=>W.swell?W.swell(x,z,t):0;
+  function hangAtBow(){
+    const boat=c.yacht;
+    if(!boat)return;
+    const height=boat.userData.hull?1.37:2.47;
+    lampG.position.set(0,height,-2.47).applyQuaternion(boat.quaternion).add(boat.position);
+    lampG.quaternion.copy(boat.quaternion);
+  }
   // 老漁人的提燈：掛在漁船船頭，暖黃色的燈火（之後幾幕也會用到）
   const lampG=new T.Group(), lampL=new T.PointLight(0xffb866,0,9,1.6); lampG.add(lampL);
   load('models/lantern.glb',g=>{ const o=T.SkeletonUtils?T.SkeletonUtils.clone(g.scene):g.scene.clone(true); o.scale.setScalar(.26); o.traverse(m=>{ if(m.isMesh){ m.frustumCulled=false; const mt=m.material; if(mt&&mt.map){ m.material=mt.clone(); m.material.emissive=new T.Color(0xffc070); m.material.emissiveMap=mt.map; m.material.emissiveIntensity=.75; lanternGlass(m.material); } } }); lampG.add(o); });
@@ -13179,7 +14703,8 @@ function endingShots(E,c){
   function loadHuman(url,dst,glow,key,hgt){ load(url,g=>{ const o=g.scene.clone(true); o.traverse(m=>{ if(m.isMesh){ m.frustumCulled=false; const mt=m.material; if(mt){ m.material=mt.clone(); if(mt.map){ m.material.emissive=new T.Color(glow); m.material.emissiveMap=mt.map; m.material.emissiveIntensity=.12; } } } });
     o.updateMatrixWorld(true); const b=new T.Box3().setFromObject(o), sz=b.getSize(new T.Vector3()); o.scale.setScalar((hgt||1.62)/Math.max(sz.y,1e-6)); o.updateMatrixWorld(true);
     const b2=new T.Box3().setFromObject(o), c2=b2.getCenter(new T.Vector3()); o.position.set(-c2.x,-b2.min.y,-c2.z); dst.add(o); dst.updateMatrixWorld(true);
-    if(url==='models/lin_v1.glb'&&window.__HUMAN){ const hc=window.__HUMAN.rig(o,{ghost:true,relax:-.18}); window.__linCtlE=hc; hc.expr(5); rigs.push({control:hc,k:'ghost',rig:{pose:p=>{ hc.set('hy',p.headYaw||0); hc.set('hp',(p.headPitch||0)*1.4); hc.set('hr',p.headRoll||0); }}}); wade(o); return; }   /* 結局的她：新模型、哀傷的女鬼臉 */
+    if(url==='models/lin_v1.glb'&&window.__HUMAN){ const hc=window.__HUMAN.rig(o,{ghost:true,relax:-.36,sway:.123,bend:.24}); window.__linCtlE=hc; hc.expr(5); rigs.push({control:hc,k:'ghost',rig:{pose:p=>{ hc.set('hy',p.headYaw||0); hc.set('hp',(p.headPitch||0)*1.4); hc.set('hr',p.headRoll||0);
+        hc.set('reach',p.reach||0);hc.set('walk',p.walk||0);hc.set('lean',p.lean||0);if(p.walk)hc.step(frameDt*3.55); }}}); wade(o); return; }   /* 結局的她：新模型、哀傷的女鬼臉 */
     if((url==='models/girl_v2.glb'||url==='models/old_v2.glb')&&window.__HUMAN){ const nm=url.indexOf('girl')>=0?'girl':'old', hc=window.__HUMAN.preset(nm,o); window['__'+nm+'CtlE']=hc; hc.mesh.visible=true; hc.isVis=()=>{ let o2=dst; while(o2){ if(!o2.visible) return false; o2=o2.parent; } return true; };
       rigs.push({control:hc,k:key||'heng',rig:{pose:p=>{ hc.set('hy',p.headYaw||0); hc.set('hp',(p.headPitch||0)*1.2);
         hc.set('walk',p.walk||0); hc.set('lean',p.lean||0);
@@ -13205,7 +14730,7 @@ function endingShots(E,c){
   function strokeOar(t){
     const ctl=window.__girlCtlE;if(!ctl)return;
     const b=ctl.bones;
-    b.haL.getWorldPosition(left);b.haR.getWorldPosition(right);
+    if(ctl.grip){ctl.grip('L',left);ctl.grip('R',right);}else{b.haL.getWorldPosition(left);b.haR.getWorldPosition(right);}
     oar.position.lerpVectors(left,right,.5);axis.subVectors(right,left).normalize();
     oar.quaternion.setFromUnitVectors(xAxis,axis);
     tip.copy(oar.position).addScaledVector(axis,axis.y>0?-1.25:1.25);
@@ -13224,7 +14749,8 @@ function endingShots(E,c){
     const b2=new T.Box3().setFromObject(o), c2=b2.getCenter(new T.Vector3()); o.position.set(-c2.x,-.38-b2.min.y,-c2.z); merW.add(o); merW.updateMatrixWorld(true);
     if(window.__MER){ const ctl=window.__MER.rig(o); window.__merCtlE=ctl; rigs.push({control:ctl,k:'mer',rig:{pose:p=>{ ctl.swim(Math.min(.9,(p.tail||.1)*2.4)); ctl.head(p.headYaw||0,p.headPitch||0); }}}); }   // 結局的霜汐：完整骨架與表情
     else rigs.push({k:'mer',rig:autoRig(o,'tail')}); wade(o); });   // 尾巴沒在淺水裡，像從水裡探出半身
-  const merL=new T.PointLight(0xcfe0ff,0,7,1.5); merL.position.set(.8,2.2,1.4); merG.add(merL);
+  const merL=new T.PointLight(0xcfe0ff,0,7,1.5); merL.position.set(-1.35,1.5,.65); merG.add(merL);
+  E.setCast?.({king,merG,merW,heng,lampG,lamp2});
   // 最亮的那片月鱗：從霜汐手上飄進提燈，燈火由暖黃變成月光色
   const scaleTex=(()=>{ const cv=document.createElement('canvas'); cv.width=cv.height=64; const g=cv.getContext('2d'), rg=g.createRadialGradient(32,32,0,32,32,32); rg.addColorStop(0,'rgba(255,255,255,1)'); rg.addColorStop(.25,'rgba(210,230,255,.85)'); rg.addColorStop(1,'rgba(160,200,255,0)'); g.fillStyle=rg; g.fillRect(0,0,64,64); return new T.CanvasTexture(cv); })();
   // 接觸陰影只存在於碼頭分鏡，沿著簪頭和簪身分開投影。
@@ -13236,7 +14762,26 @@ function endingShots(E,c){
     shade.position.set(x,memorialDeck+.429,z);
     seatedShadow.add(shade);
   }
-  const moonScale=new T.Sprite(new T.SpriteMaterial({map:scaleTex,transparent:true,depthWrite:false,blending:T.AdditiveBlending,fog:false})); moonScale.scale.set(.13,.2,1);
+  // The loose scale is a cupped piece of nacre with individually modelled growth lines.
+  const scaleOrigin=new T.Vector3(),scaleEnd=new T.Vector3();
+  const moonScale=new T.Group(),jewel=new T.Group();moonScale.add(jewel);
+  const nacre=new T.MeshPhysicalMaterial({color:0x5498b4,roughness:.26,metalness:.51,
+    clearcoat:.7,emissive:0x254272,emissiveIntensity:.59,side:T.DoubleSide});
+  const shellGeo=new T.SphereGeometry(1,24,16),shellPos=shellGeo.attributes.position;
+  for(let j=0;j<shellPos.count;j++){
+    const x=shellPos.getX(j),y=shellPos.getY(j),z=shellPos.getZ(j);
+    shellPos.setXYZ(j,.026*x*(1+.27*y),.038*y,.0032*z+.006*(x*x+.36*y*y));
+  }
+  shellGeo.computeVertexNormals();jewel.add(new T.Mesh(shellGeo,nacre));
+  const ribbon=new T.MeshStandardMaterial({color:0xabdaff,emissive:0x537baa,metalness:.54,roughness:.23});
+  for(let j=0;j<5;j++){
+    const y=.014-j*.0065;
+    const arc=new T.QuadraticBezierCurve3(new T.Vector3(-.019,y+.005,.007),new T.Vector3(0,y-.012,.003),new T.Vector3(.019,y+.005,.007));
+    jewel.add(new T.Mesh(new T.TubeGeometry(arc,12,.00071,4,false),ribbon));
+  }
+  const aura=new T.Sprite(new T.SpriteMaterial({map:scaleTex,color:0x9de0ff,transparent:true,
+    depthWrite:false,blending:T.AdditiveBlending,fog:false}));
+  aura.scale.set(.17,.19,1);moonScale.add(aura);
   const silverC=new T.Color(0xcfe0ff), warmC=new T.Color(0xffb866);
   // 霜汐游走時留下的銀光尾跡
   const trail=[]; function trailDot(x,y,z){ const sp=new T.Sprite(new T.SpriteMaterial({map:scaleTex,transparent:true,depthWrite:false,blending:T.AdditiveBlending,fog:false,opacity:.9})); const size=.035+.062*Math.random(); sp.scale.set(size,size,1); sp.position.set(x,y,z); keep(sp); trail.push({sp,t:0}); }
@@ -13263,13 +14808,13 @@ function endingShots(E,c){
   const fbCan=W.renderer.domElement, fbFilter=on=>{ fbCan.style.filter=on?'saturate(.75) contrast(1.05) brightness(.9)':'';
     window.__wxOverride=on?{r:.9,f:.29,c:1}:{c:.08,r:0,f:.055}; };
   const flash=document.createElement('div'); flash.style.cssText='position:absolute;inset:0;background:#dfe8ff;opacity:0;pointer-events:none;transition:opacity .08s';
-  const RN=1100, rainP=new Float32Array(RN*6), rainG=new T.BufferGeometry(); rainG.setAttribute('position',new T.BufferAttribute(rainP,3));
+  const RN=2330, rainP=new Float32Array(RN*6), rainG=new T.BufferGeometry(); rainG.setAttribute('position',new T.BufferAttribute(rainP,3));
   const rainS=[]; for(let i=0;i<RN;i++) rainS.push([(Math.random()-.5)*24,Math.random()*14,(Math.random()-.5)*24]);
-  const rain=new T.LineSegments(rainG,new T.LineBasicMaterial({color:0xaebfcf,transparent:true,opacity:.29,depthWrite:false})); rain.frustumCulled=false;
+  const rain=new T.LineSegments(rainG,new T.LineBasicMaterial({color:0xc7dcef,transparent:true,opacity:.34,depthWrite:false})); rain.frustumCulled=false;
   function rainTick(P,dt){ for(let i=0;i<RN;i++){ const r=rainS[i]; r[1]-=dt*16; r[0]+=dt*(3.3+2.1*Math.sin(rt*1.5)); if(r[1]<-1){ r[1]=13; r[0]=(Math.random()-.5)*24; r[2]=(Math.random()-.5)*24; }
-      const x=P.x+r[0], y=r[1], z=P.z+r[2]; const j=i*6, dy=.13+.19*(i%7)/6;
+      const near=i<740?.57:1,x=P.x+r[0]*near, y=r[1]*near, z=P.z+r[2]*near; const j=i*6, dy=.13+.19*(i%7)/6;
       rainP[j]=x; rainP[j+1]=y; rainP[j+2]=z;
-      rainP[j+3]=x-dy*(.21+.13*Math.sin(rt*1.5)); rainP[j+4]=y+dy;rainP[j+5]=z; } rainG.attributes.position.needsUpdate=true; if(Math.random()<dt*5) W.addRipple&&W.addRipple(P.x+(Math.random()-.5)*10,P.z-3-Math.random()*8,.24); }
+      rainP[j+3]=x-dy*(.21+.13*Math.sin(rt*1.5)); rainP[j+4]=y+dy;rainP[j+5]=z; } rainG.attributes.position.needsUpdate=true; if(Math.random()<dt*14) W.addRipple&&W.addRipple(P.x+(Math.random()-.5)*10,P.z-3-Math.random()*8,.24); }
   const pier=new T.Group(); { const tex=new T.TextureLoader(),map=tex.load('models/home/dark_wood_diff.jpg');
     map.encoding=T.sRGBEncoding;
     const wm=new T.MeshStandardMaterial({map,normalMap:tex.load('models/home/dark_wood_nor.jpg'),roughnessMap:tex.load('models/home/dark_wood_rough.jpg'),roughness:.63});
@@ -13290,7 +14835,7 @@ function endingShots(E,c){
     const P3=(a,b,h)=>[A.x+F.x*a+R.x*b, h, A.z+F.z*a+R.z*b];
     const faceCam=()=>Math.atan2(-F.x,-F.z);
     const shots=[
-      {d:5,hour:HOUR,sea:false,music:'theme',vol:.6,from:[[0,0,0],[0,0,0]],to:[[0,0,0],[0,0,0]],
+      {d:5,hour:HOUR,sea:false,from:[[0,0,0],[0,0,0]],to:[[0,0,0],[0,0,0]],
         enter:()=>{ window.__wxOverride={c:.06,r:0,f:.04}; if(window.__MOONPH&&window.__MOONPH.fix) window.__MOONPH.fix(.5); // 用遊戲算月亮位置的同一個函式，依這一幕的時間算出月亮方向（不能用上一幀的值，那時時間還沒切到深夜）
           if(window.__MOONPH&&window.__MOONPH.dir) window.__MOONPH.dir(HOUR,md); else md.copy(W.U.uMoonDir.value); F.set(md.x,0,md.z); if(F.lengthSq()<1e-6) F.set(0,0,-1); F.normalize(); R.set(-F.z,0,F.x);
           // 依月亮方向把後面每一鏡的機位算出來
@@ -13339,26 +14884,32 @@ function endingShots(E,c){
   }
   return [
     // 開場：黑底片名〈月潮〉；同時等模型載完（最多 12 秒），避免主角還沒出現就開演
-    {d:6,hour:20.4,sea:true,music:'piano',vol:.7,fadeOut:true,from:[[3.2,1.5,-3.5],[0,3.2,-28]],to:[[3.2,1.5,-3.5],[0,3.2,-28]],
+    {d:6,hour:20.4,sea:true,fadeOut:true,from:[[3.2,1.5,-3.5],[0,3.2,-28]],to:[[3.2,1.5,-3.5],[0,3.2,-28]],
       enter:()=>{ E.layer().appendChild(title); E.fade(1); setTimeout(()=>title.style.opacity=1,300); sc.wait=0; },
       tick:(t)=>{ E.fade(1); if(t>4.2&&pending>0&&sc.wait<8){ sc.wait+=frameDt; return 'hold'; } if(t>4.2) title.style.opacity=0; },
       exit:()=>{ title.remove(); }, cleanup:()=>title.remove()},
     // 序幕一：滄淵沉向深淵，沉到一半停住，抬頭看船頭的燈
-    {d:13,hour:20.4,sea:true,from:[[2.4,1.7,-6.5],[0,3,-22]],to:[[1.3,1.45,-9.5],[0,1.52,-22]],
-      enter:()=>{ keep(lampG); lampG.position.set(0,1.37,-2.58); lampL.intensity=1.6; keep(king); king.position.set(0,1.2,-22); king.rotation.set(0,0,0); kingEye.intensity=1.2; sc.rip=0; },
-      tick:(t)=>{ const sink=t<7?1.2-3.8*(t/7)*(t/7):t<9?-2.6+.3*Math.sin((t-7)/2*Math.PI/2):-2.3; king.position.y=sink+sw(0,-22,t)*.5; king.rotation.x=0; RP.king.headPitch=t>7?-.45*Math.min(1,(t-7)/2):0; RP.king.tail=.18;
-        lampG.position.y=1.37+sw(0,-2.58,t)*.9; lampG.rotation.z=Math.sin(t*1.3)*.06;
+    {d:13,hour:20.4,sea:true,from:[[2.4,1.7,-6.5],[0,2.42,-22]],to:[[1.3,1.45,-9.5],[0,1.52,-22]],
+      enter:()=>{ keep(lampG); lampG.position.set(0,1.37,-2.58); lampL.intensity=.52; keep(king); king.position.set(0,-.78,-22); king.rotation.set(0,0,0); kingEye.intensity=1.2; sc.rip=0; },
+      tick:(t)=>{ const sink=t<7?-.78-1.82*smooth01(t/7):t<9?-2.6+.3*Math.sin((t-7)/2*Math.PI/2):-2.3; king.position.y=sink+sw(0,-22,t)*.5; king.rotation.x=0; RP.king.headPitch=t>7?-.45*Math.min(1,(t-7)/2):0; RP.king.tail=.18;
+        hangAtBow();
         sc.rip-=frameDt; if(sc.rip<=0&&t<7.5){ sc.rip=.6; W.addRipple&&W.addRipple((Math.random()-.5)*5,-22+(Math.random()-.5)*4,3+Math.random()*3); if(Math.random()<.5) spl((Math.random()-.5)*4,-20.5,8,1.4); } },
       subs:[[2.2,'滄淵沉回深淵之前，停了下來。','',4.2],[8,'他認出了船頭那盞舊提燈。','',4.6]]},
     // 序幕二：反打——從滄淵身後看向漁船上的燈
     {d:11,hour:20.45,sea:true,from:[[-5.2,5.4,-32.5],[0,1.5,-2.8]],to:[[-4,4.8,-30.5],[0,1.35,-2.8]],
-      tick:(t)=>{ king.position.y=-2.3+sw(0,-22,t)*.4+Math.sin(t*.6)*.08; lampG.position.y=1.37+sw(0,-2.58,t)*.9; lampL.intensity=1.6+Math.sin(t*7)*.12; },
+      tick:(t,k,P,L)=>{
+        hangAtBow();
+        // Cut from the wide to the recognisable wick. A low camera leaves the boat behind the flame.
+        if(t>5.48){const a=smooth01((t-5.48)/5.52);
+          P.set(-1.34+.32*a,-.08+.24*a,-2.64+.63*a).add(lampG.position);L.copy(lampG.position);L.y-=.047;
+        }
+        king.position.y=-2.3+sw(0,-22,t)*.4+Math.sin(t*.6)*.08; lampL.intensity=.52+Math.sin(t*7)*.036; },
       subs:[[1,'他一直以為，是人偷走了月潮。','',4.4],[6,'他口中的「月潮」，\n是他的女兒——霜汐。','q big',4.8]]},
     // 第一幕一：月亮從雲後出來，月光在海面鋪成一條路
     {d:12,hour:20.5,sea:true,from:[[0,3.4,-1],[0,2.2,-60]],to:[[0,3.6,-1],[0,0,0]],
-      enter:()=>{ window.__MOONPH&&window.__MOONPH.dir&&window.__MOONPH.dir(20.5,md); md.y=0; md.normalize(); flow.set(0,0,0,0); S.remove(king); },
-      tick:(t,k,P,L)=>{ window.__MOONPH.dir(20.5,md); L.set(P.x+md.x*100,P.y+Math.max(8,md.y*100)*(1-smooth01((t-4)/6)),P.z+md.z*100); const m2=new T.Vector3(md.x,0,md.z).normalize(); L.lerp(new T.Vector3(P.x+m2.x*100,P.y+24*(1-smooth01((t-4)/6)),P.z+m2.z*100),.5);
-        flow.w=Math.min(.88,t/6); lampG.position.y=1.37+sw(0,-2.58,t)*.9; },
+      enter:()=>{ flow.set(0,0,0,0); S.remove(king); S.remove(lampG); },
+      tick:(t,k,P,L)=>{ L.set(P.x-24.6,P.y+21.5-25.5*smooth01((t-2.1)/8),P.z-100);
+        flow.w=Math.min(.88,t/6); },
       subs:[[1.5,'那一夜，月亮從雲後出來。','',4.2],[6.4,'海面湧起銀色的大潮，\n一路往河口推過去。','',4.6]]},
     // 第一幕二：河口的老石堤，在浪裡一道一道裂開，中間崩出缺口
     {d:15,hour:21.2,sea:false,from:[[2.2,4.25,-79],[12,1.81,-98]],to:[[7.6,2.36,-84.4],[12,1.43,-97.6]],
@@ -13389,7 +14940,19 @@ function endingShots(E,c){
     {d:16,hour:21.7,sea:false,from:[[-1.6,1.7,-8.5],[-7,.94,-17.5]],to:[[-3.4,1.45,-11.2],[-7,.98,-17.5]],
       enter:()=>{ flow.z=.55; keep(heng); heng.position.set(-7.35,.12,-17.9); heng.rotation.set(0,hengLook(-1.6,-8.5),0); setOp(hGhost,0); setOp(hAlive,0);
         if(met){ keep(lamp2); lamp2.position.set(-7.1,1.05,-17.4); lamp2L.intensity=1.4; } },
-      tick:(t)=>{ ffTick(t+20); updJumps(frameDt); flow.z=.55*(1-smooth01((t-9)/6)); const a=t<2.5?t/2.5:t<11?1:Math.max(0,1-(t-11)/3);
+      tick:(t,k,P,L)=>{
+        if(t>4.1&&t<9.36){
+          const x=smooth01((t-4.1)/5.26);
+          P.set(-5.81+.37*x,1.392,-15.08-.28*x);L.set(-7.35,met?1.06:1.26,-17.9);
+          if(!met){
+            P.lerp(L,.32+.075*x);
+            P.y=1.53;
+            L.y=1.448;
+          }
+        }
+        RP.ghost.headRoll=.08*Math.sin(t*.64); RP.ghost.lean=.13*smooth01(t/4);
+        RP.ghost.reach=.26*Math.sin(Math.PI*smooth01((t-3.6)/5));
+        ffTick(t+20); updJumps(frameDt); flow.z=.55*(1-smooth01((t-9)/6)); const a=t<2.5?t/2.5:t<11?1:Math.max(0,1-(t-11)/3);
         setOp(met?hAlive:hGhost,a); heng.position.y=.12+Math.sin(t*1.2)*.02; const rk=met?'heng':'ghost'; RP[rk].headPitch=t>4.5&&t<7?.32*Math.sin((t-4.5)/2.5*Math.PI):0; RP[rk].headYaw=t>8&&t<10?-.5*Math.sin((t-8)/2*Math.PI):0; RP[rk].skirt=.03;
         // 她轉身，朝月光灣的方向走去
         if(t>8){ RP[rk].walk=smooth01((t-9.35)/.7); heng.rotation.y=hengLook(-1.6,-8.5)+Math.min(1,(t-8)/2)*2.4; heng.position.z=-17.9-Math.max(0,t-9.5)*.35; }
@@ -13397,18 +14960,18 @@ function endingShots(E,c){
       subs:met?[[1,'浮萍灣的水面上，站著一個提燈的女孩。','',4.4],[6.4,'她朝你點點頭，提著燈，\n往月光灣的方向走去。','',4.8]]
               :[[1,'浮萍灣的水面上，站著一個白衣女孩。','',4.4],[6.2,'三十年來，她一直在這裡，\n等一盞燈。','',4.6],[11.2,'她轉過身，往月光灣的方向走去。','',4]]},
     // 第三幕一：月光灣——霜汐坐在岩石上，等你
-    {d:15,hour:22,sea:false,music:'theme',vol:.7,from:[[-6.5,2.3,-31],[-12,.54,-44]],to:[[-9.6,1.6,-36.6],[-12,.58,-44]],
-      enter:()=>{ flow.z=0; S.remove(ff); S.remove(heng); S.remove(lamp2); keep(merG); merW.rotation.set(0,merFace(),0); merW.position.set(0,0,0); merL.intensity=.5; keep(lampG); lampG.position.set(-8.95,.96,-37.75); lampL.intensity=1.4; lampL.color.copy(warmC); },
-      tick:(t)=>{ merW.position.y=-.45+sw(BAY.x,BAY.z,rt)+Math.sin(t*1.2)*.022; lampG.rotation.z=Math.sin(t*1.1)*.04; },
+    {d:15,hour:22,sea:false,from:[[-6.5,2.3,-31],[-12,.54,-44]],to:[[-9.6,1.6,-36.6],[-12,.58,-44]],
+      enter:()=>{ flow.z=0; S.remove(ff); S.remove(heng); S.remove(lamp2); keep(merG); merW.rotation.set(0,merFace(),0); merW.position.set(0,0,0); merL.intensity=.078; keep(lampG); lampG.rotation.set(0,0,0); lampG.position.set(-8.95,.96,-37.75); lampL.intensity=1.4; lampL.color.copy(warmC); },
+      tick:(t)=>{ merW.position.y=-.705+sw(BAY.x,BAY.z,rt)+Math.sin(t*1.2)*.022; lampG.rotation.z=Math.sin(t*1.1)*.04; },
       subs:[[1.2,'霜汐：「四十年前，堤防關上的那晚，\n我回不去了。」','q',5],[7.6,'霜汐：「老漁人第一個發現我。他只說，\n『我會想辦法讓妳回家。』」','q',6]]},
     // 第三幕二：近一點——她說起老漁人
-    {d:15,hour:22.05,sea:false,from:[[-10.2,1.5,-38.6],[-12,.69,-44]],to:[[-10.6,1.5,-40],[-12,.74,-44]],
-      tick:(t)=>{ merW.position.y=-.45+sw(BAY.x,BAY.z,rt)+Math.sin(t*1.2)*.022; merW.rotation.y=merFace()+Math.sin(t*.4)*.05; },
+    {d:15,hour:22.05,sea:false,from:[[-10.72,1.19,-40.03],[-12,.543,-44]],to:[[-11.94,.79,-41.82],[-12,.61,-44]],
+      tick:(t)=>{ merW.position.y=-.705+sw(BAY.x,BAY.z,rt)+Math.sin(t*1.2)*.022; merW.rotation.y=merFace()+Math.sin(t*.4)*.05; },
       subs:[[1,'霜汐：「每個滿月，他都提燈來。後來他走不動了，\n就坐在碼頭上，把燈舉得高高的，讓我看得見。」','q',6.4],[8.6,'霜汐：「他說，他欠一個女孩一盞燈。」','q big',5.4]]},
     // 第三幕二之一：霜汐說出林秋月的事；白衣的女孩沿著月光，從浮萍灣那頭走過水面來到灣裡
     {d:18,hour:22.08,sea:false,from:[[-10.4,1.5,-39.6],[-11.88,.65,-43.9]],to:[[-9.8,1.6,-38.4],[-11.17,.94,-42.9]],
       enter:()=>{ keep(heng); heng.position.set(BAY.x+3.4,.12,BAY.z+5.2); setOp(hGhost,met?0:0); setOp(hAlive,0); if(met){ keep(lamp2); } RP.heng.walk=RP.ghost.walk=0; sc.ha=0; },
-      tick:(t)=>{ merW.position.y=-.45+sw(BAY.x,BAY.z,rt)+Math.sin(t*1.2)*.022; const u=Math.min(1,Math.max(0,(t-6)/7)), a=Math.min(1,Math.max(0,(t-6)/2));
+      tick:(t)=>{ merW.position.y=-.705+sw(BAY.x,BAY.z,rt)+Math.sin(t*1.2)*.022; const u=Math.min(1,Math.max(0,(t-6)/7)), a=Math.min(1,Math.max(0,(t-6)/2));
         heng.position.set(BAY.x+3.4-2.2*u,.12+Math.sin(t*1.2)*.02,BAY.z+5.2-3.6*u); RP.heng.walk=RP.ghost.walk=Math.sin(u*Math.PI); heng.rotation.y=hengLook(BAY.x,BAY.z); setOp(met?hAlive:hGhost,a);
         if(met){ lamp2.position.set(heng.position.x+.24,.46+heng.position.y,heng.position.z+.12); lamp2L.intensity=1.4*a; }
         merW.rotation.y=merFace()+Math.min(1,Math.max(0,(t-7)/3))*.9; },
@@ -13436,18 +14999,21 @@ function endingShots(E,c){
     // 回憶三：小船翻覆，燈落進水裡熄滅；水面上只剩漂著的髮簪
     {d:12,hour:20.4,sea:false,from:[[-4.4,1.3,-21.5],[-6.8,.4,-24.5]],to:[[-4.8,1.1,-22.2],[-6.8,.2,-24.6]],
       enter:()=>{ S.remove(oar); keep(pin); pin.position.set(-6.5,.2,-24); pin.visible=false; sc.cap=0; },
-      tick:(t,k,P)=>{ rainTick(P,frameDt); const z=-24.1, cap=Math.min(1,Math.max(0,(t-2.2)/1.2));
+      tick:(t,k,P,L)=>{
+        if(t>7.85){const a=smooth01((t-7.85)/4);P.set(-5.28-.12*a,.46-.17*a,-22.82-.14*a);L.set(-5.72,.02,-23.38);}
+        rainTick(P,frameDt); const z=-24.1, cap=Math.min(1,Math.max(0,(t-2.2)/1.2));
         boat.position.set(-6.8,Math.sin(t*1.5)*.18-cap*.25,z); boat.rotation.set(0,.2,Math.sin(t*1.9)*.25*(1-cap)+cap*2.6);
         const sink=Math.max(0,t-2.6); heng.position.set(-6.8+cap*.7,.15-sink*.55,z+.2); heng.rotation.set(cap*.4,Math.PI+.2,cap*1.1); setOp(hAlive,Math.max(0,1-sink/2.5));
         lamp2.position.set(-6.86+cap*.9,.36+Math.sin(t*1.5)*.18-cap*.27-sink*.12,z-.73); lamp2L.intensity=t<3.4?1.8:Math.max(0,1.8-(t-3.4)*1.2)*(Math.random()>.3?1:.4); lamp2.visible=t<6;
-        if(t>2.4&&!sc.cap){ sc.cap=1; spl(-6.6,z,40,2.2); W.addRipple&&W.addRipple(-6.6,z,3); } if(t>6){ pin.visible=true; pin.position.y=sw(pin.position.x,pin.position.z,t)+.025+Math.sin(t*1.4)*.013; pin.rotation.z=.091*Math.sin(t*2.1); }
+        if(t>2.4&&!sc.cap){ sc.cap=1; spl(-6.6,z,40,2.2); W.addRipple&&W.addRipple(-6.6,z,3); } if(t>6){ pin.visible=true; pin.position.x=-5.72+.053*Math.sin(t);pin.position.z=-23.38+.041*Math.cos(t);
+          pin.position.y=sw(pin.position.x,pin.position.z,W.U.uTime?.value??t)+.025+Math.sin(t*1.4)*.013; pin.rotation.set(.09*Math.sin(t),1.67+.09*t,.091*Math.sin(t*2.1)); }
         flash.style.opacity=(t>2.3&&t<2.42)?.42:0; },
       subs:[[4.2,'霜汐：「我聽見她的聲音，\n卻游不過那些倒木。」','q',5.4],[9.6,'燈，熄了。','big',2.4]]},
     // 第三幕二之二：月光照在林秋月身上，她變回生前的樣子；她請你帶一句話給爸爸
     {d:17,hour:22.1,sea:false,from:[[-8.3,1.45,-39.2],[-11.41,.91,-43.3]],to:[[-9.7,1.4,-40.1],[-10.8,1.01,-42.4]],
-      enter:()=>{ fbFilter(false); flash.remove(); S.remove(rain); S.remove(boat); S.remove(pier); S.remove(pin); keep(merG);
+      enter:()=>{ fbFilter(false); flash.remove();pin.rotation.set(0,0,0); S.remove(rain); S.remove(boat); S.remove(pier); S.remove(pin); keep(merG);
         heng.position.set(BAY.x+1.2,.12,BAY.z+1.6); heng.rotation.set(0,hengLook(BAY.x,BAY.z),0); setOp(met?hAlive:hGhost,1); setOp(met?hGhost:hAlive,0); if(met){ lamp2L.color.copy(warmC); lamp2.position.set(heng.position.x+.25,.9,heng.position.z+.15); } else S.remove(lamp2); sc.tw=0; },
-      tick:(t)=>{ merW.position.y=-.45+sw(BAY.x,BAY.z,rt)+Math.sin(t*1.2)*.022; heng.position.y=.12+Math.sin(t*1.2)*.02;
+      tick:(t)=>{ merW.position.y=-.705+sw(BAY.x,BAY.z,rt)+Math.sin(t*1.2)*.022; heng.position.y=.12+Math.sin(t*1.2)*.02;
         if(!met){ const k=Math.min(1,Math.max(0,(t-3)/4)); setOp(hGhost,1-smooth01(k*1.45)); setOp(hAlive,smooth01((k-.32)/.68)); }
         heng.rotation.y=hengLook(BAY.x,BAY.z)-Math.PI*smooth01((t-9)/3);
         RP.heng.lean=0; RP.heng.headPitch=RP.ghost.headPitch=t<11?.28:Math.max(-.1,.28-(t-11)*.25); RP.heng.headYaw=RP.ghost.headYaw=t>12?Math.min(.5,(t-12)*.3):0;
@@ -13460,25 +15026,33 @@ function endingShots(E,c){
         // 女兒認出父親之後切到反打，留到她說完話才切回滄淵。
         if(t>4.95&&t<14.22){
           const u=smooth01((t-4.95)/9.27);
-          P.set(-10.95+.32*u,1.08,-46.45+.57*u); L.set(-12,.75,-44);
+          P.set(-10.95+.32*u,1.08,-46.45+.57*u); L.set(-12,.535,-44);
         }
-        king.position.y=Math.min(-2.2,-6+t*.9)+Math.sin(t*.7)*.08; kingEye.intensity=Math.min(1,Math.max(0,(t-3)/3)); if(t<5&&Math.random()<frameDt*12) spl(-14+(Math.random()-.5)*4,-60,8,1.3); merW.position.y=-.45+sw(BAY.x,BAY.z,rt)+Math.sin(t*1.2)*.022;
+        king.position.y=Math.min(-2.2,-6+t*.9)+Math.sin(t*.7)*.08; kingEye.intensity=Math.min(1,Math.max(0,(t-3)/3)); if(t<5&&Math.random()<frameDt*12) spl(-14+(Math.random()-.5)*4,-60,8,1.3); merW.position.y=-.705+sw(BAY.x,BAY.z,rt)+Math.sin(t*1.2)*.022;
         merW.rotation.y=merFace()+.75+smooth01(t/4.8)*1.92;
         RP.mer.headYaw=.12+.085*Math.sin(t*.77); RP.mer.headPitch=-.1+.12*Math.sin(t*.57); RP.king.headPitch=.15; },
       subs:[[5.2,'霜汐：「……爸爸。」','q',3.4],[9,'霜汐：「對不起。我只是想看看人類的燈。」','q',4.8],[14.4,'滄淵：「是我不好。四十年，\n我把整片海都翻了過來……」','q',5],[19.8,'滄淵：「卻沒想過，妳只是在等一盞燈，\n帶妳回家。」','q big',5.4]]},
     // 第三幕四：她把最亮的一片月鱗放進你的燈
-    {d:12,hour:22.15,sea:false,from:[[-10.3,1.42,-38.3],[-11.9,.55,-43.9]],to:[[-10.5,1.36,-38.9],[-11.8,.71,-43.6]],
-      enter:()=>{ merW.rotation.y=merFace(); RP.mer.headYaw=0; keep(moonScale); moonScale.visible=false; lampG.position.set(-10.85,.53,-41.56); sc.ms=0; },
-      tick:(t)=>{ merW.position.y=-.45+sw(BAY.x,BAY.z,rt)+Math.sin(t*1.2)*.022; const u=Math.min(1,Math.max(0,(t-2)/3)); moonScale.visible=t>2&&u<1;
-        const a=new T.Vector3(BAY.x+.25,.62,BAY.z+.13), b2=lampG.position.clone().add(new T.Vector3(0,.12,0)); moonScale.position.copy(a.lerp(b2,u)); moonScale.position.y+=Math.sin(u*Math.PI)*.35;
-        moonScale.material.rotation=t*2; RP.mer.headPitch=t>6&&t<8.5?.25*Math.sin((t-6)/2.5*Math.PI):0; const g2=Math.min(1,Math.max(0,(t-5)/1.5)); lampL.color.copy(warmC).lerp(silverC,g2); lampL.intensity=1.4+1.4*g2*(1+.15*Math.sin(t*6));
+    {d:12,hour:22.15,sea:false,from:[[-11.79,1.11,-38.6],[-11.65,.55,-43.9]],to:[[-11.99,1.05,-39.5],[-11.85,.55,-43.6]],
+      enter:()=>{ merW.rotation.y=merFace(); RP.mer.headYaw=0; keep(lampG); keep(moonScale); moonScale.visible=false; lampG.position.set(-10.85,.53,-41.56); lampL.intensity=.23; sc.ms=0; },
+      tick:(t,k,P,L)=>{ merW.position.y=-.705+sw(BAY.x,BAY.z,rt)+Math.sin(t*1.2)*.022;
+        if(t>1.73&&t<6.15){
+          const a=smooth01((t-2)/3);
+          // Stay on the lake side of the girl throughout the insert.
+          P.set(-12.30+.53*a,1.19-.24*a,-42.76+1.92*a);
+          L.set(-11.88+1.03*a,.72+.25*Math.sin(a*Math.PI)-.14*a,-43.87+2.31*a);
+        }
+        moonScale.visible=t>.86&&t<5.03;
+        RP.mer.headPitch=t<5?.19*Math.sin(t*Math.PI/5):t<8.5?.19*Math.sin((t-5)/3.5*Math.PI):0;
+        const g2=smooth01((t-4.87)/1.2);
+        lampL.color.copy(warmC).lerp(silverC,g2); lampL.intensity=.13+.23*g2+.42*Math.exp(-Math.abs(t-5.18)*5);
         lampG.traverse(m=>{ if(m.isMesh&&m.material&&m.material.emissive) m.material.emissive.copy(warmC.clone().lerp(silverC,g2)); }); },
       subs:[[6.2,'霜汐：「謝謝你，替他把路走完。」','q big',5]]},
     // 第三幕五：霜汐滑進水裡，游向水道口，回頭看你一次，和滄淵一起沉回大海
     {d:15,hour:22.2,sea:false,from:[[-9.2,2.4,-36],[-12.5,.5,-50]],to:[[-8.6,2.9,-35],[-13.6,.4,-58]],
       enter:()=>{ S.remove(moonScale); sc.tr=0; },
       tick:(t)=>{ const u=Math.min(1,t/9), path=new T.Vector3(BAY.x,0,BAY.z).lerp(new T.Vector3(-13.6,0,-59),u);
-        merW.position.set(path.x-BAY.x,(t<1.5?-.45-.04*t/1.5:-.49-1.65*smooth01((t-9)/2.6))+(t>4.6&&t<6.6?.35*Math.sin((t-4.6)/2*Math.PI):0),path.z-BAY.z);
+        merW.position.set(path.x-BAY.x,(t<1.5?-.705+.215*t/1.5:-.49-1.65*smooth01((t-9)/2.6))+(t>4.6&&t<6.6?.35*Math.sin((t-4.6)/2*Math.PI):0),path.z-BAY.z);
         merW.rotation.order='YXZ';
         merW.rotation.x=1.23*smooth01(t/2.2)+.65*smooth01((t-8.6)/1.7);
         merW.rotation.y=Math.atan2(-13.6-BAY.x,-59-BAY.z); RP.mer.tail=t>1.5?.35:.12; RP.mer.tailF=t>1.5?3.2:1.6; RP.mer.headYaw=t>4.6&&t<6.6?2.2*Math.sin((t-4.6)/2*Math.PI)*.45:0; RP.heng.headYaw=RP.mer.headYaw;
@@ -13489,12 +15063,12 @@ function endingShots(E,c){
         if(t>9){ king.position.y=-2.2-(t-9)*.9; kingEye.intensity=Math.max(0,1-(t-9)/3); } if(t>10&&t<11&&Math.random()<frameDt*14) spl(-13.8,-59.5,12,1.6); updTrail(frameDt); },
       subs:[[.4,'滄淵：「人類……謝謝你。」','q',4.2],[5,'她們回頭看了你一眼。','',3.6],[10.5,'月潮帶著霜汐和林秋月，回到了大海。','',4.4]]},
     // 第四幕一：天快亮了，划回碼頭。碼頭盡頭，老漁人的舊椅子和竹竿
-    {d:14,hour:5.3,hourTo:5.8,sea:false,music:'piano',vol:.72,from:[[3.4,2.1,-15],[.3,1.1,-2.4]],to:[[1.6,1.7,-8.5],[.4,1.05,-2.6]],
+    {d:14,hour:5.3,hourTo:5.8,sea:false,from:[[3.4,2.1,-15],[.3,1.1,-2.4]],to:[[1.6,1.7,-8.5],[.4,1.05,-2.6]],
       enter:()=>{ S.remove(merG); S.remove(king); S.remove(lampG); S.remove(heng); S.remove(lamp2); S.remove(oldG); trail.splice(0).forEach(d=>S.remove(d.sp)); keep(chair); keep(pole); if(!document.querySelector('link[data-lake-font]')&&navigator.onLine){fl.dataset.lakeFont='1'; document.head.appendChild(fl);} },
       subs:[[1.4,'天快亮的時候，你划回了碼頭。','',4.4],[7.2,'碼頭盡頭，老漁人的舊椅子還在。\n椅邊靠著他的竹竿。','',5.4]]},
     // 第四幕二：你把那盞月光色的燈，放在椅子旁邊
     {d:9,hour:5.85,sea:false,from:[[-.41,1.69,-4.14],[-.08,1.2,-2.75]],to:[[.19,1.74,-3.19],[.42,1.295,-2.70]],
-      enter:()=>{ keep(lampG); lampL.color.copy(silverC); lampL.intensity=2; keep(pin); keep(seatedShadow); pin.visible=true; restMemorialProps(lampG,pin,0); },
+      enter:()=>{ keep(lampG); lampL.color.copy(silverC); lampL.intensity=.92; keep(pin); keep(seatedShadow); pin.visible=true; restMemorialProps(lampG,pin,0); },
       tick:t=>restMemorialProps(lampG,pin,t),
       subs:[[1,'你把燈，放在椅子旁邊。','',3.6],[5,'椅子上，多了一支舊髮簪——是林秋月的。','q',4]]},
     // 第四幕三：手記自己翻到最後，出現一頁從沒看過的字
@@ -13509,19 +15083,33 @@ function endingShots(E,c){
         updJumps(frameDt); },
       subs:[[5.6,'陽光照上了碼頭。','',4.2]]},
     // 最後一鏡：晨光裡，碼頭盡頭站著老漁人和林秋月；女兒提著燈牽著父親，一起往光裡走去
-    {d:17,hour:6.9,hourTo:7.2,sea:false,from:[[-.93,1.55,1.65],[-.32,1.58,-3.2]],to:[[-.83,1.55,.85],[-.48,1.8,-3.6]],
-      enter:()=>{ keep(oldG); oldG.position.set(.15,.83,-2.95); oldG.rotation.set(0,Math.PI,0); setOp(oldG,0); keep(heng); heng.position.set(-.45,.83,-3.0); heng.rotation.set(0,Math.PI,0); setOp(hGhost,0); setOp(hAlive,0);
-        keep(lamp2); lamp2L.color.copy(silverC); lamp2L.intensity=0; RP.old={}; RP.heng={}; },
-      tick:(t)=>{ const a=t<3?t/3:t<12.5?1:Math.max(0,1-(t-12.5)/3); setOp(oldG,a*.92); setOp(hAlive,a*.92);
-        if(t>5.5&&t<9){ const u=Math.sin((t-5.5)/3.5*Math.PI); RP.heng.headYaw=-.55*u; RP.old.headYaw=.45*u; RP.old.headPitch=.15*u; }
+    {d:17,hour:6.9,hourTo:7.2,sea:false,from:[[-1.05,1.57,1.31],[-.51,1.64,-3.03]],to:[[-.21,1.54,.22],[-.55,1.83,-4.5]],
+      enter:()=>{ keep(oldG); oldG.position.set(-.225,.833,-3.06); oldG.rotation.set(0,Math.PI,0); setOp(oldG,0); keep(heng); heng.position.set(-.81,.833,-3.11); heng.rotation.set(0,Math.PI,0); setOp(hGhost,0); setOp(hAlive,0);
+        keep(lamp2); lamp2L.color.copy(silverC); lamp2L.intensity=0; RP.old={}; RP.heng={};
+        sc.footlights=window.__HUMAN?.footlights?.(scaleTex);
+        if(sc.footlights)keep(sc.footlights.group); },
+      tick:(t,k,P,L)=>{ const a=smooth01(t/2.5)*(1-smooth01((t-12.5)/3)); setOp(oldG,a); setOp(hAlive,a);
+        // 秋月先抬頭，父親回望之後才邁步。把牽手的位置留在兩人中間。
+        const look=smooth01((t-3.4)/2.1)*(1-smooth01((t-7.6)/1.8));
+        const reply=smooth01((t-4.5)/1.75)*(1-smooth01((t-8.4)/1.85));
+        RP.heng.headYaw=-.86*look; RP.heng.headPitch=-.29*look;
+        RP.old.headYaw=.77*reply; RP.old.headPitch=.26*reply+.11*Math.sin(smooth01((t-7.3)/1.4)*Math.PI);
         const pace=Math.max(0,t-9.5), start=Math.min(1,pace/.75);
         RP.old.walk=RP.heng.walk=start;
         RP.old.lean=.16*start;
-        const w=.32*(pace-.375*start*(2-start)); oldG.position.set(-.28,.83+w*.12,-2.95-w); heng.position.set(-.81+Math.min(.055,w*.4),.83+w*.12,-3.0-w);
-        lamp2.position.set(heng.position.x-.22,heng.position.y+.72,heng.position.z+.05); lamp2L.intensity=1.6*a; lamp2.visible=a>.02; },
+        const w=.42*(pace-.375*start*(2-start)), h=.833+Math.max(0,w-.12)*.09;
+        oldG.position.set(-.225-.03*start,h,-3.06-w); heng.position.set(-.81+.025*start,h,-3.11-w);
+        if(t>=5.35&&t<9.6){
+          // 反打停在秋月抬頭說出「爸，我們回家了」的時刻。
+          const push=smooth01((t-5.35)/4.25);
+          P.set(-1.06+.35*push,1.98,-5.83+.31*push);
+          L.set(-.507,2.015+.032*push,-3.075);
+        }
+        sc.footlights?.update(w,a,t);
+        lamp2.position.set(heng.position.x-.22,heng.position.y+.72,heng.position.z+.05); lamp2L.intensity=.73*a; lamp2.visible=a>.02; setOp(lamp2,a); },
       subs:[[2,'晨光裡，碼頭盡頭站著兩個人——\n老漁人，和林秋月。','',4.2],[7,'林秋月：「爸，我們回家了。」','q big',4.6],[12.6,'月潮回來了。','',3.8]]},
     // 片尾名單（第二到第四幕完成後，會插在這之前）
-    {d:30,hour:6.6,hourTo:8,sea:false,music:'theme',vol:.85,from:[[0,10,14],[0,0,-30]],to:[[0,28,26],[0,0,-40]],
+    {d:30,hour:6.6,hourTo:8,sea:false,from:[[-1.5,1.05,-4.7],[1.1,.12,-34]],to:[[-5.1,4.8,-15.1],[.5,2.8,-75]],
       enter:()=>{ drop(); E.credits(ENDING_CREDITS,28); }, cleanup:drop}
   ];
 }
@@ -15200,7 +16788,7 @@ const Snd=(()=>{
     const AC=window.AudioContext||window.webkitAudioContext; if(!AC) return;
     try{ ctx=new AC(); }catch(e){ return; }
     out=ctx.createGain(); out.gain.value=on?.8:0; out.connect(ctx.destination);outdoor=ctx.createGain();outdoor.gain.value=indoor?0:1;immersion=ctx.createBiquadFilter();immersion.type='lowpass';immersion.frequency.value=20000;immersion.Q.value=.25;
-    outdoor.connect(immersion);immersion.connect(out); if(indoor) setTimeout(()=>{ if(indoor) musicStart(); },0);
+    outdoor.connect(immersion);immersion.connect(out);window.MoonScore?.attach(ctx,out,()=>on); if(indoor) setTimeout(()=>{ if(indoor) musicStart(); },0);
     // 真實錄音音效（OpenGameArt「Fisheefects」，CC0）：捲線器、水花；載入失敗就沿用合成音
     ['reel','splash'].forEach(k=>fetch('sfx_'+k+'.mp3').then(r=>r.arrayBuffer()).then(b=>ctx.decodeAudioData(b)).then(buf=>{ SMP[k]=buf; }).catch(()=>{}));
     /* 實錄音效（sfx/名稱_編號.mp3）：同一種聲音有幾個不同的錄音，每次隨機挑一個並微調音高，不會每次都一模一樣。還沒載到或沒有錄音的，退回合成聲 */
@@ -15965,13 +17553,13 @@ window.__GRILL=()=>HOME3D.grill();
 // 開始時：天氣改晴、月亮固定滿月、漁船停在原點；結束時全部恢復，並回到原本釣點的海或湖
 const ENDSV={};
 const END=createEnding(W,{rig:()=>[P.rodGroup,bob],soundOn:()=>save.sound!==false,setSea:on=>{ if(G.loc!==(on?'sea':'lake')) SEA.setLoc(on?'sea':'lake'); },setHour:h=>{ G.hour=h; W.setTime(h,true); },
-  begin:()=>{ ENDSV.hour=G.hour; ENDSV.override=window.__wxOverride; ENDSV.loc=G.loc||'lake'; ENDSV.base=G.base.clone(); G.state='ending'; window.__wxOverride={c:.08,r:0,f:.055}; G.base.set(0,0,0); if(window.__MOONPH&&window.__MOONPH.fix) window.__MOONPH.fix(.5); },
-  end:()=>{ G.state='idle'; W.player.rotation.set(0,0,0); window.__wxOverride=ENDSV.override; G.base.copy(ENDSV.base); G.hour=ENDSV.hour; W.setTime(G.hour,true); if(window.__MOONPH&&window.__MOONPH.fix) window.__MOONPH.fix(null); if((G.loc||'lake')!==ENDSV.loc) SEA.setLoc(ENDSV.loc); if(window.__applyGfx) window.__applyGfx(save.gfx||'high'); }});
+  begin:()=>{ ENDSV.head=G.head; G.head=0; ENDSV.hour=G.hour; ENDSV.override=window.__wxOverride; ENDSV.loc=G.loc||'lake'; ENDSV.base=G.base.clone(); G.state='ending'; window.__wxOverride={c:.08,r:0,f:.055}; G.base.set(0,0,0); if(window.__MOONPH&&window.__MOONPH.fix) window.__MOONPH.fix(.5); },
+  end:()=>{ G.head=ENDSV.head; G.state='idle'; W.player.rotation.set(0,0,0); window.__wxOverride=ENDSV.override; G.base.copy(ENDSV.base); G.hour=ENDSV.hour; W.setTime(G.hour,true); if(window.__MOONPH&&window.__MOONPH.fix) window.__MOONPH.fix(null); if((G.loc||'lake')!==ENDSV.loc) SEA.setLoc(ENDSV.loc); if(window.__applyGfx) window.__applyGfx(save.gfx||'high'); }});
 window.__END=END;
 const SCH=createSchools(W,P,{loc:()=>G.loc||'lake',period:()=>period(G.hour),ok:()=>(G.loc==='lake'||G.loc==='sea'||!G.loc)&&G.state!=='home'&&!END.on()&&!UW.active()}); window.__saveNow=()=>persist(); window.__SAVE=save; window.__ENDON=()=>END.on();
 // 結局之後的湖：碼頭盡頭的紀念與滿月夜的月潮
 const AFTER=createEndingWorld(W,{done:()=>!!(save.story&&save.story.ending),lake:()=>(G.loc||'lake')==='lake'&&G.state!=='home',ending:()=>END.on(),hour:()=>G.hour});
-window.__playEnding=done=>{ if(END.busy())return; if(G.state==='home'){ leaveHome(()=>window.__playEnding(done)); return; } END.play(endingShots(END,{save,W,P,G}),done); };
+window.__playEnding=done=>{ if(END.busy())return; if(G.state==='home'){ leaveHome(()=>window.__playEnding(done)); return; } END.play(endingShots(END,{save,W,P,G,yacht:SEA.yacht}),done); };
 // 後日談終幕〈霜汐的邀請〉：同一套結局演出系統，在真實的月光灣演出後接真人美人魚影片
 window.__playMermaidInvite=done=>{ if(END.busy())return; if(G.state==='home'){ leaveHome(()=>window.__playMermaidInvite(done)); return; } END.play(endingShots(END,{save,W,P,G,Snd,mode:'mermaid'}),done); };
 // 靜月之光：作者的水晶小店（遊戲免費，喜歡的話可以支持作者）
@@ -16247,6 +17835,11 @@ function navReadout(s,zone){
 }
 const iceWalk=window.WalkFeel?window.WalkFeel({stride:.7,vol:.5}):{update:()=>({dy:0})};
 function updateKayak(dt){
+  if(G.state==='ending'){
+    // A memory plays at fixed coordinates. Keep the player's steering and engine out of the soundtrack.
+    G.boatV=G.boatW=G.boatDrive=0;
+    Snd.engine(false,0,0);return;
+  }
   if(HOME3D.active()){ if(G.voyaging)stopVoyage();boatStationButton.hidden=boatView.hidden=true;joy.classList.remove('hidden'); Snd.engine(false,0,0); return; }
   const s=SPOTS[G.spot], onIce=s.loc==='ice', can=(s.kayak||onIce||(s.yacht&&G.boatStation==='helm'))&&G.state==='idle'&&!document.body.classList.contains('catching');
   { const lb=joy.querySelector('span'); if(lb){ const t=onIce?'走動':s.yacht?'駕駛':'划船'; if(lb.textContent!==t){lb.textContent=t;joy.setAttribute('aria-label',t+'搖桿');} } }
@@ -16508,7 +18101,7 @@ function update(dt,elapsed=dt){
   if(G.prevSt==='fight'&&G.state!=='fight'){ G.yawT=G.aimYaw||0; G.rodSideT=0; }
   if(G.state==='fight'&&G.prevSt!=='fight') G.aimYaw=G.aimYawCast!=null?G.aimYawCast:G.yawT; G.prevSt=G.state;
   G.t+=elapsed; if(G.state!=='intro'&&G.state!=='ending')G.hour+=elapsed/(G.state==='tide'?240:40);   // 在泥灘上時間放慢 6 倍
-  G.hSave=(G.hSave||0)+(G.state==='intro'?0:elapsed); if(G.hSave>10){ G.hSave=0; save.hour=((G.hour%24)+24)%24; persist(); }
+  G.hSave=(G.hSave||0)+(G.state==='intro'||G.state==='ending'?0:elapsed); if(G.hSave>10){ G.hSave=0; save.hour=((G.hour%24)+24)%24; persist(); }
   const info=W.setTime(G.hour);if(G.state==='tide'){if(G.voyaging)stopVoyage();W.updateEnvironment(dt,G.t);return;}
   if(G.state==='home'){W.updateEnvironment(dt,G.t);updateKayak(dt);return;}W.update(dt,G.t); updateKayak(dt);
   if(keys.ArrowLeft||keys.ArrowRight){ const k=(keys.ArrowRight?1:0)-(keys.ArrowLeft?1:0); if(G.boatExterior)chase.rotate(k*dt*1.5);else if(G.state==='fight') G.rodSideT=k; else if(G.state==='idle'||G.state==='charge'||G.state==='wait'||G.state==='bite'||G.state==='lure') G.yawT=clamp(G.yawT-k*dt*1.2,-.95,.95); }
