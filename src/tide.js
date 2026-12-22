@@ -566,7 +566,7 @@ let roamers=[];
 function spawnRoamers(){ roamers.forEach(r=>S.remove(r.g)); roamers=[];
   for(const [id,n] of (TIDETEST?[['fiddler',18],['mudskip',12],['hermit',12]]:[['fiddler',12],['mudskip',8],['hermit',7]])) for(let i=0;i<n*(easy()?window.__ASSIST.policy.roamerMultiplier:1);i++){ const sp=c.species(id); let f=null; try{ if(creaReady(id)) f=creaModel(sp); }catch(e){} if(!f) continue;
     const L=sp?(sp.len[0]+Math.random()*(sp.len[1]-sp.len[0]))/100:.05; f.group.scale.setScalar(L*2.4); f.group.position.set(rand(-12,12),0,rand(-22,10));   /* 手機螢幕小：畫面上放大一些才看得到 */ f.group.position.y=hAt(f.group.position.x,f.group.position.z)+.01; S.add(f.group);
-    roamers.push({id,g:f.group,uni:f.uni,h:rand(0,6.28),t:rand(0,3),hop:0,L,flee:0}); } }
+    f.uni.uSwim.value=rand(0,20);roamers.push({id,g:f.group,uni:f.uni,h:rand(0,6.28),t:rand(0,3),hop:rand(.25,1.85),L,flee:0}); } }
 /* ---------- 狀態 ---------- */
 let trip=0;
 let on=false, yaw=0, pitch=-.32, pos=new T.Vector3(0,1.6,18), bag=[], warned=0, evac=false, endH=0;
@@ -637,29 +637,59 @@ function noise(dur,f,q,vol){ const a=ac(); if(!a) return; const b=a.createBuffer
   const s=a.createBufferSource(); s.buffer=b; const fl=a.createBiquadFilter(); fl.type='bandpass'; fl.frequency.value=f; fl.Q.value=q; const g=a.createGain(); g.gain.value=vol; s.connect(fl); fl.connect(g); g.connect(a.destination); s.start(); }
 /* ---------- 貝類模型：兩片真的殼（上下兩片拱起的殼瓣，殼頂鉸鏈相連），殼面用你提供的實拍圖，殼的輪廓照原圖裁切 ----------
    （AI 生成的貝類模型像一片缺角的碎殼，改成程式組出來的兩片殼，開合也是真的兩片在動） */
-const SHELLS=new Set(['hardclam','gomphina','tellin']), shellTex={}, shellOk={};
+const SHELLS=new Set(['hardclam','gomphina','tellin']), shellTex={};
+function shellSurface(id,roughness){
+  const material=new T.MeshStandardMaterial({color:id==='tellin'?0xdababa:0xb89667,roughness,side:T.DoubleSide});
+  if(!shellTex[id]){
+    const cache=shellTex[id]={waiting:[]};
+    new T.TextureLoader().load('models/tide/shell_'+id+'.png',t=>{
+      t.encoding=T.sRGBEncoding;t.anisotropy=8;cache.texture=t;
+      for(const apply of cache.waiting)apply(t);
+      cache.waiting=null;
+    },undefined,()=>{cache.waiting=null;delete shellTex[id];});
+  }
+  const entry=shellTex[id];
+  const apply=tex=>{material.color.setHex(0xffffff);material.map=tex;material.alphaTest=.4;material.needsUpdate=true;};
+  if(entry&&entry.texture)apply(entry.texture);
+  else if(entry&&entry.waiting)entry.waiting.push(apply);
+  return material;
+}
 const SHELL_SHAPE={hardclam:{w:1,l:.9,h:.2},gomphina:{w:1,l:.92,h:.17},tellin:{w:1,l:.72,h:.07}};
-function shellModel(id){ if(!shellTex[id]){ const t=new T.TextureLoader().load('models/tide/shell_'+id+'.png',()=>{ shellOk[id]=1; }); t.encoding=T.sRGBEncoding; t.anisotropy=8; shellTex[id]=t; }
-  const sh=SHELL_SHAPE[id]||SHELL_SHAPE.hardclam, mat=new T.MeshStandardMaterial({map:shellTex[id],alphaTest:.5,side:T.DoubleSide,roughness:id==='tellin'?.25:.4,metalness:0});
-  mat.onBeforeRender=null; const tx0=shellTex[id];
+function shellModel(id){
+  const sh=SHELL_SHAPE[id]||SHELL_SHAPE.hardclam, mat=shellSurface(id,id==='tellin'?.25:.4);
+  const thin=id==='tellin';
   const valve=(up)=>{ const g=new T.SphereGeometry(.5,40,14,0,Math.PI*2,0,Math.PI/2); const P=g.attributes.position, uv=g.attributes.uv;
-    for(let i=0;i<P.count;i++){ const x=P.getX(i)*sh.w, z=P.getZ(i)*sh.l, y=P.getY(i)*sh.h*2; P.setXYZ(i,x,up?y:-y,z); uv.setXY(i,x/sh.w+.5,1-(z/sh.l+.5)); }   // 殼面照片從正上方投影
+    for(let i=0;i<P.count;i++){ const x=P.getX(i)*sh.w, z=P.getZ(i)*sh.l, y=P.getY(i)*sh.h*2; const band=.008*Math.sin(Math.hypot(x/sh.w,z/sh.l+.46)*105), ridge=id==='tellin'?0:.006*Math.cos(Math.atan2(x,z+sh.l*.54)*36);
+      P.setXYZ(i,x,(up?y:-y)*(1+band+ridge-.33*z/sh.l),z); uv.setXY(i,.5+x/sh.w*.93,(thin?.5:.456)-z/sh.l*(thin?.642:.793)); }   // 殼面照片從正上方投影
     g.translate(0,0,sh.l*.47); g.computeVertexNormals(); return new T.Mesh(g,mat); };   // 鉸鏈（殼頂）放在原點
-  const group=new T.Group(), body=new T.Group(), top=new T.Group(), bot=valve(false); top.add(valve(true)); body.add(top); body.add(bot); body.position.z=-sh.l*.47; group.add(body);
-  const meat=new T.Mesh(new T.SphereGeometry(.42,16,8),new T.MeshStandardMaterial({color:0xe9d6c3,roughness:.6})); meat.scale.set(sh.w*.9,.12,sh.l*.85); meat.position.z=sh.l*.47; body.add(meat);   // 殼張開時看得到裡面的肉
+  const group=new T.Group(), body=new T.Group(), top=new T.Group(), bot=valve(false); top.add(valve(true)); body.add(top); body.add(bot); body.position.x=-sh.l*.47; group.add(body);
+  const meat=new T.Mesh(new T.SphereGeometry(.42,16,8),new T.MeshStandardMaterial({color:0xb48c70,roughness:.34})); meat.scale.set(sh.w*.88,Math.min(sh.h,.12),sh.l*.87); meat.position.z=sh.l*.47; body.add(meat);   // 殼張開時看得到裡面的肉
   body.rotation.y=Math.PI/2;   // 殼頂朝 +X，和其他模型一樣「頭朝前」
-  const uni={uSwim:{value:0},uAmp:{value:0}}; group.onBeforeRender=()=>{}; body.onBeforeRender=()=>{};
-  group.traverse(o=>{ if(o.isMesh&&o.material===mat){ o.visible=!!shellOk[id]; } });   // 殼面照片還沒下載完不顯示（避免出現白色圓盤）
-  const ob=()=>{ [top.children[0],bot].forEach(m=>{ m.visible=!!shellOk[id]; }); }; ob(); if(!shellOk[id]){ const iv=setInterval(()=>{ ob(); if(shellOk[id]) clearInterval(iv); },300); }
-  top.children[0].onBeforeRender=()=>{ meat.visible=!uni.closed&&uni.uAmp.value>.04; top.rotation.x=uni.closed?0:-Math.min(.32,uni.uAmp.value*1.6)*(.6+.4*Math.max(0,Math.sin(uni.uSwim.value*.5))); };   // 上殼繞鉸鏈開合
+  const uni={uSwim:{value:0},uAmp:{value:0}};
+  top.children[0].onBeforeRender=()=>{
+    const gape=uni.closed?0:Math.min(thin?.17:.26,uni.uAmp.value*1.6)*(.6+.4*Math.max(0,Math.sin(uni.uSwim.value*.5)));
+    meat.visible=gape>.035;
+    meat.position.y=gape*sh.l*.21;
+    top.rotation.x=gape?-gape:0;
+  };   // 上殼繞鉸鏈開合
   return {group,uni,shell:true}; }
-function razorModel(){ if(!shellTex.razor){ const t=new T.TextureLoader().load('models/tide/shell_razor.png',()=>{ shellOk.razor=1; }); t.encoding=T.sRGBEncoding; t.anisotropy=8; shellTex.razor=t; }
-  const mat=new T.MeshStandardMaterial({map:shellTex.razor,alphaTest:.4,side:T.DoubleSide,roughness:.28,metalness:0}), group=new T.Group(), body=new T.Group(); group.add(body);
-  const valve=up=>{ const g=new T.CylinderGeometry(.5,.5,1,28,1,true,up?0:Math.PI,Math.PI); g.rotateZ(Math.PI/2); const P=g.attributes.position, uv=g.attributes.uv;
-    for(let i=0;i<P.count;i++){ const x=P.getX(i), y=P.getY(i)*.13, z=P.getZ(i)*.17; P.setXYZ(i,x,y,z); uv.setXY(i,x+.5,.5+z/.34*.9); } g.computeVertexNormals(); return new T.Mesh(g,mat); };   // 長筒形的兩片殼，各半圈
+function razorModel(){
+  const mat=shellSurface('razor',.28), group=new T.Group(), body=new T.Group(); group.add(body);
+  const valve=up=>{ const g=new T.CylinderGeometry(.5,.5,1,24,24,true,up?0:Math.PI,Math.PI); g.rotateZ(Math.PI/2); const P=g.attributes.position, uv=g.attributes.uv;
+    for(let i=0;i<P.count;i++){ const x=P.getX(i), y=P.getY(i)*.13, z=P.getZ(i)*.17; const taper=1-.14*Math.pow(2*x,6)+.015*Math.sin(64*x); P.setXYZ(i,x,y*taper,z*taper); uv.setXY(i,x*.89+.5,.5+z/.17*.43); } g.computeVertexNormals(); return new T.Mesh(g,mat); };   // 長筒形的兩片殼，各半圈
   const top=valve(true), bot=valve(false); body.add(top); body.add(bot);
   const foot=new T.Mesh(new T.SphereGeometry(.5,12,8),new T.MeshStandardMaterial({color:0xefe2cf,roughness:.55})); foot.scale.set(.14,.1,.12); foot.position.x=-.5; body.add(foot);   // 白色的斧足
-  const uni={uSwim:{value:0},uAmp:{value:0}}; top.onBeforeRender=()=>{ const k=Math.min(1,uni.uAmp.value*5); foot.scale.x=.08+.12*k*(.5+.5*Math.sin(uni.uSwim.value*2)); foot.position.x=-.5-foot.scale.x*.4; };
+  const tips=[];
+  for(const s of [-1,1]){
+    const pipe=new T.Mesh(new T.CylinderGeometry(.022,.035,.11,12,1,true),foot.material);
+    pipe.geometry.translate(0,.055,0); pipe.rotation.z=-Math.PI/2;pipe.position.set(.48,0,.03*s);pipe.name='Razor siphon';body.add(pipe);tips.push(pipe);
+  }
+  const uni={uSwim:{value:0},uAmp:{value:0}};
+  top.onBeforeRender=()=>{
+    const k=uni.closed?0:Math.min(1,uni.uAmp.value*5), ph=uni.uSwim.value;
+    foot.scale.x=.04+.15*k*(.5+.5*Math.sin(ph*.96));foot.position.x=-.48-foot.scale.x*.4;
+    tips.forEach((m,i)=>{m.scale.y=.2+k*(.7+.16*Math.sin(ph+i));m.rotation.x=.08*Math.sin(ph*.6+i);});
+  };
   return {group,uni,shell:true}; }
 /* ---------- 螃蟹（程式組裝）：背甲、眼柄、8 隻三節腳、一對螯，各部位貼使用者提供的實拍分件照片 ----------
    每隻腳都有髖、膝、腳尖三個關節，走路時左右交替抬腳；招潮蟹雄蟹的大螯會舉起來揮 */
@@ -667,19 +697,57 @@ const CRAB_TEX={}, crabTex=f=>{ if(!CRAB_TEX[f]){ const t=new T.TextureLoader().
 const CRAB_DEF={ghostcrab:{cara:'ghost_cara',belly:'ghost_bottom.png',leg:'ghost_leg',clawR:'ghost_claw',clawL:'ghost_claw',cl:.86,cw:1,ch:.26,legL:1.25,clawRS:.62,clawLS:.62,eye:.34,eyeTall:1},
   fiddler:{cara:'fid_cara',belly:'fid_bottom.png',leg:'fid_leg',clawR:'fid_major',clawL:'fid_minor',cl:.72,cw:1,ch:.22,legL:1.05,clawRS:1.35,clawLS:.42,eye:.4,eyeTall:.85,wave:1}};
 function partMat(f){ return new T.MeshStandardMaterial({map:crabTex(f),alphaTest:.45,side:T.DoubleSide,roughness:.55,metalness:0}); }
-// 一段腳／螯：照片中某一段（u0～u1）貼在十字交叉的兩片上（從上面、側面看都有形狀）
-function seg(f,u0,u1,len,thick,coreTex,coreScale=1){ const g=new T.Group(), mat=partMat(f);
-  const mk=(rx)=>{ const pg=new T.PlaneGeometry(len,thick); const uv=pg.attributes.uv; for(let i=0;i<uv.count;i++) uv.setX(i,u0+(u1-u0)*uv.getX(i)); pg.translate(len/2,0,0); const m=new T.Mesh(pg,mat); m.rotation.x=rx; return m; };
-  g.add(mk(0)); g.add(mk(Math.PI/2));
-  // Photo silhouettes provide fine hairs; a continuous shell gives the limb real volume.
-  if(coreTex){const material=new T.MeshStandardMaterial({map:crabTex(coreTex),roughness:.62,metalness:0});
-    const cg=new T.CylinderGeometry(thick*.19*coreScale,thick*.24*coreScale,len,12),uv=cg.attributes.uv;
-    for(let i=0;i<uv.count;i++)uv.setXY(i,.4+uv.getX(i)*.2,.4+uv.getY(i)*.2);
-    cg.rotateZ(-Math.PI/2);cg.translate(len/2,0,0);const core=new T.Mesh(cg,material);core.name='Crab solid limb';g.add(core);
-    for(const x of [0,len]){const joint=new T.Mesh(new T.SphereGeometry(thick*.24*coreScale,12,8),material);joint.position.x=x;joint.name='Crab joint';const jUV=joint.geometry.attributes.uv;for(let i=0;i<jUV.count;i++)jUV.setXY(i,.4+jUV.getX(i)*.2,.4+jUV.getY(i)*.2);g.add(joint);}}
-  // Key the immutable geometry and material, independently of joint transforms.
-  g.children.forEach((m,i)=>{m.userData.segKey=[f,u0,u1,len,thick,coreTex,coreScale,i].join('|');});
-  return g; }
+// 節肢沿實拍素材取色，關節接合處加厚，趾尖收細。掌節末端另接一對指。
+function seg(f,u0,u1,len,thick){
+  const g=new T.Group(), claw=!f.endsWith('_leg'), palm=claw&&u1===1, toe=!claw&&u1===1;
+  const mat=new T.MeshStandardMaterial({map:crabTex(f),roughness:.44});
+  const radius=thick*(palm?.4:claw?.33:.29), end=palm?len*.56:len;
+  function shaft(jaw){
+    const length=jaw?len-end: end, geom=new T.CylinderGeometry(1,1,length,9,8);
+    geom.rotateZ(-Math.PI/2); geom.translate(length*.5,0,0);
+    const P=geom.attributes.position, U=geom.attributes.uv;
+    for(let i=0;i<P.count;i++){
+      const t=Math.max(0,Math.min(1,P.getX(i)/length)), y=P.getY(i), z=P.getZ(i);
+      const x=P.getX(i)+(jaw?end:0), u=Math.min(.94,Math.max(.1,u0+(u1-u0)*x/len));
+      const r=radius*(jaw?.32-.27*t:toe?1-.84*t:palm?.65+.43*Math.sin(2.6*t):.96-.21*t+.2*Math.sin(Math.PI*t));
+      const bend=jaw?jaw*radius*(.57*Math.sin(2.95*t)-.22*t):toe?-.9*radius*t*t:0;
+      P.setXYZ(i,P.getX(i),y*r+bend,z*r*(palm?.7:1));
+      const v=jaw?(f==='fid_major'?.51+jaw*(.26-.105*t):.424+jaw*(.194-.069*t)-.073*t):claw?.485:.581-Math.max(0,u-.814)*1.84;
+      const sample=palm&&!jaw?u*.78:Math.min(.909,u);
+      U.setXY(i,sample,v+(jaw?.038:.062)*y+.019*z);
+    }
+    geom.computeVertexNormals();
+    const m=new T.Mesh(geom,mat);m.position.x=jaw?end:0;
+    m.name=jaw===1?'Crab movable finger':jaw?'Crab fixed finger':'Crab solid limb';
+    g.add(m);return m;
+  }
+  shaft(0);
+  if(palm){shaft(-1);g.finger=shaft(1);}
+  for(const x of [0,end]){
+    const joint=new T.Mesh(new T.SphereGeometry(radius*(x?(toe?.16:.8):.93),9,6),mat);
+    joint.position.set(x,x&&toe?-.9*radius:0,0);joint.name='Crab joint';
+    const uv=joint.geometry.attributes.uv;
+    for(let i=0;i<uv.count;i++)uv.setXY(i,Math.min(claw?.56:.869,Math.max(.12,u0+x/len*(u1-u0)))+(uv.getX(i)-.5)*.045,.45+uv.getY(i)*.09);
+    g.add(joint);
+  }
+  g.children.forEach((m,i)=>{m.userData.segKey=[f,u0,u1,len,thick,i].join('|');});
+  return g;
+}
+function crabEyes(parent,x,y,height,span,tint){
+  const eyes=[], eyeM=new T.MeshStandardMaterial({color:0x090d0c,roughness:.12});
+  for(const s of [-1,1]){
+    const pivot=new T.Group();pivot.position.set(x,y,span*s);parent.add(pivot);
+    const stalk=new T.Mesh(new T.CylinderGeometry(height*.067,height*.104,height,8),new T.MeshStandardMaterial({color:tint,roughness:.45}));
+    stalk.position.y=height*.5;pivot.add(stalk);
+    const eye=new T.Mesh(new T.SphereGeometry(height*.127,12,8),eyeM);
+    eye.name='Crab eye';eye.scale.y=1.35;eye.position.y=height;pivot.add(eye);
+    eyes.push({pivot,s});
+  }
+  return (ph,danger)=>{for(const {pivot,s} of eyes){
+    pivot.rotation.x=s*(.13+.09*Math.sin(ph*.39+1.9*s)+.65*danger);
+    pivot.rotation.z=-.17+.055*Math.sin(ph*.64+s)+.52*danger;
+  }};
+}
 function crabModel(id){ const D=CRAB_DEF[id], group=new T.Group(), body=new T.Group(); group.add(body);
   // 背甲：拱起的殼，殼面照片從正上方投影；照片上方＝前（+X）
   const cg=new T.SphereGeometry(.5,40,16,0,Math.PI*2,0,Math.PI*.58), P=cg.attributes.position, uv=cg.attributes.uv;
@@ -691,57 +759,82 @@ function crabModel(id){ const D=CRAB_DEF[id], group=new T.Group(), body=new T.Gr
   const belly=new T.Mesh(bg,new T.MeshStandardMaterial({map:crabTex(D.belly),roughness:.7,metalness:0}));belly.name='Crab closed underside';belly.position.y=.13;body.add(belly);
 
   // 眼柄＋眼睛
-  const eyeM=new T.MeshStandardMaterial({color:0x111111,roughness:.15}), stalkM=new T.MeshStandardMaterial({color:id==='fiddler'?0xc8b48a:0xe0cfa8,roughness:.6});
-  for(const s of [-1,1]){ const st=new T.Mesh(new T.CylinderGeometry(.022,.028,D.eye,8),stalkM); st.position.set(D.cl*.44,.2+D.eye*.42*D.eyeTall,s*.13); st.rotation.z=-.25; st.rotation.x=s*.12; body.add(st);
-    const e=new T.Mesh(new T.SphereGeometry(.045,12,8),eyeM); e.scale.set(1,1.5,1); e.position.set(D.cl*.44+.04,.2+D.eye*.9*D.eyeTall,s*.15); body.add(e); }
+  const look=crabEyes(body,D.cl*.42,.19,D.eye*D.eyeTall,.13,id==='fiddler'?0xbb925b:0xe0cfa8);
   // 8 隻腳：左右各 4，沿殼的側緣從前到後排開，向外張開
   const legs=[], L=D.legL;
-  for(const s of [-1,1]) for(let i=0;i<4;i++){ const hip=new T.Group(); const ax=D.cl*(.22-i*.17); hip.position.set(ax,.13,s*D.cw*.44); hip.rotation.y=-s*(Math.PI/2)+s*(i-1.5)*.32;
-    const thigh=seg(D.leg,.06,.45,L*.42,.13*L,D.cara); thigh.rotation.z=.5; hip.add(thigh);   // 大腿往上抬
-    const knee=new T.Group(); knee.position.x=L*.42; thigh.add(knee); const shin=seg(D.leg,.45,.8,L*.34,.11*L,D.cara); shin.rotation.z=-1.25; knee.add(shin);   // 小腿往下彎
-    const ank=new T.Group(); ank.position.x=L*.34; shin.add(ank); const tip=seg(D.leg,.8,1,L*.24,.09*L,D.cara); tip.rotation.z=-.45; ank.add(tip);
+  for(const s of [-1,1]) for(let i=0;i<4;i++){ const hip=new T.Group(); const ax=D.cl*(.22-i*.17); hip.position.set(ax,.13,s*D.cw*.44); hip.rotation.y=-s*(Math.PI/2)-s*(i-1.5)*.32;
+    const thigh=seg(D.leg,.06,.45,L*.42,.13*L); thigh.rotation.z=.5; hip.add(thigh);   // 大腿往上抬
+    const knee=new T.Group(); knee.position.x=L*.42; thigh.add(knee); const shin=seg(D.leg,.45,.8,L*.34,.11*L); shin.rotation.z=-1.25; knee.add(shin);   // 小腿往下彎
+    const ank=new T.Group(); ank.position.x=L*.34; shin.add(ank); const tip=seg(D.leg,.8,1,L*.24,.09*L); tip.rotation.z=-.45; ank.add(tip);
     if(s<0) hip.scale.z=-1; body.add(hip); legs.push({hip,thigh,shin,tip,s,i,y0:hip.rotation.y}); }
   // 一對螯（右邊大、左邊小；沙蟹兩邊一樣）
   const claws=[];
-  for(const s of [-1,1]){ const f=s>0?D.clawR:D.clawL, sc=s>0?D.clawRS:D.clawLS, root=new T.Group(); root.position.set(D.cl*.4,.12,s*D.cw*.26); root.rotation.y=s*.55;
-    const arm=seg(f,0,.35,.42*sc,.2*sc,f,.65), hand=seg(f,.35,1,.78*sc,.36*sc,f,.65); arm.rotation.z=.35; root.add(arm); const wr=new T.Group(); wr.position.x=.42*sc; arm.add(wr); hand.rotation.z=-.55; hand.rotation.y=-s*1.2; wr.add(hand);
+  for(const s of [-1,1]){ const f=s>0?D.clawR:D.clawL, sc=s>0?D.clawRS:D.clawLS, root=new T.Group(); root.position.set(D.cl*.4,.12,s*D.cw*.26); root.rotation.y=-s*.58;
+    const arm=seg(f,0,.35,.42*sc,.2*sc), hand=seg(f,.35,1,.78*sc,.36*sc); arm.rotation.z=.35; root.add(arm); const wr=new T.Group(); wr.position.x=.42*sc; arm.add(wr); hand.rotation.z=-.55; hand.rotation.y=s*.76; wr.add(hand);
     body.add(root); claws.push({root,arm,hand,s,big:sc>1}); }
   // 正規化：整體長度約 1（跟其他生物模型一樣的尺寸慣例）
   body.scale.setScalar(.8);
   const uni={uSwim:{value:0},uAmp:{value:0}};
   cara.onBeforeRender=()=>{ const ph=uni.uSwim.value, a=Math.min(1,uni.uAmp.value*4);
-    legs.forEach(l=>{ const p=ph*1.6+(l.i%2?Math.PI:0)+(l.s>0?Math.PI/2:0), up=Math.max(0,Math.sin(p));   // 左右交替、前後錯開
-      l.hip.rotation.y=l.y0+Math.sin(p)*.28*a*l.s; l.thigh.rotation.z=.5+up*.45*a; l.shin.rotation.z=-1.25-up*.2*a; });
-    claws.forEach(c2=>{ if(D.wave&&c2.big){ const w=Math.sin(ph*.35)>.6?Math.sin(ph*3)*.5+.5:0; c2.arm.rotation.z=.35+w*.9; } else c2.arm.rotation.z=.35+Math.sin(ph*.8+c2.s)*.08*a; });
-    body.position.y=Math.abs(Math.sin(ph*1.6))*.01*a; };
+    const danger=uni.alert||0;
+    look(ph,danger);
+    for(const l of legs){
+      const p=ph*1.6+(l.i%2?Math.PI:0)+(l.s>0?Math.PI:0)-l.i*.19;
+      const lift=Math.max(0,Math.sin(p))*a, stride=Math.cos(p)*a*l.s;
+      l.hip.rotation.y=l.y0+stride*(1.5-l.i)*.11;
+      l.thigh.rotation.z=.5+lift*.32-stride*.13;
+      l.shin.rotation.z=-1.25-lift*.21+stride*.23;
+      l.tip.rotation.z=-.45-lift*.35+stride*.15;
+    }
+    for(const c of claws){
+      const t=(ph*.13)%1, wave=c.big?Math.pow(Math.sin(Math.PI*Math.min(1,t/.69)),2)*(1-danger):0;
+      const pick=Math.max(0,Math.sin(ph*.76+c.s))*(1-danger);
+      c.arm.rotation.z=.29+.77*wave+.28*danger+.1*pick;
+      c.hand.rotation.z=-.5+.39*wave-.18*pick;
+      c.hand.rotation.y=c.s*(.76+pick*.32-wave*.45);
+      c.hand.finger.rotation.z=.12+.23*pick+.3*wave+.39*danger;
+    }
+    body.position.y=Math.abs(Math.sin(ph*1.6))*.01*a;
+  };
   return {group,uni,crab:true}; }
 /* ---------- 寄居蟹（程式組裝）：立體螺殼（使用者的螺殼照片從側面投影）、從殼口探出的前半身、左右各兩隻三節腳；受驚會縮進殼裡 ---------- */
 function hermitModel(){ const group=new T.Group(), body=new T.Group(); group.add(body);
   // 螺殼：沿 X 軸旋轉出來的殼形，殼口（大）在前、螺塔（尖）在後，表面有一圈圈起伏的螺肋
-  const prof=[]; for(let i=0;i<=40;i++){ const t=i/40, r=(.34*Math.pow(1-t,.85)+.015)*(1+.08*Math.sin(t*44)); prof.push(new T.Vector2(Math.max(.004,r),t)); }
-  const sg=new T.LatheGeometry(prof,36); sg.rotateZ(Math.PI/2); sg.translate(.1,0,0);   // 現在殼軸沿 -X：x=.1 是殼口，x=-.9 是螺塔
-  const P=sg.attributes.position, uv=sg.attributes.uv; for(let i=0;i<P.count;i++){ const x=P.getX(i), y=P.getY(i); uv.setXY(i,.3+(.1-x)/1.0*.62,.5+y/.34*.3); }   // 只取照片中螺殼外表的部分（避開殼口與透明邊緣，原本取到透明處變成黑色破圖）
+  const prof=[]; for(let i=0;i<=72;i++){ const t=i/72, r=.34*Math.pow(1-t,.85)+.005; prof.push(new T.Vector2(Math.max(.004,r),t)); }
+  const sg=new T.LatheGeometry(prof,28); sg.rotateZ(Math.PI/2); sg.translate(.1,0,0);   // 現在殼軸沿 -X：x=.1 是殼口，x=-.9 是螺塔
+  const P=sg.attributes.position, uv=sg.attributes.uv; for(let i=0;i<P.count;i++){ const x=P.getX(i), y=P.getY(i), z=P.getZ(i), t=.1-x;
+    const angle=Math.atan2(z,y), spiral=Math.sin(t*36+angle), scale=1+Math.min(1,t*14)*(.083*spiral+.016*Math.sin(angle*17-t*30));
+    P.setXYZ(i,x,y*scale,z*scale);uv.setXY(i,.34+t*.51,.5+y*.72); }   // 只取照片中螺殼外表的部分（避開殼口與透明邊緣，原本取到透明處變成黑色破圖）
   sg.computeVertexNormals(); const shell=new T.Mesh(sg,new T.MeshStandardMaterial({map:crabTex('her_shell'),roughness:.5,side:T.FrontSide})); shell.position.y=.22; body.add(shell);
   const inner=new T.Mesh(sg,new T.MeshStandardMaterial({color:0xefe2d4,roughness:.2,metalness:.1,side:T.BackSide})); inner.position.y=.22; body.add(inner);   // 殼內側是珍珠白，從殼口看進去不會是黑的
   const cap=new T.Mesh(new T.CircleGeometry(.31,24),new T.MeshStandardMaterial({color:0x5a3424,roughness:.7})); cap.rotation.y=Math.PI/2; cap.position.set(.06,.22,0); body.add(cap);   // 殼口深處：蟹身的暗紅色（不是透空）
   const lip=new T.Mesh(new T.TorusGeometry(.33,.03,8,28),new T.MeshStandardMaterial({color:0xf2e6d8,roughness:.25})); lip.rotation.y=Math.PI/2; lip.position.set(.1,.22,0); body.add(lip);   // 殼口珍珠白的邊
-  // 從殼口探出來的前半身（眼柄、觸角、大小螯都在這張照片上）
-  const fr=new T.Group(); fr.position.set(.12,.2,0); body.add(fr);
-  const fg=new T.PlaneGeometry(.62,.49); const front=new T.Mesh(fg,partMat('her_front')); front.rotation.y=Math.PI/2; front.position.set(.02,.04,0); fr.add(front);
-  for(const s2 of [-1,1]){ const big=s2<0, f=big?'her_clawB':'her_clawS', sc=big?1:.75, root=new T.Group(); root.position.set(.1,-.04,s2*.09); root.rotation.y=s2*.35;
-    const arm=seg(f,0,.42,.26*sc,.09*sc), hand=seg(f,.42,1,.4*sc,.15*sc); arm.rotation.z=.15; root.add(arm); const wr=new T.Group(); wr.position.x=.26*sc; arm.add(wr); hand.rotation.z=-.35; hand.rotation.y=-s2*.6; wr.add(hand); fr.add(root); }   // 從殼口伸出的立體大小螯
-  const front2=front.clone(); front2.rotation.set(-Math.PI/2+.5,0,Math.PI/2); front2.position.set(.08,-.02,0); front2.scale.set(.9,.7,1); fr.add(front2);   // 從上面看也看得到螯
+  const fr=new T.Group(), probes=[], hands=[]; fr.position.set(.12,.2,0); body.add(fr);
+  const fg=new T.SphereGeometry(1,20,14), uvf=fg.attributes.uv;
+  for(let i=0;i<uvf.count;i++)uvf.setXY(i,.5-fg.attributes.position.getZ(i)*.17,.49+fg.attributes.position.getY(i)*.13);
+  const front=new T.Mesh(fg,new T.MeshStandardMaterial({map:crabTex('her_front'),roughness:.48}));
+  front.scale.set(.24,.16,.22);fr.add(front);
+  const look=crabEyes(fr,.17,.07,.22,.08,0xbe5826);
+  for(const s of [-1,1]){
+    const p=new T.Mesh(new T.CylinderGeometry(.002,.009,.5,6).translate(0,.25,0),new T.MeshStandardMaterial({color:0xe9ac62}));
+    p.name='Hermit feeler';p.position.set(.17,.06,s*.11);fr.add(p);probes.push({p,s});
+  }
+  for(const s2 of [-1,1]){ const big=s2<0, f=big?'her_clawB':'her_clawS', sc=big?1:.75, root=new T.Group(); root.position.set(.1,-.04,s2*.09); root.rotation.y=-s2*.47;
+    const arm=seg(f,0,.42,.26*sc,.09*sc), hand=seg(f,.42,1,.4*sc,.15*sc); arm.rotation.z=.15; root.add(arm); const wr=new T.Group(); wr.position.x=.26*sc; arm.add(wr); hand.rotation.z=-.35; hand.rotation.y=s2*.61; wr.add(hand); fr.add(root); hands.push({hand,arm,s2}); }
   // 走路的腳：左右各兩隻
   const legs=[], L=.62;
-  for(const s of [-1,1]) for(let i=0;i<2;i++){ const hip=new T.Group(); hip.position.set(.08-i*.1,.12,s*.12); hip.rotation.y=-s*(Math.PI/2)+s*(i-.5)*.5;
-    const a=seg('her_leg',.08,.45,L*.42,.12*L); a.rotation.z=.4; hip.add(a); const k=new T.Group(); k.position.x=L*.42; a.add(k); const b=seg('her_leg',.45,.8,L*.34,.1*L); b.rotation.z=-1.2; k.add(b);
+  for(const s of [-1,1]) for(let i=0;i<2;i++){ const hip=new T.Group(); hip.position.set(.08-i*.1,-.077,s*.12); hip.rotation.y=-s*(Math.PI/2)-s*(i-.5)*.5;
+    const a=seg('her_leg',.08,.45,L*.42,.12*L); a.rotation.z=.245; hip.add(a); const k=new T.Group(); k.position.x=L*.42; a.add(k); const b=seg('her_leg',.45,.8,L*.34,.1*L); b.rotation.z=-1.2; k.add(b);
     const k2=new T.Group(); k2.position.x=L*.34; b.add(k2); const c2=seg('her_leg',.8,1,L*.24,.08*L); c2.rotation.z=-.4; k2.add(c2); if(s<0) hip.scale.z=-1; fr.add(hip); legs.push({hip,a,s,i,y0:hip.rotation.y}); }
   body.scale.setScalar(.9);
   const uni={uSwim:{value:0},uAmp:{value:0}};
   shell.onBeforeRender=()=>{ const ph=uni.uSwim.value, a=Math.min(1,uni.uAmp.value*4), hide=uni.hide||0;
-    fr.position.x=.12-.2*hide; fr.scale.setScalar(1-.5*hide);   // 縮進殼裡
-    legs.forEach(l=>{ const p=ph*1.4+(l.i?Math.PI:0)+(l.s>0?Math.PI/2:0), up=Math.max(0,Math.sin(p)); l.hip.rotation.y=l.y0+Math.sin(p)*.3*a*l.s; l.a.rotation.z=.4+up*.4*a; });
-    shell.rotation.x=Math.sin(ph*1.4)*.05*a; };   // 拖著殼走，殼左右晃
+    fr.position.x=.12-.43*hide; fr.scale.setScalar(1-.72*hide);
+    look(ph,hide);
+    for(const {p,s} of probes){p.rotation.z=-1.24+.27*Math.sin(ph*.82+s);p.rotation.y=-s*(.46+.33*Math.sin(ph*.51+2*s));}
+    for(const {hand,arm,s2} of hands){const reach=Math.sin(ph*.6+s2);arm.rotation.z=.15+.18*reach;hand.finger.rotation.z=.27-.24*reach;}   // 縮進殼裡
+    legs.forEach(l=>{ const p=ph*1.4+(l.i?Math.PI:0)+(l.s>0?Math.PI/2:0), up=Math.max(0,Math.sin(p)); l.hip.rotation.y=l.y0+Math.sin(p)*.3*a*l.s; l.a.rotation.z=.245+up*.38*a; });
+    body.rotation.x=Math.sin(ph*1.4)*.06*a*(1-hide); };   // 拖著殼走，殼左右晃
   return {group,uni,crab:true}; }
 /* ---------- 彈塗魚、沙蠶（程式組裝）：身體照輪廓做成立體，貼使用者的實拍照片；鰭用照片本身的透明輪廓 ---------- */
 // 彈塗魚：頭大、圓鼓眼、身體往尾巴漸細；側面照片投影在身上，背鰭尾鰭用貫穿身體的側面照片片、胸鰭用俯視照片片
@@ -752,35 +845,77 @@ function mudskipModel(){ const group=new T.Group(), body=new T.Group(); group.ad
   const NS=59, NR=20, half=t=>{ const f=t*NS, i=Math.min(NS-1,Math.floor(f)), r=f-i; return (MUD_W[i]*(1-r)+MUD_W[i+1]*r)*.327/2; };
   const mk=(a0,a1,top)=>{ const g=new T.BufferGeometry(), pos=[], uvs=[], idx=[];
     for(let i=0;i<=NS;i++){ const t=i/NS, x=.5-t, w=half(t), h=w*(t<.25?1.05:.95);
-      for(let j=0;j<=NR;j++){ const a=a0+(a1-a0)*j/NR, y=Math.cos(a)*h+.012, z=Math.sin(a)*w; pos.push(x,y,z); uvs.push(t*.985+.008, top?.5-z/.327*.95:.36+(y-.012)/.307*.9); } }
+      for(let j=0;j<=NR;j++){ const a=a0+(a1-a0)*j/NR, y=Math.cos(a)*h+.012, z=Math.sin(a)*w; pos.push(x,y,z); uvs.push(t*.985+.008, top?.5-z/.327*.77:.39+(y-.012)/.307*.73); } }
     for(let i=0;i<NS;i++) for(let j=0;j<NR;j++){ const a=i*(NR+1)+j, b=a+NR+1; idx.push(a,b,a+1,b,b+1,a+1); }
     g.setAttribute('position',new T.Float32BufferAttribute(pos,3)); g.setAttribute('uv',new T.Float32BufferAttribute(uvs,2)); g.setIndex(idx); g.computeVertexNormals(); return g; };
   const skinS=new T.MeshStandardMaterial({map:crabTex('mud2_side'),roughness:.32,metalness:0}), skinT=new T.MeshStandardMaterial({map:crabTex('mud2_top'),roughness:.32,metalness:0});
   const gTop=mk(-1.05,1.05,true), gSide=mk(1.05,Math.PI*2-1.05,false), mT=new T.Mesh(gTop,skinT), mS=new T.Mesh(gSide,skinS); body.add(mT); body.add(mS);
-  const finS=new T.Mesh((()=>{ const g=new T.PlaneGeometry(1,.307), uv=g.attributes.uv; for(let i=0;i<uv.count;i++) uv.setX(i,1-uv.getX(i)); return g; })(),partMat('mud2_side'));   /* 照片頭在左；模型頭朝 +X：把貼圖左右翻過來對齊 */ finS.position.y=.012+(.36-.5)*-.307*.0; body.add(finS);   // 背鰭、第二背鰭、臀鰭、尾鰭（照片輪廓）
-  finS.position.y=.012+(.5-.36)*.307/.9;
+  // 鰭與身體使用相同的縱向取樣點，避開頭部與眼睛。
+  const first=12, tailG=new T.PlaneGeometry(1-first/NS,.307,NS-first,5);
+  tailG.translate(-first/NS*.5,.012+(.5-.36)*.307,0);
+  const tailPos=tailG.attributes.position, tailUV=tailG.attributes.uv;
+  for(let i=0;i<tailPos.count;i++)tailUV.setX(i,.5-tailPos.getX(i));
+  const finS=new T.Mesh(tailG,partMat('mud2_side'));finS.name='Mudskipper fins';body.add(finS);
   // 胸鰭：兩側像手臂撐在地上
   const pecs=[]; for(const s of [-1,1]){ const p=new T.Group(); p.position.set(.29,-.02,s*.07); const fin=new T.Mesh(new T.PlaneGeometry(.2,.11).translate(.1,0,0),partMat('mud2_pec')); fin.rotation.x=-Math.PI/2; p.add(fin); p.rotation.y=-s*1.9; p.rotation.z=-.35; body.add(p); pecs.push({p,s}); }
   // 眼睛：頭頂突出的金色眼球＋黑瞳，眼底下一圈皮膚
   const eyeG=new T.MeshStandardMaterial({color:0x5e4a1c,roughness:.12,metalness:.1}), pupil=new T.MeshStandardMaterial({color:0x050505,roughness:.05});
-  for(const s of [-1,1]){ const e=new T.Mesh(new T.SphereGeometry(.036,16,12),eyeG); e.position.set(.415,.1,s*.034); body.add(e); const pu=new T.Mesh(new T.SphereGeometry(.027,12,8),pupil); pu.position.set(.425,.108,s*.047); body.add(pu);
-    const sock=new T.Mesh(new T.CylinderGeometry(.03,.042,.05,14),skinT); sock.position.set(.415,.065,s*.034); body.add(sock); }
-  body.scale.setScalar(1);
-  const P1=gTop.attributes.position.array.slice(), P2=gSide.attributes.position.array.slice(), uni={uSwim:{value:0},uAmp:{value:0}};
-  mS.onBeforeRender=()=>{ const ph=uni.uSwim.value, a=Math.min(1,uni.uAmp.value*3);
-    for(const [g,P0] of [[gTop,P1],[gSide,P2]]){ const P=g.attributes.position; for(let k=0;k<P.count;k++){ const t=.5-P0[k*3]; P.setZ(k,P0[k*3+2]+Math.sin(ph-t*5)*t*t*.18*a); } P.needsUpdate=true; }
-    finS.rotation.y=Math.sin(ph-2.5)*.12*a; pecs.forEach(q=>{ q.p.rotation.z=-.35+Math.sin(ph*1.3)*.35*a; }); };   // 尾巴擺、胸鰭一撐一撐
+  const eyes=[];
+  for(const s of [-1,1]){
+    const e=new T.Mesh(new T.SphereGeometry(.035,16,12),eyeG);
+    e.position.set(.415,.1,s*.034);e.name='Mudskipper eye';body.add(e);
+    const pu=new T.Mesh(new T.SphereGeometry(.023,12,8),pupil);pu.position.set(.018,.004,s*.016);e.add(pu);eyes.push({e,s});
+    const sock=new T.Mesh(new T.CylinderGeometry(.034,.041,.057,14),skinT);
+    const uv=sock.geometry.attributes.uv;
+    for(let i=0;i<uv.count;i++)uv.setXY(i,.09+.04*uv.getX(i),.46+.08*uv.getY(i));
+    sock.position.set(.415,.065,s*.034);body.add(sock);
+  }
+  const uni={uSwim:{value:0},uAmp:{value:0}}, rings=new Float32Array(NS+1);
+  const sections=[gTop,gSide,tailG].map(g=>{
+    const P=g.attributes.position, N=g.attributes.normal, base=P.array.slice();
+    const ring=new Uint8Array(P.count);
+    for(let i=0;i<P.count;i++)ring[i]=Math.round((.5-P.getX(i))*NS);
+    return {P,N,base,normal:N.array.slice(),ring};
+  });
+  let lastPhase, lastAmp, lastAir;
+  mS.onBeforeRender=()=>{
+    const ph=uni.uSwim.value, a=Math.min(1,uni.uAmp.value*3), air=uni.air||0;
+    if(lastPhase===ph&&lastAmp===a&&lastAir===air)return;
+    lastPhase=ph;lastAmp=a;lastAir=air;
+    for(let i=0;i<=NS;i++){
+      const t=Math.max(0,(i/NS-.16)/.84);
+      rings[i]=Math.sin(ph-t*4.8)*t*t*(.14*a+.05*air);
+    }
+    for(const {P,N,base,normal,ring} of sections){
+      for(let k=0;k<P.count;k++){
+        const i=ring[k], slope=(rings[Math.min(NS,i+1)]-rings[Math.max(0,i-1)])*NS*.5;
+        P.setZ(k,base[k*3+2]+rings[i]);
+        N.setX(k,normal[k*3]+normal[k*3+2]*slope);
+      }
+      P.needsUpdate=N.needsUpdate=true;
+    }
+    for(const {e,s} of eyes){
+      const blink=Math.pow(Math.max(0,Math.cos(ph*.33+s*.036)),36);
+      e.position.y=.101-.037*blink;
+      e.rotation.y=s*.42*Math.sin(ph*.38+s);
+    }
+    for(const {p,s} of pecs){
+      p.rotation.z=-.35+.21*Math.sin(ph*1.3)*a+.23*air;
+      p.rotation.y=-s*(1.9+.24*Math.cos(ph*1.3)*a+.59*air);
+    }
+  };
   return {group,uni,fishLike:true}; }
 // 沙蠶：一節一節的長條身體，俯視照片沿身長貼上（兩側的疣足在照片輪廓裡），整條蠕動
-function wormModel(){ const group=new T.Group(), NS=60, NR=8, g=new T.BufferGeometry(), pos=[], uvs=[], idx=[];
+function wormModel(){ const group=new T.Group(), NS=120, NR=12, g=new T.BufferGeometry(), pos=[], uvs=[], idx=[];
   for(let i=0;i<=NS;i++){ const t=i/NS; for(let j=0;j<=NR;j++){ const a=j/NR*Math.PI*2; pos.push(.5-t,0,0); uvs.push(t*.98+.01,.5+Math.sin(a)*.42); } }
   for(let i=0;i<NS;i++) for(let j=0;j<NR;j++){ const a=i*(NR+1)+j, b=a+NR+1; idx.push(a,b,a+1,b,b+1,a+1); }
   g.setAttribute('position',new T.Float32BufferAttribute(pos,3)); g.setAttribute('uv',new T.Float32BufferAttribute(uvs,2)); g.setIndex(idx);
   const m=new T.Mesh(g,new T.MeshStandardMaterial({map:crabTex('worm'),alphaTest:.35,side:T.DoubleSide,roughness:.25,metalness:.15})); group.add(m);
   const uni={uSwim:{value:0},uAmp:{value:0}}, P=g.attributes.position;
-  const build=()=>{ const ph=uni.uSwim.value+performance.now()*.002, a=.7+uni.uAmp.value*2;   // 整條側向 S 形蠕動，越往尾越大
-    for(let i=0;i<=NS;i++){ const t=i/NS, cx=.5-t, cz=Math.sin(ph*1.2-t*9)*.035*a, r=.03*(1-.6*Math.pow(t,3))*(t<.04?.6+t*10:1), seg=1+.12*Math.max(0,Math.sin(t*NS*3.14));   // 一節一節微微鼓起
-      for(let j=0;j<=NR;j++){ const an=j/NR*Math.PI*2, k=i*(NR+1)+j; P.setXYZ(k,cx,Math.cos(an)*r*.55*seg+r*.5,cz+Math.sin(an)*r*1.6*seg); } }
+  const build=()=>{ const ph=uni.uSwim.value, a=.7+uni.uAmp.value*2;   // 整條側向 S 形蠕動，越往尾越大
+    for(let i=0;i<=NS;i++){ const t=i/NS, cx=.5-t, cz=Math.sin(ph*1.2-t*9)*.035*a, r=.03*(1-.6*Math.pow(t,3))*(t<.04?.6+t*10:1), seg=i%2?1:.86;   // 一節一節微微鼓起
+      for(let j=0;j<=NR;j++){ const an=j/NR*Math.PI*2, k=i*(NR+1)+j; const foot=i%2&&(j===3||j===9)?1:0, beat=Math.sin(ph*1.2-t*9+.9);
+        P.setXYZ(k,cx-foot*.006*(1+.75*beat),Math.cos(an)*r*.55*seg+r*(.5-.16*foot),cz+Math.sin(an)*r*(1.13*seg+foot*.53)); } }
     P.needsUpdate=true; g.computeVertexNormals(); };
   build(); m.onBeforeRender=build;
   return {group,uni,fishLike:true}; }
@@ -963,18 +1098,18 @@ function digTick(dt){ mudTick(dt); dropTick(dt); saltTick(dt); { const want=dig?
     if(d.cr.dive&&d.found&&!d.ready){ d.depth+=dt*.012; placeCrea(); if(Math.random()<dt*3) squirt(vS.set(d.c.x,patchY(d.c.x,d.c.z)+.003,d.c.z).clone(),.25,3);   /* 孔裡冒泡：牠正在往下鑽 */ if(d.depth>.17){ d.fled=true; d.crea.group.visible=false; $('digInfo').innerHTML='竹蟶鑽到深處去了…<br><small>發現竹蟶後要挖得又快又準</small>'; $('digBtns').innerHTML='<button id="dgNo" style="background:#555;color:#fff">好吧</button>'; $('dgNo').onclick=()=>endDig(false); } }
     if(d.cr.flee&&!d.found&&d.t>14){ d.fled=true; const g=d.crea.group; g.position.y=patchY(g.position.x,g.position.z)+.01; d.esc=1; $('digInfo').innerHTML='沙蟹從旁邊鑽出來溜走了！<br><small>洞口有沙堆的要挖快一點</small>'; $('digBtns').innerHTML='<button id="dgNo" style="background:#555;color:#fff">可惜</button>'; $('dgNo').onclick=()=>endDig(false); } }
   // 生物在泥裡的反應（真實行為）
-  if(d.crea&&!d.fled&&d.phase!=='lift'&&d.phase!=='bucket'){ const g=d.crea.group, u=d.crea.uni, k=d.k; d.touchT=(d.touchT||99)+dt; d.poke=Math.max(0,(d.poke||0)-dt*1.5);
+  if(d.crea&&!d.fled&&d.phase!=='lift'&&d.phase!=='bucket'){ const g=d.crea.group, u=d.crea.uni, k=d.k; d.touchT=(d.touchT??99)+dt; d.poke=Math.max(0,(d.poke||0)-dt*1.5);
     const shell=k==='hardclam'||k==='gomphina'||k==='tellin', crab=k==='ghostcrab', rv=d.found?reveal3():0;
     if(!d.base0) d.base0={x:g.position.x,z:g.position.z,ry:g.rotation.y,rz:g.rotation.z};
     // 被耙子碰到：整個抖一下
     g.position.x=d.base0.x+Math.sin(d.t*60)*.004*d.poke; g.rotation.z=d.base0.rz+Math.sin(d.t*45)*.08*d.poke;
     if(shell){ u.uAmp.value=d.found?0:.02; u.uSwim.value+=dt*(d.found?0:1.5);   // 沒被發現時殼微開；一碰到就緊緊閉上
       d.sqT=(d.sqT||rand(1,3))-dt; if(d.found&&d.sqT<=0&&k!=='tellin'){ d.sqT=rand(2.5,5); const p=g.position.clone(); p.y=patchY(p.x,p.z)+.004; squirt(p,1.6,10); noise(.12,3000,2,.06); } }   // 受驚從水管噴出一道水
-    if(crab){ const act=d.found?Math.min(1,.3+rv):.05; u.uAmp.value=.08+.25*act; u.uSwim.value+=dt*(3+12*act);   // 露出來越多掙扎越兇，螯舉起來
+    if(crab){ u.alert=Math.max(d.poke,d.found?.45:0); const act=d.found?Math.min(1,.3+rv):.05; u.uAmp.value=.08+.25*act; u.uSwim.value+=dt*(3+12*act);   // 露出來越多掙扎越兇，螯舉起來
       g.rotation.y=d.base0.ry+Math.sin(d.t*3)*.15*act; }
     if(k==='ragworm'){ u.uAmp.value=.18+.25*d.poke; u.uSwim.value+=dt*(6+10*d.poke); }   // 一直扭動，碰到扭得更兇
     if(k==='razor'&&d.found){ g.position.y-=Math.max(0,Math.sin(d.t*7))*.0006; u.uAmp.value=.04; } }   // 竹蟶一抽一抽往下拉
-  if(d.esc&&d.crea){ const g=d.crea.group; g.position.x+=dt*.35; g.position.y=hAt(g.position.x,g.position.z)+.01; d.crea.uni.uAmp.value=.25; d.crea.uni.uSwim.value+=dt*20; }
+  if(d.esc&&d.crea){ const g=d.crea.group; g.rotation.y=Math.PI/2; g.position.x+=dt*.35; g.position.y=hAt(g.position.x,g.position.z)+.01; d.crea.uni.uAmp.value=.25; d.crea.uni.uSwim.value+=dt*20; }
   // 洞深了，地下水慢慢滲進來
   let maxD=0; for(let i=0;i<d.D.length;i+=7) maxD=Math.max(maxD,d.D[i]); if(!seepOff&&maxD>.045&&d.phase!=='lift'&&d.phase!=='bucket'){ seep.visible=true; if(!seep.material.envMap) seep.material.envMap=gmat.envMap; seep.position.set(d.c.x,0,d.c.z); let target=hAt(d.c.x,d.c.z)-maxD+Math.min(maxD*.35,(d.t-(d.seepT||(d.seepT=d.t)))*.0025); if(d.crea&&!d.fled){ const ct=hAt(d.crea.group.position.x,d.crea.group.position.z)-d.depth; target=Math.min(target,ct-.015); }   /* 水不會淹過生物 */ target=Math.min(target,hAt(d.c.x,d.c.z)-.035); if(!d.seepInit){ d.seepInit=1; seep.position.y=hAt(d.c.x,d.c.z)-maxD; }   /* 水面永遠在泥面下 3.5 公分以下，只看得到洞裡那一小窪 */   /* 混濁的地下水慢慢從洞底滲上來 */ seep.position.y+=((target)-seep.position.y)*Math.min(1,dt*2); seep.visible=false; GU.uSeepY.value=seep.position.y; }
   if(d.phase==='lift'&&d.crea){ const g0=d.crea.group; if(Math.random()<dt*14) spawnMud(g0.position.clone(),vS.set(0,0,0),1,true); if(Math.random()<dt*20) drip(g0.position,1); if(d.k==='ghostcrab'||d.k==='ragworm'){ d.crea.uni.uAmp.value=.3; d.crea.uni.uSwim.value+=dt*14; } }
@@ -1125,7 +1260,10 @@ function holdCatch(id,L,r){ const sp=c.species(id); let f=null; try{ if(creaRead
     else if(how==='sell'){ if(c.sellNow) c.sellNow(v); c.toast('賣了 🪙'+v,'good',1300); bag.push({id,v:0,L,done:true}); } else c.toast('放牠回泥灘了','',1000);
     bagText(); hold.end=how; box.style.display='none'; ['tdHint','tdExit','tdStomp','tdCageB'].forEach(i=>{ const e=$(i); if(e) e.style.visibility=''; }); };
   $('hdTank').onclick=()=>fin('tank'); $('hdSell').onclick=()=>fin('sell'); $('hdFree').onclick=()=>fin('free'); }
-function holdTick(dt){ if(!hold) return; hold.t+=dt; const g=hold.f.group, u=hold.f.uni; u.uAmp.value=hold.id==='mudskip'?.06:.2; u.uSwim.value+=dt*(hold.id==='mudskip'?7:14);   // 拿在手上還在掙扎
+function holdTick(dt){ if(!hold) return; hold.t+=dt; const g=hold.f.group, u=hold.f.uni; u.alert=1;
+  if(hold.id==='hermit')u.hide=1-Math.exp(-hold.t*9);
+  if(hold.id==='mudskip')u.air=0;
+  u.uAmp.value=hold.id==='mudskip'?.06:.2; u.uSwim.value+=dt*(hold.id==='mudskip'?7:14);   // 拿在手上還在掙扎
   if(!hold.end){ g.position.copy(cam.position).add(vS.set(.0,-.035,-.2).applyQuaternion(cam.quaternion)); g.quaternion.copy(cam.quaternion); g.rotateY(Math.PI/2+Math.sin(hold.t*1.2)*.6); g.rotateX(-.5); return; }
   hold.k=(hold.k||0)+dt; if(hold.end==='free'){ g.position.y-=dt*.8; g.rotation.y+=dt*3; } else { g.scale.multiplyScalar(1-dt*4); g.position.y-=dt*.3; }
   if(hold.k>.6){ S.remove(g); hold=null; } }
@@ -1273,9 +1411,20 @@ function render(dt){ if(!on) return;
   roamers=roamers.filter(r=>!r.gone); roamers.forEach(r=>{ r.t-=dt; if(r.t<=0){ r.t=rand(1.5,4); r.h+=rand(-1.4,1.4); } const fast=Math.abs(walkV)>.6, near=r.g.position.distanceTo(pos)<(fast?3.5:.9); r.spook=fast&&r.g.position.distanceTo(pos)<3.5?1:Math.max(0,(r.spook||0)-dt); if(!easy()&&near&&r.flee<=0){ r.flee=1.5;   /* 慢慢走近不太會驚動牠，走太快就跑 */ r.h=Math.atan2(r.g.position.x-pos.x,r.g.position.z-pos.z); }
     if(r.burrow){ r.burrow+=dt; r.g.position.y=hAt(r.g.position.x,r.g.position.z)-r.burrow*.06; if(r.burrow>1.6){ S.remove(r.g); r.gone=1; } return; }   // 鑽進洞裡
     r.flee-=dt; const sp=(r.id==='hermit'?.05:r.id==='fiddler'?.18:.12)*(r.flee>0?3:1);
-    if(r.id==='mudskip'){ r.hop-=dt; if(r.hop<=0){ r.hop=rand(.8,2.2); r.jy=.35; } r.jy=Math.max(0,(r.jy||0)-dt*1.4); r.g.position.y=Math.sin(Math.min(1,(.35-r.jy)/.35)*Math.PI)*.08; } else r.g.position.y=0;
-    const side=r.id==='fiddler'?Math.PI/2:0; r.g.position.x+=Math.sin(r.h)*sp*dt; r.g.position.z+=Math.cos(r.h)*sp*dt; r.g.rotation.y=r.h-Math.PI/2+side;
-    r.g.position.x=clamp(r.g.position.x,-18,18); r.g.position.z=clamp(r.g.position.z,-30,20); r.g.position.y+=hAt(r.g.position.x,r.g.position.z)+.01; r.uni.uSwim.value+=dt*(4+sp*30); r.uni.uAmp.value=.05+sp*.4; });
+    if(r.id==='mudskip'){ r.hop-=dt; if(r.hop<=0){ r.hop=rand(.8,2.2); r.jy=.35; } r.jy=Math.max(0,(r.jy||0)-dt*1.4); const jump=1-r.jy/.35;
+      r.uni.air=4*jump*(1-jump);
+      r.g.rotation.z=.55*r.uni.air*(1-2*jump);
+      r.g.position.y=r.uni.air*.08; } else r.g.position.y=0;
+    const side=r.id==='fiddler'?Math.PI/2:0; r.g.position.x+=Math.sin(r.h)*sp*dt; r.g.position.z+=Math.cos(r.h)*sp*dt; const yawGoal=r.h-Math.PI/2+side;
+    if(r.facing==null)r.facing=yawGoal;
+    const turn=yawGoal-r.facing;
+    r.facing+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-dt*18));
+    r.g.rotation.y=r.facing;
+    const previousAlert=r.uni.alert||0;
+    r.uni.alert=previousAlert+((r.flee>0?1:0)-previousAlert)*(1-Math.exp(-dt*(r.flee>0?12:3)));
+    if(r.id==='hermit')r.uni.hide=r.uni.alert*Math.min(1,Math.max(0,(r.flee-.89)*3));
+    r.g.position.x=clamp(r.g.position.x,-18,18); r.g.position.z=clamp(r.g.position.z,-30,20); const foot=r.id==='fiddler'?.102:r.id==='hermit'?.134:.078;
+    r.g.position.y+=gAt(r.g.position.x,r.g.position.z)+foot*r.g.scale.y; r.uni.uSwim.value+=dt*(4+sp*30); r.uni.uAmp.value=.05+sp*.4; });
   shown.forEach(s=>{ s.t+=dt; s.f.uni.uSwim.value+=dt*8; s.f.uni.uAmp.value=.08+.06*Math.sin(s.t*3); s.f.group.rotation.y+=dt*.6; });
   digTick(dt); cageTick(dt); trailTick(dt); holdTick(dt); flagTick(performance.now()*.001); chevTick(performance.now()*.001,left); if(gmat.userData.sh){ gmat.userData.sh.uniforms.uTW.value=performance.now()*.001; gmat.userData.sh.uniforms.uSkyK.value=Math.min(1.2,.35+.8*(S.children.find(o=>o.isHemisphereLight)||{intensity:1.7}).intensity/1.7); }
   walkTick(dt,left);

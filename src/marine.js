@@ -68,3 +68,94 @@ function addMarineHardware(T,wrap,deck,materials){
  fittings.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});return fittings;
 }
 if(typeof module!=='undefined'&&module.exports)module.exports={MARINE_PARTS,marinePart,dressYacht};
+
+// Distances in metres, time in seconds. A dolphin's centre of mass follows a
+// free arc above the water. The underwater recovery joins both its height
+// and its slope at the endpoints, even if the caller skips a frame.
+function dolphinStroke(state,time,period,speed){
+  const duration=Math.min(1.11,period*.53),recovery=period-duration;
+  const t=time%period;
+  if(t<duration){
+    state.height=4.905*t*(duration-t);
+    state.vy=4.905*(duration-2*t);
+  }else{
+    const phase=(t-duration)/recovery*Math.PI;
+    state.height=-4.905*duration*recovery/Math.PI*Math.sin(phase);
+    state.vy=-4.905*duration*Math.cos(phase);
+  }
+  state.pitch=-Math.atan2(state.vy,speed);
+  return state;
+}
+
+// The whole whale pitches down. Keep the base of the flukes at the free
+// surface as the nose sinks, then bring the trailing edge under as well.
+function soundWhale(out,time,height,top){
+  const ease=q=>{q=Math.min(1,Math.max(0,q));return q*q*(3-2*q);};
+  const lift=ease((time-24.2)/3.1),sink=ease((time-27.1)/4.2);
+  out.pitch=1.11*lift+.32*sink;
+  out.level=-top+height*.25-(1-ease((time-21.8)/1.8))*2.6-1.35*lift-6.4*sink;
+  out.distance=14.6+1.01*(time-22)-2.4*sink;
+  return out;
+}
+
+function predatorGape(t,hit){
+  const ease=q=>{q=Math.min(1,Math.max(0,q));return q*q*(3-2*q);};
+  return ease((t-hit+.32)/.23)*(1-ease((t-hit+.018)/.095));
+}
+
+// The supplied white shark has a zero-length "Bite" clip. Use its actual
+// snout and mandible joints, relative to the swimming pose. Restore the
+// unmodified pose before advancing the mixer to prevent accumulated twist.
+function sharkMandible(T,body){
+  const snout=body.getObjectByName('Bone008_Armature_14');
+  const jaw=body.getObjectByName('Bone028_Armature_16');
+  if(!snout||!jaw)return null;
+  const upper=snout.quaternion.clone(),lower=jaw.quaternion.clone(),rot=new T.Quaternion();
+  const axis=new T.Vector3(1,0,0);
+  return {
+    reset(){snout.quaternion.copy(upper);jaw.quaternion.copy(lower);},
+    set(a){
+      upper.copy(snout.quaternion);lower.copy(jaw.quaternion);
+      snout.quaternion.premultiply(rot.setFromAxisAngle(axis,.32*a));
+      jaw.quaternion.premultiply(rot.setFromAxisAngle(axis,-.50*a));
+    }
+  };
+}
+
+// Body colours stay attached to the bind pose as the bones flex. This
+// shares a single buffer across the entire pod and both shark encounters.
+function animalFinish(T,root,key,box){
+  const swimming=['gwhite','dolphin','whale','flyfish','gator'].includes(key);
+  const p=new T.Vector3(),height=Math.max(.001,box.max.y-box.min.y);
+  root.traverse(o=>{
+    o.frustumCulled=false;
+    if(!o.isMesh||!o.material)return;
+    for(const m of Array.isArray(o.material)?o.material:[o.material]){
+      if(!m.isMeshStandardMaterial||m.userData.wildFinish)continue;
+      m.userData.wildFinish=true;
+      const eye=/eye/i.test(m.name);
+      m.metalness=0;
+      m.envMapIntensity=swimming?.86:.56;
+      m.roughness=eye?.14:swimming?(key==='gator'?.75:.47):.79;
+      if(!swimming||eye||m.transparent)continue;
+      const geo=o.geometry,positions=geo.attributes.position;
+      if(!geo.attributes.color){
+        const colors=new Float32Array(3*positions.count);
+        for(let i=0;i<positions.count;i++){
+          if(o.isSkinnedMesh)o.boneTransform(i,p);else p.fromBufferAttribute(positions,i);
+          p.applyMatrix4(o.matrixWorld);
+          const y=(p.y-box.min.y)/height;
+          let k=Math.max(0,Math.min(1,(y-.26)*2.2));k=k*k*(3-2*k);
+          const rgb=key==='dolphin'?[1.16-.74*k,1.23-.64*k,1.27-.43*k]:
+            key==='gator'?[.57-.2*k,.66-.21*k,.49-.19*k]:
+            key==='flyfish'?[.88-.59*k,1.14-.54*k,1.88-.42*k]:
+            [1-.33*k,1-.23*k,1.02-.12*k];
+          colors.set(rgb,3*i);
+        }
+        geo.setAttribute('color',new T.BufferAttribute(colors,3));
+      }
+      m.vertexColors=true;
+    }
+  });
+}
+if(typeof module!=='undefined'&&module.exports)Object.assign(module.exports,{dolphinStroke,soundWhale,predatorGape,sharkMandible,animalFinish});

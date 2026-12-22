@@ -89,7 +89,7 @@ function makeDolphin(){ const g=new T.Group();
   for(const s of [1,-1]){ const p=new T.Mesh(new T.SphereGeometry(1,10,6),dMat); p.scale.set(.16,.02,.07); p.position.set(s*.2,-.1,.35); p.rotation.y=s*.6; g.add(p); }
   g.scale.setScalar(1); g.visible=false; g.traverse(o=>{ o.frustumCulled=false; }); S.add(g); return g; }
 const dolphins=[]; for(let i=0;i<6;i++) dolphins.push({g:makeDolphin(),ph:0,t:0,on:false});
-if(window.__MDL) dolphins.forEach(o=>window.__MDL.attach(o.g,'dolphin',{len:2.4,target:'+z',clip:'Swim',onLoad:()=>{W.optics.add(o.g);W.submerged.add(o.g);o.bounds=marineBodyBounds(T,o.g);}}));
+if(window.__MDL) dolphins.forEach(o=>o.rig=window.__MDL.attach(o.g,'dolphin',{len:2.4,target:'+z',clip:'Swim',onLoad:()=>{W.optics.add(o.g);W.submerged.add(o.g,{solid:true});}}));
 
 /* ---------- 鯨魚（座頭鯨） ---------- */
 const wTex=gradTex([34,40,48],[180,186,190],.35);
@@ -98,19 +98,16 @@ const whale=new T.Group(); whale.visible=false; whale.rotation.order='YXZ'; S.ad
 { const b=new T.Mesh(new T.SphereGeometry(1,32,20),wMat); b.scale.set(1.6,1.5,7); whale.add(b);
   for(const s of [1,-1]){ const f=new T.Mesh(new T.SphereGeometry(1,12,8),wMat); f.scale.set(2.6,.12,.5); f.position.set(s*2.4,-.6,2.5); f.rotation.set(0,s*.5,s*-.3); whale.add(f); } }
 // 座頭鯨（使用者提供側面、俯視設定圖生成）：模型原本頭朝上，載入後自動綁骨，再轉成水平、頭朝 +z
-let whaleBounds=null;let whaleRig=null; const WP={tail:.18,tailF:1.2,bend:0,arch:0};
-let whaleLoaded=false; function loadWhale(){ if(whaleLoaded||!T.GLTFLoader) return; whaleLoaded=true;   // 鯨魚模型 8.6MB：第一次出海才下載
- new T.GLTFLoader().load('models/whale2.glb',g=>{ const o=g.scene; o.traverse(m=>{ if(m.isMesh){ m.frustumCulled=false; if(m.material){ m.material.roughness=.42; m.material.metalness=.05; } } });
+let whaleBounds=null;let whaleRig=null; const WP={};
+let whaleLoaded=false; function loadWhale(){ if(whaleLoaded||!T.GLTFLoader) return; whaleLoaded=true;   // 鯨魚模型：第一次出海才下載
+ new T.GLTFLoader().load('models/whale2.glb',g=>{ const o=g.scene; o.traverse(m=>{ if(m.isMesh){ m.frustumCulled=false; if(m.material){ m.material.roughness=.46; m.material.metalness=0; m.material.envMapIntensity=.76; } } });
   o.updateMatrixWorld(true); const b=new T.Box3().setFromObject(o), sz=b.getSize(new T.Vector3()); o.scale.setScalar(13/Math.max(sz.y,1e-6)); o.updateMatrixWorld(true);
   const b2=new T.Box3().setFromObject(o), c2=b2.getCenter(new T.Vector3()); o.position.set(-c2.x,-c2.y,-c2.z);
   const holder=new T.Group(); holder.add(o); holder.updateMatrixWorld(true); try{ whaleRig=autoRig(o,'tail'); }catch(e){ console.warn('whale rig',e); }
-  const turn=new T.Group(); turn.rotation.set(-Math.PI/2,Math.PI,0,'YXZ'); turn.add(holder);
-  whale.children.forEach(ch=>{ ch.visible=false; }); whale.add(turn); whale.userData.real=true;W.optics.add(whale);W.submerged.add(whale);whaleBounds=marineBodyBounds(T,whale); },undefined,()=>{ if(window.__MDL) window.__MDL.attach(whale,'whale',{len:13,target:'+z',onLoad:()=>{W.optics.add(whale);W.submerged.add(whale);whaleBounds=marineBodyBounds(T,whale);}}); }); }
-const fluke=new T.Group(); fluke.visible=false; S.add(fluke);
-{ const sh=new T.Shape(); sh.moveTo(0,.25); sh.quadraticCurveTo(-1.2,.5,-2.6,1.6); sh.quadraticCurveTo(-1.7,.6,-1.5,0); sh.quadraticCurveTo(-1.7,-.6,-2.6,-1.6); sh.quadraticCurveTo(-1.2,-.5,0,-.25); sh.lineTo(0,.25);
-  const f=new T.Mesh(new T.ShapeGeometry(sh,14),wMat); f.rotation.z=-Math.PI/2; f.position.y=2.6; fluke.add(f);
-  const st=new T.Mesh(new T.CylinderGeometry(.35,.9,2.8,14),wMat); st.position.y=1.3; fluke.add(st); }
-
+  // whale2's dorsal ridge is on -Z. Send the nose to +Z and
+  // the pale undersides of the flippers down, not up through the surface.
+  const turn=new T.Group();turn.rotation.x=Math.PI/2;turn.add(holder);
+  whale.children.forEach(ch=>{ ch.visible=false; }); whale.add(turn); whale.userData.real=true;W.optics.add(whale);W.submerged.add(whale,{solid:true});whaleBounds=marineBodyBounds(T,whale); },undefined,()=>{ if(window.__MDL) window.__MDL.attach(whale,'whale',{len:13,target:'+z',onLoad:()=>{W.optics.add(whale);W.submerged.add(whale,{solid:true});whaleBounds=marineBodyBounds(T,whale);}}); }); }
 /* 鯨魚的水花系統：水滴（受重力落回海面）、水霧（噴氣與落水後的白霧，飄散變淡）、海面泡沫圈（往外擴散） */
 const dropTex=(()=>{ const cv=document.createElement('canvas'); cv.width=cv.height=32; const g=cv.getContext('2d'), rg=g.createRadialGradient(16,16,0,16,16,16); rg.addColorStop(0,'rgba(255,255,255,1)'); rg.addColorStop(.45,'rgba(240,248,255,.75)'); rg.addColorStop(1,'rgba(230,240,250,0)'); g.fillStyle=rg; g.fillRect(0,0,32,32); return new T.CanvasTexture(cv); })();
 function partSys(N,size,opacity,grav,drag){ const pos=new Float32Array(N*3), vel=new Float32Array(N*3), life=new Float32Array(N); const g=new T.BufferGeometry(); g.setAttribute('position',new T.BufferAttribute(pos,3));
@@ -144,18 +141,24 @@ function crash(x,z,big){ SPRAY.emit(x,.5,z,big?520:260,big?9:6,big?13:9,big?4:2.
 
 /* ---------- 鯊魚背鰭 ---------- */
 const sfMat=new T.MeshStandardMaterial({color:0x40464e,roughness:.45,side:T.DoubleSide});
-const sfin=new T.Group(); sfin.visible=false; S.add(sfin);
+const sfin=new T.Group();sfin.rotation.order="YXZ"; sfin.visible=false; S.add(sfin);
 { const s=new T.Shape(); s.moveTo(.35,0); s.quadraticCurveTo(.2,.45,-.15,.75); s.quadraticCurveTo(-.12,.35,-.4,0); s.lineTo(.35,0);
 
   const m=new T.Mesh(new T.ExtrudeGeometry(s,{depth:.04,bevelEnabled:true,bevelThickness:.02,bevelSize:.02,bevelSegments:2}),sfMat); m.rotation.y=Math.PI/2; m.position.y=-.1; sfin.add(m); m.scale.setScalar(1.3); }
-if(window.__MDL){  window.__MDL.attach(sfin,'gwhite',{len:4.2,target:'+x',top:.34,clip:'Swim',onLoad:()=>{W.optics.add(sfin);W.submerged.add(sfin);}}); }
+let finRig=null;
+if(window.__MDL){ finRig=window.__MDL.attach(sfin,'gwhite',{len:4.2,target:'+x',top:.34,clip:'Swim',onLoad:()=>{W.optics.add(sfin);W.submerged.add(sfin,{solid:true});}}); }
 
-for(const root of [whale,fluke,sfin,...dolphins.map(o=>o.g)]){W.optics.add(root);W.submerged.add(root);}
+for(const root of [whale,sfin,...dolphins.map(o=>o.g)]){W.optics.add(root);W.submerged.add(root);}
 /* ---------- 飛魚 ---------- */
 const ffMat=new T.MeshPhysicalMaterial({map:gradTex([40,70,120],[230,236,240],.5),metalness:.6,roughness:.25,clearcoat:.6,side:T.DoubleSide});
 const flyers=[]; for(let i=0;i<7;i++){ const g=new T.Group(); const b=new T.Mesh(new T.SphereGeometry(1,12,8),ffMat); b.scale.set(.05,.05,.2); g.add(b);
   for(const s of [1,-1]){ const w=new T.Mesh(new T.PlaneGeometry(.22,.12),ffMat); w.rotation.x=-Math.PI/2; w.position.set(s*.13,.01,.05); g.add(w); }
-  g.visible=false; S.add(g); flyers.push({g,t:0,on:false}); if(window.__MDL) window.__MDL.attach(g,'flyfish',{len:.32,target:'+z'}); }
+  g.visible=false;g.rotation.order='YXZ';S.add(g);
+  flyers.push({g,t:0,on:false});
+  if(window.__MDL)window.__MDL.attach(g,'flyfish',{len:.37,target:'+z',onLoad:()=>{
+    W.optics.add(g);W.submerged.add(g);
+  }});
+}
 
 /* ---------- 彩虹、鳥群、流星 ---------- */
 const rbMat=new T.ShaderMaterial({uniforms:{uA:{value:0}},transparent:true,depthWrite:false,blending:T.AdditiveBlending,
@@ -165,7 +168,7 @@ const rainbow=new T.Mesh(new T.RingGeometry(700,760,160,1,0,Math.PI),rbMat); rai
 const birdMat=new T.MeshStandardMaterial({color:0x35322d,roughness:.9,side:T.DoubleSide});
 const birdG=new T.BufferGeometry(); birdG.setAttribute('position',new T.Float32BufferAttribute([0,0,0,-.5,.08,-.15,-.05,0,-.05, 0,0,0,.5,.08,-.15,.05,0,-.05],3));
 const flock=[]; for(let i=0;i<18;i++){ const m=new T.Mesh(birdG,birdMat); m.visible=false; m.scale.setScalar(1.6); S.add(m); flock.push(m); }
-if(window.__MDL) flock.forEach(m=>window.__MDL.attach(m,'gull',{len:.42,target:'+z'}));
+const gullRigs=flock.map((m,i)=>window.__MDL?.attach(m,'gull',{len:.39,target:'+z',speed:1.7+.24*Math.sin(i*7.4)}));
 const metMat=new T.MeshBasicMaterial({color:0xffffff,transparent:true,blending:T.AdditiveBlending,depthWrite:false,fog:false});
 const mets=[]; for(let i=0;i<6;i++){ const m=new T.Mesh(new T.PlaneGeometry(1,1),metMat.clone()); m.visible=false; m.renderOrder=4; S.add(m); mets.push({m,t:9}); }
 
@@ -190,22 +193,35 @@ function canEv(id,day,wx){
   if(id==='whale') return sea&&wx.r<.8;
   if(id==='shark') return sea;
   return false; }
-function startEv(id){ Object.assign(ev,{id,t:0,shot:false,data:{}}); const b=base(), hd=G.head;
+function startEv(id){ Object.assign(ev,{id,t:0,shot:false,data:{}}); const b=base();
+  // The yacht angler faces outboard. Sample the view once so the animals
+  // cross the original field of view without turning with the camera.
+  const view=W.camera.getWorldDirection(tv);
+  const hd=Math.hypot(view.x,view.z)>.01?Math.atan2(-view.x,-view.z):G.head;
   if(id==='rainbow'){ ev.dur=55; rainbow.visible=true; }
   else if(id==='flock'){ ev.dur=28; const side=Math.random()<.5?1:-1, d=rand(80,140);
     ev.data={o:fwd(hd,new T.Vector3()).multiplyScalar(d).add(b).add(new T.Vector3(Math.cos(hd)*side*120,rand(28,45),-Math.sin(hd)*side*120)),v:new T.Vector3(-Math.cos(hd)*side*9,0,Math.sin(hd)*side*9)};
-    flock.forEach((m,i)=>{ m.visible=true; m.userData.off=new T.Vector3((i%2?1:-1)*Math.ceil(i/2)*2.2,rand(-1,1),Math.ceil(i/2)*2.2*side); m.userData.ph=rand(0,6); }); }
+    flock.forEach((m,i)=>{
+      const rank=Math.ceil(i/2),along=rank*2.15+rand(-.6,.6),cross=rank*(i%2?1:-1)*1.63+rand(-.65,.65);
+      m.visible=true;m.userData.off=new T.Vector3(Math.cos(hd)*side*along+Math.sin(hd)*cross,rand(-1.5,1.5),-Math.sin(hd)*side*along+Math.cos(hd)*cross);
+      m.userData.ph=rand(0,6.28);
+    }); }
   else if(id==='meteor'){ ev.dur=40; }
   else if(id==='golden'){ ev.dur=40; }
   else if(id==='dolphin'){ ev.dur=26; const side=Math.random()<.5?1:-1, d=rand(18,32);
-    ev.data={p:fwd(hd+side*.9,new T.Vector3()).multiplyScalar(d).add(b),v:fwd(hd-side*Math.PI/2,new T.Vector3()).multiplyScalar(-6)};
-    dolphins.forEach((o,i)=>{ o.on=i<rand(3,6.9); o.off=new T.Vector3(rand(-4,4),0,rand(-4,4)); o.t=rand(0,2); o.cyc=rand(1.6,2.8); }); c.Snd.bird(); }
+    ev.data={p:fwd(hd+side*.9,new T.Vector3()).multiplyScalar(d).add(b),v:fwd(hd-side*Math.PI/2,new T.Vector3()).multiplyScalar(6)};
+    const count=Math.floor(rand(3,7));
+    dolphins.forEach((o,i)=>{
+      const front=rand(-1.2,1.2)-Math.floor(i/2)*2.95,across=(i%2?-1:1)*rand(1.5,3.4);
+      o.off=new T.Vector3(Math.cos(hd)*front+Math.sin(hd)*across,0,-Math.sin(hd)*front+Math.cos(hd)*across);
+      o.cyc=rand(1.78,2.63);o.t=rand(0,o.cyc);o.on=i<count;o.height=undefined;
+    }); }
   else if(id==='whale'){ ev.dur=34; const a=hd+rand(-.35,.35), p=fwd(a,new T.Vector3()).multiplyScalar(rand(28,38)).add(b), dir=a+Math.PI/2*(Math.random()<.5?1:-1); ev.data={p,dir,stage:0}; }
   else if(id==='shark'){ ev.dur=22; ev.data={a:rand(0,6.28),r:rand(9,15)}; sfin.visible=true; }
-  else if(id==='flyfish'){ ev.dur=8; flyers.forEach(f=>{ f.on=true; f.t=-rand(0,4); f.p=fwd(G.head+rand(-.6,.6),new T.Vector3()).multiplyScalar(rand(8,20)).add(b); f.a=G.head+rand(-1.5,1.5); }); }
+  else if(id==='flyfish'){ ev.dur=8; flyers.forEach(f=>{ f.on=true; f.t=-rand(0,4); f.p=fwd(hd+rand(-.6,.6),new T.Vector3()).multiplyScalar(rand(8,20)).add(b); f.a=hd+rand(-1.5,1.5); }); }
   banner.innerHTML='✨ '+SCENES[id]+'<small>按 📷 拍下來</small>'; banner.classList.remove('hidden','mini'); clearTimeout(banner._t); banner._t=setTimeout(()=>banner.classList.add('mini'),3500); $('bCam').classList.add('pulse'); }
 function endAll(){ ev.id=null; banner.classList.add('hidden'); $('bCam').classList.remove('pulse'); rainbow.visible=false; flock.forEach(m=>m.visible=false); dolphins.forEach(o=>{ o.on=false; o.g.visible=false; });
-  whale.visible=false; fluke.visible=false; if(!chase) sfin.visible=false; flyers.forEach(f=>{ f.on=false; f.g.visible=false; }); mets.forEach(m=>m.m.visible=false); }
+  whale.visible=false; if(!chase) sfin.visible=false; flyers.forEach(f=>{ f.on=false; f.g.visible=false; }); mets.forEach(m=>m.m.visible=false); }
 function updEv(dt,t,wx,day){
   if(c.G&&c.G.state==='home'){ if(ev.id) endAll(); return; }   // 在小屋裡不會發生、也不會提示外面的事件
   W.camera.getWorldPosition(cw);const sprayLight=Math.max(.08,Math.min(1,W.info.light));SPRAY.mat.color.setRGB(.75*sprayLight,.86*sprayLight,sprayLight);MIST.mat.color.copy(SPRAY.mat.color);for(const f of foams)f.m.material.color.copy(SPRAY.mat.color); SPRAY.tick(dt,0); MIST.tick(dt,1.2); updFoam(dt);
@@ -214,47 +230,117 @@ function updEv(dt,t,wx,day){
       const ids=Object.keys(SCENES).filter(id=>canEv(id,day,wx)); if(ids.length) startEv(ids[Math.floor(Math.random()*ids.length)]); } return; }
   ev.t+=dt; const k=ev.t/ev.dur, d=ev.data;
   if(ev.id==='rainbow'){ const sd=W.U.uSunDisk.value; tv.copy(sd).multiplyScalar(-800).add(cw); rainbow.position.copy(tv); rainbow.lookAt(cw); rbMat.uniforms.uA.value=.32*sstep(0,.15,k)*(1-sstep(.8,1,k))*(1-wx.c); }
-  else if(ev.id==='flock'){ d.o.addScaledVector(d.v,dt); flock.forEach(m=>{ m.position.copy(d.o).add(m.userData.off); m.lookAt(tv.copy(m.position).add(d.v)); if(!m.userData.real) m.scale.y=1.6*(.4+.6*Math.abs(Math.sin(t*6+m.userData.ph))); }); }
+  else if(ev.id==='flock'){
+    d.o.addScaledVector(d.v,dt);
+    flock.forEach((m,i)=>{
+      const phase=t*.85+m.userData.ph,lift=Math.sin(phase),gust=Math.sin(t*.67+i*.21);
+      m.position.copy(d.o).add(m.userData.off);
+      m.position.y+=.63*lift+1.4*gust;
+      m.lookAt(tv.copy(m.position).add(d.v).setY(m.position.y+.54*Math.cos(phase)+.94*Math.cos(t*.67+i*.21)));
+      m.rotateZ(.12*gust+.13*lift);
+      if(gullRigs[i])gullRigs[i].tempo=.87+.29*lift;
+      if(!m.userData.real)m.scale.y=1.6*Math.sin(t*10+m.userData.ph);
+    });
+  }
   else if(ev.id==='meteor'){ if(window.__SKY&&Math.random()<dt*2.6) window.__SKY.spawn(Math.random()<.12); }
-  else if(ev.id==='dolphin'){ d.p.addScaledVector(d.v,dt);
-    for(const o of dolphins){ if(!o.on) continue; o.t+=dt; const cy=o.cyc, ph=(o.t%cy)/cy, jump=ph>.55; const g=o.g;
-      tv.copy(d.p).add(o.off); const s=(ph-.55)/.45;
-      if(jump){ g.visible=true; const h=1.6; g.position.set(tv.x+d.v.x*.1*s,W.swell(tv.x,tv.z,t)+4*h*s*(1-s)-.6,tv.z+d.v.z*.1*s); hullClear(g.position,1.4); g.lookAt(tv2.copy(g.position).add(d.v)); g.rotateX(-(1-2*s)*.9);
-        if(!o.inA&&s>.02){ o.inA=true; P.splash(g.position.x,0,g.position.z,14,.8); AT.ring(g.position.x,g.position.z,.8); }
-        if(s>.96&&o.inA){ o.inA=false; P.splash(g.position.x,0,g.position.z,22,1); W.addRipple(g.position.x,g.position.z,.5); } }
-      else {g.visible=true;const bounds=o.bounds||(o.bounds=marineBodyBounds(T,g));g.position.set(tv.x,marineSurfaceY(bounds,W.swell(tv.x,tv.z,t),.12),tv.z);g.lookAt(tv2.copy(g.position).add(d.v));} } }
+  else if(ev.id==='dolphin'){
+    d.p.addScaledVector(d.v,dt);
+    for(const o of dolphins){
+      if(!o.on)continue;
+      const g=o.g,previous=o.height;
+      o.t+=dt;
+      dolphinStroke(o,o.t,o.cyc,6);
+      const drift=.57*Math.sin(.82*o.t),bank=.09*Math.cos(.82*o.t);
+      tv.copy(d.p).add(o.off);
+      tv.x+=drift*d.v.z/6;tv.z-=drift*d.v.x/6;
+      const water=W.swell(tv.x,tv.z,t);
+      g.position.set(tv.x,water+o.height,tv.z);
+      hullClear(g.position,1.4);g.visible=true;
+      g.rotation.set(o.pitch,Math.atan2(d.v.x,d.v.z)+bank,-bank,'YXZ');
+      if(o.rig)o.rig.tempo=o.height<0?1.86:.86;
+      if((previous<0&&o.height>=0)||(previous>=0&&o.height<0)){
+        const entering=o.height<0;
+        P.splash(g.position.x,water,g.position.z,entering?21:12,entering?.94:.6);
+        W.addRipple(g.position.x,g.position.z,entering?.56:.34);
+        foam(g.position.x,g.position.z,.3,entering?1.6:1.1,1.45);
+        if(entering&&g.position.distanceToSquared(cw)<625)c.Snd.splash(.27);
+      }
+    }
+  }
   else if(ev.id==='whale'){ const p=d.p, tt=ev.t, dx=Math.sin(d.dir), dz=Math.cos(d.dir), at=(k)=>tv2.set(p.x+dx*k,0,p.z+dz*k);
-    // 骨架動作：平常緩緩擺尾；躍出時尾巴猛力上下拍、身體弓起；空中扭身；落水前身體反弓
-    if(whaleRig){ const br=tt>16&&tt<20.2, q=(tt-16)/3.6;
-      const tail=br?(q<.45?.55:.28):.16, tf=br?(q<.45?3.4:1.6):1.1, arch=br?(q<.45?-.18:q<.75?.12:.3):0, bend=br?(q<.45?0:.18*Math.sin(q*8)):0;
-      whaleRig.pose({t:tt,tail,tailF:tf,tailX:true,tailBend:bend,arch,breathe:0}); }
+    // Integrate phase rather than multiplying the absolute clock by
+    // each new cadence, which would snap the flukes between stroke poses.
+    if(whaleRig){
+      const pulse=sstep(13.4,16.4,tt)*(1-sstep(16.6,17.9,tt));
+      const sound=sstep(23.8,26.2,tt)*(1-sstep(26.3,28.4,tt));
+      d.beat=(d.beat||0)+dt*(1.34+2.5*pulse+.6*sound);
+      whaleRig.pose({t:d.beat,tail:.11+.18*pulse,tailF:1,tailX:true,
+        tailBend:-.11*sound,arch:-.15*pulse+.19*sstep(17,18.1,tt)*(1-sstep(18.2,19.5,tt)),breathe:0});
+    }
     // 1. 兩次換氣：背脊浮出水面、噴起高高的白霧柱
     if(tt>3&&d.stage===0){ d.stage=1; const q=whale.localToWorld(new T.Vector3(0,0,4)); blow(q.x,q.z); foam(q.x,q.z,1,5,4); }
     if(tt>9.3&&d.stage===1){ d.stage=2; const q=whale.localToWorld(new T.Vector3(0,0,4)); blow(q.x,q.z); foam(q.x,q.z,1,5,4); }
     if(tt<13){ const seg=tt<6.5?(tt-.8)/5.7:(tt-6.8)/5.7, q=at(tt<6.5?-10+tt*1.1:-4+(tt-6.8)*1.1), up=Math.sin(Math.max(0,Math.min(1,seg))*Math.PI);
-      whale.visible=seg>0&&seg<1; const bounds=whaleBounds||(whaleBounds=marineBodyBounds(T,whale)),water=W.swell(q.x,q.z,t);whale.position.set(q.x,water-bounds.max.y-.4+((bounds.max.y-bounds.min.y)*.22+.4)*up,q.z); whale.rotation.set(.08-.16*seg,d.dir,0); if(whale.visible&&Math.random()<.2) SPRAY.emit(q.x,.2,q.z,6,1.5,1.2,3,1); }
+      whale.visible=seg>0&&seg<1; const bounds=whaleBounds||(whaleBounds=marineBodyBounds(T,whale)),water=W.swell(q.x,q.z,t);whale.position.set(q.x,water-bounds.max.y-.4+((bounds.max.y-bounds.min.y)*.22+.4)*up,q.z); whale.rotation.set(.08-.16*seg,d.dir,0); if(whale.visible&&Math.random()<dt*12) SPRAY.emit(q.x,water,q.z,6,1.5,1.2,3,1); }
     // 2. 海面下翻起白浪：要躍出水面了（鏡頭自動轉過去）
     const bp=at(8);
     if(tt>13.5&&d.stage===2){ d.stage=3; whale.visible=false; if(window.__FACE) window.__FACE(new T.Vector3(bp.x,3,bp.z),{dur:6,pitch:.12}); foam(bp.x,bp.z,1,7,5); if(c.toast) c.toast('🐋 鯨魚要躍出水面了！','good',2200); }
-    if(tt>13.5&&tt<16) { if(Math.random()<.5) SPRAY.emit(bp.x,.2,bp.z,8,2,2.5,3,1); }
+    if(tt>13.5&&tt<16) { if(Math.random()<dt*24) SPRAY.emit(bp.x,W.swell(bp.x,bp.z,t),bp.z,8,2,2.5,3,1); }
     // 3. 躍身擊浪：幾乎整隻衝出海面、在空中翻身、側身重重砸回海裡
     if(tt>16&&tt<20.2){ const q=(tt-16)/3.6, qq=Math.min(1,q), y=-9+4*12*qq*(1-qq)+ (q>1?-(q-1)*20:0), fw=6*qq;
       whale.visible=true; whale.position.set(bp.x+dx*fw,W.swell(bp.x+dx*fw,bp.z+dz*fw,t)+y,bp.z+dz*fw); whale.rotation.order='YXZ'; whale.rotation.set(-1.45+1.9*qq,d.dir,1.5*sstep(.2,1,qq));
-      if(d.stage===3){ d.stage=4; crash(bp.x,bp.z,false); }
-      if(qq<.6&&Math.random()<.9) SPRAY.emit(whale.position.x+(Math.random()-.5)*2,Math.max(.5,whale.position.y+(Math.random()-.5)*8),whale.position.z+(Math.random()-.5)*2,10,1.6,1,1.6,1.6);
-      if(q>.93&&d.stage===4){ d.stage=5; const cp=tv3.set(bp.x+dx*6.5,0,bp.z+dz*6.5); crash(cp.x,cp.z,true); } }
+      if(q>.066&&d.stage===3){ d.stage=4; crash(bp.x,bp.z,false); }
+      if(qq>.066&&qq<.6&&Math.random()<dt*34) SPRAY.emit(whale.position.x+(Math.random()-.5)*2,Math.max(.5,whale.position.y+(Math.random()-.5)*8),whale.position.z+(Math.random()-.5)*2,10,1.6,1,1.6,1.6);
+      if(q>.72&&d.stage===4){ d.stage=5; const cp=tv3.set(bp.x+dx*4.5,0,bp.z+dz*4.5); crash(cp.x,cp.z,true); } }
     else if(tt>=20.2&&tt<23) whale.visible=false;
-    // 4. 最後一次換氣，舉起尾鰭慢慢潛下去
-    if(tt>23&&tt<25){const q=at(16),bounds=whaleBounds||(whaleBounds=marineBodyBounds(T,whale));whale.visible=true;whale.rotation.set(0,d.dir,0);whale.position.set(q.x,marineSurfaceY(bounds,W.swell(q.x,q.z,t),.18),q.z);if(d.stage===5){d.stage=6;whale.updateWorldMatrix(true,true);const head=whale.localToWorld(new T.Vector3(0,0,4));blow(head.x,head.z);}}else if(tt>=25)whale.visible=false;
-    if(tt>25&&tt<31){ fluke.visible=true; const q=(tt-25)/6, fp=at(9.5); fluke.position.set(fp.x,W.swell(fp.x,fp.z,t)+(q<.45?-3+6.5*sstep(0,.45,q):3.5-7*sstep(.45,1,q)),fp.z); hullClear(fluke.position,3); fluke.rotation.set(.25*(1-q),d.dir,0); fluke.scale.setScalar(1.4);
-      if(q<.5&&Math.random()<.6) SPRAY.emit(fp.x,fluke.position.y+1.5,fp.z,6,.6,.5,1.6,1.4);
-      if(q>.8&&d.stage===6){ d.stage=7; crash(fp.x,fp.z,false); } } else fluke.visible=false; }
-  else if(ev.id==='shark'&&!chase){ d.a+=dt*.22; const b=base(); sfin.position.set(b.x+Math.cos(d.a)*d.r,0,b.z+Math.sin(d.a)*d.r);sfin.position.y=W.swell(sfin.position.x,sfin.position.z,t); hullClear(sfin.position,.6); sfin.rotation.y=-d.a; sfin.visible=true;
-    if(Math.random()<dt*3) AT.ring(sfin.position.x,sfin.position.z,.35); }
-  else if(ev.id==='flyfish'){ for(const f of flyers){ if(!f.on) continue; f.t+=dt; if(f.t<0){ f.g.visible=false; continue; } const q=f.t/1.4;
-      if(q>1){ f.t=-rand(.5,2.5); P.splash(f.g.position.x,0,f.g.position.z,6,.4); f.p.add(tv.set(-Math.sin(f.a)*9,0,-Math.cos(f.a)*9)); continue; }
-      f.g.visible=true; f.g.position.set(f.p.x-Math.sin(f.a)*9*q,.15+.6*Math.sin(q*Math.PI),f.p.z-Math.cos(f.a)*9*q); hullClear(f.g.position,.4); f.g.rotation.set(0,f.a+Math.PI,0); f.g.scale.setScalar(1.6);
-      if(q<.03) P.splash(f.g.position.x,0,f.g.position.z,4,.3); } }
+    // Continue using the articulated whale throughout the terminal dive.
+    if(tt>21.8&&tt<31.5){
+      const bounds=whaleBounds||(whaleBounds=marineBodyBounds(T,whale));
+      soundWhale(WP,tt,bounds.max.y-bounds.min.y,bounds.max.y);
+      const q=at(WP.distance),water=W.swell(q.x,q.z,t);
+      whale.visible=true;whale.rotation.set(WP.pitch,d.dir,.045*Math.sin(tt));
+      whale.position.set(q.x,water+WP.level,q.z);
+      if(tt>=23.65&&d.stage===5){
+        d.stage=6;const head=whale.localToWorld(new T.Vector3(0,0,4));blow(head.x,head.z);
+      }
+      if(tt>25){
+        const tail=whale.localToWorld(tv3.set(0,0,-5.8));
+        if(tail.y>water&&Math.random()<dt*18)SPRAY.emit(tail.x,tail.y-.2,tail.z,6,.65,.4,1.5,1.25);
+        if(tt>27&&tail.y<water&&d.stage===6){
+          d.stage=7;W.addRipple(tail.x,tail.z,1.2);foam(tail.x,tail.z,1,5,3);c.Snd.splash(.65);
+        }
+      }
+    }else if(tt>=31.5)whale.visible=false;
+  }
+  else if(ev.id==='shark'&&!chase){
+    const b=base(),angle=d.a+.22*ev.t,r=d.r+.58*Math.sin(.78*ev.t);
+    sfin.position.set(b.x+Math.cos(angle)*r,0,b.z+Math.sin(angle)*r);
+    sfin.position.y=W.swell(sfin.position.x,sfin.position.z,t)-.12+.09*Math.sin(1.3*ev.t);
+    hullClear(sfin.position,.6);
+    // The attached shark faces +X. Aim at the tangent of its path.
+    sfin.rotation.set(-.084,-angle-Math.PI*.5+Math.atan2(.452*Math.cos(.78*ev.t),.22*r),.024*Math.sin(ev.t));
+    if(finRig)finRig.tempo=.82+.18*Math.cos(ev.t*.78);
+    sfin.visible=true;
+    if(Math.random()<dt*3)AT.ring(sfin.position.x,sfin.position.z,.35);
+  }
+  else if(ev.id==='flyfish'){
+    for(const f of flyers){
+      if(!f.on)continue;
+      const prev=f.t;
+      f.t+=dt;
+      if(f.t<0){f.g.visible=false;continue;}
+      const q=Math.min(1,f.t/1.4);
+      const x=f.p.x-Math.sin(f.a)*12*q,z=f.p.z-Math.cos(f.a)*12*q,h=W.swell(x,z,t);
+      if(prev<0)P.splash(f.p.x,h,f.p.z,4,.3);
+      // Glide, bank, then fold down towards the next crest.
+      const lift=3.1*q*(1-q)*(1.19-.42*q);
+      const slope=3.1*(1.19-3.22*q+1.26*q*q)/12;
+      f.g.position.set(x,h+lift-.04,z);hullClear(f.g.position,.4);
+      f.g.rotation.set(-Math.atan(slope),f.a+Math.PI,.21*Math.sin(q*5+f.a));
+      f.g.visible=q<1;
+      if(q===1){f.t=-rand(.5,2.5);P.splash(x,h,z,6,.4);W.addRipple(x,z,.14);f.p.set(x,0,z);}
+    }
+  }
   if(ev.t>=ev.dur) endAll();
 }
 /* ---------- 鯊魚搶魚（出海時） ---------- */
@@ -262,7 +348,7 @@ let chase=null, stolenF=false;
 function onHook(fd,get){ chase=null; stolenF=false; if(loc==='sea'&&fd.sp.rar>=2&&Math.random()<.2*(1-.12*(window.__TAL?window.__TAL.rank('sea'):0))&&!(window.__ECO&&window.__ECO.fxOn('repel'))) chase={delay:rand(3,7),get,p:null}; }
 function updChase(dt){ if(!chase) return; if(chase.delay>0){ chase.delay-=dt; if(chase.delay<=0){ const f=chase.get(); chase.p=new T.Vector3(f.x+rand(-14,14),0,f.z+rand(-14,14)); sfin.visible=true; c.toast('⚠️ 鯊魚衝過來了！快收線！','bad',2400); c.vib([60,60,60]); } return; }
   const f=chase.get(); tv.subVectors(f,chase.p); tv.y=0; const d=tv.length(); tv.normalize(); chase.p.addScaledVector(tv,Math.min(d,1.6*dt)); hullClear(chase.p,.6);
-  sfin.position.copy(chase.p);sfin.position.y=W.swell(sfin.position.x,sfin.position.z,G.t); sfin.rotation.y=Math.atan2(tv.x,tv.z)-Math.PI/2; if(Math.random()<dt*4) AT.ring(chase.p.x,chase.p.z,.4);
+  sfin.position.copy(chase.p);sfin.position.y=W.swell(sfin.position.x,sfin.position.z,G.t); sfin.rotation.set(0,Math.atan2(tv.x,tv.z)-Math.PI/2,.044*Math.sin(2*G.t));if(finRig)finRig.tempo=1.35; if(Math.random()<dt*4) AT.ring(chase.p.x,chase.p.z,.4);
   if(!chase.q&&d<9){ chase.q=true; const back=tv.clone(); if(window.__KK) window.__KK.offerDodge(()=>{ if(chase) chase.p.addScaledVector(back,-12); if(G.f) G.f.d=Math.max(2.8,G.f.d-3); }); }
   if(d<1.2){ chase=null; sfin.visible=false; if(window.__KK) window.__KK.snatch(f.clone(),()=>{ stolenF=true; }); else stolenF=true; } }
 function endChase(){ chase=null; if(ev.id!=='shark') sfin.visible=false; }

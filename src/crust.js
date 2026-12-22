@@ -64,23 +64,74 @@ function buildCrust(T,r,kind){ const C=CRUST[kind], grp=r.grp, bones=r.bones, BX
    const segs=crustAntenna(T,pit,cfg,s,legTex); P.ant.push({s,yaw,segs,yaw0:yaw.rotation.y,thick:cfg===C.ant,big:kind==='lobster'&&cfg===C.ant}); } }
  // 游泳足：腹部下方一對對小葉片
  const swMat=new T.MeshStandardMaterial({color:lin(T,C.swimC),roughness:.6,transparent:true,opacity:.7,side:T.DoubleSide});
- C.swim.forEach((x,i)=>{ for(const s of [1,-1]){ const b=boneAt(bones,BX,x), j=attachAt(T,b,grp,x,M.yBotA*.9,s*Math.max(M.wzA*.45,.015)); const g=new T.PlaneGeometry(.045,.05); g.translate(0,-.024,0);
-   const m=new T.Mesh(g,swMat); m.frustumCulled=false; m.userData.crustPart=true; j.add(m); P.swim.push({i,j}); } });
+ C.swim.forEach((x,i)=>{ for(const s of [1,-1]){ const b=boneAt(bones,BX,x), j=attachAt(T,b,grp,x,M.yBotA*.9,s*Math.max(M.wzA*.45,.015)); const g=new T.PlaneGeometry(.045,.058,4,7);
+   const pos=g.attributes.position;
+   for(let k=0;k<pos.count;k++){
+     const t=.5-pos.getY(k)/.058,w=.19+.81*Math.sin(Math.PI*Math.pow(t,1.42));
+     pos.setXYZ(k,pos.getX(k)*w-.019*t*t,-t*.058,s*.009*t*(1-Math.pow(pos.getX(k)/.0225,2)));
+   }
+   g.computeVertexNormals();
+   const m=new T.Mesh(g,swMat); m.frustumCulled=false; m.userData.crustPart=true; j.add(m); P.swim.push({i,j,s}); } });
  return P; }
-// 每幀：依 uSwim（步態相位）與 uAmp（用力程度）擺動
-function poseCrust(r,dt){ const P=r.crust, u=r.uni.uSwim.value, a=r.uni.uAmp.value, amp=Math.min(1,.2+a*5), C=P.C;
- const w=u*1.25;
- for(const L of P.legs){ const ph=w-L.i*.95+(L.s>0?0:Math.PI), sw=Math.sin(ph), lift=Math.max(0,Math.cos(ph));
-   L.yaw.rotation.y=L.yaw0+L.s*sw*.3*amp; L.pit.rotation.z=L.pit0+lift*.32*amp; L.knee.rotation.z=L.knee0-lift*.25*amp; }
- // 尾巴彈射：用力時每隔一兩秒猛力捲一次腹部，平常偶爾小彈一下
- const F=P.flip; F.t+=dt; F.next-=dt;
- if(F.next<=0){ F.t=0; F.big=a>.17; F.next=F.big?1+Math.random()*1.4:9+Math.random()*12; }
- const t=F.t, curl=t<.11?t/.11:t<.5?1-(t-.11)/.39:0, flex=curl*(F.big?C.flip:C.flip*.4);
- for(let i=2;i<r.bones.length;i++) r.bones[i].rotation.z+=flex*(i===2?.5:1);
- for(const A of P.ant){ const sway=Math.sin(u*.22+A.s*1.3)*(A.big?.16:.1)+Math.sin(u*.9+A.s)*.05*amp-curl*.35;
-   A.yaw.rotation.y=A.yaw0+sway*A.s; A.segs.forEach((j,n)=>{ if(n===0) return; j.rotation.z=-.03-(A.big?.015:.03)*Math.sin(u*.6+n*.5); j.rotation.y=Math.sin(u*.8+n*.6+A.s)*.035*(1+amp); }); }
- for(const K of P.claws){ const reach=Math.sin(u*.35+K.s)*.12, open=.12+Math.max(0,Math.sin(u*.7+K.s))*.35*amp;
-   K.yaw.rotation.y=K.yaw0+K.s*reach*.5; K.pit.rotation.z=K.pit0+Math.sin(u*.5)*.08*amp+curl*.4; K.f1.rotation.z=open; K.f2.rotation.z=-open*.6; }
- const paddle=C===CRUST.prawn?.4+a*4:a*3;
- for(const S of P.swim){ S.j.rotation.z=Math.sin(u*2.6-S.i*.9)*Math.min(.7,.15+paddle*.5); } }
+// 腹節快速依序收縮、緩慢伸展，觸角與步足在彈尾時收攏。
+function poseCrust(r,dt){
+ const P=r.crust, u=r.uni.uSwim.value, a=Math.max(0,r.uni.uAmp.value), C=P.C;
+ const amp=Math.min(1,a*5), prawn=C===CRUST.prawn, F=P.flip;
+ F.t+=dt; F.next-=dt;
+ const burst=a>.17;
+ if((burst&&!F.straining&&F.t>.5)||F.next<=0){
+   F.t=0;F.big=burst;
+   F.next=burst?1+Math.random()*1.4:9+Math.random()*12;
+ }
+ F.straining=burst;
+ const smooth=x=>x*x*(3-2*x);
+ const fold=t=>t<=0||t>=.51?0:t<.1?smooth(t/.1):smooth((.51-t)/.41);
+ const curl=fold(F.t)*(F.big?1:.36);
+ const count=r.bones.length-2;
+ for(let i=2;i<r.bones.length;i++){
+   const phase=(i-2)/Math.max(1,count-1);
+   const flex=fold(F.t-.067*phase)*(F.big?1:.36);
+   r.bones[i].rotation.z=flex*Math.min(C.flip,2.34/count)*(i===2?.58:1);
+ }
+ // 觸角的微小搜索動作即使停步仍會繼續，長觸角末端跟隨根部延遲擺動。
+ P.clock=((P.clock||0)+dt)% (Math.PI*200);
+ const time=P.clock;
+ for(const A of P.ant){
+   const ph=time*(A.thick?1.56:3.68)+A.s*1.7;
+   const probe=Math.sin(ph)*(.7+.3*Math.sin(time*1.63+A.s));
+   const spread=A.thick?.18:.085;
+   A.yaw.rotation.y=A.yaw0-A.s*(spread*probe+.32*curl);
+   const cfg=A.thick?C.ant:C.antl;
+   A.segs[0].rotation.z=cfg.pitch+.066*Math.sin(ph+.81)+.18*curl;
+   for(let i=1;i<A.segs.length;i++){
+     const f=i/A.segs.length, delayed=ph-1.7*f;
+     const j=A.segs[i];
+     j.rotation.z=-.027+(A.big?.01:.024)*Math.sin(delayed+f*3)-.018*curl;
+     j.rotation.y=A.s*(.025*Math.sin(delayed)+.02*amp*Math.sin(u*.78-f*3)-.035*curl);
+   }
+ }
+ for(const L of P.legs){
+   const phase=u*(prawn?1.5:1.14)-L.i*1.12+(L.s>0?0:Math.PI);
+   const lift=Math.max(0,Math.cos(phase))*amp*(1-curl), sweep=Math.sin(phase)*amp;
+   L.yaw.rotation.y=L.yaw0+L.s*(sweep*.34*(1-curl)-.49*curl);
+   L.pit.rotation.z=L.pit0+.35*lift+.17*curl;
+   L.knee.rotation.z=L.knee0-.25*lift-.48*curl;
+   L.ank.rotation.z=-.35+.25*sweep-.42*lift-.41*curl;
+ }
+ for(const K of P.claws){
+   const probe=.5+.5*Math.sin(time*1.97+K.s*1.66);
+   const open=.044+.27*probe*probe*(1-curl);
+   K.yaw.rotation.y=K.yaw0-K.s*(.09*probe+.16*curl);
+   K.pit.rotation.z=K.pit0+.14*probe+.37*curl;
+   K.js[1].rotation.z=-.2*(1-probe)-.37*curl;
+   K.js[2].rotation.z=.13*(1-probe)+.04*Math.sin(time*3.16+K.s);
+   K.f1.rotation.z=open;K.f2.rotation.z=-open*.6;
+ }
+ for(const S of P.swim){
+   const ph=u*2.6-S.i*.93+time*(prawn?3.35:1.12);
+   S.j.rotation.z=-.18+Math.sin(ph)*(prawn?.4:.14)*(1+.66*amp)*(1-curl)-curl*.7;
+   S.j.rotation.x=-S.s*(.22+.13*Math.cos(ph))*(1-curl);
+   S.j.rotation.y=S.s*.51*Math.max(0,Math.cos(ph));
+ }
+}
 if(typeof module!=='undefined'&&module.exports) module.exports={CRUST,buildCrust,poseCrust,crustMeasure};

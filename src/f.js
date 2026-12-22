@@ -188,23 +188,42 @@ const gator=new T.Group(); gator.visible=false; S.add(gator);
   for(let i=0;i<14;i++){ const k=1-i/18, sc=new T.Mesh(new T.SphereGeometry(.055*k,10,6),gm); sc.scale.set(1,.45,1.4); sc.position.set(i<9?(i%2?.11:-.11)*k:0,-.008,-.78-i*.23); gator.add(sc); } }
 const gH=window.__MDL?window.__MDL.attach(gator,'gator',{len:3.3,target:'+z',top:.06,anim:false}):null;
 // 鱷魚游動：模型沒有骨架，用頂點著色器做身體的 S 形擺動（頭幾乎不動、越往尾巴擺越大，波從頭傳到尾）
-const GU={uGT:{value:0},uGA:{value:.3}}; let gPatched=false, gYaw=0, gYawInit=false;
+const GU={uGT:{value:0},uGA:{value:.3},uTurn:{value:0}}; let gPatched=false, gYaw=0, gYawInit=false;
 function patchGator(){ if(gPatched||(gH&&!gH.loaded)) return; let hit=false;
-  gator.traverse(o=>{ if(!o.isMesh||!o.material||o.userData.gw) return; o.geometry.computeBoundingBox(); const bb=o.geometry.boundingBox; if(bb.max.x-bb.min.x<.001) return; hit=true; o.userData.gw=1;
-    const head=bb.max.x, len=bb.max.x-bb.min.x, m=o.material=o.material.clone();
-    m.onBeforeCompile=sh=>{ sh.uniforms.uGT=GU.uGT; sh.uniforms.uGA=GU.uGA;
-      sh.vertexShader='uniform float uGT;\nuniform float uGA;\n'+sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+  gator.traverseVisible(o=>{ if(!o.isMesh||!o.material||o.userData.gw) return; o.geometry.computeBoundingBox(); const bb=o.geometry.boundingBox; if(bb.max.x-bb.min.x<.001) return; hit=true; o.userData.gw=1;
+    const head=bb.max.x,len=bb.max.x-bb.min.x;
+    const source=o.material;
+    // The source uses specular/glossiness. Convert the diffuse map to the
+    // same roughness workflow as the wet surface and the submerged pass.
+    const m=o.material=new T.MeshStandardMaterial({map:source.map,roughness:.67,metalness:0,
+      vertexColors:!!o.geometry.attributes.color,envMapIntensity:.68});
+    m.onBeforeCompile=sh=>{ sh.uniforms.uGT=GU.uGT;sh.uniforms.uGA=GU.uGA;sh.uniforms.uGTturn=GU.uTurn;
+      sh.vertexShader='uniform float uGTturn;uniform float uGT;\nuniform float uGA;\n'+sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
         float tl_=clamp((${head.toFixed(3)}-position.x)/${len.toFixed(3)},0.0,1.0);
-        float w_=0.05+0.95*pow(tl_,1.6);
-        transformed.z+=uGA*w_*${(len*0.11).toFixed(3)}*sin(uGT-tl_*6.2);
-        transformed.y+=uGA*${(len*0.006).toFixed(3)}*sin(uGT*0.5+tl_*2.0);`); };
+        float tail=smoothstep(.16,1.,tl_);
+        float swing=sin(uGT-tl_*6.8);
+        transformed.z+=tail*${(len*.125).toFixed(4)}*(uGA*swing*tl_+uGTturn);
+        transformed.x+=tail*${(len*.028).toFixed(4)}*uGA*uGA*swing*swing;
+        transformed.y+=uGA*${(len*.005).toFixed(4)}*sin(uGT*.5+tl_*2.0);`);
+      sh.fragmentShader=sh.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+        float ridge=dot(diffuseColor.rgb,vec3(.25,.62,.13));
+        roughnessFactor=clamp(roughnessFactor+.22*ridge,.24,.82);`);
+    };
     m.customProgramCacheKey=()=>'gatorswim'; m.needsUpdate=true; });
-  if(hit){gPatched=true;W.optics.add(gator);W.submerged.add(gator);} }
+  if(hit){gPatched=true;W.optics.add(gator);W.submerged.add(gator,{solid:true});} }
 let gs={mode:'off'}, gTimer=rand(40,90), gRip=0, chaseDelay=-1, chaseGet=null, stolenF=false;
 const gS=new T.Vector3(), gE=new T.Vector3(), gP=new T.Vector3();
-function placeGator(p,yaw){ patchGator(); gator.position.set(p.x,W.swell(p.x,p.z,W.U.uTime.value)-.025,p.z);
-  if(!gYawInit||!gator.visible){ gYaw=yaw; gYawInit=true; } else { let d=yaw-gYaw; while(d>Math.PI) d-=Math.PI*2; while(d<-Math.PI) d+=Math.PI*2; gYaw+=d*Math.min(1,.016*3); }
-  gator.rotation.y=gYaw+Math.sin(GU.uGT.value)*.04*GU.uGA.value; gator.visible=true; }
+function placeGator(p,yaw,dt){
+  if(!gYawInit||!gator.visible){gYaw=yaw;gYawInit=true;}
+  gator.visible=true;patchGator();
+  const gap=Math.atan2(Math.sin(yaw-gYaw),Math.cos(yaw-gYaw));
+  gYaw+=gap*-Math.expm1(-dt*4.6);
+  GU.uTurn.value+=(Math.sin(gap)*.86-GU.uTurn.value)*-Math.expm1(-dt*6);
+  const surge=gs.mode==='raid'?Math.max(0,1-gs.d/5):0;
+  const water=W.swell(p.x,p.z,W.U.uTime.value);
+  gator.position.set(p.x,water+.025+.04*surge+.008*Math.sin(GU.uGT.value*.73),p.z);
+  gator.rotation.set(-.013-.078*surge,gYaw+Math.sin(GU.uGT.value)*.026*GU.uGA.value,0,'YXZ');
+}
 function spawnPass(){ const s=sp(), bx=s.pos[0], bz=s.pos[1], sg=Math.random()<.5?1:-1;
   gS.copy(fwd(s.head-.75*sg,tv)).multiplyScalar(rand(24,32)).add(tv2.set(bx,0,bz)); inShore(gS,bx,bz,4);
   gE.copy(fwd(s.head+.75*sg,tv)).multiplyScalar(rand(24,32)).add(tv2.set(bx,0,bz)); inShore(gE,bx,bz,4);
@@ -230,20 +249,20 @@ function updateGator(dt){
   if((W.isSea&&W.isSea())||(ctx.loc&&ctx.loc()==='ice')){ gator.visible=false; if(gs.mode==='raid') tapB.classList.add('hidden'); return; }   // 海上、冰湖沒有鱷魚
   if(gs.mode==='off'){ if(chaseDelay<0){ gTimer-=dt; if(gTimer<=0){ if(raidOk()&&Math.random()<.35) spawnRaid(); else spawnPass(); gTimer=rand(55,140); } } }
   else if(gs.mode==='raid'){ gs.t+=dt; const b=ctx.base(); tv.subVectors(b,gP); tv.y=0; const d=tv.length(); tv.normalize(); gs.d=d;
-    const spd=d<4?2.6:1.2+.04*gs.t; gP.addScaledVector(tv,Math.min(d,spd*dt)); placeGator(gP,Math.atan2(tv.x,tv.z)); gator.rotation.x=d<4?-.22*Math.sin(gs.t*9):0;   // 最後 4 米撲上來
+    const spd=d<4?2.6:1.2+.04*gs.t; gP.addScaledVector(tv,Math.min(d,spd*dt)); placeGator(gP,Math.atan2(tv.x,tv.z),dt);   // 最後 4 米撲上來
     const k=ctx.kayak?ctx.kayak():null;
     if(k&&k.on&&k.v>.55){ bow.set(b.x-Math.sin(k.yaw)*1.6,0,b.z-Math.cos(k.yaw)*1.6); if(bow.distanceTo(tv3.set(gP.x,0,gP.z))<1.7){ gator.rotation.x=0; gatorFlee('ram'); return; } }   // 獨木舟夠快撞上 → 撞開
     if(d<1.4){ gator.rotation.x=0; tapB.classList.add('hidden'); if(ctx.onBite) ctx.onBite(gP); P.splash(gP.x,0,gP.z,30,1.1); gs={mode:'leave',t:0,dir:tv.clone().negate()}; }
     if(gs.mode==='raid'&&gs.t>40){ tapB.classList.add('hidden'); gs={mode:'sink',t:0}; } }
-  else if(gs.mode==='flee'){ gs.t+=dt; gP.addScaledVector(gs.dir,dt*3.2); placeGator(gP,Math.atan2(gs.dir.x,gs.dir.z)); gator.rotation.z=gs.why==='ram'&&gs.t<.8?Math.sin(gs.t*20)*.6:0;
+  else if(gs.mode==='flee'){ gs.t+=dt; gP.addScaledVector(gs.dir,dt*3.2); placeGator(gP,Math.atan2(gs.dir.x,gs.dir.z),dt); gator.rotation.z=gs.why==='ram'&&gs.t<.8?Math.sin(gs.t*20)*.6:0;
     if(gs.t>2.4){ gator.rotation.z=0; gs={mode:'sink',t:0}; } }
-  else if(gs.mode==='pass'){ gs.t+=dt; const s=gs.t/gs.dur; gP.copy(gS).lerp(gE,Math.min(1,s)); placeGator(gP,Math.atan2(gE.x-gS.x,gE.z-gS.z)); if(s>=1) gs={mode:'sink',t:0}; }
+  else if(gs.mode==='pass'){ gs.t+=dt; const s=gs.t/gs.dur; gP.copy(gS).lerp(gE,Math.min(1,s)); placeGator(gP,Math.atan2(gE.x-gS.x,gE.z-gS.z),dt); if(s>=1) gs={mode:'sink',t:0}; }
   else if(gs.mode==='chase'){ const tg=chaseGet(); tv.subVectors(tg,gP); tv.y=0; const d=tv.length(); tv.normalize();
-    gP.addScaledVector(tv,Math.min(d,1.15*dt)); placeGator(gP,Math.atan2(tv.x,tv.z)); gs.d=d;
+    gP.addScaledVector(tv,Math.min(d,1.15*dt)); placeGator(gP,Math.atan2(tv.x,tv.z),dt); gs.d=d;
     if(d<1.1){ stolenF=true; gs={mode:'sink',t:0}; vib([100,50,150]); } }
-  else if(gs.mode==='leave'){ gs.t+=dt; gP.addScaledVector(gs.dir,dt); placeGator(gP,Math.atan2(gs.dir.x,gs.dir.z)); if(gs.t>3) gs={mode:'sink',t:0}; }
-  else if(gs.mode==='sink'){ gs.t+=dt; gator.position.y-=dt*.45; if(gs.t>1.6){ gator.visible=false; gs={mode:'off'}; } }
-  if(gator.visible&&gs.mode!=='sink'){ const fast=gs.mode==='chase'||gs.mode==='raid'||gs.mode==='flee'; gRip-=dt; if(gRip<=0){ W.addRipple(gator.position.x,gator.position.z,fast?.3:.14); gRip=fast?.45:1.7; } }
+  else if(gs.mode==='leave'){ gs.t+=dt; gP.addScaledVector(gs.dir,dt); placeGator(gP,Math.atan2(gs.dir.x,gs.dir.z),dt); if(gs.t>3) gs={mode:'sink',t:0}; }
+  else if(gs.mode==='sink'){ gs.t+=dt; gator.rotation.x+=dt*.18;gator.position.y-=dt*.85; if(gs.t>1.6){ gator.visible=false; gs={mode:'off'}; } }
+  if(gator.visible&&gs.mode!=='sink'){ const fast=gs.mode==='chase'||gs.mode==='raid'||gs.mode==='flee'; gRip-=dt; if(gRip<=0){ W.addRipple(gator.position.x+1.1*Math.sin(gYaw),gator.position.z+1.1*Math.cos(gYaw),fast?.31:.15); gRip=fast?.45:1.7; } }
   if(chaseDelay>0){ chaseDelay-=dt; if(chaseDelay<=0){ chaseDelay=-1; const fp=chaseGet(), s=sp();
       tv.set(fp.x-s.pos[0],0,fp.z-s.pos[1]).normalize(); const side=Math.random()<.5?1:-1;
       gP.set(fp.x+tv.x*12+tv.z*side*5,0,fp.z+tv.z*12-tv.x*side*5); inShore(gP,fp.x,fp.z,3);
@@ -263,7 +282,7 @@ const lw=new T.Group(), rw=new T.Group();
   const wg=new T.ShapeGeometry(ws); wg.rotateX(Math.PI/2);
   const l=new T.Mesh(wg,eb); lw.add(l); lw.position.set(.1,.03,0); eagle.add(lw);
   const r=new T.Mesh(wg,eb); r.scale.x=-1; rw.add(r); rw.position.set(-.1,.03,0); eagle.add(rw); }
-if(window.__MDL) window.__MDL.attach(eagle,'eagle',{len:.95,target:'+z'});
+const eagleRig=window.__MDL?.attach(eagle,'eagle',{len:.95,target:'+z'});
 let ea={mode:'off'}, eTimer=rand(45,100);
 const eC=new T.Vector3(), eP=new T.Vector3(), eV=new T.Vector3(), e0=new T.Vector3(), e1=new T.Vector3(), eT=new T.Vector3();
 function updateEagle(dt,t){
@@ -273,17 +292,40 @@ function updateEagle(dt,t){
   const prev=tv.copy(eP); ea.t+=dt; let flap=0;
   if(ea.mode==='circle'){ ea.ang+=dt*.28; eP.set(eC.x+Math.cos(ea.ang)*ea.R,26+Math.sin(ea.t*.5)*2,eC.z+Math.sin(ea.ang)*ea.R); flap=Math.sin(ea.t*.35)>.55?1:0;
     if(!ea.yell&&ea.t>3){ ea.yell=true; Snd.eagle(); }
-    if(ea.t>ea.life){ if(ea.dive){ e0.copy(eP); eT.copy(fwd(s.head+rand(-.35,.35),eV)).multiplyScalar(rand(14,28)).add(base); eT.y=.25; ea={mode:'dive',t:0}; Snd.eagle(); }
+    if(ea.t>ea.life){ if(ea.dive){ e0.copy(eP); eT.copy(fwd(s.head+rand(-.35,.35),eV)).multiplyScalar(rand(14,28)).add(base); eT.y=.15; ea={mode:'dive',t:0}; Snd.eagle(); }
       else { e0.copy(eP); e1.copy(eP).add(eV.set(eP.x-base.x,0,eP.z-base.z).normalize().multiplyScalar(260)); e1.y=60; ea={mode:'exit',t:0}; } } }
-  else if(ea.mode==='dive'){ const k=Math.min(1,ea.t/3.2), a=(1-k)*(1-k), b=2*(1-k)*k, c=k*k;
-    eP.set(a*e0.x+b*eT.x+c*eT.x, a*e0.y+b*e0.y*.55+c*eT.y, a*e0.z+b*eT.z+c*eT.z); flap=-1;
-    if(k>=1){ P.splash(eT.x,0,eT.z,45,1.3); W.addRipple(eT.x,eT.z,1); Snd.splash(1); e0.copy(eT); e1.copy(eT).addScaledVector(fwd(s.head,eV),45); e1.y=32; ea={mode:'climb',t:0}; } }
-  else if(ea.mode==='climb'){ const k=Math.min(1,ea.t/3.5); eP.copy(e0).lerp(e1,k*k*(3-2*k)); flap=2; if(k>=1){ e0.copy(eP); e1.copy(eP).addScaledVector(fwd(s.head,eV),220); e1.y=70; ea={mode:'exit',t:0}; } }
+  else if(ea.mode==='dive'){
+    const k=Math.min(1,ea.t/3.2);
+    // Flatten the dive into a fast low pass. Leave the wings clear of the
+    // lake as the talons skim the moving surface.
+    const contact=W.swell(eT.x,eT.z,t)+.155;
+    eP.copy(e0).lerp(eT,k);eP.y=contact+(e0.y-contact)*(1-k*k*(3-2*k));
+    flap=-1;
+    if(k>=1){
+      P.splash(eT.x,contact-.15,eT.z,12,.48); W.addRipple(eT.x,eT.z,.46);Snd.splash(.48);
+      e1.subVectors(eT,e0).setY(0).normalize().multiplyScalar(48).add(eP);
+      e0.copy(eP);e1.y=28;ea={mode:'climb',t:0};
+    }
+  }
+  else if(ea.mode==='climb'){
+    const k=Math.min(1,ea.t/3.5);
+    eP.copy(e0).lerp(e1,k);eP.y=e0.y+(e1.y-e0.y)*k*k*(2-k);
+    flap=k<.14?-1:2;
+    if(k>=1){eV.subVectors(e1,e0).setY(0).normalize();e0.copy(eP);e1.copy(eP).addScaledVector(eV,174);e1.y=64;ea={mode:'exit',t:0};}
+  }
   else if(ea.mode==='exit'){ const k=Math.min(1,ea.t/9); eP.copy(e0).lerp(e1,k); flap=1; if(k>=1){ eagle.visible=false; ea={mode:'off'}; return; } }
   eagle.visible=true; eagle.position.copy(eP); eV.subVectors(eP,prev);
   if(eV.lengthSq()>1e-8){ eagle.lookAt(tv.copy(eP).add(eV)); if(ea.mode==='circle') eagle.rotateZ(-.35); }
   const fa=flap===-1?-.15:flap===0?Math.sin(t*1.5)*.05+.08:Math.sin(t*(flap===2?11:7))*.6;
   lw.rotation.z=fa; rw.rotation.z=-fa;
+  if(eagleRig?.primary){
+    const clip=eagleRig.primary;
+    // The extended-wing frame is at 0.32 s in eagle.glb.
+    if(flap===-1||flap===0){
+      clip.time+= (.32-clip.time)*-Math.expm1(-12*dt);
+      eagleRig.tempo=0;
+    }else eagleRig.tempo=flap===2?1.72:1.13;
+  }
 }
 
 /* ---------- 天氣 ---------- */
@@ -324,7 +366,7 @@ function updateWeather(dt){
   wt+=dt; cur.w+=(tg.w-cur.w)*k; windAng+=dt*.012*Math.sin(wt*.05);
   windNow=localWindSpeed(cur.w*(1+tg.g*(Math.sin(wt*.37)*.35+Math.sin(wt*1.13+1.7)*.25+Math.sin(wt*2.9+.4)*.12)),W.isSea());
   W.setWind(Math.cos(windAng),Math.sin(windAng),clamp(windNow/12,0,1));   // 海上沒有遮蔽，風比湖上大
-  (window.__wxOverride?W.setWeather(window.__wxOverride.c,window.__wxOverride.r,window.__wxOverride.f):W.setWeather(cur.c,cur.r,cur.f)); Snd.rain(onIce()?0:cur.r);
+  (window.__wxOverride?W.setWeather(window.__wxOverride.c,window.__wxOverride.r,window.__wxOverride.f):W.setWeather(cur.c,cur.r,cur.f)); Snd.rain(onIce()?0:window.__wxOverride?.r??cur.r);
   if(wxType==='storm'&&cur.r>.7){ thT-=dt; if(thT<=0){ thT=rand(25,60); flash=1; setTimeout(()=>Snd.thunder(),rand(300,1600)); } }
   if(flash>0){ W.renderer.toneMappingExposure*=1+flash*(Math.random()<.5?2.2:1.2); flash=Math.max(0,flash-dt*4); }
   displayWeather(dt);

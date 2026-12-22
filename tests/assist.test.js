@@ -54,8 +54,9 @@ test('production tide spawners multiply populated digging points and surface cre
  const T=require('../vendor/three.min.js'),a=createAccountAssist(),code=fs.readFileSync(require.resolve('../src/tide.js'),'utf8');
  const src=code.slice(code.indexOf('function spawnSigns('),code.indexOf('/* ---------- 泥面上的活生物'))+'\n'+code.slice(code.indexOf('function spawnRoamers('),code.indexOf('/* ---------- 狀態'));
  const mat=new T.MeshBasicMaterial(),kinds=['hole','key','slit','pellet','burrow','cast','flat'];
- const c={T,window:{__ASSIST:a},easy:()=>a.active(),S:new T.Scene(),signs:[],roamers:[],CR:{hardclam:{sign:'hole'},razor:{sign:'slit'},ghostcrab:{sign:'burrow'}},DEC:Object.fromEntries(kinds.map(k=>[k,mat])),TIDETEST:false,rand:(x,y)=>(x+y)/2,hAt:()=>0,signDetail:()=>null,creaReady:()=>true,creaModel:()=>({group:new T.Group(),uni:{}}),c:{species:()=>({len:[4,8]})}};
+ const c={T,window:{__ASSIST:a},easy:()=>a.active(),S:new T.Scene(),signs:[],roamers:[],CR:{hardclam:{sign:'hole'},razor:{sign:'slit'},ghostcrab:{sign:'burrow'}},DEC:Object.fromEntries(kinds.map(k=>[k,mat])),TIDETEST:false,rand:(x,y)=>(x+y)/2,hAt:()=>0,signDetail:()=>null,creaReady:()=>true,creaModel:()=>({group:new T.Group(),uni:{uSwim:{value:0},uAmp:{value:0}}}),c:{species:()=>({len:[4,8]})}};
  vm.createContext(c);vm.runInContext(src,c);c.spawnSigns();c.spawnRoamers();const holes=c.signs.length,creatures=c.roamers.length;
+ assert.equal(creatures,27);assert(c.roamers.every(r=>r.uni.uSwim.value===10));
  a.authenticate(user);c.spawnSigns();c.spawnRoamers();assert.equal(c.signs.length,holes*4);assert.equal(c.roamers.length,creatures*4);assert(c.signs.every(s=>s.k));
  a.authenticate(null);c.spawnSigns();c.spawnRoamers();assert.equal(c.signs.length,holes);assert.equal(c.roamers.length,creatures);
 });

@@ -1,7 +1,7 @@
 /* Above-water fragments and underwater radiance are rendered separately. The water
    shader transmits the underwater target, then applies its reflection on top. */
 function createSubmergedRenderer({renderer:R,scene,camera,U,WU}){
-  const T=THREE,roots=new Set(),patched=new WeakSet(),pass={value:0},solidMats=[];
+  const T=THREE,roots=new Set(),patched=new WeakSet(),pass={value:0},solidMats=new Map();
   // 跟螢幕一樣用 sRGB 編碼：倒影、水下、主畫面三個階段的輸出編碼一致，每個材質就不會每幀在兩種著色器設定之間來回切換（那會讓 three.js 每幀重算程式鍵值、製造大量垃圾）
   const rt=new T.WebGLRenderTarget(4,4,{minFilter:T.LinearFilter,magFilter:T.LinearFilter,format:T.RGBAFormat,depthBuffer:true,encoding:T.sRGBEncoding});
   let lightScanAt=-Infinity,lastPass=-Infinity,lastSize='';const cam=new T.PerspectiveCamera(),size=new T.Vector2();cam.layers.set(1);cam.matrixAutoUpdate=false;
@@ -10,7 +10,12 @@ function createSubmergedRenderer({renderer:R,scene,camera,U,WU}){
   function patch(mat,solid){
     if(patched.has(mat))return;patched.add(mat);
     const prev=mat.onBeforeCompile,key=mat.customProgramCacheKey.bind(mat);
-    solid=!!solid;const solidU={value:solid?1:0};if(solid)solidMats.push([mat,solidU]);
+    solid=!!solid;const solidU={value:solid?1:0};if(solid){
+      solidMats.set(mat,solidU);
+      mat.addEventListener('dispose',function detach(){
+        solidMats.delete(mat);mat.removeEventListener('dispose',detach);
+      });
+    }
     if(!solid){mat.transparent=true;mat.depthWrite=false;}
     mat.onBeforeCompile=(s,r)=>{
       if(prev)prev(s,r);

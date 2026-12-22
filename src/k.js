@@ -94,30 +94,41 @@ const shark=new T.Group(), jaw=new T.Group(); shark.visible=false; S.add(shark);
   for(let i=0;i<14;i++){ const a=Math.PI*(i/13), tth=new T.Mesh(new T.ConeGeometry(.022,.08,6),toothM); tth.position.set(Math.cos(a)*.27,.04,Math.sin(a)*.45-.05); jaw.add(tth); }
   jaw.position.set(0,-.12,1.55); shark.add(jaw);
   shark.scale.setScalar(1.15); shark.traverse(o=>{ o.frustumCulled=false; }); }
-const sharkR=window.__MDL?window.__MDL.attach(shark,'gwhite',{len:4.6,target:'+z',clip:'Swim'}):null;
+const sharkR=window.__MDL?window.__MDL.attach(shark,'gwhite',{len:4.6,target:'+z',clip:'Swim',onLoad:()=>{
+  W.optics.add(shark);W.submerged.add(shark,{solid:true});
+}}):null;
+W.optics.add(shark);W.submerged.add(shark);
 
 /* ---------- 慢動作、晃動、閃避按鈕 ---------- */
 let slow=0, shake=0, snatchJob=null;
 /* 咬點固定在鯊魚嘴上，身體一律在咬點的船外側，不會穿過船殼 */
-const HL=2.3*1.15, uV=new T.Vector3(), nose=new T.Vector3(), mtx=new T.Matrix4(), zA=new T.Vector3(0,0,1);
+const HL=2.3*1.15, uV=new T.Vector3(), nose=new T.Vector3();
 function snatch(p,onBite){
   const q=p.clone(); q.y=0; c.hullClear(q,1.2); const out=c.hullOut(q,new T.Vector3());
   snatchJob={t:0,p:q,out,tan:new T.Vector3(-out.z,0,out.x).multiplyScalar(Math.random()<.5?1:-1),bit:false,onBite};
-  shark.visible=true; slow=1; if(sharkR&&sharkR.loaded) sharkR.play('Bite'); c.vib([80,60,200]); c.toast('🦈 大白鯊！','bad',1800); c.Snd.gator(); }
+  shark.visible=true; slow=1; if(sharkR)sharkR.gape=0; c.vib([80,60,200]); c.toast('🦈 大白鯊！','bad',1800); c.Snd.gator(); }
 function updSnatch(rdt){
   const J=snatchJob; if(!J) return; J.t+=rdt*(slow>0?.4:1); const t=J.t, p=J.p, o=J.out;
   const q=clamp(t/1.4,0,1), up=q<.48, a=sstep(0,.48,q), b=sstep(.48,1,q);
   const off=up?1.4*(1-a):2.6*b, ny=up?-3.2+4.8*a:1.6-3.9*b;
-  nose.set(p.x+o.x*off,ny,p.z+o.z*off);
+  nose.set(p.x+o.x*off,ny+W.swell(p.x,p.z,G.t),p.z+o.z*off);
   const pitch=up?.85+.45*a:1.3-1.75*b;
   const hx=up?-o.x:(-o.x*(1-b)+J.tan.x*b), hz=up?-o.z:(-o.z*(1-b)+J.tan.z*b), hl=Math.hypot(hx,hz)||1;
   uV.set(hx/hl*Math.cos(pitch),Math.sin(pitch),hz/hl*Math.cos(pitch));
-  shark.quaternion.setFromUnitVectors(zA,uV); shark.rotateZ(up?0:b*1.2);
+  // Keep the dorsal fin up even when the approach crosses the -Z axis.
+  shark.rotation.set(-pitch,Math.atan2(hx,hz),up?0:b*1.2,'YXZ');
   shark.position.copy(nose).addScaledVector(uV,-HL);
-  jaw.rotation.x=up?.9*sstep(0,.35,q):.9*(1-sstep(.48,.58,q));
-  if(q>.06&&!J.s1){ J.s1=true; for(let i=0;i<4;i++) P.splash(p.x+o.x*1.2+rand(-.8,.8),0,p.z+o.z*1.2+rand(-.8,.8),50,2.2); W.addRipple(p.x+o.x,p.z+o.z,1.4); c.Snd.splash(2); shake=.8; }
+  const gape=predatorGape(q,.48);
+  jaw.rotation.x=.82*gape;
+  if(sharkR){sharkR.gape=gape;sharkR.tempo=up?.65:1.12;}
+  if(!J.bit&&G.fish&&q>.27){
+    const k=sstep(.27,.46,q);
+    nP.copy(nose).addScaledVector(uV,-HL*.16);
+    G.fish.group.position.lerp(nP,k);
+  }
+  if(q>.29&&!J.s1){ J.s1=true; for(let i=0;i<4;i++) P.splash(p.x+o.x*1.2+rand(-.8,.8),0,p.z+o.z*1.2+rand(-.8,.8),50,2.2); W.addRipple(p.x+o.x,p.z+o.z,1.4); c.Snd.splash(2); shake=.8; }
   if(q>.48&&!J.bit){ J.bit=true; if(G.fish) G.fish.group.visible=false; c.vib(120); shake=1; if(window.__FACE) window.__FACE(shark.position,{dur:2.4,pitch:-.15}); if(J.onBite) J.onBite(); }
-  if(q>.95&&!J.s2){ J.s2=true; const sx=p.x+o.x*3, sz=p.z+o.z*3; for(let i=0;i<5;i++) P.splash(sx+rand(-1.5,1.5),0,sz+rand(-1.5,1.5),60,2.6); W.addRipple(sx,sz,1.6); AT.ring(sx,sz,4); c.Snd.splash(2.5); shake=1.2; }
+  if(q>.78&&!J.s2){ J.s2=true; const sx=p.x+o.x*3, sz=p.z+o.z*3; for(let i=0;i<5;i++) P.splash(sx+rand(-1.5,1.5),0,sz+rand(-1.5,1.5),60,2.6); W.addRipple(sx,sz,1.6); AT.ring(sx,sz,4); c.Snd.splash(2.5); shake=1.2; }
   if(t>2.4){ shark.visible=false; snatchJob=null; slow=0; }
 }
 /* 出水瞬間：大白鯊從船的一側躍出、橫越船頭上空咬走魚、落到另一側（軌跡已驗證高過欄杆） */
@@ -126,12 +137,15 @@ function overPos(J,u,out){ const t=2*u-1, lx=J.s*J.Wd*t, y=J.yb+(J.ya-J.yb)*(1-M
   return out.set(b.x+lx*cs+J.zc*sn,y,b.z-lx*sn+J.zc*cs); }
 function snatchOver(p,onBite){ const hd=c.hullDims?c.hullDims():{HX:1.6,HZ0:-6.3}; W.camera.getWorldPosition(camW);
   overJob={u:0,s:Math.random()<.5?1:-1,Wd:hd.HX+4,zc:Math.max(hd.HZ0+.6,-4.2),ya:camW.y+1.2,yb:-2.2,bit:false,onBite,drip:0,s1:false,s2:false};
-  shark.visible=true; slow=1; if(sharkR&&sharkR.loaded) sharkR.play('Bite'); c.vib([100,50,250]); c.toast('🦈 大白鯊躍出水面！','bad',2200); c.Snd.gator(); }
+  shark.visible=true; slow=1; if(sharkR)sharkR.gape=0; c.vib([100,50,250]); c.toast('🦈 大白鯊躍出水面！','bad',2200); c.Snd.gator(); }
 function updOver(rdt){ const J=overJob; if(!J) return;
   J.u+=rdt*((J.u>.34&&J.u<.66)?.3:1)/1.5; const u=Math.min(J.u,1);
   overPos(J,u,ow); overPos(J,u+.005,od); od.sub(ow).normalize();
-  shark.quaternion.setFromUnitVectors(zA,od); shark.rotateZ(Math.sin(u*Math.PI)*.5*J.s); shark.position.copy(ow);
-  nP.copy(ow).addScaledVector(od,2.1);
+  shark.rotation.set(-Math.atan2(od.y,Math.hypot(od.x,od.z)),Math.atan2(od.x,od.z),Math.sin(u*Math.PI)*.5*J.s,'YXZ'); shark.position.copy(ow);
+  const gape=predatorGape(u,.50);
+  jaw.rotation.x=.82*gape;
+  if(sharkR){sharkR.gape=gape;sharkR.tempo=u>.34&&u<.66?.36:.93;}
+  nP.copy(ow).addScaledVector(od,HL*.84);
   if(!J.bit&&G.fish&&u>.3) G.fish.group.position.lerp(nP,Math.min(1,rdt*7));
   if(u>.04&&!J.s1){ J.s1=true; overPos(J,0,nP); for(let i=0;i<5;i++) P.splash(nP.x+rand(-1,1),0,nP.z+rand(-1,1),55,2.4); W.addRipple(nP.x,nP.z,1.5); c.Snd.splash(2.2); shake=.9; }
   J.drip-=rdt; if(ow.y>.3&&J.drip<=0){ J.drip=.05; P.splash(ow.x,ow.y-.3,ow.z,5,.35); }

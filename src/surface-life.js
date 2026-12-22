@@ -30,7 +30,7 @@ function createSurfaceResidents(W,P,MDL){
       if(!sp||!MDL.fishReady(id))continue;
       const f=MDL.fish(sp);if(!f)continue;
       const L=sea?.65+(i%3)*.15:.32+(i%3)*.09;
-      f.group.scale.setScalar(L);group.add(f.group);
+      f.group.scale.setScalar(L);f.group.rotation.order='YZX';group.add(f.group);
       if(W.optics)W.optics.add(f.group);
       W.submerged.add(f.group);
       fish.push({...f,L,slot:i,phase:i*2.399,depth:.34+(i%3)*.16,placed:false,
@@ -72,6 +72,17 @@ function createSurfaceResidents(W,P,MDL){
           }
         }
         target.x+=f.avoidX*f.alarm*3.2;target.z+=f.avoidZ*f.alarm*3.2;
+        // Yield to a neighbour at the same depth. Bound steering so passing
+        // fish on different levels can cross without a sudden course reversal.
+        for(const other of fish){
+          if(other===f||!other.placed)continue;
+          const q=other.group.position,x=pos.x-q.x,z=pos.z-q.z,y=(pos.y-q.y)*2;
+          const d2=x*x+z*z+y*y,space=.76*(f.L+other.L);
+          if(d2<space*space&&d2>1e-6){
+            const d=Math.sqrt(d2),push=.67*(space-d)/d;
+            target.x+=x*push;target.z+=z*push;
+          }
+        }
         const dx=target.x-pos.x,dz=target.z-pos.z;
         const step=Math.min(1,dt*(.7+f.L+f.alarm*2.5)/Math.max(.001,Math.hypot(dx,dz)));
         target.x=pos.x+dx*step;target.z=pos.z+dz*step;
@@ -86,7 +97,7 @@ function createSurfaceResidents(W,P,MDL){
       let turn=0;
       if(!f.placed){
         const sign=Math.sin(phase)>0?-1:1;
-        rot.y=Math.atan2(-right.z*sign,right.x*sign);rot.z=0;
+        rot.y=Math.atan2(-right.z*sign,right.x*sign);rot.z=rot.x=0;
       }else{
         if(travel>.00001){
           const delta=Math.atan2(-dz,dx)-rot.y;
@@ -97,10 +108,14 @@ function createSurfaceResidents(W,P,MDL){
         const pitch=Math.atan2(safe.y-pos.y,Math.max(.001,travel+dt*.4));
         rot.z+=(Math.max(-.45,Math.min(.35,pitch))-rot.z)*(1-Math.exp(-dt*5));
       }
+      rot.x+=(-turn*(.085+.17*speed)-rot.x)*(1-Math.exp(-dt*6));
       const rig=f.group.userData.rig;if(rig)rig.turn=turn;
       pos.set(safe.x,safe.y,safe.z);f.placed=true;
-      f.uni.uSwim.value+=dt*(3.6+speed*5+f.alarm*6);
-      f.uni.uAmp.value=.023+.043*speed+.056*f.alarm;
+      // Alternate propulsion with a glide. During escape the glide vanishes.
+      const drive=.5+.5*Math.sin(G.t*(1.5+.11*f.slot)+f.phase);
+      const stroke=1-(1-f.alarm)*.67*drive*drive;
+      f.uni.uSwim.value+=dt*((3.6+speed*5)*stroke+f.alarm*6);
+      f.uni.uAmp.value=(.023+.043*speed)*stroke+.056*f.alarm;
       f.alarm*=Math.exp(-dt*1.14);
     }
   }

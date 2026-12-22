@@ -226,6 +226,19 @@ body.sheetOn #dockPractice,body.catching #dockPractice{display:none}
 #mer.vision{pointer-events:none;background:transparent}
 #mer.live{background:linear-gradient(transparent 55%,rgba(0,0,0,.55));pointer-events:none}   /* 釣到美人魚：畫面不再蓋黑，看得到她本人 */
 #mer.live #merX,#mer.live #merTx{pointer-events:auto}
+body.merDialogue #catch.mermaidCatch,body.merDeparture #ui{visibility:hidden}
+body.merDeparture :is(#act,#actSub,#fpsDisplay,#joy,#top,#top2,#top3,#dragDock,#scene,#hotChip,#fxBar){visibility:hidden!important;pointer-events:none}
+#mer.live #merTx{background:none;backdrop-filter:none;-webkit-backdrop-filter:none;text-shadow:0 2px 6px #000,0 0 18px #000;line-height:1.8}
+#mer.live #merTx b{color:#ffe6b1;font-size:19px;font-weight:500;letter-spacing:.24em}
+#mer.live #merX{background:#11272ee6;color:#ffedc6;border:1px solid #f6d59788;border-radius:24px;min-height:42px;width:min(54vw,240px)}
+#catch.mermaidCatch #tag{align-self:flex-start;max-width:75%;transform:scale(.83);transform-origin:top left}
+@media(orientation:landscape) and (max-height:540px){
+  #mer.live #merTx{font-size:14px;margin-bottom:2px}
+  #mer.live #merX{margin-bottom:max(6px,env(safe-area-inset-bottom));height:42px}
+  #catch.mermaidCatch #catchPanel{align-items:flex-end;justify-content:flex-end}
+  #catch.mermaidCatch .card{width:min(40vw,325px);padding:9px;max-height:82vh;overflow:auto}
+  #catch.mermaidCatch #tag{position:absolute;left:10px;top:12px}
+}
 #mer.vision img{opacity:.55;animation:vis 2.6s ease both}
 #mer.vision #merX{display:none}
 @keyframes kb{from{transform:scale(1.15)}to{transform:scale(1)}}

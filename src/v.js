@@ -1,3 +1,116 @@
+// A worn journal on the actual pier, beside the toolbox. Built only during the
+// prologue. Its cover and contact shadow are the only two transient textures.
+function storyJournal(T,scene){
+  const root=new T.Group(),meshes=[],textures=[];
+  root.name='StoryJournal';root.position.set(.254,.838,.662);root.rotation.y=-.136;
+  function canvas(w,h){
+    const el=document.createElement('canvas');el.width=w;el.height=h;
+    const t=new T.CanvasTexture(el);t.encoding=T.sRGBEncoding;textures.push(t);
+    return {ctx:el.getContext('2d'),texture:t};
+  }
+  const {ctx:g,texture:cover}=canvas(512,704);
+  const wash=g.createLinearGradient(24,0,384,680);
+  wash.addColorStop(0,'#27241f');wash.addColorStop(.09,'#805335');wash.addColorStop(.37,'#69412c');
+  wash.addColorStop(.69,'#563323');wash.addColorStop(1,'#91623a');
+  g.fillStyle=wash;g.fillRect(0,0,512,704);
+  let seed=731;
+  const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+  // Water rings, scratches and a grain pattern fixed in the cover's local space.
+  for(let n=0;n<25;n++){
+    const x=rand()*512,y=rand()*704,r=rand()*130+26;
+    const stain=g.createRadialGradient(x,y,0,x,y,r);
+    stain.addColorStop(0,'#220b0416');stain.addColorStop(.91,'#1a0a0311');
+    stain.addColorStop(.98,'#23110827');stain.addColorStop(1,'#23110800');
+    g.fillStyle=stain;g.fillRect(x-r,y-r,r*2,r*2);
+  }
+  const img=g.getImageData(0,0,512,704);
+  for(let k=0;k<img.data.length;k+=4){
+    const grain=(rand()-.5)*42;
+    for(let j=0;j<3;j++)img.data[k+j]+=grain;
+  }
+  g.putImageData(img,0,0);
+  g.fillStyle='#271a17bb';g.fillRect(25,0,5,704);
+  g.lineWidth=2;g.strokeStyle='#dfb674';g.setLineDash([9,4]);g.strokeRect(43,18,450,668);g.setLineDash([]);
+  g.lineWidth=1;g.strokeRect(55,30,426,644);
+  // A stamped moon, the lake and a small rowing boat.
+  g.save();g.translate(268,270);
+  g.lineWidth=3;g.beginPath();g.arc(0,0,126,0,Math.PI*2);g.stroke();
+  g.beginPath();g.arc(0,0,119,0,Math.PI*2);g.stroke();g.clip();
+  g.fillStyle='#efc780';g.beginPath();g.arc(42,-44,29,0,Math.PI*2);g.fill();
+  g.lineWidth=1.8;
+  for(let j=0;j<12;j++){
+    const y=18+j*8;
+    g.beginPath();g.moveTo(-122,y);
+    for(let x=-118;x<=124;x+=4)g.lineTo(x,y+Math.sin(x*.092+j*.9)*1.7);
+    g.stroke();
+  }
+  g.beginPath();g.moveTo(-120,7);g.lineTo(-79,-19);g.lineTo(-26,3);g.lineTo(20,-16);g.lineTo(72,1);g.lineTo(120,-26);g.stroke();
+  g.beginPath();g.moveTo(-82,11);g.lineTo(25,11);g.lineTo(8,26);g.lineTo(-63,26);g.fill();
+  g.lineWidth=4;g.beginPath();g.moveTo(-44,-12);g.lineTo(-17,40);g.stroke();g.restore();
+  g.font='32px "Kaiti TC", "STKaiti", "BiauKai", serif';g.textAlign='center';g.fillStyle='#ffe0a5';
+  g.fillText('給下一個守著這片湖的人。',268,505,374);
+  g.beginPath();g.moveTo(182,548);g.lineTo(354,548);g.stroke();
+  for(let i=0;i<190;i++){
+    const x=rand()*512,y=rand()*704;
+    g.fillStyle=rand()<.46?'#10030150':'#ffe4ad55';g.fillRect(x,y,1+rand()*12,rand()*2);
+  }
+  const {ctx,texture:shadow}=canvas(128,128);
+  ctx.shadowBlur=8;ctx.shadowColor='#000';ctx.fillStyle='#000';ctx.fillRect(14,12,100,104);
+  function add(geo,material,x,y,z,flat=false){
+    const m=new T.Mesh(geo,material);m.position.set(x,y,z);
+    if(flat)m.rotation.x=-Math.PI/2;
+    m.receiveShadow=true;root.add(m);meshes.push(m);return m;
+  }
+  const slab=(x,y,z,h,color)=>add(new T.BoxGeometry(x,y,z),new T.MeshStandardMaterial({color,roughness:.76}),0,h,0);
+  slab(.19,.004,.258,.002,0x301b0b);
+  slab(.184,.016,.249,.012,0xb89d70);
+  slab(.19,.004,.258,.022,0x301b0b);
+  add(new T.BoxGeometry(.012,.021,.257),new T.MeshStandardMaterial({color:0x281209,roughness:.63}),-.09,.011,0);
+  add(new T.BoxGeometry(.009,.001,.05),new T.MeshStandardMaterial({color:0x610e09}),.05,.008,.142).rotation.x=.21;
+  add(new T.PlaneGeometry(.19,.258),new T.MeshStandardMaterial({map:cover,bumpMap:cover,bumpScale:.00032,
+    roughness:.78,emissiveMap:cover,emissive:0xffffff,emissiveIntensity:.29}),0,.0243,0,true);
+  add(new T.PlaneGeometry(.275,.338),new T.MeshBasicMaterial({map:shadow,transparent:true,depthWrite:false,opacity:.66}),.002,.0006,.002,true);
+  scene.add(root);
+  return ()=>{scene.remove(root);for(const m of meshes){m.material.dispose();m.geometry.dispose();}for(const t of textures)t.dispose();};
+}
+
+// Each shot defines a pair of eye positions, aim points and vertical angles.
+// Interpolate sightlines, not Euler angles, so the direction never wraps at ±π.
+function storyCamera(W,G,dock,reduced){
+  const shots=[
+    [[2.9,1.12,2.8, .34,.88,-2.15,55],[2.38,1.39,1.7, .13,.91,-2.14,51]],
+    [[-.61,2.17,4.42, .24,.81,-.25,57],[-.23,1.92,2.74, .22,.94,-.82,51]],
+    [[-.39,1.36,1.08, .369,.91,.661,43],[-.11,1.282,1, .278,.857,.675,40]],
+    [[.164,1.198,.92, .254,.85,.694,39],[.212,1.171,.82, .254,.85,.689,38]],
+    [[.239,1.158,.821, .254,.858,.692,35],[.248,1.136,.800, .254,.858,.707,34]],
+    [[.08,1.58,1.05, .29,.984,-2.61,52],[0,2.4,0, 0,1.11,-8,68]]
+  ];
+  return (i,t)=>{
+    const [a,b]=shots[i],u=reduced ? .5 : t*t*(3-2*t);
+    const x=a[0]+u*(b[0]-a[0]),y=a[1]+u*(b[1]-a[1]),z=a[2]+u*(b[2]-a[2]);
+    const dx=a[3]+u*(b[3]-a[3])-x,dy=a[4]+u*(b[4]-a[4])-y,dz=a[5]+u*(b[5]-a[5])-z;
+    let fov=a[6]+u*(b[6]-a[6]);
+    const ratio=Math.max(.32,W.camera.aspect||1);
+    if(dock){
+      W.player.position.set(x,y,z);
+      W.player.rotation.set(0,Math.atan2(-dx,-dz),0);
+      W.head.rotation.set(Math.atan2(dy,Math.hypot(dx,dz)),0,0);
+      if(i>1&&i<5){
+        // Preserve the book's horizontal framing on narrow portrait screens.
+        fov=2*Math.atan(Math.tan(fov*Math.PI/360)*Math.max(1,(i===4?.866:.795)/ratio))*180/Math.PI;
+      }
+    }else{
+      // On an existing save away from the dock, stay over the player's water.
+      W.player.position.set(G.base.x,2.05+.19*u,G.base.z);
+      W.player.rotation.set(0,(G.head||0)+.36*Math.sin(i+u),0);
+      W.head.rotation.set(-.11-.04*Math.sin(i*1.3),0,0);fov=56+Math.cos(i+u)*5;
+    }
+    W.camera.rotation.set(0,0,0);
+    if(Math.abs(fov-W.camera.fov)>.001){W.camera.fov=fov;W.camera.updateProjectionMatrix();}
+    W.camera.updateWorldMatrix(true,false);
+  };
+}
+
 /* ===== 主線故事「老漁人的手記」：章節、任務、地圖開放、手記面板 ===== */
 function createStory(c){
 'use strict';
@@ -124,13 +237,75 @@ body.cine>*:not(#cinBox):not(canvas):not(#toast){visibility:hidden!important}
 #cinBox .go{opacity:0;animation:cinIn 1s ease forwards;margin-top:20px;padding:10px 30px;border-radius:999px;border:0;background:#ffd56a;color:#2a1a00;font-weight:800;font-size:15px}
 #cinBox .ct{font-size:13px;letter-spacing:4px;color:#d9c08a;opacity:0;animation:cinIn 1s ease forwards}#cinBox h2{margin:6px 0 4px;font-size:24px;color:#ffe3a3;opacity:0;animation:cinIn 1.2s ease forwards;font-family:serif}
 #cinBox .tn{font-size:13px;color:#c9d2dc;opacity:0;animation:cinIn 1s ease forwards}
+#cinBox.film{--bar:clamp(20px,6.5vh,70px);background:linear-gradient(180deg,#02090996,transparent 25%,transparent 50%,#00070898 76%,#020807e8)}
+#cinBox.film:before,#cinBox.film:after{height:var(--bar);animation:none;transform:none;background:#030707}
+#cinBox.film .filmFade{position:absolute;inset:0;background:#030707;pointer-events:none}
+#cinBox.film .sk{top:max(calc(var(--bar) + 8px),env(safe-area-inset-top));right:max(16px,env(safe-area-inset-right));min-height:42px;color:#fff7e4;letter-spacing:.1em}
+#cinBox .filmTitle{position:absolute;left:max(20px,env(safe-area-inset-left));top:calc(max(var(--bar) + 8px,env(safe-area-inset-top)) + 11px);font:15px/1.3 serif;letter-spacing:.27em;color:#fff4d4;text-shadow:0 1px 5px #000}
+#cinBox .filmTitle:before{content:'';display:inline-block;vertical-align:middle;margin-right:.7em;height:1px;width:1.8em;background:#e7c686}
+#cinBox .filmSub{position:absolute;bottom:calc(var(--bar) + 11vh);width:min(86vw,34em);font:500 clamp(17px,min(2.4vh,5vw),25px)/1.65 "Kaiti TC","STKaiti","BiauKai",serif;color:#fffaf1;letter-spacing:.06em;text-shadow:0 1px 4px #000,0 0 18px #000;text-wrap:balance}
+#cinBox .filmSub{white-space:pre-line}
+#cinBox .filmSub.letter{color:#ffe5a5}
+#cinBox.film .go{position:absolute;bottom:max(calc(var(--bar) + 1.5vh),env(safe-area-inset-bottom));margin:0;min-height:43px;background:#f3d499}
+#cinBox.film .go[hidden]{display:none!important}
+@media(max-height:525px){#cinBox .filmSub{bottom:calc(var(--bar) + 55px);font-size:16px;line-height:1.45}}
+@media(prefers-reduced-motion:reduce){#cinBox.film .go{opacity:1;animation:none}}
 @keyframes cinIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}`; document.head.appendChild(ccss);
-let cinOn=false,playing=false;
-function showIntro(){ const step=2.6; cinOn=true;
-  cin.innerHTML='<button class="sk" data-c="end">略過 ›</button>'+OPEN.map((t,i)=>`<p class="${i===4?'gold':''}" style="animation-delay:${(1+i*step).toFixed(1)}s">${t}</p>`).join('')+
-    `<button class="go" data-c="end" style="animation-delay:${(1+OPEN.length*step).toFixed(1)}s">開始</button>`;
-  cin.classList.remove('hidden'); document.body.classList.add('cine'); if(c.pan) c.pan(true); }
-function endIntro(){ cin.classList.add('hidden'); document.body.classList.remove('cine'); cinOn=false; if(c.pan) c.pan(false); if(!st.intro){ st.intro=1; c.persist(); } cardAt=performance.now()+1200; }
+let cinOn=false,playing=false,releaseIntro=null;
+function showIntro(){
+  if(cinOn)return;
+  cinOn=true;
+  const dock=c.G?.spot===0&&(!c.G.loc||c.G.loc==='lake');
+  const reduced=!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const camera=c.W&&c.G?storyCamera(c.W,c.G,dock,reduced):null;
+  if(camera&&dock){
+    try{releaseIntro=storyJournal(THREE,c.W.scene);}
+    catch(error){console.warn('Journal cover unavailable',error);}
+  }
+  cin.innerHTML=`<div class="filmFade"></div>
+    <button class="sk" data-c="end">略過 ›</button>
+    <div class="filmTitle">老漁人的手記</div>
+    <div class="filmSub" role="status" aria-live="polite"></div>
+    <button class="go" data-c="end" hidden>開始</button>`;
+  const sub=cin.querySelector('.filmSub'),fade=cin.querySelector('.filmFade'),go=cin.querySelector('.go');
+  const duration=[3.7,5.4,4.55,3.9,3.65,4.6];
+  let n=-1,elapsed=0;
+  // Keep clauses intact on portrait screens, even when the sentence fits on a desktop.
+  function caption(){
+    const line=OPEN[n];
+    if(!(c.W?.camera?.aspect<.89)||n===4)return line;
+    if(n===1)return line.replace(/——|，/g,mark=>mark+'\n');
+    if(n===2)return line.replace('找到','找到\n');
+    return line.replace(n===5?'。':'，',mark=>mark+'\n');
+  }
+  let portrait;
+  function next(){
+    elapsed=0;n++;
+    portrait=c.W?.camera?.aspect<.89;
+    sub.textContent=caption();sub.classList.toggle('letter',n===4);
+  }
+  function tick(dt){
+    if(!cinOn||!cin.classList.contains('film'))return;
+    elapsed+=Math.max(0,dt);
+    if(elapsed>=duration[n]&&n<OPEN.length-1)next();
+    if(portrait!==(c.W?.camera?.aspect<.89)){portrait=!portrait;sub.textContent=caption();}
+    const left=duration[n]-elapsed,last=n===OPEN.length-1;
+    const reveal=Math.min(1,elapsed/.38,last?1:Math.max(0,left/.38));
+    fade.style.opacity=reduced?'0':String(1-reveal);
+    sub.style.opacity=String(reduced?1:reveal);
+    camera?.(n,Math.min(1,elapsed/duration[n]));
+    if(last&&left<2.1&&go.hidden)go.hidden=false;
+  }
+  cin.classList.add('film');cin.classList.remove('hidden');document.body.classList.add('cine');
+  next();c.pan(true,tick);tick(0);
+}
+function endIntro(){
+  if(!cinOn)return;
+  cin.classList.add('hidden');cin.classList.remove('film');document.body.classList.remove('cine');
+  cinOn=false;c.pan(false);releaseIntro?.();releaseIntro=null;
+  if(!st.intro){ st.intro=1; c.persist(); }
+  cardAt=performance.now()+1200;
+}
 /* ===== 章節開場卡：新章節開放且玩家空閒時出現一次 ===== */
 const SPOTN={dock:'木碼頭',lily:'浮萍灣',wood:'倒木區',deep:'深水中央',moon:'月光灣',reef:'近海礁岩',blue:'遠洋深藍',ice:'冰湖'};
 function showCard(ch){ cinOn=true; const i=SPOT_IDS.indexOf(ch.spot), here=c.curSpot&&c.curSpot()===i, lk=lock(i), boat=(ch.open.kayak&&!S.kayak)?'獨木舟':(ch.open.yacht&&!S.yacht)?'漁船':null;
@@ -159,9 +334,18 @@ const css=document.createElement('style'); css.textContent=`#storyBtn{position:r
 #storyBox .intro{white-space:pre-line;font-size:14px;line-height:1.7;color:#e6d8b8;margin:6px 0 10px}#storyBox .tk{display:flex;gap:8px;align-items:center;padding:8px 10px;margin:6px 0;border-radius:10px;background:rgba(255,255,255,.05);font-size:14px}
 #storyBox .tk.ok{color:#9ee6a0}#storyBox .tk b{margin-left:auto;font-variant-numeric:tabular-nums}#storyBox .sec{margin:14px 0 6px;font-size:13px;color:#d9c08a;font-weight:800}
 #storyBox .ch{padding:8px 10px;margin:5px 0;border-radius:10px;border:1px solid rgba(230,200,140,.18);font-size:14px;display:flex;justify-content:space-between;gap:8px}#storyBox .ch small{color:#bfae88}#storyBox .ch button{background:#ffd56a;color:#2a1a00;border:0;border-radius:8px;padding:3px 10px;font-weight:800}
+#storyBox .reels{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+#storyBox .reels button{min-height:40px;padding:7px 12px;border-radius:10px;border:1px solid #c8a26066;text-align:left;font-size:14px;background:linear-gradient(135deg,#453523,#302414);color:#ffe2ad}
+#storyBox .reels button:active{background:#60452a}
 #storyBox .page{white-space:pre-line;font-size:15px;line-height:1.85;padding:14px;border-radius:12px;background:#efe2c4;color:#3a2b14;font-family:serif;box-shadow:inset 0 0 30px rgba(120,80,30,.25)}#storyBox .rw{margin-top:10px;font-size:13px;color:#ffe3a3}`;
 document.head.appendChild(css);
 function render(){ const act=active(); let h='<div class="pn"><button class="x" data-s="close">✕</button><h3>📜 老漁人的手記</h3>';
+  if(st.intro){
+    h+='<div class="reels"><button data-s="intro">▶ 重看序幕</button>';
+    if(isDone('c7'))h+='<button data-s="tide">▶ 月潮</button>';
+    if(isDone('e5'))h+='<button data-s="invite">▶ 霜汐的邀請</button>';
+    h+='</div>';
+  }
   if(!act.length&&isDone('e5')) h+='<div class="intro">所有章節和後日談都完成了。霜汐常常在月光灣的水道口等你。</div>'; else if(!act.length&&isDone('c7')) h+='<div class="intro">所有章節都完成了。月潮回到了湖裡，你成了守湖人。</div>';
   for(const ch of act){ const p=prog(ch); h+=`<div class="sec">${ch.side?'支線':ch.hidden?'隱藏章節':'目前章節'}</div><h3 style="font-size:17px">${ch.name}</h3><div class="intro">${ch.intro}</div>`;
     h+=ch.tasks.map((t,i)=>`<div class="tk${p[i]>=t.n?' ok':''}">${p[i]>=t.n?'✅':'▫️'} ${t.txt}<b>${Math.min(p[i],t.n)}/${t.n}</b></div>`).join('');
@@ -187,7 +371,17 @@ ed.addEventListener('click',e=>{ if(e.target.closest('[data-e=ok]')) ed.classLis
 function showPage(ch,isNew){ box.innerHTML=`<div class="pn"><button class="x" data-s="back">✕</button><h3>${isNew?'📖 找回了一頁手記':'📖 '+ch.name}</h3><div class="page">${ch.page}</div>${isNew?`<div class="rw">獲得經驗 ${ch.xp.toLocaleString()}、金幣 ${ch.coins.toLocaleString()}<br>開放：${ch.unlock}</div>`:''}</div>`;
   box.classList.remove('hidden'); if(st.read.indexOf(ch.id)<0){ st.read.push(ch.id); c.persist(); } dot(); }
 box.addEventListener('click',e=>{ const b=e.target.closest('[data-s]'); if(!b){ if(e.target===box) box.classList.add('hidden'); return; }
-  const a=b.dataset.s; if(a==='close') box.classList.add('hidden'); else if(a==='back') render(); else if(a==='read'){ const ch=byId(b.dataset.v); if(ch.id==='c7'){ box.classList.add('hidden'); showEnding(ch); } else if(ch.reward==='mermaid'&&window.__mermaidReward){ box.classList.add('hidden'); window.__mermaidReward(ch,null,true); } else showPage(ch,false); } });
+  const a=b.dataset.s;
+  if(['intro','tide','invite'].includes(a)){
+    if(!st.intro||cinOn||window.__END?.busy()||(a==='tide'&&!isDone('c7'))||(a==='invite'&&!isDone('e5')))return;
+    box.classList.add('hidden');
+    if(c.idle&&!c.idle()){box.classList.remove('hidden');c.toast?.('先停船、收好釣竿，再重看劇情。');return;}
+    if(a==='intro')showIntro();
+    if(a==='tide')window.__playEnding();
+    if(a==='invite')window.__playMermaidInvite();
+    return;
+  }
+  if(a==='close') box.classList.add('hidden'); else if(a==='back') render(); else if(a==='read'){ const ch=byId(b.dataset.v); if(ch.id==='c7'){ box.classList.add('hidden'); showEnding(ch); } else if(ch.reward==='mermaid'&&window.__mermaidReward){ box.classList.add('hidden'); window.__mermaidReward(ch,null,true); } else showPage(ch,false); } });
 btn.addEventListener('click',()=>{ render(); box.classList.remove('hidden'); });
 function dot(){ btn.classList.toggle('dot',st.done.some(id=>st.read.indexOf(id)<0)||active().some(ch=>!st.prog[ch.id])); }
 dot();

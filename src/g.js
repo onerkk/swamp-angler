@@ -80,12 +80,15 @@ const motes=airPts(240,0,o=>{ o.set(rand(-6,6),rand(-2.2,2.5),rand(-7,-1)); },ne
 /* ---------- 蜻蜓 ---------- */
 const dfMat=new T.MeshStandardMaterial({color:0x1f6f8a,metalness:.6,roughness:.3});
 const wingMat=new T.MeshBasicMaterial({color:0xe8f0f4,transparent:true,opacity:.3,side:T.DoubleSide,depthWrite:false});
-const wingG=new T.PlaneGeometry(.055,.012); wingG.rotateX(-Math.PI/2); wingG.translate(.0275,0,0);
+const membrane=new T.Shape();
+membrane.moveTo(0,0);membrane.quadraticCurveTo(.039,.009,.055,.001);
+membrane.quadraticCurveTo(.042,-.012,0,0);
+const wingG=new T.ShapeGeometry(membrane,6);wingG.rotateX(-Math.PI/2);
 const dflies=[];
 for(let k=0;k<3;k++){ const g=new T.Group(); const b=new T.Mesh(new T.CylinderGeometry(.0035,.0022,.075,6),dfMat); b.rotation.x=Math.PI/2; g.add(b);
   const h=new T.Mesh(new T.SphereGeometry(.007,8,6),dfMat); h.position.z=.04; g.add(h); const ws=[];
   for(const zz of [.016,.002]) for(const s of [1,-1]){ const w=new T.Mesh(wingG,wingMat); w.position.set(0,.004,zz); w.scale.x=s; g.add(w); ws.push([w,s]); }
-  g.scale.setScalar(1.7); g.visible=false; g.userData={ws,tgt:new T.Vector3(),hold:0}; S.add(g); dflies.push(g); }
+  g.scale.setScalar(1.7); g.visible=false; g.userData={ws,tgt:new T.Vector3(),vel:new T.Vector3(),hold:0}; S.add(g); dflies.push(g); }
 
 /* ---------- 漂浮落葉 ---------- */
 const leafTex=dataTex(32,32,(u,v,o)=>{ const x=u*2-1, y=v*2-1, e=x*x+(y*1.8)*(y*1.8); const n=fbm(u*6,v*6,2), t=hashI(Math.floor(u*3),7)*.0;
@@ -128,11 +131,19 @@ for(let k=0;k<7;k++){ const g=new T.Group(); const bd=new T.Mesh(new T.SphereGeo
 /* ---------- 跳出水面的魚 ---------- */
 const jumpers={}; let jf=null;
 function startJump(x,z){ const ids=['bluegill','crappie','reba','lmbass'], id=ids[Math.floor(Math.random()*ids.length)];
-  if(!jumpers[id]){ const src=P.getFish(P.SPECIES.find(s=>s.id===id)); const g=src.group.clone(); g.traverse(o=>{ o.frustumCulled=false; }); S.add(g); jumpers[id]={g,uni:src.uni}; }
-  const J=jumpers[id]; J.g.visible=true; J.g.scale.setScalar(rand(.18,.32)); jf={J,x,z,t:0,dur:rand(.5,.7),h:rand(.25,.45),a:rand(0,6.28)};
+  // Give a leaping fish its own skeleton so it cannot pull a hooked fish out of pose.
+  const sp=P.SPECIES.find(s=>s.id===id);
+  if(!jumpers[id]||(!jumpers[id].real&&window.__MDL?.fishReady(id))){
+    if(jumpers[id])S.remove(jumpers[id].g);
+    const model=window.__MDL?.fish(sp),src=model||P.getFish(sp),g=model?src.group:src.group.clone();
+    g.traverse(o=>{o.frustumCulled=false;});S.add(g);jumpers[id]={g,uni:src.uni,real:!!model};
+  }
+  const J=jumpers[id];J.g.visible=true;J.g.scale.setScalar(rand(.18,.32));
+  jf={J,x,z,t:0,dur:rand(.49,.63),speed:rand(1.2,2.1),a:rand(0,6.28)};
   P.splash(x,0,z,10,.5); W.addRipple(x,z,.25); }
 /* ---------- 夜裡偶爾露出的美人魚尾巴 ---------- */
 const tailM=new T.MeshPhysicalMaterial({color:0x2fa8a0,metalness:.6,roughness:.3,clearcoat:.8,emissive:0x0a4848,emissiveIntensity:.5,side:T.DoubleSide});
+let teaseRig=null;
 const fluke=new T.Group(); fluke.visible=false; S.add(fluke);
 { const sh=new T.Shape(); sh.moveTo(0,.06); sh.quadraticCurveTo(-.25,.15,-.5,.42); sh.quadraticCurveTo(-.38,.12,-.32,0); sh.quadraticCurveTo(-.38,-.12,-.5,-.42); sh.quadraticCurveTo(-.25,-.15,0,-.06); sh.lineTo(0,.06);
   const f=new T.Mesh(new T.ShapeGeometry(sh,12),tailM); f.rotation.z=-Math.PI/2; f.position.y=.6; fluke.add(f);
@@ -143,7 +154,9 @@ if(T.GLTFLoader) new T.GLTFLoader().load('models/mermaid_v2.glb',gl=>{ const o=g
   const w=new T.Group(); w.add(o); o.updateMatrixWorld(true); let b=new T.Box3().setFromObject(o); o.scale.setScalar(1.6/Math.max(b.getSize(new T.Vector3()).y,1e-6));
   w.rotation.x=Math.PI; w.rotation.z=.18; w.updateMatrixWorld(true); b=new T.Box3().setFromObject(w); const c=b.getCenter(new T.Vector3());
   w.position.set(-c.x,(.85/1.2)-b.max.y,-c.z);
-  fluke.children.forEach(ch=>{ ch.visible=false; }); fluke.add(w); });
+  fluke.children.forEach(ch=>{ ch.visible=false; }); fluke.add(w);
+  teaseRig=window.__MER?.rig(o); W.optics?.add(o); W.submerged?.add(o,{solid:true});
+});
 let tease=null, teaseT=rand(60,140), teaseN=0;
 let riseT=rand(3,8), t0=0;
 // 螢幕水珠的外觀圖：一顆帶高光的透明水珠，第一次需要時畫一次
@@ -172,12 +185,14 @@ function update(dt,t){
   // 蜻蜓
   const dfOn=day>.55&&wx.r<.2&&wd.s<.6&&lakeLife;
   for(const g of dflies){ if(!dfOn){ g.visible=false; continue; } const u=g.userData;
-    if(!g.visible){ g.visible=true; fwd(head()+rand(-.6,.6),tv).multiplyScalar(rand(3,9)).add(b); g.position.set(tv.x,rand(.3,1.3),tv.z); u.hold=0; }
+    if(!g.visible){ g.visible=true; fwd(head()+rand(-.6,.6),tv).multiplyScalar(rand(3,9)).add(b); g.position.set(tv.x,rand(.3,1.3),tv.z); u.hold=0;u.vel.set(0,0,0); }
     u.hold-=dt; if(u.hold<=0){ fwd(head()+rand(-.7,.7),tv).multiplyScalar(rand(2.5,9)).add(b); u.tgt.set(tv.x,rand(.25,1.4),tv.z); u.hold=rand(.8,2.6); }
     tv.subVectors(u.tgt,g.position); const d=tv.length();
-    if(d>.05){ g.position.addScaledVector(tv.normalize(),Math.min(d,5*dt)); g.lookAt(u.tgt); }
-    else g.position.y+=Math.sin(t*9+g.id)*.002;
-    for(const [w,s] of u.ws) w.rotation.z=s*Math.sin(t*95+s)*.5; }
+    if(d>0)tv.multiplyScalar(Math.min(5/d,5));
+    tv.y+=.047*Math.sin(t*9+g.id);
+    u.vel.lerp(tv,-Math.expm1(-10*dt));g.position.addScaledVector(u.vel,dt);
+    if(u.vel.lengthSq()>.03)g.rotation.set(-.12*u.vel.y,Math.atan2(u.vel.x,u.vel.z),0,'YXZ');
+    for(const [w,s] of u.ws)w.rotation.z=s*(.11+Math.sin(t*125+(w.position.z>.01?0:1.2)+g.id)*.58); }
   // 魚在水面覓食的漣漪
   riseT-=dt; if(riseT<=0){ riseT=(per==='dawn'||per==='dusk'?rand(3,8):rand(6,15))*(1+wx.r);
     if(lakeLife){ const a=head()+rand(-1,1), d=rand(8,40); fwd(a,tv).multiplyScalar(d).add(b);
@@ -189,13 +204,16 @@ function update(dt,t){
   for(const g of striders){ const u=g.userData; if(!stOn){ g.visible=false; continue; }
     if(!g.visible){ g.visible=true; fwd(head()+rand(-.8,.8),tv).multiplyScalar(rand(2.5,8)).add(b); g.position.set(tv.x,0,tv.z); u.t=rand(0,1); }
     u.t-=dt; if(u.t<=0){ u.t=rand(.5,1.8); const a=rand(0,6.28), s=rand(.4,.9); u.vx=Math.cos(a)*s; u.vz=Math.sin(a)*s; g.rotation.y=Math.atan2(u.vx,u.vz); ring(g.position.x,g.position.z,.14); }
-    g.position.x+=u.vx*dt; g.position.z+=u.vz*dt; u.vx*=1-dt*2.2; u.vz*=1-dt*2.2; g.position.y=W.swell(g.position.x,g.position.z,t)+.002;
+    const damp=Math.exp(-2.2*dt),coast=(1-damp)/2.2;g.position.x+=u.vx*coast;g.position.z+=u.vz*coast;u.vx*=damp;u.vz*=damp; g.position.y=W.swell(g.position.x,g.position.z,t)+.002;
     if(Math.hypot(g.position.x-b.x,g.position.z-b.z)>11) g.visible=false; }
   // 跳魚
   if(jf&&!lakeLife){jf.J.g.visible=false;jf=null;}
-  if(jf){ jf.t+=dt; const s=jf.t/jf.dur, g=jf.J.g; g.position.set(jf.x+Math.cos(jf.a)*.5*s,4*jf.h*s*(1-s)-.05,jf.z+Math.sin(jf.a)*.5*s); g.rotation.set(0,-jf.a,(1-2*s)*1.1);
+  if(jf){ jf.t=Math.min(jf.dur,jf.t+dt);const s=jf.t/jf.dur,g=jf.J.g,dx=jf.speed*jf.t;
+    const x=jf.x+Math.cos(jf.a)*dx,z=jf.z+Math.sin(jf.a)*dx;
+    g.position.set(x,W.swell(x,z,t)+4.905*jf.t*(jf.dur-jf.t)-.05,z);
+    g.rotation.set(.24*Math.sin(s*Math.PI),-jf.a,Math.atan2(4.905*(jf.dur-2*jf.t),jf.speed),'YZX');
     jf.J.uni.uAmp.value=.12; jf.J.uni.uSwim.value+=dt*20;
-    if(s>=1){ g.visible=false; P.splash(g.position.x,0,g.position.z,14,.6); W.addRipple(g.position.x,g.position.z,.3); Snd.plip(); jf=null; } }
+    if(s>=1){ g.visible=false; P.splash(g.position.x,g.position.y+.05,g.position.z,14,.6); W.addRipple(g.position.x,g.position.z,.3); Snd.plip(); jf=null; } }
   // 美人魚尾巴
   // 月潮回來後美人魚更常出現
   if(window.__G?.loc==='ice'){tease=null;fluke.visible=false;}
@@ -203,7 +221,8 @@ function update(dt,t){
       if(Math.hypot(tv.x,tv.z)<W.shoreR(Math.atan2(tv.x,-tv.z))-5){ tease={t:0,x:tv.x,z:tv.z,ry:rand(0,6.28),hit:false}; fluke.visible=true; } } } }
   else { tease.t+=dt; const tt=tease.t; let y,rx;
     if(tt<1.2){ const e=sstep(0,1,tt/1.2); y=-.9+1.2*e; rx=.5-.7*e; } else if(tt<1.8){ y=.3+Math.sin((tt-1.2)*8)*.03; rx=-.2+Math.sin((tt-1.2)*6)*.08; } else { const e=sstep(0,1,(tt-1.8)/.4); y=.3-1.3*e; rx=-.2+1.5*e; }
-    fluke.position.set(tease.x,y,tease.z); fluke.rotation.set(rx,tease.ry,0);
+    teaseRig?.swim(.3+.56*Math.sin(Math.PI*tt/2.4));
+    fluke.position.set(tease.x,y+W.swell(tease.x,tease.z,t0),tease.z); fluke.rotation.set(rx,tease.ry,0,'YXZ');
     if(tt>2.0&&!tease.hit){ tease.hit=true; P.splash(tease.x,0,tease.z,60,1.6); W.addRipple(tease.x,tease.z,1.1); ring(tease.x,tease.z,2.5); Snd.splash(1.4); teaseN++;
       if(ctx.toast) ctx.toast(teaseN===1?'……剛剛那是什麼的尾巴？':'又是那條發光的尾巴……傳說也許是真的','warn',2600); }
     if(tt>2.4){ fluke.visible=false; tease=null; } }

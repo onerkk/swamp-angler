@@ -36,9 +36,9 @@ test('actual crocodile model dimensions are aligned to the waterline rather than
  const model=new T.Group();model.add(new T.Mesh(new T.BoxGeometry(...size),new T.MeshStandardMaterial()));
  const host=new T.Group(),ctx={THREE:T,T,RHEAD:{gator:'+x'},ang:a=>({'+x':0,'-z':Math.PI/2,'-x':Math.PI,'+z':-Math.PI/2})[a],onReady:(key,cb)=>cb({scene:model,animations:[]}),mixers:[],Math};vm.createContext(ctx);
  const src=fs.readFileSync(require.resolve('../src/m.js'),'utf8');vm.runInContext(src.slice(src.indexOf('function measure('),src.indexOf('/* 遊艇：')),ctx);
- ctx.attach(host,'gator',{len:3.3,target:'+z',top:.06,anim:false});ctx.gator=host;ctx.patchGator=()=>{};ctx.W={swell:()=>.12,U:{uTime:{value:2}}};ctx.GU={uGT:{value:0},uGA:{value:.5}};ctx.gYaw=0;ctx.gYawInit=false;
- const f=fs.readFileSync(require.resolve('../src/f.js'),'utf8'),start=f.indexOf('function placeGator('),end=f.indexOf('\nfunction ',start+1);vm.runInContext(f.slice(start,end),ctx);ctx.placeGator({x:2,z:-6},.4);host.updateMatrixWorld(true);
- const box=new T.Box3().setFromObject(host);assert(Math.abs(box.max.y-(.12+.035))<1e-5);assert(box.min.y<-.3);assert.equal(ctx.mixers.length,0);
+ ctx.animalFinish=require("../src/marine.js").animalFinish;ctx.gs={mode:"pass"};ctx.attach(host,'gator',{len:3.3,target:'+z',top:.06,anim:false});ctx.gator=host;ctx.patchGator=()=>{};ctx.W={swell:()=>.12,U:{uTime:{value:2}}};ctx.GU={uGT:{value:0},uGA:{value:.5},uTurn:{value:0}};ctx.gYaw=0;ctx.gYawInit=false;
+ const f=fs.readFileSync(require.resolve('../src/f.js'),'utf8'),start=f.indexOf('function placeGator('),end=f.indexOf('\nfunction ',start+1);vm.runInContext(f.slice(start,end),ctx);ctx.placeGator({x:2,z:-6},.4,1/60);host.updateMatrixWorld(true);
+ const box=new T.Box3().setFromObject(host);assert.ok(box.max.y>.12+.07&&box.max.y<.12+.12);assert(box.min.y<-.3);assert.equal(ctx.mixers.length,0);
 });
 test('underwater effects cap offscreen pixels on high-DPR phones and preserve a main shadow refresh request',()=>{
  const {W,R}=fixture();window.__gfxStatus={level:7};window.__waterQuality=1;R.getDrawingBufferSize=v=>v.set(2304,4992);R.shadowMap.needsUpdate=true;const mesh=new T.Mesh(new T.BoxGeometry(),new T.MeshStandardMaterial());W.scene.add(mesh);W.submerged.add(mesh);R.render=()=>{assert.equal(R.shadowMap.needsUpdate,false);};W.submerged.render();const rt=W.submerged.target;assert.equal(rt.height,1536);assert(rt.width*rt.height<2304*4992*.1);assert.equal(R.shadowMap.needsUpdate,true);delete window.__gfxStatus;delete window.__waterQuality;

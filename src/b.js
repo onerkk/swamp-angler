@@ -385,6 +385,7 @@ varying float vH;
 #endif
 uniform vec4 uRip[12]; uniform float uRipCount; uniform vec4 uBoat;
 uniform float uMoonTide;
+uniform vec4 uStoryFlow;
 uniform sampler2D uCoveField;
 uniform vec4 uCoveUV;
 uniform vec3 uDeep;
@@ -680,6 +681,23 @@ void main(){
   if(uMoonK > 0.01){ float md = max(dot(R, uMoonDir), 0.0);
     col += vec3(0.78, 0.84, 1.0)*(pow(md, 700.0)*.66 + pow(md, 40.0)*0.022)*uMoonK*(0.3 + 0.7*F); }
   // 通關後的滿月銀光和湖水共用浪面、深度與船艙遮罩。遠處濾掉細小亮點。
+  // 堤防到碼頭的波前跟著水面法線與深度起伏，不另外畫會穿過角色的水面。
+  if(uStoryFlow.y+uStoryFlow.z+uStoryFlow.w>.001){
+    vec2 axis=normalize(vec2(-12.,93.)),local=p-vec2(12.,-99.);
+    float run=dot(axis,local),crossing=dot(vec2(-axis.y,axis.x),local);
+    float churn=noise2(p*.72-axis*uTime*.57);
+    float foam=noise2(p*2.35-N.xz*6.-axis*uTime*1.4);
+    float head=run-uStoryFlow.x+2.*churn+foam;
+    float bank=1.-smoothstep(1.1,5.6+max(0.,run)*.034+churn*2.,abs(crossing));
+    float surge=uStoryFlow.y*bank*smoothstep(-2.,1.,run)*(1.-smoothstep(-.8,.85,head));
+    float eddy=smoothstep(.37,.91,foam*.58+churn*.42);
+    float front=exp(-.68*abs(head+.6));
+    float spill=uStoryFlow.z*(1.-smoothstep(18.,44.,length(p-vec2(-8.,-28.))));
+    float facet=smoothstep(.018,.096,length(N.xz))*(1.-smoothstep(.12,.55,footprint));
+    float track=pow(max(0.,dot(R,uMoonDir)),43.)*uStoryFlow.w;
+    col+=vec3(.46,.75,.97)*(surge*(.024+eddy*(.19+.39*front)+.09*front)
+         +spill*(.008+eddy*(.046+facet*.1))+track*(.03+.33*facet));
+  }
   if(uMoonTide>.001 && uSea<.5){
     float reach=1.0-smoothstep(22.0,43.0,length(p-vec2(-8.,-28.)));
     float patchLight=noise2(p*.76-wd*uTime*.09);
@@ -758,7 +776,7 @@ const head = new T.Group(); head.rotation.x = -0.16; player.add(head); head.add(
 const V = () => new T.Vector3();
 const U = { uTime:{value:0}, uSunDir:{value:new T.Vector3(0,1,0)}, uLightCol:{value:V()}, uSunDisk:{value:new T.Vector3(0,1,0)},
   uSunCol:{value:V()}, uMoonDir:{value:new T.Vector3(0,1,0)}, uMoonCol:{value:V()}, uZenith:{value:V()}, uHorizon:{value:V()},
-  uGlow:{value:V()}, uFogCol:{value:V()}, uFogDen:{value:0.01}, uMist:{value:0.5}, uDay:{value:1}, uCloud:{value:0.45}, uOvcA:{value:null}, uOvcB:{value:null}, uOvcK:{value:0}, uSunVis:{value:1}, uEye:{value:new T.Vector3(0,2.4,0)}, uRain:{value:0},uDetail:{value:1},uWaterLOD:{value:0},uBoat:{value:new T.Vector4(0,0,0,0)}, uWind:{value:new T.Vector3(1,0,.15)}, uCloudOff:{value:new T.Vector2()}, uCShadow:{value:0}, uBandA:{value:null}, uBandB:{value:null}, uHzA:{value:null}, uHzB:{value:null}, uFullA:{value:null}, uFullB:{value:null}, uCoveField:{value:null}, uCoveUV:{value:new T.Vector4()}, uPMix:{value:0}, uPhoto:{value:0}, uYaw:{value:.25}, uExpo:{value:1}, uSea:{value:0}, uSeaCol:{value:new T.Vector3(.012,.075,.13)}, uReef:{value:0}, uNight:{value:0}, uNightDeep:{value:.1}, uLakeRelief:{value:null}, uHasRelief:{value:0}, uPhotoDayDir:{value:V()}, uPhotoPhase:{value:V()}, uPanoOffset:{value:V()}, uMoonK:{value:0}, uBio:{value:0}, uMoonTide:{value:0}, uLightK:{value:1} };
+  uGlow:{value:V()}, uFogCol:{value:V()}, uFogDen:{value:0.01}, uMist:{value:0.5}, uDay:{value:1}, uCloud:{value:0.45}, uOvcA:{value:null}, uOvcB:{value:null}, uOvcK:{value:0}, uSunVis:{value:1}, uEye:{value:new T.Vector3(0,2.4,0)}, uRain:{value:0},uDetail:{value:1},uWaterLOD:{value:0},uBoat:{value:new T.Vector4(0,0,0,0)}, uWind:{value:new T.Vector3(1,0,.15)}, uCloudOff:{value:new T.Vector2()}, uCShadow:{value:0}, uBandA:{value:null}, uBandB:{value:null}, uHzA:{value:null}, uHzB:{value:null}, uFullA:{value:null}, uFullB:{value:null}, uCoveField:{value:null}, uCoveUV:{value:new T.Vector4()}, uPMix:{value:0}, uPhoto:{value:0}, uYaw:{value:.25}, uExpo:{value:1}, uSea:{value:0}, uSeaCol:{value:new T.Vector3(.012,.075,.13)}, uReef:{value:0}, uNight:{value:0}, uNightDeep:{value:.1}, uLakeRelief:{value:null}, uHasRelief:{value:0}, uPhotoDayDir:{value:V()}, uPhotoPhase:{value:V()}, uPanoOffset:{value:V()}, uMoonK:{value:0}, uBio:{value:0}, uMoonTide:{value:0},uStoryFlow:{value:new T.Vector4(0,0,0,0)}, uLightK:{value:1} };
 
 // 天空球（含樹林遠景）
 const skyMat = new T.ShaderMaterial({uniforms:U, vertexShader:SH.skyVS, fragmentShader:SH.common+SH.skyFS, side:T.BackSide, depthWrite:false, depthTest:false});
