@@ -4,6 +4,7 @@ SH.common = `
 #define EYE_Y 2.4
 uniform float uTime;
 uniform vec3 uSunDir;
+uniform float uSunVis;
 uniform vec3 uLightCol;
 uniform vec3 uSunDisk;
 uniform vec3 uSunCol;
@@ -39,6 +40,8 @@ uniform float uYaw;
 uniform float uExpo;
 uniform float uNight;
 uniform float uNightDeep;
+uniform vec3 uPhotoDayDir;
+uniform vec3 uPhotoPhase; // lake, daytime photo blend, night photo blend
 uniform float uMoonK;
 uniform float uBio;
 uniform sampler2D uRefl;
@@ -188,9 +191,11 @@ vec3 photoS(sampler2D band, sampler2D full, vec3 d){
   return pow(c, vec3(2.2));
 }
 vec3 photoPost(vec3 c, vec3 d);
+vec3 photoRelight(vec3 c, vec3 d);
 vec3 photoEnv(vec3 dir){
   vec3 d = normalize(dir);
-  return photoPost(mix(photoS(uBandA, uFullA, d), photoS(uBandB, uFullB, d), uPMix), d);
+  vec3 c=mix(photoS(uBandA, uFullA, d), photoS(uBandB, uFullB, d), uPMix);
+  return photoPost(photoRelight(c,d), d);
 }
 // 遠處水面的霧色：取實拍全景地平線上方一段、左右大範圍模糊過的平均色（h.js 載入照片時算好的一條 256 格色帶）。
 // 以前直接取照片地平線那一格：照片裡遠山、樹叢的剪影在某個方位突然結束，水面的霧色就跟著在那個方位一刀變色，畫面上出現一條直的接縫
@@ -198,10 +203,45 @@ vec3 photoHaze(vec3 dir){
   vec3 d = normalize(dir);
   float u = fract(atan(d.x, -d.z)*0.15915494 + uYaw);
   vec3 c = mix(texture2D(uHzA, vec2(u, 0.5)).rgb, texture2D(uHzB, vec2(u, 0.5)).rgb, uPMix);
-  return photoPost(pow(c, vec3(2.2)), d);
+  return photoPost(photoRelight(pow(c, vec3(2.2)),d), d);
+}
+vec3 photoRelight(vec3 c, vec3 d){
+  float g = dot(c, vec3(0.3, 0.59, 0.11));
+  // Separate the lake's baked sunrise from its shoreline. Use the day's sky palette
+  // for scattered light, retaining silhouettes and texture from the panorama.
+  if(uPhotoPhase.x>.5){
+    float day=uPhotoPhase.y, night=uPhotoPhase.z;
+    // The brightest patch in the day photo is yellow light scattered across
+    // the mountain, just below the white sky. Separate those in the green channel.
+    float baked=day*smoothstep(.83,.993,dot(d,uPhotoDayDir))*(1.0-smoothstep(.080,.145,d.y));
+    float core=smoothstep(.975,.998,dot(d,uPhotoDayDir));
+    float sky=mix(smoothstep(.14,.52,g),smoothstep(.78+.115*core,.91+.032*core,c.g),baked)*smoothstep(-.04,.016,d.y);
+    float alt=max(0.0,d.y);
+    float facing=clamp(dot(d,uSunDisk),0.0,1.0);
+    vec3 horizon=mix(uHorizon*vec3(1.2,.89,.88),vec3(.46,.65,.82),day);
+    vec3 zenith=mix(uZenith,vec3(.036,.147,.40),day);
+    vec3 air=mix(horizon,zenith,1.0-exp(-3.8*alt));
+    // Use the bright, thin parts of the existing cloud panorama on clear days.
+    // Skip the extra sample on the horizon, at night and on low detail.
+    if(uDetail>.5 && alt>.055 && sky>.05 && night<.99 && uOvcK<.99){
+      vec3 ray=normalize(d-vec3(sin(uCloudOff.x),0.0,sin(uCloudOff.y))*alt);
+      vec2 uv=vec2(fract(atan(ray.x,-ray.z)*.15915494+.37),asin(clamp(ray.y,0.,1.))*.31830989+.5);
+      float cloud=smoothstep(.565,.705,texture2D(uOvcA,uv).g);
+      float veil=smoothstep(.055,.28,alt)*(1.0-uOvcK)*cloud*.44;
+      air=mix(air,mix(horizon,uGlow,.28),veil);
+    }
+    float sun=uSunVis*(1.0-.94*uOvcK);
+    air+=uGlow*sun*(.07*pow(facing,6.0)+.22*pow(facing,78.0)+.45*pow(facing,1100.0));
+    air+=vec3(1.0,.91,.74)*sun*smoothstep(.99991,.99999,facing);
+    // Reduce glare on the banks while preserving their local contrast.
+    c*=mix(vec3(.68,.69,.73),vec3(.68,.78,.86),day);
+    c=mix(c,vec3(.205,.27,.345)*min(1.0,g*2.2),baked);
+    c=mix(c,air*(.85+.17*g),sky*(1.0-night)*.98);
+  }
+  return c;
 }
 vec3 photoPost(vec3 c, vec3 d){
-  float g = dot(c, vec3(0.3, 0.59, 0.11));
+  float g=dot(c,vec3(.3,.59,.11));
   // 陰天／下雨：天空部分換成實拍的陰天雲層照片（Poly Haven，CC0）；遠山、岸邊等地景保留原照片
   if(uOvcK > 0.01 && d.y > -0.02){
     // Reproject the overcast dome onto a moving cloud deck. Keep the shore and sun registered.
@@ -218,9 +258,14 @@ vec3 photoPost(vec3 c, vec3 d){
   float keepSky = 1.0 - 0.8*uOvcK*step(0.0, d.y);   // 天空已是實拍陰天照片，不再整片灰化壓暗
   c = mix(c, vec3(g)*vec3(0.94, 0.97, 1.02), clamp(uCloud - 0.3, 0.0, 1.0)*0.75*keepSky);
   c *= 1.0 - (0.35*clamp(uCloud - 0.4, 0.0, 1.0) + 0.25*uRain)*mix(1.0, 0.45, 1.0 - keepSky);
+  // Twilight photos are long exposures. Apply the same fading incident light to
+  // reflections, haze and clouds so fog cannot restore noon brightness at night.
+  vec3 twilight=mix(c,vec3(dot(c,vec3(.3,.59,.11))),.68);
+  c=mix(c,twilight*vec3(.16,.29,.52),uPhotoPhase.z);
   c *= mix(1.0, uNightDeep, uNight);
-  vec3 navy = mix(vec3(0.006, 0.009, 0.02), vec3(0.0012, 0.002, 0.0065), smoothstep(0.1, 0.9, d.y));
-  c = mix(c, navy, uNight*0.9*smoothstep(0.02, 0.35, d.y));
+  vec3 navy = mix(vec3(.011,.021,.045),vec3(.0018,.0035,.013), smoothstep(0.1, 0.9, d.y));
+  c = mix(c, navy, uNight*0.9*smoothstep(0.035, 0.24, d.y));
+  g=dot(c,vec3(.3,.59,.11));
   if(d.y > 0.0 && uCloud > 0.35){
     vec2 cuv = d.xz/(d.y + 0.10)*0.6 - uCloudOff;
     float n = fbm5(cuv);
@@ -286,7 +331,7 @@ uniform vec2 uSubmergedSize;
 uniform float uSubmergedOn;
 uniform vec3 uScatter;
 uniform float uWave;
-uniform float uSunVis; uniform float uWaterLOD;
+uniform float uWaterLOD;
 varying vec3 vW;
 vec3 TM(vec3 x){ if(uPhoto < 0.5) return x; x *= uExpo; return clamp((x*(2.51*x + 0.03))/(x*(2.43*x + 0.59) + 0.14), 0.0, 1.0); }
 float causF(vec2 p, float t){
@@ -333,7 +378,10 @@ void main(){
   float ruff = mix(0.15, 1.0, smoothstep(0.35, 0.7, noise2(p*0.03 + vec2(uTime*0.015, -uTime*0.01))))*(0.35 + 0.65*uWind.z) + gust*uWind.z*1.4;
   float amp = uWave*ruff*(1.0 - 0.85*dw);
   vec3 waveSample=waterSample(p,uTime,uWind,uSea);
-  vec2 g=waveSample.xz;
+  // At grazing angles a pixel spans several wave periods. Attenuate the
+  // unresolved normal before reflection to avoid horizontal black or white bars.
+  float unresolved=smoothstep(.14,1.55,footprint)*(1.0-uSea);
+  vec2 g=waveSample.xz*(1.0-.70*unresolved);
   float agitation=0.0;
   #ifdef SEAGRID
   // Keep lure, paddle and fish impacts even when automatic quality drops.
@@ -423,7 +471,7 @@ void main(){
   float sd = clamp(dot(R, normalize(uSunDir)), 0.0, 1.0);
   float scatter=clamp(.42*uWind.z+.56*uRain+.28*gust*uWind.z+.32*smoothstep(.02,.42,footprint),0.0,1.0);
   float sharpness=mix(1900.0,180.0,scatter);
-  vec3 glint = uLightCol*(pow(sd,sharpness)*(.014*sharpness)+pow(sd,105.0)*.36)*uSunVis*csh*(1.0-.72*uRain);
+  vec3 glint = uLightCol*(pow(sd,sharpness)*(.0035*sharpness)+pow(sd,105.0)*.12)*uSunVis*csh*(1.0-.72*uRain);
   vec3 amb = mix(uHorizon, uZenith, 0.5);
   float ndl = max(uSunDir.y, 0.0);
   vec3 body = uDeep*(amb*0.7 + uLightCol*ndl*uSunVis*0.22*csh)
@@ -506,11 +554,12 @@ void main(){
   float surfaceRough=clamp(.12+.3*uWind.z+.2*uRain,.12,.65);
   F*=1.0-surfaceRough*.42;
   float slopeLight=clamp(.8+.32*dot(N,normalize(vec3(uSunDir.x,.7,uSunDir.z))),.52,1.15);
-  vec3 col=mix(bodyD*slopeLight,refl,F)+TM(glint*(.25+.75*F));
+  vec3 col=mix(bodyD*slopeLight,refl,F);
+  col+=max(vec3(0.0),vec3(1.0)-col)*TM(glint*(.15+.85*F));
   float crestLight=smoothstep(.04,.2,length(waveSample.xz))*(.02+.045*uWind.z);
   col+=TM(mix(uHorizon,vec3(.32,.48,.5),.6)*crestLight)*(1.0-F*.7);
   if(uMoonK > 0.01){ float md = max(dot(R, uMoonDir), 0.0);
-    col += vec3(0.78, 0.84, 1.0)*(pow(md, 700.0)*3.5 + pow(md, 40.0)*0.05)*uMoonK*(0.3 + 0.7*F); }
+    col += vec3(0.78, 0.84, 1.0)*(pow(md, 700.0)*.66 + pow(md, 40.0)*0.022)*uMoonK*(0.3 + 0.7*F); }
   if(uBio > 0.01){ float bn = noise2(p*4.2 + vec2(uTime*0.23, -uTime*0.19))*noise2(p*1.1 - uTime*0.05);
     float bs = smoothstep(0.55, 0.8, bn)*(0.5 + 0.5*sin(uTime*3.1 + p.x*5.7 + p.y*3.3));
     float disturbed=min(1.0,agitation*5.0)*(.55+.65*bn);
@@ -531,6 +580,9 @@ void main(){
   col = mix(col, TM((amb*0.9 + uLightCol*ndl*0.5*csh)*0.55), foam);
   float mist = uMist*0.4*smoothstep(12.0, 90.0, dist);
   vec3 fogC = uPhoto > 0.5 ? photoHaze(vec3(-V.x, 0.015, -V.z)) : fogColor(-V);
+  // The unresolved part scatters the horizon radiance, leaving the near
+  // reflection and local ripple contrast intact.
+  col = mix(col,fogC,unresolved*F*.34);
   col = mix(col, fogC, clamp((fogF(dist)*0.9 + mist)*(1.0 - 0.6*uSea), 0.0, 0.95));
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
@@ -578,7 +630,7 @@ const head = new T.Group(); head.rotation.x = -0.16; player.add(head); head.add(
 const V = () => new T.Vector3();
 const U = { uTime:{value:0}, uSunDir:{value:new T.Vector3(0,1,0)}, uLightCol:{value:V()}, uSunDisk:{value:new T.Vector3(0,1,0)},
   uSunCol:{value:V()}, uMoonDir:{value:new T.Vector3(0,1,0)}, uMoonCol:{value:V()}, uZenith:{value:V()}, uHorizon:{value:V()},
-  uGlow:{value:V()}, uFogCol:{value:V()}, uFogDen:{value:0.01}, uMist:{value:0.5}, uDay:{value:1}, uCloud:{value:0.45}, uOvcA:{value:null}, uOvcB:{value:null}, uOvcK:{value:0}, uSunVis:{value:1}, uEye:{value:new T.Vector3(0,2.4,0)}, uRain:{value:0},uDetail:{value:1},uWaterLOD:{value:0},uBoat:{value:new T.Vector4(0,0,0,0)}, uWind:{value:new T.Vector3(1,0,.15)}, uCloudOff:{value:new T.Vector2()}, uCShadow:{value:0}, uBandA:{value:null}, uBandB:{value:null}, uHzA:{value:null}, uHzB:{value:null}, uFullA:{value:null}, uFullB:{value:null}, uMask:{value:null}, uPMix:{value:0}, uPhoto:{value:0}, uYaw:{value:.25}, uExpo:{value:1}, uSea:{value:0}, uSeaCol:{value:new T.Vector3(.012,.075,.13)}, uReef:{value:0}, uNight:{value:0}, uNightDeep:{value:.1}, uMoonK:{value:0}, uBio:{value:0}, uLightK:{value:1} };
+  uGlow:{value:V()}, uFogCol:{value:V()}, uFogDen:{value:0.01}, uMist:{value:0.5}, uDay:{value:1}, uCloud:{value:0.45}, uOvcA:{value:null}, uOvcB:{value:null}, uOvcK:{value:0}, uSunVis:{value:1}, uEye:{value:new T.Vector3(0,2.4,0)}, uRain:{value:0},uDetail:{value:1},uWaterLOD:{value:0},uBoat:{value:new T.Vector4(0,0,0,0)}, uWind:{value:new T.Vector3(1,0,.15)}, uCloudOff:{value:new T.Vector2()}, uCShadow:{value:0}, uBandA:{value:null}, uBandB:{value:null}, uHzA:{value:null}, uHzB:{value:null}, uFullA:{value:null}, uFullB:{value:null}, uMask:{value:null}, uPMix:{value:0}, uPhoto:{value:0}, uYaw:{value:.25}, uExpo:{value:1}, uSea:{value:0}, uSeaCol:{value:new T.Vector3(.012,.075,.13)}, uReef:{value:0}, uNight:{value:0}, uNightDeep:{value:.1}, uPhotoDayDir:{value:V()}, uPhotoPhase:{value:V()}, uMoonK:{value:0}, uBio:{value:0}, uLightK:{value:1} };
 
 // 天空球（含樹林遠景）
 const skyMat = new T.ShaderMaterial({uniforms:U, vertexShader:SH.skyVS, fragmentShader:SH.common+SH.skyFS, side:T.BackSide, depthWrite:false, depthTest:false});
@@ -702,7 +754,7 @@ function setTime(hour, force){
   hemi.groundColor.setRGB(0.012, 0.022, 0.014);
   info.day = U.uDay.value; info.light = Math.min(1.2, 0.08 + (lc.x+lc.y+lc.z)/3*0.35 + (hz.x+hz.y+hz.z)/3*0.5);
   if(photoHook){ const o=photoHook(h,wx); if(o){
-    U.uSunDir.value.copy(o.dir); U.uSunDisk.value.copy(o.dir); U.uLightCol.value.set(o.lc[0],o.lc[1],o.lc[2]); U.uSunVis.value=1-wx.cloud*.85;
+    U.uSunDir.value.copy(o.dir); U.uSunDisk.value.copy(o.dir); U.uLightCol.value.set(o.lc[0],o.lc[1],o.lc[2]); U.uSunVis.value=(o.sunVisibility??1)*(1-wx.cloud*.85);
     renderer.toneMappingExposure=o.exp; U.uExpo.value=o.exp; sunLight.color.setRGB(o.lc[0],o.lc[1],o.lc[2]); sunLight.intensity=.7*(1-wx.cloud*.5);
     sunLight.position.copy(o.dir).multiplyScalar(60);hemi.color.setRGB(.18+.35*U.uDay.value,.23+.35*U.uDay.value,.32+.35*U.uDay.value);// Preserve detail on the shadow side of bark, gloves and the reel on non-IBL profiles.
     const bounce=.06+o.light*.23;
@@ -797,7 +849,7 @@ const taa=createTAA({renderer,grab:()=>frameGrab.get()});
 function taaOn(){ return materialQuality.tier==='high'&&(window.__gfxStatus?.level??7)>=4&&!window.__noTAA&&!(window.__SAVE&&window.__SAVE.taa===false)&&!introOn(); }
 function raysOn(){ return materialQuality.tier==='high'&&(window.__gfxStatus?.level??7)>=4&&!window.__noRays&&!(window.__SAVE&&window.__SAVE.rays===false)&&!introOn(); }
 function raysParams(){ if(!raysOn()) return null; const sd=U.uSunDir.value, vis=U.uSunVis?U.uSunVis.value:1;
-  if(sd.y>-.04&&vis>.05){ const low=1-Math.min(1,Math.max(0,(sd.y-.08)/.5)); _grDir.copy(sd).normalize(); _grCol.setRGB(1,.86,.64); if(U.uLightCol) _grCol.lerp(new T.Color(U.uLightCol.value.x,U.uLightCol.value.y,U.uLightCol.value.z).multiplyScalar(.6),.35); const st=Math.min(.7,vis*(.08+.62*low*low)); if(st<.1) return null;   /* 弱到看不出來（太陽仰角高於約 30 度、或陰天）就不算 */ return {dir:_grDir,color:_grCol,strength:st,thresh:.6}; }
+  if(sd.y>-.04&&vis>.05){ const low=1-Math.min(1,Math.max(0,(sd.y-.08)/.5)); _grDir.copy(sd).normalize(); _grCol.setRGB(1,.86,.64); if(U.uLightCol) _grCol.lerp(new T.Color(U.uLightCol.value.x,U.uLightCol.value.y,U.uLightCol.value.z).multiplyScalar(.6),.35); const st=Math.min(.24,vis*(.04+.2*low*low)); if(st<.1) return null;   /* 弱到看不出來（太陽仰角高於約 30 度、或陰天）就不算 */ return {dir:_grDir,color:_grCol,strength:st,thresh:.7}; }
   const mk=U.uMoonK?U.uMoonK.value:0; if(mk>.05&&U.uMoonDir){ _grDir.copy(U.uMoonDir.value).normalize(); _grCol.setRGB(.62,.72,.95); if(mk*.45<.1) return null; return {dir:_grDir,color:_grCol,strength:mk*.45,thresh:.16}; }
   return null; }
 const radiance=createSceneRadiance(T,renderer,prepareScene),interiorReflection=createInteriorReflection(T,renderer);let lastShadow=-Infinity;

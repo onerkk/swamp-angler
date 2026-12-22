@@ -577,7 +577,7 @@ function nameTex(t1,t2){ const cv=document.createElement('canvas'); cv.width=256
   const tx=new T.CanvasTexture(cv); tx.encoding=T.sRGBEncoding; return tx; }
 function syncMounts(){ const list=c.data().mounts, sig=list.map(r=>r.id+r.d+(c.isReal(r.id)?'r':'')).join('|'); if(sig===mountSig) return; mountSig=sig;
   while(mountG.children.length) mountG.remove(mountG.children[0]);
-  const label=(rec,sp)=>new T.MeshBasicMaterial({map:nameTex(sp.name,(rec.w<1?Math.round(rec.w*1000)+' g':rec.w.toFixed(1)+' kg')+'・'+Math.round(rec.L*100)+' cm')});
+  const label=(rec,sp)=>new T.MeshBasicMaterial({map:nameTex(sp.name,CatchRecords.weight(rec.w,1)+'・'+CatchRecords.length(rec.L))});
   const recs=list.map(rec=>({rec,sp:c.species(rec.id)})).filter(o=>o.sp).sort((a,b)=>b.rec.L-a.rec.L);
   const small=recs.filter(o=>o.rec.L<=WALL_MAX_L), big=recs.filter(o=>o.rec.L>WALL_MAX_L);
   // 前牆木板：依長度排進兩排

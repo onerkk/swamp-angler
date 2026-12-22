@@ -219,11 +219,11 @@ function compensate(){ if(!isOwner(user)){ c.toast('只有擁有者帳號可以�
   // 裝備：Lv 63 以下、不是魚王獎勵的全部擁有，裝上最好的
   if(G){ s.gear=s.gear||{}; s.eq=s.eq||{}; for(const k of ['rod','line','reel']){ const own=[]; let best=0; (G[k]||[]).forEach((x,i)=>{ if(!x.req&&(x.lv||1)<=63){ own.push(i); if((x.lv||1)>=((G[k][best]||{}).lv||1)) best=i; } }); s.gear[k]=Array.from(new Set([...(s.gear[k]||[]),...own])); s.eq[k]=best; } }
   // 圖鑑：等級需求最低的 32 種（遺失前是 32 種）
-  s.dex=s.dex||{}; SP.filter(x=>!x.item&&x.loc!=='tide').sort((a,b)=>(a.lv||0)-(b.lv||0)).slice(0,32).forEach(x=>{ s.dex[x.id]=s.dex[x.id]||1; });
+  s.dex=s.dex||{}; SP.filter(x=>!x.item&&x.loc!=='tide').sort((a,b)=>(a.lv||0)-(b.lv||0)).slice(0,32).forEach(x=>{ s.dex[x.id]=s.dex[x.id]||{partial:true}; });
   // 標本館的八件大型標本（重量依截圖）
   const big=[['gwhite',1544.6,6.76],['mekong',474.6],['arapaima',260.4],['marlin',265.7],['blackcarp',197.6],['gar',161.7],['shark',143.8],['flathead',83.7]], now=Date.now();
   s.home=s.home||{}; s.home.mounts=s.home.mounts||[]; s.catchLog=s.catchLog||[];
-  big.forEach(([id,w,L],k)=>{ const sp=SP.find(x=>x.id===id); if(!sp) return; const len=L||(sp.len?sp.len[1]*.9/100:2); const rec={id,w,L:+len.toFixed(2),d:now-k*1000,t:now-k*1000,z:''}; if(!s.home.mounts.some(m=>m.id===id&&Math.abs(m.w-w)<.1)) s.home.mounts.push(rec); s.catchLog.push(Object.assign({},rec)); s.dex[id]=s.dex[id]||1; });
+  big.forEach(([id,w,L],k)=>{ const sp=SP.find(x=>x.id===id); if(!sp) return; const len=L||(sp.len?sp.len[1]*.9/100:2); const rec={id,w,L:+len.toFixed(2),d:now-k*1000,t:now-k*1000,z:''}; if(!s.home.mounts.some(m=>m.id===id&&Math.abs(m.w-w)<.1)) s.home.mounts.push(rec); s.catchLog.push(Object.assign({},rec)); s.dex[id]=s.dex[id]||{partial:true}; });
   s.tal={}; s.testSeeded=1; c.apply(s); setTimeout(push,1500); }
 return {compensate,rescue,login,logout,dirty,status,syncNow,isTest:()=>TEST,copyMain:()=>copyMain(false),restoreBackup:()=>{ const b=localStorage.getItem(BK); if(!b){ c.toast('沒有備份','warn',1600); return; } c.apply(JSON.parse(b)); }};
 }

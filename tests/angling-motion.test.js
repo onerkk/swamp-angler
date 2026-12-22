@@ -64,13 +64,32 @@ test('float follows the slope and settles after entry while rod flex retains mom
 });
 test('real rod GLB preserves all faces and turns its physical handle and grip together',async()=>{
   const scene=await staticGLB(require.resolve('../models/rod_real2.glb'));
-  let count=0;scene.traverse(o=>{if(o.isMesh)count+=o.geometry.index.count;});
+  let original;scene.traverse(o=>{if(o.isMesh)original=o.geometry.index.array;});
   const reel=new T.Group(),crank=new T.Group(),knobObj=new T.Object3D();reel.add(crank);crank.add(knobObj);
   const ctx={T:{...T,GLTFLoader:class{load(path,cb){cb({scene});}}},rod:{},blankMat:new T.MeshPhysicalMaterial(),R_LEN:2.65,NS:36,reel,knobObj,crank,rodGroup:new T.Group(),tipTop:{},guides:[],segs:[]};
   vm.createContext(ctx);vm.runInContext(c.slice(c.indexOf('const realRod='),c.indexOf('function poseRealRod'))+'this.rig=realRod;',ctx);
   const rig=ctx.rig;assert(rig.ready);assert(rig.handle?.visible&&reel.visible);
-  const g=rig.handle.geometry;assert.equal(rig.cont.children[0].geometry.index.count+g.attributes.position.count,count);
+  const g=rig.handle.geometry;
   const mounted=rig.cont.children[0],groups=mounted.geometry.groups;
+  const pos=mounted.geometry.attributes.position,source=[],subdivided=mounted.geometry.index.array.subarray(groups[1].start);
+  for(let i=0;i<original.length;i+=3){
+    const face=original.subarray(i,i+3);
+    if(face.every(j=>pos.getX(j)>.25&&Math.hypot(pos.getY(j),pos.getZ(j))<.012))source.push(...face);
+  }
+  assert.equal(groups[0].count+source.length+g.attributes.position.count,original.length);
+  function area(faces){
+    let sum=0;const tri=new T.Triangle();
+    for(let i=0;i<faces.length;i+=3){
+      tri.a.fromBufferAttribute(pos,faces[i]);
+      tri.b.fromBufferAttribute(pos,faces[i+1]);
+      tri.c.fromBufferAttribute(pos,faces[i+2]);
+      sum+=tri.getArea();
+      if(faces===subdivided)assert(Math.max(tri.a.x,tri.b.x,tri.c.x)-Math.min(tri.a.x,tri.b.x,tri.c.x)<=1/ctx.NS);
+    }
+    return sum;
+  }
+  assert(subdivided.length>source.length);
+  near(area(subdivided),area(source));
   for(const geo of [g,mounted.geometry]){
     assert.equal(geo.attributes.tangent.count,geo.attributes.position.count);
     assert(geo.attributes.tangent.array.every(Number.isFinite));
@@ -78,7 +97,7 @@ test('real rod GLB preserves all faces and turns its physical handle and grip to
   }
   assert(groups[1].count>100);assert.equal(groups[0].count+groups[1].count,mounted.geometry.index.count);
   assert.equal(mounted.material[1],rig.blank);assert.notEqual(rig.blank,ctx.blankMat);
-  const shader={uniforms:{},vertexShader:T.ShaderLib.physical.vertexShader};
+  const shader={uniforms:{},vertexShader:T.ShaderLib.physical.vertexShader,fragmentShader:T.ShaderLib.physical.fragmentShader};
   rig.blank.onBeforeCompile(shader);assert(shader.vertexShader.includes('uRodPts'));assert.equal(shader.uniforms.uRodPts.value.length,37);
   g.computeBoundingBox();assert(g.boundingBox.containsPoint(knobObj.position));
   const at=()=>knobObj.getWorldPosition(new T.Vector3());
@@ -86,4 +105,65 @@ test('real rod GLB preserves all faces and turns its physical handle and grip to
   assert(first.distanceTo(next)>.13);
   near(first.clone().lerp(next,.5).x,-.0765);near(first.clone().lerp(next,.5).y,-.1465);
   assert.equal(knobObj.parent,rig.handle.parent);
+});
+
+test('a deeply bent tip carries the guide frame smoothly through vertical',()=>{
+  const dir=new T.Vector3(0,0,-1),tan=new T.Vector3(),sd=new T.Vector3(),dn=new T.Vector3();
+  const pts=[new T.Vector3()];
+  for(let i=0;i<36;i++){
+    const angle=i*1.9/35;
+    pts.push(pts[i].clone().add(new T.Vector3(0,-Math.sin(angle),-Math.cos(angle))));
+  }
+  const ctx={T,dir,tan,sd,dn,pts,NS:36};
+  vm.createContext(ctx);
+  vm.runInContext(c.slice(c.indexOf('const rodNormal='),c.indexOf('// Measured ring centres')),ctx);
+  const prev=new T.Vector3(0,-1,0);
+  for(let i=0;i<36;i++){
+    ctx.frameAt((i+.5)/36);
+    near(tan.dot(dn),0);
+    near(sd.length(),1);
+    assert(prev.dot(dn)>.998);
+    prev.copy(dn);
+  }
+});
+
+test('canoe depth mask covers the cabin but stays inside the tapered bow',async()=>{
+  const scene=await staticGLB(require.resolve('../models/canoe.glb'));
+  const boat=new T.Group(),source=fs.readFileSync(require.resolve('../src/f.js'),'utf8');
+  const ctx={T:{...T,GLTFLoader:class{load(path,cb){cb({scene});}}},boat,padG:null,
+    mergeMeshesByMaterial:require('../src/batching.js').mergeMeshesByMaterial};
+  vm.createContext(ctx);
+  vm.runInContext(source.slice(source.indexOf('const timberSky='),source.indexOf('{ const yel=')),ctx);
+  boat.updateMatrixWorld(true);
+  const cap=boat.children.find(m=>m.userData.hullCap);
+  const hits=(x,z)=>new T.Raycaster(new T.Vector3(x,1,z),new T.Vector3(0,-1,0)).intersectObject(cap).length>0;
+  assert(!cap.material.colorWrite&&cap.material.depthWrite);
+  assert(cap.position.y>.2);
+  for(const side of [-1,1]){
+    assert(hits(side*.64,0));
+    assert(hits(side*.48,1.51));
+    assert(hits(side*.12,-1.85));
+    assert(!hits(side*.3,-2.13));
+    assert(!hits(side*.79,0));
+  }
+  assert(boat.getObjectByName('bowPainter')?.isMesh);
+});
+
+test('line passes through the same guides after a rapid turn and a boat roll',()=>{
+  const context={};
+  vm.runInNewContext(d.slice(d.indexOf('function syncLineAnchors('),d.indexOf('function hangPos(')),context);
+  const head=new T.Group(),rod=new T.Group();
+  head.add(rod);
+  head.position.set(-7,.7,-11);
+  head.rotation.set(-.15,.84,0);
+  head.updateMatrixWorld();
+  const previous=rod.matrixWorld.clone();
+  const local=[new T.Vector3(.1,1,-3),new T.Vector3(0,.2,-.45),new T.Vector3(-.1,.6,-1.35),new T.Vector3(.1,.8,-1.91)];
+  const [tipW,spoolW,...guidesW]=local.map(v=>v.clone().applyMatrix4(previous));
+  const attached=tipW.clone();
+  head.rotation.set(-.49,-.53,.11);
+  head.position.set(-7.3,.89,-10.95);
+  context.syncLineAnchors(rod,{tipW,spoolW,guidesW},previous,attached);
+  [tipW,spoolW,...guidesW].forEach((v,i)=>near(v.distanceTo(rod.localToWorld(local[i])),0,1e-8));
+  near(attached.distanceTo(tipW),0,1e-8);
 });

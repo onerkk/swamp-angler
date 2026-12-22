@@ -296,7 +296,10 @@ if(save.uw===undefined) save.uw=true; if(save.vibe===undefined) save.vibe=true;
 const sheet=$('sheet'), shT=$('shT'), shB=$('shB');
 const ECO=createEco({save,persist,toast,Snd,P,SPECIES,RAR,setCoins:()=>setCoins(),applyRod:()=>applyRod()}); window.__ECO=ECO;
 let cur=null, shopTab='rod', resetArm=false, dexSel=null;
-const fmtW=w=>w<1?Math.round(w*1000)+' g':w.toFixed(2)+' kg';
+const fmtW=CatchRecords.weight;
+const dexCount=(sp,d)=>CatchRecords.count(d,sp.loc==='tide'?'隻':'尾');
+const dexStyle=sp=>sp.loc==='tide'?(TIDE_SURFACE[sp.id]?'泥面捕捉':'挖掘採集'):styOf(sp.id).n;
+const dexBest=(sp,d)=>sp.loc==='tide'?'最長 '+CatchRecords.length(d.bl):'最重 '+fmtW(d.bw);
 const PERN={dawn:'清晨',dusk:'黃昏',night:'夜晚'};
 
 // 這個釣點現在去得了嗎（跟釣點地圖用同一套判斷：主線開放＋有需要的船）
@@ -391,15 +394,15 @@ function render(){
     h+='<div class="tabs" style="flex-wrap:wrap;margin-bottom:6px">'+RG.map(([k,n])=>{ const L=SPECIES.filter(s=>k==='all'||(s.loc||'lake')===k||(s.loc==='both'&&(k==='lake'||k==='sea'))); return `<button class="tab${rg===k?' on':''}" data-a="dexrg" data-v="${k}">${n} ${L.filter(s=>save.dex[s.id]).length}/${L.length}</button>`; }).join('')+'</div>';
     h+='<div class="note" style="font-size:12px">點任一種查看詳細資料</div>';
     h+=SPECIES.filter(inRg).map(sp=>{ const d=save.dex[sp.id], r=RAR[sp.rar];
-      return `<div class="dexrow" data-a="dex" data-v="${sp.id}"><img class="dexth" data-th="${sp.id}" alt="" src="${DEXV.cached(sp.id,!!d)||DEXV.BLANK}">`+row(d?sp.name+(window.__VAR?' '+window.__VAR.dots(sp.id):''):'？？？',`${r.name}，LVL ${sp.lvl[0]}–${sp.lvl[1]}，${styOf(sp.id).n}`,d?`${d.n} 尾<br><small>最大 ${fmtW(d.bw)}</small>`:'<small>未釣獲</small>',r.col)+'</div>'; }).join(''); }
+      return `<div class="dexrow" data-a="dex" data-v="${sp.id}"><img class="dexth" data-th="${sp.id}" alt="" src="${DEXV.cached(sp.id,!!d)||DEXV.BLANK}">`+row(d?sp.name+(window.__VAR?' '+window.__VAR.dots(sp.id):''):'？？？',`${r.name}，LVL ${sp.lvl[0]}–${sp.lvl[1]}，${dexStyle(sp)}`,d?`${dexCount(sp,d)}<br><small>${dexBest(sp,d)}</small>`:'<small>未釣獲</small>',r.col)+'</div>'; }).join(''); }
   }
   } else if(cur==='home'){
-    const HM=window.__HOME, hd=HM.data(), t=HM.tank(), nm=id=>(SPECIES.find(s=>s.id===id)||{}).name||id, dt=d=>new Date(d).toLocaleDateString('zh-TW');
+    const HM=window.__HOME, hd=HM.data(), t=HM.tank(), nm=id=>(SPECIES.find(s=>s.id===id)||{}).name||id, dt=d=>CatchRecords.date(d)?.toLocaleDateString('zh-TW')||'';
     shT.textContent='老漁人的小屋'; h+='<button class="sbtn" data-a="mapBack">← 返回釣點</button>';
-    const fl=(arr,water)=>arr.length?arr.map((f,i)=>row(nm(f.id)+(f.g?' <small class="cnt">'+f.g+'</small>':''),`${Math.round(f.L*100)} 公分・${fmtW(f.w)}・${f.at||''} ${dt(f.d)}`,`<button class="sbtn" data-a="hrel" data-v="${water}:${i}">放回湖裡</button>`)).join(''):'<div class="note" style="font-size:12px">還是空的。釣到魚時按「🏠 帶回家」就會放進來。</div>';
+    const fl=(arr,water)=>arr.length?arr.map((f,i)=>row(nm(f.id)+(f.g?' <small class="cnt">'+f.g+'</small>':''),`${CatchRecords.length(f.L)}・${fmtW(f.w)}・${f.at||''} ${dt(f.d)}`,`<button class="sbtn" data-a="hrel" data-v="${water}:${i}">放回湖裡</button>`)).join(''):'<div class="note" style="font-size:12px">還是空的。釣到魚時按「🏠 帶回家」就會放進來。</div>';
     h+=`<div class="note">${t.n}（淡水）${hd.fresh.length}/${t.cap}・最大可放 ${Math.round(t.maxL*100)} 公分${hd.chiller?'・已裝冷水機':''}</div>`+fl(hd.fresh,'fresh');
     if(hd.seaTank) h+=`<div class="note">海水缸 ${hd.sea.length}/${HM.seaT().cap}・最大可放 ${Math.round(HM.seaT().maxL*100)} 公分</div>`+fl(hd.sea,'sea');
-    h+=`<div class="note">標本牆 ${hd.mounts.length}/${HM.MOUNT_MAX}</div>`+(hd.mounts.length?hd.mounts.map((f,i)=>row('🖼 '+nm(f.id),`${Math.round(f.L*100)} 公分・${fmtW(f.w)}・${f.at||''} ${dt(f.d)}`,`<button class="sbtn" data-a="hrel" data-v="mounts:${i}">取下</button>`)).join(''):'<div class="note" style="font-size:12px">放不進水族箱的大魚，可以花錢做成標本掛在牆上。</div>');
+    h+=`<div class="note">標本牆 ${hd.mounts.length}/${HM.MOUNT_MAX}</div>`+(hd.mounts.length?hd.mounts.map((f,i)=>row('🖼 '+nm(f.id),`${CatchRecords.length(f.L)}・${fmtW(f.w)}・${f.at||''} ${dt(f.d)}`,`<button class="sbtn" data-a="hrel" data-v="mounts:${i}">取下</button>`)).join(''):'<div class="note" style="font-size:12px">放不進水族箱的大魚，可以花錢做成標本掛在牆上。</div>');
     h+='<div class="note">小屋設備</div>'; const nx=HM.TANKS[hd.tier+1];
     if(nx) h+=row('換成'+nx.n,`容量 ${nx.cap} 條、最大可放 ${Math.round(nx.maxL*100)} 公分`,`<button class="sbtn pri" data-a="hbuy" data-v="tier">🪙 ${nx.price.toLocaleString()}</button>`);
     if(!hd.chiller) h+=row('冷水機','裝了才能養冰湖的魚',`<button class="sbtn pri" data-a="hbuy" data-v="chiller">🪙 ${HM.CHILLER.price.toLocaleString()}</button>`);
@@ -470,9 +473,10 @@ function render(){
 const TIME_N={dawn:'清晨',day:'白天',dusk:'傍晚',night:'夜晚'}, STAT_N=[['pow','力量'],['spd','速度'],['agi','靈活'],['stam','耐力'],['jump','跳躍']];
 const SPECIAL_N={golden:'傳說魚：極少出現，月光灣機率較高',moonkoi:'傳說魚：只在月光灣的特殊夜晚現身',king:'終章 Boss：深淵之王'};
 function dexWhere(sp){ const L=sp.loc||'lake';
+  if(L==='tide')return {area:'蚵仔寮泥灘・潮間帶',best:[]};
   const ok=SPOTS.filter(s=>(s.loc||'lake')===L||(s.loc==='ice'&&sp.ice));
   const best=ok.filter(s=>(s.aff[sp.id]||0)>=1.3).sort((a,b)=>b.aff[sp.id]-a.aff[sp.id]).map(s=>s.name);
-  const area=L==='sea'?'海上（需要漁船）':L==='ice'?'冰湖':'濕地湖區'+(sp.ice?'、冰湖':'');
+  const area=L==='both'?'濕地湖區、海上':L==='sea'?'海上（需要漁船）':L==='ice'?'冰湖':'濕地湖區'+(sp.ice?'、冰湖':'');
   if(sp.spots){ const only=SPOTS.filter(s=>sp.spots.includes(s.id)).map(s=>s.name); return {area:'只在'+only.join('、')+'出現',best:[]}; }   // 釣點專屬魚種
   return {area,best}; }
 function dexPage(sp){ const d=save.dex[sp.id], r=RAR[sp.rar], wh=dexWhere(sp), tm=sp.time||{};
@@ -480,6 +484,14 @@ function dexPage(sp){ const d=save.dex[sp.id], r=RAR[sp.rar], wh=dexWhere(sp), t
   let h=`<button class="sbtn" data-a="dexback">← 返回列表</button>`;
   h+=`<div class="dexview${d?'':' sil'}"><canvas id="dexCv"></canvas><small>${d?'拖曳旋轉':'剪影'}</small></div>`;
   h+=`<div class="dexhd" style="--rc:${r.col}"><div><b>${d?sp.name:'？？？'}</b><small>${r.name}${d?'｜'+sp.sci:''}</small></div></div>`;
+  if(sp.loc==='tide'){
+    const time=LOW_TIDE_WINDOWS.map(([a,b])=>[a,b].map(v=>String(v).padStart(2,'0')+':00').join('–')).join('、');
+    h+=`<div class="dexsec">${wh.area}<br>遊戲退潮時段　${time}<br>${dexStyle(sp)}・${TIDE_DIG[sp.id]?.desc||'靠近後點選泥面上的生物。'}</div>`;
+    if(!d)return h+'<div class="dexsec dim">採集後會解鎖完整資料。</div>';
+    const prices=sp.len.map(cm=>tideSale(sp.id,cm/100)).join('–');
+    const first=CatchRecords.date(d.f);
+    return h+`<div class="dexsec">${sp.desc||''}</div><div class="dexgrid"><span>體長</span><b>${sp.len.join('–')} 公分</b><span>完整個體售價</span><b>🪙 ${prices}</b><span>採集紀錄</span><b>${dexCount(sp,d)}</b><span>最長紀錄</span><b>${CatchRecords.length(d.bl)}</b>${first?'<span>首次採集</span><b>'+first.toLocaleDateString('zh-TW')+'</b>':''}</div>`;
+  }
   h+=`<div class="dexsec">出沒地點：${wh.area}${wh.best.length?'<br>最佳釣點：'+wh.best.join('、'):''}<br>活躍時段：${bestT}${sp.special&&SPECIAL_N[sp.special]?'<br>'+SPECIAL_N[sp.special]:''}</div>`;
   if(!d){ h+='<div class="dexsec dim">還沒釣到這種魚，釣到後會解鎖外觀、介紹與完整資料。</div>'; return `<div style="--rc:${r.col}">${h}</div>`; }
   const W=x=>sp.k*Math.pow(x/100,3), wl=W(sp.len[0])*.9, wu=W(sp.len[1])*1.12, val=w=>Math.round(sp.price*Math.pow(w+.3,.85)*r.mult*.4);
@@ -489,7 +501,7 @@ function dexPage(sp){ const d=save.dex[sp.id], r=RAR[sp.rar], wh=dexWhere(sp), t
   h+=`<div class="dexgrid"><span>體長</span><b>${sp.len[0]}–${sp.len[1]} 公分</b><span>體重</span><b>${fmtW(wl)}–${fmtW(wu)}</b><span>等級</span><b>LVL ${sp.lvl[0]}–${sp.lvl[1]}</b><span>參考售價</span><b>${sp.noSell?'保育類・不可販售':'🪙 '+val(wl).toLocaleString()+'–'+val(wu).toLocaleString()}</b><span>拉扯型態</span><b>${styOf(sp.id).n}</b></div>`;
   if(sp.f){ h+='<div class="dexsec">'+STAT_N.map(([k,n])=>{ const mx=Math.max(...SPECIES.map(s=>s.f?s.f[k]||0:0),.01), v=Math.min(1,(sp.f[k]||0)/mx);
     return `<div class="dexbar"><span>${n}</span><i><em style="width:${(v*100).toFixed(0)}%"></em></i></div>`; }).join('')+'</div>'; }
-  h+=`<div class="dexgrid"><span>累計釣獲</span><b>${d.n} 尾</b><span>最重紀錄</span><b>${fmtW(d.bw)}</b>${d.bl?`<span>最長紀錄</span><b>${Math.round(d.bl*100)} 公分</b>`:''}${d.f?`<span>首次釣獲</span><b>${new Date(d.f).toLocaleDateString('zh-TW')}</b>`:''}</div>`;
+  h+=`<div class="dexgrid"><span>累計釣獲</span><b>${dexCount(sp,d)}</b><span>最重紀錄</span><b>${fmtW(d.bw)}</b>${d.bl?`<span>最長紀錄</span><b>${Math.round(d.bl*100)} 公分</b>`:''}${CatchRecords.date(d.f)?`<span>首次釣獲</span><b>${CatchRecords.date(d.f).toLocaleDateString('zh-TW')}</b>`:''}</div>`;
   return `<div style="--rc:${r.col}">${h}</div>`; }
 // 圖鑑 3D 預覽：用遊戲裡同一個魚模型（真實模型優先），以主渲染器畫到離屏目標再複製到頁面畫布；
 // 只在詳細頁開著時運作，關閉即停止。未釣獲顯示黑色剪影。
@@ -563,17 +575,24 @@ const DEXV=(()=>{ const T=THREE, R=c.W.renderer; let scene,cam,rt,cv,ctx,img,buf
 let logMode='dex', logSort='new';
 const ZN={dock:'木碼頭',lily:'浮萍灣',wood:'倒木區',deep:'深水中央',moon:'月光灣',reef:'近海礁岩',blue:'遠洋深藍',ice:'冰湖'};
 const perOf=h=>h>=5&&h<8?'清晨':h>=8&&h<17?'白天':h>=17&&h<19.5?'黃昏':'夜晚';
-function logList(){ const L=(save.catchLog||[]).slice(); if(!L.length) return '<div class="note">還沒有紀錄。從這次更新開始，每釣起一尾都會記在這裡。</div>';
+function logList(){ const L=Array.isArray(save.catchLog)?save.catchLog.filter(r=>r&&typeof r.id==="string"):[]; if(!L.length) return '<div class="note">還沒有紀錄。從這次更新開始，每釣起一尾都會記在這裡。</div>';
   const sorts={new:(a,b)=>b.t-a.t,w:(a,b)=>b.w-a.w,L:(a,b)=>b.L-a.L,sp:(a,b)=>a.id<b.id?-1:a.id>b.id?1:b.w-a.w,z:(a,b)=>(a.z||'').localeCompare(b.z||'')||b.w-a.w}; L.sort(sorts[logSort]||sorts.new);
   let o='<div class="tabs" style="flex-wrap:wrap">'+[['new','最新'],['w','最重'],['L','最長'],['sp','魚種'],['z','釣點']].map(([k,n])=>`<button class="tab${logSort===k?' on':''}" data-a="logsort" data-v="${k}">${n}</button>`).join('')+'</div>';
   o+=`<div class="note" style="font-size:12px">共 ${L.length} 筆（最多保留 300 筆）</div>`;
   const PH=window.__photoGet?window.__photoGet():{};
-  o+=L.slice(0,120).map(r=>{ const sp=SPECIES.find(s=>s.id===r.id), b=BAITS.find(x=>x.id===r.b), d=new Date(r.t);
+  o+=L.slice(0,120).map(r=>{ const sp=SPECIES.find(s=>s.id===r.id), b=BAITS.find(x=>x.id===r.b), d=CatchRecords.date(r.t);
+    const when=d?`${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`:'';
+    const method=[r.m,(r.m==='浮標'||r.m==='沉底')&&['淺棚','中層','深棚'][r.dp]].filter(Boolean).join('・');
+    const notes=[ZN[r.z]||r.z,Number.isFinite(r.h)&&perOf(r.h),r.wx,b?.name,method,Number.isFinite(r.ft)&&'搏魚 '+Math.round(r.ft)+' 秒'].filter(Boolean).join('・');
     const tag=(r.new?'<b style="color:#7ff0a8">首次</b> ':'')+(r.rec?'<b style="color:#ffd56a">新紀錄</b> ':'');
     const img=PH[r.t]?`<img src="${PH[r.t]}" style="width:100%;max-width:220px;border-radius:8px;margin-top:4px;display:block">`:'';
-    return row(`${sp?sp.name:r.id} ${tag}`,`${r.w>=1?r.w.toFixed(2)+' kg':Math.round(r.w*1000)+' g'}・${Math.round(r.L*100)} cm<br><small>${ZN[r.z]||r.z||''}・${perOf(r.h)}・${r.wx}・${b?b.name:'—'}・${r.m}${r.m==='浮標'||r.m==='沉底'?'・'+['淺棚','中層','深棚'][r.dp]:''}${r.ft!=null?'・搏魚 '+Math.round(r.ft)+' 秒':''}</small>${img}`,`<small>${r.out||''}<br>${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}</small>`); }).join('');
+    return row(`${sp?sp.name:r.id} ${tag}`,`${fmtW(r.w)}・${CatchRecords.length(r.L)}<br><small>${notes}</small>${img}`,`<small>${r.out||''}<br>${when}</small>`); }).join('');
   return o; }
-function open(k){ document.body.classList.add('sheetOn'); cur=k; if(k==='log') dexSel=null; resetArm=false; render(); sheet.classList.remove('hidden'); }
+function open(k){
+  cur=k;if(k==='log')dexSel=null;resetArm=false;
+  try{render();sheet.classList.remove('hidden');document.body.classList.add('sheetOn');}
+  catch(error){close();throw error;}
+}
 window.__openSheet=k=>open(k);
 function close(){ sheet.classList.add('hidden'); document.body.classList.remove('sheetOn'); cur=null; DEXV.stop(); }
 $('bShop').addEventListener('click',()=>open('shop'));

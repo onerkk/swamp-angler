@@ -15,6 +15,21 @@ function nextLowTide(hour){
   const h=((hour%24)+24)%24;
   return hour-h+(LOW_TIDE_WINDOWS.find(([start])=>h<start)?.[0]??27);
 }
+/* ---------- 生物資料 ---------- */
+const TIDE_DIG={
+  hardclam:{n:'文蛤',sign:'hole',depth:2.0,size:[.04,.09],hard:1,price:90,desc:'泥面上一個會噴水的小圓孔。'},
+  gomphina:{n:'赤嘴蛤',sign:'key',depth:1.8,size:[.03,.06],hard:1,price:110,desc:'並排的兩個小孔，是入水管和出水管。'},
+  tellin:{n:'海瓜子',sign:'pellet',depth:1.2,size:[.015,.03],hard:.5,fragile:1,price:60,desc:'細細的爪痕和小沙球附近，殼又薄又脆。'},
+  razor:{n:'竹蟶',sign:'slit',depth:2.3,size:[.07,.13],hard:.8,dive:1,price:140,desc:'細長的凹痕，牠直立埋在泥裡，一受驚就往下縮。'},
+  ghostcrab:{n:'沙蟹',sign:'burrow',depth:1.6,size:[.04,.07],hard:.6,flee:1,price:70,desc:'洞口有一堆新挖出來的沙。動作太慢牠會從另一頭溜走。'},
+  ragworm:{n:'沙蠶',sign:'cast',depth:1.0,size:[.1,.2],hard:0,soft:1,price:20,bait:1,desc:'盤繞的泥條是牠排出來的。挖到可以當魚餌。'}
+};
+const TIDE_SURFACE={fiddler:{n:'招潮蟹',price:40},mudskip:{n:'彈塗魚',price:55},hermit:{n:'寄居蟹',price:35}};
+// Same size curve for the field guide and the actual sale.
+function tideSale(id,length,condition=1){
+  if(TIDE_SURFACE[id])return TIDE_SURFACE[id].price+Math.round(length*400);
+  return Math.round(TIDE_DIG[id].price*(.6+length*6)*condition);
+}
 function createTide(W,c){
 'use strict';
 const T=THREE, rand=(a,b)=>a+Math.random()*(b-a), clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -198,16 +213,7 @@ function chevTick(t,left){ chev.visible=left<=40&&!dig; if(!chev.visible) return
     const ph=((t*(1.2+urg*1.8))-i*.18)%1; m.material.color.copy(col); m.material.opacity=Math.min(1,.25+Math.max(0,1-ph*2.2)*1.2)*(z>34?.2:1); }); }
 function flagTick(t){ if(!route.visible) return; flags.forEach(f=>{ const P=f.g.attributes.position, b=f.base;
   for(let k=0;k<P.count;k++){ const x=b[k*3], y=b[k*3+1], w=x/.5; P.setZ(k,Math.sin(t*6+f.ph-x*9)*.06*w+Math.sin(t*3.3+y*6)*.015*w); P.setY(k,y-w*w*.04); } P.needsUpdate=true; f.g.computeVertexNormals(); }); }
-/* ---------- 生物資料 ---------- */
-const CR={
-  hardclam:{n:'文蛤',sign:'hole',depth:2.0,size:[.04,.09],hard:1,price:90,desc:'泥面上一個會噴水的小圓孔。'},
-  gomphina:{n:'赤嘴蛤',sign:'key',depth:1.8,size:[.03,.06],hard:1,price:110,desc:'並排的兩個小孔，是入水管和出水管。'},
-  tellin:{n:'海瓜子',sign:'pellet',depth:1.2,size:[.015,.03],hard:.5,fragile:1,price:60,desc:'細細的爪痕和小沙球附近，殼又薄又脆。'},
-  razor:{n:'竹蟶',sign:'slit',depth:2.3,size:[.07,.13],hard:.8,dive:1,price:140,desc:'細長的凹痕，牠直立埋在泥裡，一受驚就往下縮。'},
-  ghostcrab:{n:'沙蟹',sign:'burrow',depth:1.6,size:[.04,.07],hard:.6,flee:1,price:70,desc:'洞口有一堆新挖出來的沙。動作太慢牠會從另一頭溜走。'},
-  ragworm:{n:'沙蠶',sign:'cast',depth:1.0,size:[.1,.2],hard:0,soft:1,price:20,bait:1,desc:'盤繞的泥條是牠排出來的。挖到可以當魚餌。'}
-};
-const SURF={fiddler:{n:'招潮蟹',price:40},mudskip:{n:'彈塗魚',price:55},hermit:{n:'寄居蟹',price:35}};
+const CR=TIDE_DIG,SURF=TIDE_SURFACE;
 const ALL=Object.assign({},CR,SURF);
 /* ---------- 泥面痕跡貼花（程式畫，跟實拍泥地融在一起） ---------- */
 function decal(kind){ const cv=document.createElement('canvas'); cv.width=cv.height=128; const g=cv.getContext('2d'); g.translate(64,64);
@@ -622,7 +628,7 @@ function takeOut(){ const d=dig; if(!d||!d.crea) return;
   if(d.mud){ noise(.15,220,2,.25); vib(15); $('digInfo').innerHTML='<b>是個空殼，裡面塞滿了泥</b><br><small>殼上有個小圓洞──被玉螺吃掉了。拿起來輕輕的、敲起來悶悶的，就是空殼</small>'; S.remove(d.crea.group); d.crea=null;
     if(d.left>0){ $('digBtns').innerHTML='<button id="dgGo2" style="background:#ffcf66;color:#3a2600">繼續挖這一窩</button><button id="dgNo" style="background:#333;color:#fff">站起來</button>'; $('dgGo2').onclick=()=>nextInBed(); } else $('digBtns').innerHTML='<button id="dgNo" style="background:#333;color:#fff">站起來</button>';
     $('dgNo').onclick=()=>endDig(true); d.phase='done'; return; }
-  d.phase='lift'; d.lift=0; rake.visible=false; d.crea.uni.closed=true; d.crea.group.scale.setScalar(d.size*1.15);   /* 拿起來時殼緊閉、尺寸回到真實大小附近 */ const ok=d.dmg<3, cr=d.cr, v=Math.round(cr.price*(.6+d.size*6)*(ok?1-d.dmg*.2:.3)); d.val=v; d.ok=ok;
+  d.phase='lift'; d.lift=0; rake.visible=false; d.crea.uni.closed=true; d.crea.group.scale.setScalar(d.size*1.15);   /* 拿起來時殼緊閉、尺寸回到真實大小附近 */ const ok=d.dmg<3, cr=d.cr, v=tideSale(d.k,d.size,ok?1-d.dmg*.2:.3); d.val=v; d.ok=ok;
   vib([20,30,60]); noise(.2,300,4,.18); if(c.dex) c.dex(d.k,d.size);
   $('digInfo').innerHTML=`<b>${ok?'完整取出':'取出了，但殼傷得很重'}：${cr.n}</b> ${Math.round(d.size*100)} 公分・🪙${v}<br><small>${cr.desc}</small>`; $('digBtns').innerHTML='<button id="dgOk" style="background:#ffcf66;color:#3a2600">放進桶子</button>'; $('digBtns').innerHTML='<button id="dgCook" style="background:#ffcf66;color:#3a2600">🔥 帶回家烤</button><button id="dgTank" style="background:#3b7bb8;color:#fff">🐚 帶回家養</button><button id="dgSell" style="background:#2e8b57;color:#fff">🪙 賣掉 '+v+'</button><button id="dgFree" style="background:#333;color:#fff">放回去</button>';
   const fin=(how)=>{ const d2=dig; if(!d2) return; if(how==='cook'){ if(!d2.ok){ c.toast('殼破了，不能放保冷箱','warn',1500); return; } if(c.toCooler&&!c.toCooler(d2.k,+d2.size.toFixed(3))){ c.toast('保冷箱滿了（最多 5 個），先回家烤掉一些','warn',2000); return; } c.toast('放進保冷箱，回小屋就能烤','good',1500); }
@@ -764,7 +770,7 @@ function cageReveal(){ cage.inside.clear(); cage.sand.visible=false; const shown
   shown.forEach((it,i)=>{ try{ const f=creaModel(c.species(it.k)); f.group.scale.setScalar(it.size); f.group.position.set(rand(-.17,.17),.012,rand(.04,.28)); f.group.rotation.set(0,rand(0,6),0); cage.inside.add(f.group); }catch(e){} });
   const names={}; cage.items.forEach(it=>{ names[CR[it.k].n]=(names[CR[it.k].n]||0)+1; });
   $('cgInfo').innerHTML=cage.items.length?'<b>泥沙洗掉了！</b><br>'+Object.entries(names).map(([n,c2])=>n+' ×'+c2).join('、'):'<b>洗乾淨了…只有碎貝殼</b><br><small>下次拖過痕跡附近</small>';
-  const tot=cage.items.reduce((a,it)=>a+Math.round(CR[it.k].price*(.6+it.size*6)),0);
+  const tot=cage.items.reduce((a,it)=>a+tideSale(it.k,it.size),0);
   $('cgBtns').innerHTML=(cage.items.length?'<button id="cgCook" style="background:#ffcf66;color:#3a2600">🔥 帶回家烤</button><button id="cgTank" style="background:#3b7bb8;color:#fff">🐚 帶回家養</button><button id="cgSell" style="background:#2e8b57;color:#fff">🪙 賣掉 '+tot+'</button>':'')+'<button id="cgPour" style="background:#555;color:#fff">'+(cage.items.length?'🪣 先放桶子':'倒掉')+'</button>';
   const clr=()=>{ cage.items=[]; cage.fill=0; cage.dist=0; cage.wash=0; cage.inside.clear(); cage.sand.visible=true; cage.sand.scale.y=.004; cageUI(); };
   const each=(fn,okMsg)=>{ let n=0,fail=null; cage.items=cage.items.filter(it=>{ const r=fn(it); if(r===true){ n++; if(c.dex) c.dex(it.k,it.size); bag.push({id:it.k,v:0,L:+it.size.toFixed(3),done:true}); return false; } fail=fail||r; return true; }); bagText();
@@ -773,7 +779,7 @@ function cageReveal(){ cage.inside.clear(); cage.sand.visible=false; const shown
   const tk2=$('cgTank'); if(tk2) tk2.onclick=()=>each(it=>{ const r=c.keepTank?c.keepTank(it.k,+it.size.toFixed(3)):'放不進去'; return r===true?true:(r||'放不進水族箱'); },'放進海水缸 # 個');
   const sl=$('cgSell'); if(sl) sl.onclick=()=>{ if(c.sellNow) c.sellNow(tot); cage.items.forEach(it=>{ if(c.dex) c.dex(it.k,it.size); bag.push({id:it.k,v:0,L:+it.size.toFixed(3),done:true}); }); bagText(); c.toast('賣了 🪙'+tot,'good',1500);
     cage.items=[]; cage.fill=0; cage.dist=0; cage.wash=0; cage.inside.clear(); cage.sand.visible=true; cage.sand.scale.y=.004; cageUI(); };   // 桶子裡的回岸時再決定烤、養或賣
-  $('cgPour').onclick=()=>{ cage.items.forEach(it=>{ const cr=CR[it.k], v=Math.round(cr.price*(.6+it.size*6)); bag.push({id:it.k,v,L:+it.size.toFixed(3),broken:false}); bucketAdd(it.k,it.size); }); if(cage.items.length){ bagText(); vib([20,30,60]); noise(.25,600,2,.2); c.toast('倒進桶子了：'+cage.items.length+' 個','good',1600); }
+  $('cgPour').onclick=()=>{ cage.items.forEach(it=>{ const v=tideSale(it.k,it.size); bag.push({id:it.k,v,L:+it.size.toFixed(3),broken:false}); bucketAdd(it.k,it.size); }); if(cage.items.length){ bagText(); vib([20,30,60]); noise(.25,600,2,.2); c.toast('倒進桶子了：'+cage.items.length+' 個','good',1600); }
     cage.items=[]; cage.fill=0; cage.dist=0; cage.wash=0; cage.inside.clear(); cage.sand.visible=true; cage.sand.scale.y=.004; cageUI(); }; }
 
 /* ---------- 握著工具的手：沿用遊戲裡第一人稱的手臂模型（戴手套），右手握住手耙的柄／拖籠的竹竿 ---------- */
@@ -817,7 +823,7 @@ function handTick(){ if(dig&&(dig.phase==='dig'||dig.phase==='ask'&&false)&&dig.
 
 let hold=null;
 function holdCatch(id,L,r){ const sp=c.species(id); let f=null; try{ if(creaReady(id)) f=creaModel(sp); }catch(e){} if(!f) return;
-  f.group.scale.setScalar(L); S.add(f.group); const v=SURF[id].price+Math.round(L*400); hold={f,id,L,v,t:0}; if(c.dex) c.dex(id,L); vib([20,30,60]);
+  f.group.scale.setScalar(L); S.add(f.group); const v=tideSale(id,L); hold={f,id,L,v,t:0}; if(c.dex) c.dex(id,L); vib([20,30,60]);
   $('digInfo').innerHTML='<b>抓到'+SURF[id].n+'了！</b> '+Math.round(L*100)+' 公分<br><small>'+({fiddler:'雄蟹那隻大螯是用來求偶和打架的',mudskip:'牠用胸鰭在泥上爬、會跳，離開水也能呼吸',hermit:'牠背的殼是撿來的空螺殼，長大了會換'}[id]||'')+'</small>';
   $('digBtns').innerHTML='<button id="hdTank" style="background:#3b7bb8;color:#fff">🐚 帶回家養</button><button id="hdSell" style="background:#2e8b57;color:#fff">🪙 賣掉 '+v+'</button><button id="hdFree" style="background:#333;color:#fff">放牠走</button>';
   box.style.display='flex'; ['tdHint','tdExit','tdStomp','tdCageB'].forEach(i=>{ const e=$(i); if(e) e.style.visibility='hidden'; });

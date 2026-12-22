@@ -1,11 +1,20 @@
 /* ===== 真實場景：360° 實拍環境、HDR 光照、掃描 3D 模型（素材：Poly Haven，CC0） ===== */
+// 湖景的日間照片拍於日出後，直接使用照片亮點會讓正午的太陽停在 5.62°。
+// 以原本的日出方位為起點，日照、天空和水面共用一條太陽軌跡。夜間另由月相控制倒影。
+function lakeSolarPath(h, dawnBearing){
+  const progress=Math.min(1,Math.max(0,(h-6)/12.4));
+  const elevation=62*Math.PI/180*Math.sin(Math.PI*progress);
+  const bearing=dawnBearing-Math.PI*(progress-.035);
+  const fade=progress===1?0:Math.min(1,elevation/.083);
+  return {bearing,elevation,visibility:fade*fade*(3-2*fade)};
+}
 function createReal(W,P,initialSet){
 'use strict';
 const T=THREE, U=W.U;
 const clamp=(x,a,b)=>x<a?a:x>b?b:x, sstep=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t);};
-// 三張同一腳架拍攝的湖景：dawn=破曉/黃昏、day=日出後白天、night=入夜
+// 同一腳架拍攝的三張湖景，依序是破曉、日出後及入夜。
 const SETS={
- lake:{pre:'env_',mask:'env_mask.png',meta:{dawn:{u:.3633,el:6.33,exp:.252,lc:[1.0,.72,.52],li:1.2,light:.7},day:{u:.3496,el:5.62,exp:1.0,lc:[1.0,.86,.7],li:2.4,light:1},night:{u:.6865,el:44.3,exp:.14,lc:[.55,.62,.85],li:.5,light:.3}}},
+ lake:{pre:'env_',mask:'env_mask.png',meta:{dawn:{u:.3633,el:6.33,exp:.62,lc:[1.0,.72,.52],li:1.2,light:.7},day:{u:.3496,el:5.62,exp:1.0,lc:[1.0,.96,.90],li:2.4,light:1},night:{u:.6865,el:44.3,exp:.60,lc:[.55,.62,.85],li:.5,light:.3}}},
  ice:{pre:'ice_',mask:'ice_mask.png',meta:{dawn:{u:.6191,el:17.05,exp:.9,lc:[.9,.93,.97],li:1.4,light:.85},day:{u:.5996,el:28.3,exp:1.0,lc:[1.0,.96,.9],li:2.5,light:1},night:{u:.6191,el:17.05,exp:.9,lc:[.55,.62,.85],li:.5,light:.3}}},
  sea:{pre:'sea_',mask:'sea_mask.png',meta:{dawn:{u:.3623,el:4.92,exp:.305,lc:[1.0,.72,.5],li:1.3,light:.7},day:{u:.3447,el:48.16,exp:.568,lc:[1.0,.95,.88],li:2.6,light:1},night:{u:.3486,el:17.23,exp:1.343,lc:[.6,.68,.9],li:.45,light:.35}}}};
 let SET='', META=SETS.lake.meta, started=false, shownSet='', photoOn=1;
@@ -101,10 +110,23 @@ W.setPhotoHook((h,wx)=>{
   sunDir(MA,dA); sunDir(MB,dB); dir.copy(dA).lerp(dB,m).normalize();
   /* 深夜係數：19:20 起天色轉暗，21:00～04:00 為深夜，05:00 前天亮。照片曝光、光照一起壓暗，天空與水面反射一致 */
   const H=((h%24)+24)%24, ss=(a0,a1,x)=>{ const t=Math.min(1,Math.max(0,(x-a0)/(a1-a0))); return t*t*(3-2*t); };
-  const nk=H>=12?ss(19.3,21,H):1-ss(4,5,H), deep=SET==='sea'?.018:.05; U.uNight.value=nk; U.uNightDeep.value=deep;
+  const nk=H>=12?ss(19.3,21,H):1-ss(4,5,H), deep=SET==='sea'?.04:SET==='lake'?.14:.07; U.uNight.value=nk; U.uNightDeep.value=deep;
+  const night=L(+(a==='night'),+(b==='night')), day=L(+(a==='day'),+(b==='day'));
+  sunDir(META.day,U.uPhotoDayDir.value);
+  U.uPhotoPhase.value.set(+(SET==='lake'),day,night);
+  let sunVisibility=1-night;
+  if(SET==='lake'){
+    const {bearing,elevation,visibility}=lakeSolarPath(H,(META.dawn.u-YAW)*Math.PI*2);
+    const r=Math.cos(elevation);
+    dir.set(r*Math.sin(bearing),Math.sin(elevation),-r*Math.cos(bearing));
+    // Once the sun has set, blend the key light towards the night panorama.
+    sunDir(META.night,dB);
+    dir.lerp(dB,night).normalize();
+    sunVisibility=visibility;
+  }
   // The world owns the filtered environment: never overwrite it with a null/stale HDR map.
   const li=L(MA.li,MB.li)*(1-wx.cloud*.75-wx.rain*.15)*(1-.6*nk);
-  return {dir, lc:[L(MA.lc[0],MB.lc[0])*li,L(MA.lc[1],MB.lc[1])*li,L(MA.lc[2],MB.lc[2])*li],
+  return {dir, sunVisibility, lc:[L(MA.lc[0],MB.lc[0])*li,L(MA.lc[1],MB.lc[1])*li,L(MA.lc[2],MB.lc[2])*li],
     exp:Math.exp(L(Math.log(MA.exp),Math.log(MB.exp)))*(1-wx.cloud*.15), light:L(MA.light,MB.light)*(1-wx.cloud*.3)*(1-.55*nk)};
 });
 

@@ -141,7 +141,11 @@ function tick(){ const t1=document.getElementById('top'), t2=document.getElement
   // 第三列（天賦、大師挑戰）跟著第二列一起顯示、隱藏、變淡
   if(t3&&t2){ const cs=getComputedStyle(t2); t3.style.visibility=cs.display==='none'||cs.visibility==='hidden'?'hidden':''; t3.style.opacity=cs.opacity; }
   const y=Math.max(y0,t3&&t3.style.visibility!=='hidden'?bot(t3):0);
-  document.documentElement.style.setProperty('--hudY',Math.round(y)+'px');
+  const hudY=Math.round(y)+'px';
+  if(document.documentElement.style.getPropertyValue('--hudY')!==hudY){
+    document.documentElement.style.setProperty('--hudY',hudY);
+    window.dispatchEvent(new Event('fishing-layout-change'));
+  }
   if(fxBar) fxBar.innerHTML=CONS.filter(it=>it.min&&fxOn(it.id)).map(it=>`<span>${it.i} ${Math.ceil((S.fx[it.id]-now())/60000)}分</span>`).join('')+(fxOn('meal_str')?`<span>💪 ${Math.ceil((S.fx.meal_str-now())/60000)}分</span>`:''); }
 setInterval(tick,1000);
 window.addEventListener('fishing-tools-change',tick);

@@ -231,7 +231,7 @@ function update(dt,t){
   let op=0;
   if(!uw&&window.__effectBudget?.lensFlare!==false){ tv.copy(cw).addScaledVector(W.U.uSunDisk.value,500).project(W.camera);
     if(tv.z<1&&Math.abs(tv.x)<1.3&&Math.abs(tv.y)<1.3){ const s=W.U.uSunCol.value, k=clamp((s.x+s.y+s.z)/3/2.2,0,1)*W.U.uSunVis.value;
-      op=k*(1-sstep(.85,1.3,Math.max(Math.abs(tv.x),Math.abs(tv.y))));
+      op=.18*k*(1-sstep(.64,1.04,Math.max(Math.abs(tv.x),Math.abs(tv.y))));
       if(op>.01){ const X=(tv.x*.5+.5)*innerWidth, Y=(-tv.y*.5+.5)*innerHeight, cx=innerWidth/2, cy=innerHeight/2;
         fg.style.transform=`translate(${X.toFixed(0)}px,${Y.toFixed(0)}px)`;
         [.45,.8,1.25].forEach((f,i)=>{ ghs[i].style.transform=`translate(${(cx+(cx-X)*f).toFixed(0)}px,${(cy+(cy-Y)*f).toFixed(0)}px)`; }); } } }

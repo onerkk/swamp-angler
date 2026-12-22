@@ -59,27 +59,98 @@ const boat=new T.Group(); boat.visible=false; S.add(boat);
 const canoeCollider=W.fishingPhysics.addBox({x:-.75,y:-.3,z:-2.35},{x:.75,y:.35,z:1.65},()=>boat.visible,'船體');
 canoeCollider.update=()=>{const b=ctx.base();canoeCollider.boxes[0].frame={x:b.x,z:b.z,head:ctx.head()};
 };
+// Scatter light from the open sky into the boat, including the shaded side
+// of the planks. Keep the baked grain and the normal map in this diffuse term.
+const timberSky={value:new T.Vector3()};
+function shadeTimber(shader){
+  shader.uniforms.uTimberSky=timberSky;
+  shader.fragmentShader='uniform vec3 uTimberSky;\n'+shader.fragmentShader
+    // The scan includes very deep baked shadows, with median base colour 14/255.
+    // Recover the dark wood before multiplying by the live lighting.
+    .replace('#include <map_fragment>',`#include <map_fragment>
+    diffuseColor.rgb+=vec3(.21,.18,.16)*sqrt(diffuseColor.rgb+vec3(.001));`)
+    .replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
+    vec3 woodN=inverseTransformDirection(normal,viewMatrix);
+    reflectedLight.indirectDiffuse+=diffuseColor.rgb*uTimberSky*(.65+.35*max(0.,woodN.y));`);
+}
+// Intersect the planking with the cap plane in boat space. Using the widest
+// neighbouring slice left invisible wedges hanging outside the pointed bow.
+function canoeCap(T,hull,level){
+  hull.updateMatrixWorld(true);
+  const points=[],v=new T.Vector3();
+  hull.traverse(m=>{
+    if(!m.isMesh)return;
+    const {index,attributes:{position:p}}=m.geometry;
+    const vertices=Array.from({length:p.count},(_,i)=>v.fromBufferAttribute(p,i).applyMatrix4(m.matrixWorld).clone());
+    for(let i=0;i<(index?index.count:p.count);i++){
+      const j=i%3===2?i-2:i+1;
+      const a=vertices[index?index.getX(i):i], b=vertices[index?index.getX(j):j];
+      if((a.y<level)===(b.y<level))continue;
+      v.lerpVectors(a,b,(level-a.y)/(b.y-a.y));
+      points.push(new T.Vector2(v.x*.98,v.z));
+    }
+  });
+  if(points.length<3)return null;
+  points.sort((a,b)=>a.x-b.x||a.y-b.y);
+  function chain(){
+    const out=[];
+    for(const c of points){
+      while(out.length>1){
+        const a=out[out.length-2],b=out[out.length-1];
+        if((b.x-a.x)*(c.y-a.y)>(b.y-a.y)*(c.x-a.x))break;
+        out.pop();
+      }
+      out.push(c);
+    }
+    out.pop();return out;
+  }
+  const border=chain();points.reverse();border.push(...chain());
+  return border.length>=3?new T.ShapeGeometry(new T.Shape(border)).rotateX(Math.PI/2):null;
+}
+// Bow painter and bronze fairlead, laid on the measured 319 mm foredeck.
+// One batched mesh, with baked contact shading beneath the coiled line.
+function bowPainter(){
+  const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.78}),parts=[];
+  mat.onBeforeCompile=shadeTimber;
+  const part=(geo,color)=>{
+    const pos=geo.attributes.position,values=[];
+    for(let i=0;i<pos.count;i++){
+      const k=Math.min(1,Math.max(.15,(pos.getY(i)-.319)*65));
+      values.push(color[0]*k,color[1]*k,color[2]*k);
+    }
+    geo.setAttribute('color',new T.Float32BufferAttribute(values,3));
+    parts.push(new T.Mesh(geo,mat));
+  };
+  const bronze=[.1,.065,.029];
+  part(new T.BoxGeometry(.105,.012,.062).translate(0,.325,-2.14),bronze);
+  part(new T.TorusGeometry(.031,.007,6,16,Math.PI).rotateY(Math.PI/2).translate(0,.33,-2.14),bronze);
+  const path=[[-.061,.33,-2.18],[-.022,.337,-2.16],[.009,.343,-2.15],[.036,.335,-2.11],
+    [.071,.329,-2.03],[.083,.329,-1.966],[.058,.351,-1.90],[.011,.347,-1.859]]
+    .map(p=>new T.Vector3(...p));
+  for(let i=0;i<=98;i++){
+    const a=i*Math.PI/12,r=.045+.00094*i;
+    path.push(new T.Vector3(.015+r*Math.cos(a),.329+.0015*Math.sin(3*a),-1.778+r*1.15*Math.sin(a)));
+  }
+  part(new T.TubeGeometry(new T.CatmullRomCurve3(path),145,.009,7,false),[.17,.102,.046]);
+  const [mesh]=mergeMeshesByMaterial(T,parts,null);
+  mesh.name='bowPainter';mesh.renderOrder=-2;mesh.castShadow=mesh.receiveShadow=true;
+  return mesh;
+}
 /* 木船：「Wooden Boat」by donnichols（Sketchfab，CC BY 4.0），實拍質感的老木划艇（原檔附的兩支槳拿掉了，用遊戲自己的槳）。載入後取代程式做的塑膠艇；船頭朝 −Z */
-if(T.GLTFLoader) new T.GLTFLoader().load('models/canoe.glb',g=>{ const o=g.scene; o.traverse(x=>{ if(x.isMesh){ const source=x.material,mp=source.map; if(mp){ tuneTextureSampling(T,mp,W.renderer.capabilities.getMaxAnisotropy()); } x.material=new T.MeshStandardMaterial({map:mp||null,normalMap:source.normalMap||null,roughnessMap:source.roughnessMap||null,vertexColors:!mp&&!!x.geometry.attributes.color,roughness:.85,metalness:0,side:T.DoubleSide});   /* 木船的船殼、艙底只有一層、法線朝外：坐在船裡看到的都是背面，不雙面畫就會整片被剔除，直接看穿到湖水 */ x.castShadow=x.receiveShadow=true; } });
+if(T.GLTFLoader) new T.GLTFLoader().load('models/canoe.glb',g=>{ const o=g.scene; o.traverse(x=>{ if(x.isMesh){ const source=x.material,mp=source.map; if(mp){ tuneTextureSampling(T,mp,W.renderer.capabilities.getMaxAnisotropy()); } x.material=new T.MeshStandardMaterial({map:mp||null,normalMap:source.normalMap||null,roughnessMap:source.roughnessMap||null,vertexColors:!mp&&!!x.geometry.attributes.color,roughness:.91,metalness:0,side:T.DoubleSide}); x.material.onBeforeCompile=shadeTimber;   /* 木船的船殼、艙底只有一層、法線朝外：坐在船裡看到的都是背面，不雙面畫就會整片被剔除，直接看穿到湖水 */ x.castShadow=x.receiveShadow=true; } });
   const w=new T.Group(); w.add(o); w.rotation.y=Math.PI; w.updateMatrixWorld(true); let b=new T.Box3().setFromObject(w); const sz=b.getSize(new T.Vector3()); w.scale.setScalar(4.0/Math.max(sz.z,1e-6));   // 依真實比例等比縮放：長 4 公尺（寬約 1.55、深約 0.6 公尺），不再壓扁
   w.updateMatrixWorld(true); b=new T.Box3().setFromObject(w); const c=b.getCenter(new T.Vector3()); w.position.set(-c.x,-.2-b.min.y,-.35-c.z);
   o.traverse(x=>{ if(x.isMesh) x.renderOrder=-2; });
-  // 船艙水線遮罩：一片只寫深度、不畫顏色的橢圓蓋在船艙水線上，排在船體之後、其他東西之前畫。
-  // 船艙比水面低，水面、浮萍、睡蓮、雨圈這些貼在水面的東西才不會畫進船裡（船看起來像沉了）；船板先畫好不受影響
-  /* 遮罩的形狀照船身實際的輪廓算：在水線以上一點點的高度，把船身切成一段段，取每段船舷內側的寬度，連成一圈。
-     以前是一個橢圓，木船船頭尖、船尾方，橢圓蓋不到船尾兩角和船頭，湖水和漣漪就從那裡透進船艙 */
-  let capGeo=null; try{ w.updateMatrixWorld(true); const inv=new T.Matrix4(), v=new T.Vector3(), bb=new T.Box3().setFromObject(w);   /* w 還沒掛到船上：它的世界座標就是船的座標 */
-    const NZ=28, z0=bb.min.z, z1=bb.max.z, half=new Array(NZ+1).fill(0), yMin=.1, yMax=.4;
-    w.traverse(m=>{ if(!m.isMesh) return; const P=m.geometry.attributes.position, M=new T.Matrix4().multiplyMatrices(inv,m.matrixWorld); for(let i=0;i<P.count;i++){ v.fromBufferAttribute(P,i).applyMatrix4(M); if(v.y<yMin||v.y>yMax) continue; const k=Math.round((v.z-z0)/(z1-z0)*NZ); if(k>=0&&k<=NZ) half[k]=Math.max(half[k],Math.abs(v.x)); } });
-    const hs=half.map((h,k)=>Math.max(h,half[k-1]||0,half[k+1]||0));   /* 頂點稀疏的地方取左右兩段的最大值補起來 */
-    const pts=[]; for(let k=0;k<=NZ;k++){ const z=z0+(z1-z0)*k/NZ; if(hs[k]>.05) pts.push([Math.max(0,hs[k]-.04),z]); }
-    if(pts.length>4){ const sh=new T.Shape(); sh.moveTo(pts[0][0],pts[0][1]); for(const [x,z] of pts) sh.lineTo(x,z); for(let i=pts.length-1;i>=0;i--) sh.lineTo(-pts[i][0],pts[i][1]); sh.closePath();
-      capGeo=new T.ShapeGeometry(sh); capGeo.rotateX(Math.PI/2); } }catch(e){ console.warn('hull cap',e); }
+  // 先畫船底，再寫入高於波峰的深度遮罩，最後才畫船外的湖面、漣漪與浮葉。
+  const capHeight=.24;
+  let capGeo=null;
+  try{capGeo=canoeCap(T,w,capHeight);}catch(e){console.warn('hull cap',e);}
   const fromHull=!!capGeo; if(!capGeo){ capGeo=new T.CircleGeometry(1,40); capGeo.rotateX(-Math.PI/2); }
   const cap=new T.Mesh(capGeo,new T.MeshBasicMaterial({colorWrite:false,depthWrite:true,side:T.DoubleSide}));
-  /* 遮罩高度：湖面有風浪，浪峰會高過水線 10～20 公分。遮罩放在 .045 時浪一來就從遮罩上面透進船裡（漣漪、綠色湖水）。放到 .24（船舷內側，比任何浪都高、比坐著的視線低） */
-  if(fromHull) cap.position.set(0,.24,0); else { cap.scale.set(.62,1,1.72); cap.position.set(0,.045,-.35); } cap.renderOrder=-1; cap.frustumCulled=false; cap.userData.hullCap=true; boat.add(cap);
-  boat.children.forEach(ch=>{ if(ch!==padG&&ch!==w&&ch!==cap) ch.visible=false; }); boat.add(w); });   // 只藏舊塑膠艇的船身，槳要留著
+  cap.position.y=capHeight;
+  if(!fromHull){cap.scale.set(.62,1,1.72);cap.position.z=-.35;}
+  cap.renderOrder=-1; cap.frustumCulled=false; cap.userData.hullCap=true; boat.add(cap);
+  boat.children.forEach(ch=>{ if(ch!==padG&&ch!==w&&ch!==cap) ch.visible=false; }); boat.add(w,bowPainter()); });   // 只藏舊塑膠艇的船身，槳要留著
 { const yel=new T.MeshStandardMaterial({color:0xf2b705,roughness:.32}), blk=new T.MeshStandardMaterial({color:0x151515,roughness:.6}), gry=new T.MeshStandardMaterial({color:0x33363b,metalness:.5,roughness:.4});
   const hull=new T.Mesh(new T.SphereGeometry(1,48,20),yel); hull.scale.set(.36,.22,1.95); hull.position.set(0,.02,-.15); boat.add(hull);
   const ridge=new T.Mesh(new T.SphereGeometry(1,24,10),yel); ridge.scale.set(.06,.05,1.2); ridge.position.set(0,.215,-.9); boat.add(ridge);
@@ -296,6 +367,9 @@ function update(dt,t){
   const s=sp(), bx=s.pos[0], bz=s.pos[1];
   if(!s.kayak)canoe.ready=false;
   if(s.kayak){ const sw=hullMotion(canoe,W.swell,bx,bz,s.head,t,dt,0,true).y; boat.visible=true; boat.position.set(bx,sw,bz); if(W.U.uBoat) W.U.uBoat.value.set(bx,bz,s.head,1);
+    const day=W.U.uDay.value;
+    timberSky.value.set(.51+.31*day,.63+.15*day,.93-.21*day)
+      .multiplyScalar((.86-.26*day)/Math.max(.15,W.renderer.toneMappingExposure));
     // 船每前進約半公尺就在浮萍的水道記錄裡加一個點
     if(window.__PADS){ const L=window.__lastBoat||(window.__lastBoat={x:bx,z:bz}); const spd=dt>0?Math.min(4,Math.hypot(bx-L.x,bz-L.z)/dt):0; L.x=bx; L.z=bz; window.__PADS.update(dt,t,bx,bz,s.head,spd); }
     if(window.__DW){ const D=window.__DW, last=D.last; if(!last||Math.hypot(bx-last.x,bz-last.z)>.45){ D.last={x:bx,z:bz}; D.trail[D.next].set(bx,bz,t,0); D.next=(D.next+1)%D.trail.length; } } boat.rotation.set(canoe.pitch+paddleTilt.x,s.head,canoe.roll+paddleTilt.z,'YXZ');

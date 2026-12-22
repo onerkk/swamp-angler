@@ -22,7 +22,13 @@ function setup(g){
       const th=n.match(new RegExp('^'+side+'_thumb([123])')); if(th) fing.push({b,k:[.45,.6,.5][+th[1]-1],x0:b.rotation.x}); });   // 拇指同樣繞 −X 內收扣住竿子（實測）
     if(!wrist||!root) continue;
     if(other) other.scale.setScalar(1e-4);
-    o.traverse(m=>{ m.frustumCulled=false; if(m.isMesh){ m.renderOrder=2; (Array.isArray(m.material)?m.material:[m.material]).forEach(mm=>{ mm.envMapIntensity=.32; mm.roughness=.95; mm.metalness=0; mm.bumpMap=WEAVE; mm.bumpScale=.0016; mm.needsUpdate=true; }); } });   // 布料不像塑膠：降低環境反光、全霧面，加上細細的布紋凹凸
+    o.traverse(m=>{ m.frustumCulled=false; if(m.isMesh){ m.renderOrder=2; (Array.isArray(m.material)?m.material:[m.material]).forEach(mm=>{ mm.envMapIntensity=.32; mm.roughness=.95; mm.metalness=0; mm.bumpMap=WEAVE; mm.bumpScale=.0016;
+      // Keep the fabric folds readable against backlight, without oily highlights.
+      mm.onBeforeCompile=sh=>{
+        sh.fragmentShader=sh.fragmentShader.replace('#include <roughnessmap_fragment>',
+          '#include <roughnessmap_fragment>\nroughnessFactor=max(.66,roughnessFactor);')
+          .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb+=vec3(.012,.016,.020)*(1.-smoothstep(.025,.15,diffuseColor.r));');
+      }; mm.needsUpdate=true; }); } });   // 布料不像塑膠：降低環境反光、全霧面，加上細細的布紋凹凸
     const grp=new T.Group(); grp.add(o); grp.userData.viewmodel=true; S.add(grp); grp.updateMatrixWorld(true);   /* 第一人稱的手：最後才畫、不跟場景比深度（見 b.js 第一人稱圖層） */
     const wl=new T.Vector3().setFromMatrixPosition(wrist.matrixWorld), rl=new T.Vector3().setFromMatrixPosition(root.matrixWorld);
     const pl=palm?new T.Vector3().setFromMatrixPosition(palm.matrixWorld):wl.clone();
@@ -36,14 +42,19 @@ const WEAVE=(()=>{ const c=document.createElement('canvas'); c.width=c.height=64
   for(let j=0;j<64;j++) for(let i2=0;i2<64;i2++){ const v=128+60*Math.sin((i2+j)*.98)*Math.sin((i2-j)*.98*.5)+(Math.random()-.5)*40, k=(j*64+i2)*4; d.data[k]=d.data[k+1]=d.data[k+2]=v; d.data[k+3]=255; }
   x.putImageData(d,0,0); const t=new T.CanvasTexture(c); t.wrapS=t.wrapT=T.RepeatWrapping; t.repeat.set(14,14); return t; })();
 if(T.GLTFLoader) new T.GLTFLoader().load('models/arms.glb',setup);
-/* 雙手補光：掛在鏡頭上、只照 2 米內，亮度跟著日照，夜裡不會像戴頭燈 */
-const fill=new T.PointLight(0xfff2e0,0,2.2,1.6); W.camera.add(fill); fill.position.set(.15,.1,.1); if(!W.camera.parent) S.add(W.camera);
+// 僅照第一人稱圖層，避免船艙和水面隨視角移動一圈亮斑。
+const fill=new T.PointLight(0xfff2e0,0,3.7,1.5), skylight=new T.Color(0x92b6ed), daylight=new T.Color(0xfff2e2);
+fill.layers.set(2); W.camera.add(fill); fill.position.set(.26,.16,.04);
+if(!W.camera.parent) S.add(W.camera);
 const tg=new T.Vector3(), sh=new T.Vector3(), wd=new T.Vector3(), q=new T.Quaternion(), q2=new T.Quaternion(), cq=new T.Quaternion(),
   upW=new T.Vector3(), upM=new T.Vector3(), sd=new T.Vector3(), tmp=new T.Vector3(), off=new T.Vector3(), pg=new T.Vector3();
 let back=0, fwd=0, lastSt='', reelK=0;
 let pullK=0, lungeK=0;
 function update(show,st,power,dt,pad){
-  if(!ready) return; dt=dt||.016; fill.intensity=show?(W.info?W.info.light:1)*(window.__G&&window.__G.loc==='sea'?3.2:1.6):0;
+  if(!ready) return; dt=dt||.016;
+  const day=W.U.uDay.value, exposure=Math.max(.15,W.renderer.toneMappingExposure);
+  fill.color.copy(skylight).lerp(daylight,day);
+  fill.intensity=show?(.88+day*.92)/exposure:0;
   /* 揮臂：蓄力時往後上方拉，放開瞬間往前揮，再回原位 */
   if(lastSt==='charge'&&st!=='charge') fwd=1; lastSt=st;
   back+=((st==='charge'?Math.min(1,power||0):0)-back)*Math.min(1,dt*8); fwd=Math.max(0,fwd-dt*2.2);

@@ -30,6 +30,33 @@ if(process.env.SWAMP_EXPORT_FLOAT_SHADERS==='1'){
 }else{
  for(const mobile of [false,true])test('waterline follows pushed lilies, flowers, duckweed and foam on '+(mobile?'mobile':'desktop'),()=>{
   const f=fixture(mobile);
+  // Rendering fragments after a collision needs both geometry and colours.
+  assert.equal(f.pads.instanceColor.count,f.pads.instanceMatrix.count);
+  for(let i=f.pads.count;i<f.pads.instanceColor.count;i++)assert(f.pads.instanceColor.getY(i)>0);
+  // A centre fan must not leave a degenerate triangle or a zero normal.
+  const {attributes:{position,normal},index}=f.pads.geometry;
+  const a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3();
+  for(let i=0;i<index.count;i+=3){
+   a.fromBufferAttribute(position,index.getX(i));
+   b.fromBufferAttribute(position,index.getX(i+1)).sub(a);
+   c.fromBufferAttribute(position,index.getX(i+2)).sub(a);
+   assert(b.cross(c).y>0);
+  }
+  for(let i=0;i<normal.count;i++)assert(normal.getY(i)>.9);
+  for(let i=1;i<f.padPos.length;i++){
+   const p=f.padPos[i];
+   for(let j=0;j<i;j++){
+    const q=f.padPos[j];
+    assert(Math.hypot(p[0]-q[0],p[1]-q[1])>=p[2]+q[2]);
+   }
+  }
+  assert.match(shader(f.padMat).fragmentShader,/dFdx\(diffuseColor.a\)/);
+  for(const m of [f.padMat,f.dwMat]){
+   const sh=shader(m);
+   assert.equal(sh.uniforms.uLeafLight,f.U.uLightK);
+   assert.match(sh.fragmentShader,/limit\/\(limit\+peak\)/);
+  }
+  assert(f.dwMat.transparent&&!f.dwMat.depthWrite&&f.dwMat.alphaTest<.1);
   for(const m of [f.padMat,f.petalMat,f.coreMat,f.dwMat]){
    const sh=shader(m);
    assert.equal(sh.uniforms.uFloatTime,f.U.uTime);assert.equal(sh.uniforms.uFloatWind,f.U.uWind);
@@ -41,10 +68,10 @@ if(process.env.SWAMP_EXPORT_FLOAT_SHADERS==='1'){
   const mat=f.scene.children.find(m=>m.material===f.dwMat);
   assert(mat.geometry.attributes.position.count>1800&&f.excluded.has(mat));
   for(const m of f.flowerInst)assert(m.renderOrder>0&&!m.userData.flatOnWater);
-  f.PH.refresh();const b=f.PH.boxes[0],h=b.max.y;
+  f.PH.refresh();const box=f.PH.boxes[0],h=box.max.y;
   f.padS.ox[0]=1;f.U.uTime.value=.7;f.PH.refresh();
-  assert.notEqual(b.max.y,h);assert(Math.abs((b.max.x+b.min.x)*.5-f.padPos[0][0]-1)<1e-6);
-  assert(Math.abs(b.max.y-f.W.swell(f.padPos[0][0]+1,f.padPos[0][1],.7)-.025)<1e-6);
+  assert.notEqual(box.max.y,h);assert(Math.abs((box.max.x+box.min.x)*.5-f.padPos[0][0]-1)<1e-6);
+  assert(Math.abs(box.max.y-f.W.swell(f.padPos[0][0]+1,f.padPos[0][1],.7)-.025)<1e-6);
   assert.match(f.foamMat.vertexShader,/waterSample\(p,uTime,uWind,uSea\)/);
   assert(!f.foamMesh.visible);f.foam(1,2,.3,1,.7);
   assert.equal(f.fg.instanceCount,1);assert(f.foamMesh.visible);

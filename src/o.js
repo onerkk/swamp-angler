@@ -158,7 +158,9 @@ const st=document.createElement('style'); st.textContent=`
 #talBtn{font-size:14px;padding:7px 14px;border-color:rgba(255,213,106,.45)}#talBtn em{font-style:normal;margin-left:6px;min-width:20px;padding:1px 6px;border-radius:999px;background:#e5483a;color:#fff;font-size:12px}#talBtn.has{box-shadow:0 0 0 1px rgba(255,213,106,.5),0 0 10px rgba(255,190,80,.45)}
 #bossBtn{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;padding:5px 14px 5px 12px;border-radius:16px;border:1px solid rgba(255,213,106,.7);background:linear-gradient(135deg,rgba(92,58,8,.92),rgba(150,98,20,.9));color:#ffe9a8;font-family:inherit;box-shadow:0 2px 10px rgba(0,0,0,.35);max-width:56vw;text-align:left}
 #bossBtn b{font-size:14px;letter-spacing:.5px;white-space:nowrap}#bossBtn small{font-size:11px;color:#ffd9a0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:52vw}
-#bossBtn.glow{animation:bossGlow 1.6s ease-in-out infinite alternate}@keyframes bossGlow{from{box-shadow:0 0 0 1px rgba(255,213,106,.5),0 0 6px rgba(255,190,80,.4)}to{box-shadow:0 0 0 2px #ffd56a,0 0 18px rgba(255,190,80,.9)}}
+#bossBtn:not(.on){flex-direction:row;align-items:center;gap:7px;border:1px solid #e5cb9180;background:linear-gradient(145deg,#254244ef,#0b2226f2);border-radius:12px;min-height:38px;box-shadow:inset 0 1px #ffffff18,0 2px 7px #07171626;padding:5px 9px}
+#bossBtn:not(.on) b{font-size:12px;color:#ffe2ac}
+#bossBtn:not(.on) small{padding:2px 6px;border-radius:10px;color:#302716;background:linear-gradient(#ffedba,#dbb575);font-size:11px;font-weight:800}
 #bossBtn.on{background:linear-gradient(135deg,rgba(110,30,20,.94),rgba(170,70,25,.92))}#bossBtn.ready{border-color:#7ff0a8;box-shadow:0 0 14px rgba(127,240,168,.6)}
 body.sheetOn #top3,body.ending #top3,body.athome #top3,body.catching #top3{display:none!important}
 #talBox .bcards{display:flex;flex-direction:column;gap:10px;margin-top:10px}
@@ -226,8 +228,13 @@ btn.addEventListener('click',()=>{ c.Snd.init&&c.Snd.init(); mode='tal'; render(
 /* 主畫面的大師挑戰入口：金色膠囊按鈕。沒接挑戰時顯示可挑戰數量並發光；接了挑戰顯示目標、地點與目前是否符合條件 */
 const bb2=document.createElement('button'); bb2.id='bossBtn'; bb2.setAttribute('aria-label','大師挑戰'); row3.appendChild(bb2);
 function bossBtn(){ const b=BOSS.find(x=>x.id===S.bossOn), avail=BOSS.filter(x=>(S.lv||1)>=x.lv&&!S.boss[x.id]).length;
-  if(b){ const st=bossState(b); bb2.className='on'+(st.ready?' ready':''); bb2.innerHTML=`<b>👑 ${b.name}</b><small>${st.ready?'✅ 條件符合，等牠咬餌':b.hint}</small>`; }
-  else { bb2.className=avail?'glow':''; bb2.innerHTML=`<b>👑 大師挑戰</b><small>${avail?avail+' 隻等你挑戰':'漁獲簿'}</small>`; }
+  if(b){ const st=bossState(b); bb2.setAttribute('aria-label','大師挑戰 '+b.name); bb2.className='on'+(st.ready?' ready':''); bb2.innerHTML=`<b>👑 ${b.name}</b><small>${st.ready?'✅ 條件符合，等牠咬餌':b.hint}</small>`; }
+  else if(bb2.classList.contains('on')||bb2.dataset.remaining!==String(avail)){
+    bb2.dataset.remaining=String(avail);
+    bb2.className=avail?'glow':'';
+    bb2.setAttribute('aria-label','大師挑戰，'+(avail?avail+' 隻等你挑戰':'漁獲簿'));
+    bb2.innerHTML=`<svg width="18" height="18" viewBox="0 0 24 24" fill="#ffd77b25" stroke="#f5cf88" stroke-width="1.7" stroke-linejoin="round"><path d="m2 6 5 5 5-8 5 8 5-5-3 11H5zM6 20h12"/></svg><b>大師挑戰</b><small>${avail||'漁獲簿'}</small>`;
+  }
   bb2.style.display=(S.lv||1)>=15?'':'none'; }
 bb2.addEventListener('click',()=>{ c.Snd.init&&c.Snd.init(); mode='boss'; render(); box.classList.remove('hidden'); });
 box.addEventListener('click',e=>{ if(e.target===box){ box.classList.add('hidden'); return; } const b=e.target.closest('[data-t]'); if(!b) return; const t=b.dataset.t, v=b.dataset.v;

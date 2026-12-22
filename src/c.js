@@ -59,12 +59,42 @@ const beamMat=new T.MeshStandardMaterial({map:woodTex, color:0x8a7a68, roughness
 for(const x of [-1.0,1.0]){ const m=new T.Mesh(new T.BoxGeometry(.12,.16,9.5),beamMat); m.position.set(x,.7,1.4); m.userData.lake=true; scene.add(m); PH.addObject(m,()=>m.visible,"碼頭橫梁"); }
 
 /* ---------- 睡蓮葉、花、蘆葦 ---------- */
-const padTex=dataTex(128,128,(u,v,o)=>{ const x=u*2-1, y=v*2-1, r=Math.hypot(x,y), a=Math.atan2(y,x);
-  const vein=Math.pow(Math.abs(Math.cos(a*7)),60)*sstep(.1,.3,r)*.5, n=fbm(u*9,v*9,3);
-  const cells=fbm(u*42,v*42,2);
-  const fine=Math.pow(Math.abs(Math.cos(47*a+9*r+3*n)),18)*sstep(.16,.78,r);
-  const k=.78+.32*n+.16*(cells-.5)+vein*.39+fine*.09+.1*sstep(.85,1,r);
-  o[0]=(46+10*r)*k; o[1]=(70+11*r)*k; o[2]=(27+7*n)*k; });
+// RGB stores the blade colour, A stores relief. Mipmaps soften both the veins
+// and their normal perturbation when a pad is seen from across the lake.
+const padTex=dataTex(256,256,(u,v,o)=>{
+  const x=u*2-1,y=v*2-1,r=Math.hypot(x,y),a=Math.atan2(y,x);
+  const n=fbm(u*9,v*9,3),cells=fbm(u*42,v*42,2);
+  const ribs=7*a+.42*r+.14*n,across=Math.abs(Math.sin(ribs));
+  const vein=(1-sstep(.01,.15,across))*sstep(.035,.21,r)*(1-sstep(.72,1,r));
+  const branch=Math.pow(Math.abs(Math.cos(32*r-2.6*across+n)),15)*sstep(.08,.55,r)*(1-across);
+  const rim=sstep(.93,.99,r),centre=1-sstep(.015,.08,r);
+  const k=.77+.38*n+.24*(cells-.5)+.15*branch+.3*vein-.32*rim+.52*centre;
+  o[0]=(58+20*r)*k+vein*16; o[1]=(99+14*r)*k; o[2]=(39+14*n)*k;
+  o[3]=42+vein*141+branch*62+cells*42;
+});
+padTex.wrapS=padTex.wrapT=T.ClampToEdgeWrapping;
+// Keep the shape of wet highlights, rolling off the HDR peak at grazing
+// angles. Leaves transmit a little skylight even on the shaded side.
+function leafFinish(mat,relief){
+  const prior=mat.onBeforeCompile;
+  mat.onBeforeCompile=function(sh,renderer){
+    prior.call(this,sh,renderer);
+    sh.uniforms.uLeafLight=U.uLightK;
+    if(relief)sh.fragmentShader=sh.fragmentShader.replace('#include <normal_fragment_maps>',`
+      #include <normal_fragment_maps>
+      vec2 ribSlope=vec2(dFdx(diffuseColor.a),dFdy(diffuseColor.a));
+      normal=normalize(normal-vec3(.21*ribSlope,0.0));
+      diffuseColor.a=1.0;`);
+    sh.fragmentShader='uniform float uLeafLight;\n'+sh.fragmentShader.replace('#include <aomap_fragment>',`
+      #include <aomap_fragment>
+      vec3 sheen=reflectedLight.directSpecular+reflectedLight.indirectSpecular;
+      float peak=max(sheen.r,max(sheen.g,sheen.b));
+      float limit=.006+.054*uLeafLight;
+      reflectedLight.directSpecular=sheen*(limit/(limit+peak));
+      reflectedLight.indirectSpecular=vec3(0.0);
+      reflectedLight.indirectDiffuse+=diffuseColor.rgb*(.045+.20*uLeafLight);`);
+  };
+}
 // The instance transform includes the boat pushing and tilting the leaf.
 // Displace in world space afterwards so a tilted leaf never drifts sideways.
 /* Update lighting normals with the inverse transpose of y += wave(x,z). */
@@ -94,26 +124,57 @@ function floatOnLake(mat,key){
   };
   mat.customProgramCacheKey=()=>key+'-lake-wave-v1';
 }
-const padGeo=new T.RingGeometry(0,1,24,2,.16,Math.PI*2-.32); padGeo.rotateX(-Math.PI/2);
-// Slightly curled margins and an uneven rim break the perfect disc silhouette.
+// One centre vertex avoids zero-area triangles at the petiole. The sinus
+// opens gradually towards the two lobes, whose edges curl up a few mm.
+const padGeo=new T.BufferGeometry();
 {
-  const v=padGeo.attributes.position;
-  for(let i=0;i<v.count;i++){
-    const x=v.getX(i),z=v.getZ(i),a=Math.atan2(z,x),r=Math.hypot(x,z);
-    const stretch=1+r*(.028*Math.cos(4*a)+.032*Math.sin(7*a)+.018*Math.sin(9*a));
-    v.setXYZ(i,x*stretch,.005*r*r*(.8+Math.sin(5*a)),z*stretch*.94);
+  const pos=[0,0,0],uv=[.5,.5],idx=[],mobile=window.__resourcePolicy?.mobile,seg=mobile?36:48;
+  for(const r of mobile?[.46,.85,1]:[.36,.72,.93,1]){
+    const start=pos.length/3;
+    for(let i=0;i<=seg;i++){
+      const gap=.035+.115*r*r,a=gap+(Math.PI*2-2*gap)*i/seg;
+      const lobes=1-.12*Math.pow(Math.max(0,Math.cos(a)),16);
+      const d=r*(1+r*(lobes-1+.026*Math.cos(4*a)+.02*Math.sin(7*a)+.012*Math.sin(9*a)));
+      const lift=.0026*r+.005*r**5*(1+.52*Math.cos(3*a)+.39*Math.sin(7*a));
+      pos.push(d*Math.cos(a),lift,-d*.92*Math.sin(a));
+      uv.push(.5+.5*r*Math.cos(a),.5+.5*r*Math.sin(a));
+      if(!i)continue;
+      const j=start+i-1,k=j-seg-1;
+      if(start===1)idx.push(0,j,j+1);
+      else idx.push(k,j,j+1,k,j+1,k+1);
+    }
   }
-  padGeo.computeVertexNormals();
+  padGeo.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+  padGeo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+  padGeo.setIndex(idx);padGeo.computeVertexNormals();
 }
-const padMat=new T.MeshStandardMaterial({map:padTex, roughness:.69, metalness:0, side:T.DoubleSide, envMapIntensity:.18});   // 葉面蠟質只有淡淡光澤，陰天不會反射成一片白
+const padMat=new T.MeshStandardMaterial({map:padTex,roughness:.63,metalness:0,side:T.DoubleSide,envMapIntensity:.17});
+leafFinish(padMat,true);
 floatOnLake(padMat,'lily');
 const padPos=[];
 { const R=rng(11); const cl=[[-3.0,-5.5,9],[-2.4,-9.5,8],[3.4,-7.2,10],[2.9,-13,7],[-5.5,-15,10],[6,-18,9],[-3.8,-24,8],[5,-28,7],[-7,-30,9],[3.4,-4.6,6],[-3.3,-3.6,5]];
-  for(const c of cl) for(let i=0;i<c[2];i++){ const a=R()*6.283, r=Math.sqrt(R())*1.6; padPos.push([c[0]+Math.cos(a)*r, c[1]+Math.sin(a)*r, .13+R()*.22, R()*6.283]); }
+  for(const c of cl) for(let i=0;i<c[2];i++){ const a=R()*6.283, r=Math.sqrt(R())*1.6; padPos.push([c[0]+Math.cos(a)*r, c[1]+Math.sin(a)*r, .11+R()*.14, R()*6.283]); }
   // 浮萍灣（釣點 -7,-17 一帶）：睡蓮成片，葉子大小不一、緊挨著長，中間留出釣位附近的水道
   const bay=[[-11.5,-13.5,22,2.6],[-12,-19.5,24,2.8],[-4.5,-21.5,18,2.3],[-10,-24,16,2.2],[-2,-14.5,12,1.9],[-14.5,-16.5,14,2.0]];
-  for(const c of bay) for(let i=0;i<c[2];i++){ const a=R()*6.283, r=Math.sqrt(R())*c[3]; padPos.push([c[0]+Math.cos(a)*r, c[1]+Math.sin(a)*r, .16+R()*.26, R()*6.283]); } }
-const PAD_N=padPos.length, SHRED_MAX=48, pads=new T.InstancedMesh(padGeo,padMat,PAD_N+SHRED_MAX); pads.count=PAD_N;
+  for(const c of bay) for(let i=0;i<c[2];i++){ const a=R()*6.283, r=Math.sqrt(R())*c[3]; padPos.push([c[0]+Math.cos(a)*r, c[1]+Math.sin(a)*r, .12+R()*.16, R()*6.283]); } }
+// Resolve overlaps once, before creating the matching physics boxes. Keep
+// the seeded locations of clusters and leave the boat free to push pads.
+for(let pass=0;pass<8;pass++)for(let i=1;i<padPos.length;i++){
+  const p=padPos[i];
+  for(let j=0;j<i;j++){
+    const q=padPos[j],dz=p[1]-q[1],dx=p[0]-q[0]||(dz?0:1e-6),gap=(p[2]+q[2])*1.05;
+    const d2=dx*dx+dz*dz;
+    if(d2>=gap*gap)continue;
+    const k=.5*(gap/Math.sqrt(d2)-1);
+    p[0]+=dx*k; p[1]+=dz*k; q[0]-=dx*k; q[1]-=dz*k;
+  }
+}
+const PAD_N=padPos.length, SHRED_MAX=48, pads=new T.InstancedMesh(padGeo,padMat,PAD_N+SHRED_MAX);
+// Three allocates instanceColor at the current draw count on first use.
+// Reserve the fragment slots before reducing count or torn leaves go black.
+const fragmentTint=new T.Color(.7,.78,.6);
+for(let i=0;i<SHRED_MAX;i++)pads.setColorAt(PAD_N+i,fragmentTint);
+pads.count=PAD_N;
 padPos.forEach((p,i)=>{ q4.setFromEuler(eu.set(0,p[3],0)); pv.set(p[0],.013+i*.00003,p[1]); sv.set(p[2],1,p[2]); m4.compose(pv,q4,sv); pads.setMatrixAt(i,m4);
   const leaf=PH.addBox({x:p[0]-p[2],y:-.03,z:p[1]-p[2]},{x:p[0]+p[2],y:.025,z:p[1]+p[2]},()=>pads.visible,"睡蓮葉");
   // Keep contacts registered after a hull has displaced a pad. Sample only
@@ -128,7 +189,7 @@ padPos.forEach((p,i)=>{ q4.setFromEuler(eu.set(0,p[3],0)); pv.set(p[0],.013+i*.0
     bounds.min.x=x-r;bounds.max.x=x+r;bounds.min.z=z-r;bounds.max.z=z+r;
     bounds.min.y=y-.03-tilt;bounds.max.y=y+.025+tilt;
   };
-  const c=.85+((i*7919)%100)/100*.3; pads.setColorAt(i,new T.Color(c,c,c*.9)); });
+  const c=.82+((i*7919)%100)/100*.36; pads.setColorAt(i,new T.Color(c*c,c,1.8-c)); });
 pads.userData.lake=true; pads.userData.flatOnWater=true; pads.renderOrder=1; scene.add(pads); if(W.reflHide)W.reflHide(pads);   // 荷葉排在水面之後畫：湖面有風浪起伏，先畫荷葉會被浪頭蓋掉，看起來像沉在水裡
 const petalMat=new T.MeshStandardMaterial({color:0xfff2f4,vertexColors:true,roughness:.54,emissive:0x090204});
 const coreMat=new T.MeshStandardMaterial({color:0xe8c040, roughness:.6});
@@ -143,7 +204,7 @@ const petalGeo=new T.SphereGeometry(1,10,8);
   }
   petalGeo.setAttribute('color',new T.BufferAttribute(tint,3));petalGeo.computeVertexNormals();
 }
-const FLOWER_PADS=[3,12,25,40,57,70].map(k=>k%padPos.length), flowerInst=[];
+const FLOWER_PADS=[3,12,25,40,57,70,96,121,144,158,185].map(k=>k%padPos.length), flowerInst=[];
 { const flowerParts=[], g=new T.Group();
   for(let i=0;i<10;i++){ const m=new T.Mesh(petalGeo,petalMat); const a=i/10*6.283; m.scale.set(.05,.014,.022); m.position.set(Math.cos(a)*.04,.02,Math.sin(a)*.04); m.rotation.set(0,-a,.55); g.add(m); flowerParts.push(m); }
   for(let i=0;i<7;i++){
@@ -152,7 +213,7 @@ const FLOWER_PADS=[3,12,25,40,57,70].map(k=>k%padPos.length), flowerInst=[];
     m.rotation.set(0,-a,.98);g.add(m);flowerParts.push(m);
   }
   const cm=new T.Mesh(new T.SphereGeometry(.022,10,8),coreMat); cm.position.y=.041; g.add(cm); flowerParts.push(cm);
-  // 一朵花（花瓣、花心各一個網格）做成實例，六朵跟著各自的荷葉一起被推開、傾斜
+  // 一朵花（花瓣、花心各一個網格）做成實例，花朵跟著各自的荷葉一起被推開、傾斜
   for(const part of mergeMeshesByMaterial(T,flowerParts,g)){ const im=new T.InstancedMesh(part.geometry,part.material,FLOWER_PADS.length); im.frustumCulled=false; im.userData.lake=true; im.renderOrder=1; im.castShadow=false; scene.add(im); flowerInst.push(im); } }
 
 /* ---------- 荷葉被船推開、沖破 ----------
@@ -208,7 +269,7 @@ function updatePads(dt,t,bx,bz,head,speed){
   const n=shreds.length; pads.count=PAD_N+n;
   for(let k=0;k<n;k++){ const q=shreds[k], sink=q.age>10?(q.age-10)*.004:0, size=q.r*(q.age>16?Math.max(0,1-(q.age-16)/6):1);
     pqY.setFromAxisAngle(pUp,q.yaw); pV.set(q.x,.012-sink+k*.00002,q.z); pS.set(size,1,size); pM.compose(pV,pqY,pS); pads.setMatrixAt(PAD_N+k,pM);
-    if(!q.col){ q.col=true; const cc=new T.Color(.7,.78,.6); pads.setColorAt(PAD_N+k,cc); pads.instanceColor.needsUpdate=true; } }
+  }
   if(padsDirty||n>0||shreds.length!==updatePads.lastN){ pads.instanceMatrix.needsUpdate=true; padsDirty=false; }
   updatePads.lastN=n; if(flowersDirty){ flowerInst.forEach(im=>{ im.instanceMatrix.needsUpdate=true; }); flowersDirty=false; } }
 window.__PADS={update:updatePads,state:padS,shreds};
@@ -265,7 +326,7 @@ function foam(x,z,size,life,strength){
 function foamBurst(x,z,n,size){ for(let k=0;k<n;k++){ const a=Math.random()*6.283, r=Math.random()*size*.6; foam(x+Math.cos(a)*r,z+Math.sin(a)*r,size*(.5+Math.random()*.7),1.6+Math.random()*2.2,.75+Math.random()*.25); } }
 
 /* ---------- 浮萍（真實做法）：一張畫了上千片細小葉片的貼圖，鋪在不規則的浮萍毯網格上 ----------
-   真的浮萍是 3～5 公釐的小圓葉擠成一片綠毯，邊緣碎成一團一團。不用雜訊硬算，貼圖細節在手機解析度下也看得出是葉子。 */
+   以小圓葉叢生的貼圖模擬浮萍，邊緣逐漸稀疏，遠處用多層貼圖合併細節。 */
 const dwTex=(()=>{ const N=512, cv=document.createElement('canvas'); cv.width=cv.height=N; const x=cv.getContext('2d'); x.clearRect(0,0,N,N); const R=rng(23);
   const pal=[[118,160,52],[96,146,44],[132,172,60],[84,132,40],[150,184,70],[108,150,48]];
   for(let i=0;i<2600;i++){ const px=R()*N, py=R()*N, r=2.6+R()*2.2, c=pal[(R()*pal.length)|0], sh=.82+R()*.3, rot=R()*6.283, e=.78+R()*.22;
@@ -275,18 +336,23 @@ const dwTex=(()=>{ const N=512, cv=document.createElement('canvas'); cv.width=cv
       const g=x.createRadialGradient(-r*.3,-r*.3,r*.1,0,0,r); g.addColorStop(0,'rgb('+((c[0]*sh*1.12)|0)+','+((c[1]*sh*1.1)|0)+','+((c[2]*sh)|0)+')'); g.addColorStop(1,'rgb('+((c[0]*sh*.78)|0)+','+((c[1]*sh*.82)|0)+','+((c[2]*sh*.7)|0)+')');
       x.fillStyle=g; x.beginPath(); x.arc(0,0,r,0,6.283); x.fill(); x.restore(); } }
   const t=new T.CanvasTexture(cv); t.wrapS=t.wrapT=T.RepeatWrapping; t.anisotropy=4; t.encoding=T.sRGBEncoding; return t; })();
-const dwMat=new T.MeshStandardMaterial({map:dwTex, roughness:.8, metalness:0, alphaTest:.5, transparent:false, vertexColors:true, envMapIntensity:.15, side:T.DoubleSide});
+const dwMat=new T.MeshStandardMaterial({map:dwTex, roughness:.8, metalness:0, alphaTest:.018, transparent:true, depthWrite:false, vertexColors:true, envMapIntensity:.12, side:T.DoubleSide});
 // 船推開浮萍：船身周圍一圈不畫，船走過的路留下一條慢慢合攏的水道（約 20 秒合回來）；uTrail 由 f.js 在船移動時寫入
 const DW_TRAIL=24, dwTrail=[]; for(let i=0;i<DW_TRAIL;i++) dwTrail.push(new T.Vector4(0,0,-1e9,0));
 window.__DW={trail:dwTrail,next:0};
 dwMat.onBeforeCompile=sh=>{ sh.uniforms.uBoat=U.uBoat; sh.uniforms.uTime=U.uTime; sh.uniforms.uTrail={value:dwTrail};
   sh.vertexShader='varying vec3 vDwW;\n'+sh.vertexShader.replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvDwW=(modelMatrix*vec4(transformed,1.0)).xyz;');
+  // Store patch opacity in the blue vertex component. A low alpha test only
+  // culls empty texels so the mipmapped leaf gaps stay soft at a distance.
+  sh.fragmentShader=sh.fragmentShader.replace('#include <color_fragment>',
+    'diffuseColor.rgb*=vColor.r; diffuseColor.a*=vColor.b;');
   sh.fragmentShader='varying vec3 vDwW; uniform vec4 uBoat; uniform float uTime; uniform vec4 uTrail['+DW_TRAIL+'];\n'+sh.fragmentShader.replace('#include <alphatest_fragment>',
    `{ vec2 p=vDwW.xz; float keep=1.0;
       if(uBoat.w>0.5){ vec2 d=p-uBoat.xy; float c=cos(uBoat.z), s=sin(uBoat.z); vec2 l=vec2(d.x*c-d.y*s, d.x*s+d.y*c+0.35); float e=(l.x*l.x)/0.2+(l.y*l.y)/5.0; keep*=smoothstep(.85,1.1,e); }
       if(uBoat.w>0.5&&dot(p-uBoat.xy,p-uBoat.xy)<196.0){ for(int i=0;i<${DW_TRAIL};i++){ vec4 t=uTrail[i]; float age=uTime-t.z; float r=.46*(1.0-age/20.0); if(r>0.0){ float q=length(p-t.xy)/r; keep*=smoothstep(.75,1.1,q); } } }
       diffuseColor.a*=keep; }
     #include <alphatest_fragment>`); };
+leafFinish(dwMat,false);
 floatOnLake(dwMat,'duckweedPush');
 { const R=rng(37), parts=[];
   // 大片的毯子在睡蓮之間與岸邊，小團散在毯子外圍；形狀用角度雜訊做成不規則，邊緣再用頂點色壓暗、顏色略有深淺
@@ -295,9 +361,11 @@ floatOnLake(dwMat,'duckweedPush');
   for(const m of mats){ const seg=m[2]>1.2?40:16, g=new T.RingGeometry(0,1,seg,Math.max(2,Math.ceil(m[2]*(window.__resourcePolicy?.mobile?3:4)))), ph=R()*6.283, ph2=R()*6.283, pos=g.attributes.position, col=new Float32Array(pos.count*3), uv=g.attributes.uv;
     for(let i=0;i<pos.count;i++){ const x0=pos.getX(i), y0=-pos.getY(i), r0=Math.hypot(x0,y0), an=Math.atan2(y0,x0);
       const wob=1+.22*Math.sin(an*3+ph)+.14*Math.sin(an*7+ph2)+.07*Math.sin(an*13+ph*2); const r=r0*m[2]*wob;
-      const wx=m[0]+Math.cos(an)*r, wz=m[1]+Math.sin(an)*r; pos.setXYZ(i,wx,0,wz); uv.setXY(i,wx*2.6,wz*2.6);
-      const edge=r0>.85?.78:1, tint=.88+.2*fbm(wx*.9,wz*.9,2); col[i*3]=edge*tint; col[i*3+1]=edge*tint; col[i*3+2]=edge*tint*.92; }
-    g.setAttribute('color',new T.BufferAttribute(col,3)); g.computeVertexNormals(); const mesh=new T.Mesh(g,dwMat); parts.push(mesh); }
+      const wx=m[0]+Math.cos(an)*r, wz=m[1]+Math.sin(an)*r; pos.setXYZ(i,wx,0,wz); uv.setXY(i,wx*1.65,wz*1.65);
+      const edge=1-sstep(.62,1,r0),density=fbm(wx*2,wz*2,3),tint=.77+.5*density;
+      col[i*3]=tint;col[i*3+1]=tint;col[i*3+2]=edge*(.36+.64*sstep(.24,.68,density));
+      g.attributes.normal.setXYZ(i,0,1,0); }
+    g.setAttribute('color',new T.BufferAttribute(col,3)); const mesh=new T.Mesh(g,dwMat); parts.push(mesh); }
   // renderOrder 1：浮萍毯排在水面之後畫，風浪起伏的浪頭才不會蓋過浮萍
   mergeMeshesByMaterial(T,parts,null).forEach(mm=>{ mm.position.y=.006; mm.renderOrder=1; mm.userData.lake=true; mm.userData.flatOnWater=true; mm.receiveShadow=true; scene.add(mm); if(W.reflHide) W.reflHide(mm); }); }
 
@@ -414,6 +482,47 @@ function splitReelHandle(geo,P,N,material){
   part.setIndex(Array.from({length:p.length/3},(_,i)=>i));part.computeTangents();
   const handle=new T.Mesh(part,material.clone());handle.name='reelHandle';return handle;
 }
+// Some GLB triangles bridge half a metre of shaft. Subdivide only those
+// strips at load time, before the vertex shader applies the rod's flex.
+// Sharing midpoints makes the two sides of every cut agree in a deep bend.
+function refineShaft(geo,faces){
+  const attrs=Object.entries(geo.attributes), count=geo.attributes.position.count;
+  const extra=attrs.map(()=>[]), edges=new Map(), refined=[];
+  const read=(k,i,j)=>{
+    const attr=attrs[k][1],n=attr.itemSize;
+    return i<count?attr.array[i*n+j]:extra[k][(i-count)*n+j];
+  };
+  const axis=attrs.findIndex(([name])=>name==='position');
+  const s=i=>read(axis,i,0);
+  function midpoint(a,b){
+    const key=a<b?a+':'+b:b+':'+a;
+    if(edges.has(key))return edges.get(key);
+    const index=count+edges.size;
+    edges.set(key,index);
+    attrs.forEach(([name,attr],k)=>{
+      for(let j=0;j<attr.itemSize;j++){
+        const value=(read(k,a,j)+read(k,b,j))*.5;
+        extra[k].push(name==='tangent'&&j===3?Math.sign(value)||1:value);
+      }
+    });
+    return index;
+  }
+  function split(a,b,c){
+    const ab=Math.abs(s(a)-s(b)),bc=Math.abs(s(b)-s(c)),ca=Math.abs(s(c)-s(a));
+    if(Math.max(ab,bc,ca)<=1/NS){refined.push(a,b,c);return;}
+    if(bc>=ab&&bc>=ca)[a,b,c]=[b,c,a];
+    else if(ca>=ab)[a,b,c]=[c,a,b];
+    const m=midpoint(a,b);
+    split(a,m,c);split(m,b,c);
+  }
+  for(let i=0;i<faces.length;i+=3)split(faces[i],faces[i+1],faces[i+2]);
+  attrs.forEach(([name,attr],k)=>{
+    const data=new Float32Array(attr.array.length+extra[k].length);
+    data.set(attr.array);data.set(extra[k],attr.array.length);
+    geo.setAttribute(name,new T.BufferAttribute(data,attr.itemSize));
+  });
+  return refined;
+}
 if(T.GLTFLoader) new T.GLTFLoader().load('models/rod_real2.glb',g=>{ try{
   const root=g.scene, tmpG=new T.Group(); tmpG.add(root); tmpG.updateMatrixWorld(true);
   const meshes=[], V=[], v=new T.Vector3(); root.traverse(o=>{ if(o.isMesh&&o.geometry&&o.geometry.attributes.position){ meshes.push(o); const pa=o.geometry.attributes.position, st=Math.max(1,Math.floor(pa.count/3000)); for(let n=0;n<pa.count;n+=st) V.push(v.fromBufferAttribute(pa,n).applyMatrix4(o.matrixWorld).clone()); } });
@@ -460,7 +569,7 @@ if(T.GLTFLoader) new T.GLTFLoader().load('models/rod_real2.glb',g=>{ try{
     const mats=(Array.isArray(o.material)?o.material:[o.material]).map(m0=>{ const m=m0.clone(); if(m.map) m.map.anisotropy=8; if('envMapIntensity' in m) m.envMapIntensity=.45;
       m.onBeforeCompile=sh=>{ sh.uniforms.uRodPts=rodPtsU;
         sh.vertexShader='uniform vec3 uRodPts['+(NS+1)+'];\n'+sh.vertexShader
-          .replace('#include <beginnormal_vertex>','float rS=clamp(position.x,0.0,1.0), rF=rS*'+NS+'.0; int rI=int(min('+(NS-1)+'.0,floor(rF)));\n vec3 rA=uRodPts[rI], rB=uRodPts[rI+1], rT=normalize(rB-rA);\n vec3 rC=mix(rA,rB,rF-float(rI))+rT*(position.x-rS)*'+R_LEN.toFixed(3)+';\n vec3 rDn=normalize(vec3(0.0,-1.0,0.0)+rT*rT.y), rSd=normalize(cross(rT,rDn));\n vec3 objectNormal=normalize(rT*normal.x+rDn*normal.y+rSd*normal.z);\n#ifdef USE_TANGENT\n vec3 objectTangent=normalize(rT*tangent.x+rDn*tangent.y+rSd*tangent.z);\n#endif')
+          .replace('#include <beginnormal_vertex>','float rS=clamp(position.x,0.0,1.0), rF=rS*'+NS+'.0; int rI=int(min('+(NS-1)+'.0,floor(rF)));\n vec3 rA=uRodPts[rI], rB=uRodPts[rI+1], rT=normalize(rB-rA);\n vec3 rC=mix(rA,rB,rF-float(rI))+rT*(position.x-rS)*'+R_LEN.toFixed(3)+';\n vec3 rBase=normalize(uRodPts[1]-uRodPts[0]);\n vec3 rDown=normalize(vec3(0.,-1.,0.)+rBase*rBase.y);\n vec3 rDn=normalize(rDown-(rBase+rT)*(dot(rDown,rT)/(1.+dot(rBase,rT)))), rSd=normalize(cross(rT,rDn));\n vec3 objectNormal=normalize(rT*normal.x+rDn*normal.y+rSd*normal.z);\n#ifdef USE_TANGENT\n vec3 objectTangent=normalize(rT*tangent.x+rDn*tangent.y+rSd*tangent.z);\n#endif')
           .replace('#include <begin_vertex>','vec3 transformed=rC+rDn*position.y+rSd*position.z;'); };
       m.customProgramCacheKey=()=>'realRodCurve'; m.needsUpdate=true; return m; });
     // Preserve the GLB cork, guides and reel. Route only the shaft faces through
@@ -472,10 +581,19 @@ if(T.GLTFLoader) new T.GLTFLoader().load('models/rod_real2.glb',g=>{ try{
         const onShaft=[a,b,c].every(j=>P[j*3]>.25&&P[j*3+1]**2+P[j*3+2]**2<.012**2);
         (onShaft?shaft:fixed).push(a,b,c);
       }
-      geo.setIndex(fixed.concat(shaft));geo.addGroup(0,fixed.length,0);geo.addGroup(fixed.length,shaft.length,1);
+      const refined=refineShaft(geo,shaft);
+      geo.setIndex(fixed.concat(refined));geo.addGroup(0,fixed.length,0);geo.addGroup(fixed.length,refined.length,1);
       realRod.blank=blankMat.clone();
-      realRod.blank.onBeforeCompile=mats[0].onBeforeCompile;
-      realRod.blank.customProgramCacheKey=mats[0].customProgramCacheKey;
+      realRod.blank.onBeforeCompile=sh=>{
+        mats[0].onBeforeCompile(sh);
+        // A narrow sky reflection on the lacquer keeps dark carbon legible
+        // over night water, including low graphics mode without an env map.
+        sh.fragmentShader=sh.fragmentShader.replace('#include <lights_fragment_end>',
+          `#include <lights_fragment_end>
+          float rodRim=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
+          reflectedLight.indirectSpecular+=vec3(.040,.063,.091)*(.55+rodRim*rodRim);`);
+      };
+      realRod.blank.customProgramCacheKey=()=>'realRodLacquer';
       mats.push(realRod.blank);
     }
     if(geo.attributes.uv)geo.setAttribute('uv2',geo.attributes.uv);const mesh=new T.Mesh(geo,mats.length>1||Array.isArray(o.material)?mats:mats[0]); mesh.frustumCulled=false; mesh.castShadow=false; mesh.receiveShadow=false; cont.add(mesh); }
@@ -490,7 +608,16 @@ if(T.GLTFLoader) new T.GLTFLoader().load('models/rod_real2.glb',g=>{ try{
   for(const m of segs) m.visible=false; for(const m of guides) m.visible=false; tipTop.visible=false; reel.visible=!!realRod.handle;
 }catch(e){ console.warn('real rod',e); } },undefined,()=>console.warn('real rod: load failed'));
 function poseRealRod(){ if(!realRod.ready) return; for(let i=0;i<=NS;i++) rodPtsU.value[i].copy(pts[i]); }
-function frameAt(s){ const i=Math.min(NS-1,Math.floor(s*NS)); tan.subVectors(pts[i+1],pts[i]).normalize(); dn.set(0,-1,0).addScaledVector(tan,tan.y).normalize(); sd.crossVectors(tan,dn).normalize(); }
+// Transport the reel's down axis along the planar bend exactly as in the
+// vertex shader. Projecting gravity at each ring flips it at a vertical tip.
+const rodNormal=new T.Vector3();
+function frameAt(s){
+  const i=Math.min(NS-1,Math.floor(s*NS));
+  tan.subVectors(pts[i+1],pts[i]).normalize();
+  dn.set(0,-1,0).addScaledVector(dir,dir.y).normalize();
+  dn.addScaledVector(rodNormal.addVectors(dir,tan),-dn.dot(tan)/(1+dir.dot(tan))).normalize();
+  sd.crossVectors(tan,dn).normalize();
+}
 // Measured ring centres from the reel seat, in metres.
 const realGuides=[[.699,.033],[1.080,.022],[1.419,.008],[1.735,.004],[1.958,.001]];
 function updateRod(dt){

@@ -67,7 +67,7 @@ function layout(){ const S=window.__SAVE||{}, list=((S.home&&S.home.mounts)||[])
   items.forEach(it=>{ const {rec,sp,side,z}=it, x=side*(HW-3.2);
     /* 名牌座：真實的橡木酒桶（Poly Haven wine_barrel_01，實物掃描），銅牌斜靠在桶面上。以前是用方塊拼的木箱 */
     const bx=x-side*1.8; deco('wine_barrel_01',bx,0,z,side<0?Math.PI/2:-Math.PI/2,.86);
-    const pl=new T.Mesh(new T.PlaneGeometry(.8,.25),new T.MeshBasicMaterial({map:plate(sp.name,(rec.w<1?Math.round(rec.w*1000)+' g':rec.w>=100?Math.round(rec.w).toLocaleString()+' kg':rec.w.toFixed(1)+' kg')+'・'+Math.round(rec.L*100)+' cm'),side:T.DoubleSide}));
+    const pl=new T.Mesh(new T.PlaneGeometry(.8,.25),new T.MeshBasicMaterial({map:plate(sp.name,(rec.w>=100?Math.round(rec.w).toLocaleString()+' kg':CatchRecords.weight(rec.w,1))+'・'+CatchRecords.length(rec.L)),side:T.DoubleSide}));
     pl.rotation.order='YXZ'; pl.rotation.set(-.5,side<0?Math.PI/2:-Math.PI/2,0); pl.position.set(bx-side*.1,1.1,z); fishG.add(pl);   /* 銅牌朝向走道 */
     const back=new T.Mesh(new T.BoxGeometry(.02,.2,.5),new T.MeshStandardMaterial({color:0x3a2416,roughness:.7})); back.position.set(bx+side*.02,1.05,z); back.rotation.z=side*.5; fishG.add(back);   /* 撐住銅牌的小木片 */
     it.ready=false; it.x=x; place(it); }); built=true; }
