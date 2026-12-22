@@ -767,7 +767,7 @@ window.addEventListener('keyup',e=>{ keys[e.code]=false; if(e.code==='Space'&&G.
 
 $('startBtn').addEventListener('click',()=>{ Snd.init(); $('intro').classList.add('hidden'); G.state='idle';if(window.__DIAG)window.__DIAG.start();
   // 預覽結局：網址帶 ending 參數時，開始後直接播放結局（測試與重看用）
-  if(/[?&]ending=[1-9]/.test(location.search)) setTimeout(()=>window.__playEnding(),1200);
+  if(/[?&]ending=[1-9]/.test(location.search)) window.__playEnding();  // 第一幀前取得鏡頭，避免新存檔先播放序幕
   else if(G.spot===0&&!MERTEST&&!FORCE_FISH)practice.start();
 });
 // 魚獲照片：截目前畫面縮成小圖（約 6KB），另存一個獨立的位置（不塞進存檔與雲端同步），最多保留 60 張

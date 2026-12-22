@@ -57,3 +57,36 @@ test('skipping twice cleans up the current scene exactly once and permits a clea
   start();play.tick(5);close();
   assert.deepEqual(results,[true,false]);assert.equal(releases,2);
 });
+
+test('lantern, rockers and hairpin rest on their supports in the dawn shot',async()=>{
+  const {staticGLB}=require('./native-glb.cjs');
+  const {makeMemorial,restMemorialProps}=vm.runInNewContext(
+    source+';({makeMemorial,restMemorialProps})',{THREE:T});
+  const chairModel=await staticGLB(require.resolve('../models/home/Rockingchair_01.glb'));
+  const {chair}=makeMemorial((url,done)=>done({scene:chairModel}));
+  const lamp=await staticGLB(require.resolve('../models/lantern.glb'));
+  const pin=await staticGLB(require.resolve('../item_hairpin.glb'));
+  lamp.scale.setScalar(.26);
+  const bounds=o=>{
+    const b=new T.Box3(),v=new T.Vector3();
+    o.updateMatrixWorld(true);
+    o.traverse(m=>{if(m.isMesh){
+      const p=m.geometry.attributes.position;
+      for(let i=0;i<p.count;i++) b.expandByPoint(v.fromBufferAttribute(p,i).applyMatrix4(m.matrixWorld));
+    }});
+    return b;
+  };
+  pin.scale.setScalar(.2/bounds(pin).getSize(new T.Vector3()).z);
+  const board=.805+.055/2;
+  assert.ok(Math.abs(bounds(chair).min.y-board)<.005);
+  for(let i=0;i<=90;i++){
+    restMemorialProps(lamp,pin,i/30);
+    assert.ok(bounds(lamp).min.y>=board-.005);
+  }
+  assert.ok(Math.abs(bounds(lamp).min.y-board)<.005);
+  const ray=new T.Raycaster(new T.Vector3(pin.position.x,1.45,pin.position.z),new T.Vector3(0,-1,0));
+  const seat=ray.intersectObject(chair,true)[0].point.y;
+  const placed=bounds(pin);
+  assert.ok(Math.abs(placed.min.y-seat)<.003);
+  assert.ok(placed.max.x-placed.min.x>.14);
+});

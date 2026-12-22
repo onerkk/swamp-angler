@@ -153,10 +153,35 @@ function autoRig(root,kind){ const T=THREE; root.updateMatrixWorld(true);
     const ta=o.tail==null?.12:o.tail, tf=o.tailF||1.6; ['t1','t2','t3','t4'].forEach((n,i)=>{ const a2=Math.sin(t*tf-i*.7)*ta*(.4+.3*i)+(o.tailBend||0)*(.5+.25*i); if(o.tailX) R(n,a2,0,0); else R(n,0,0,a2); });
     const sk=o.skirt==null?.02:o.skirt; R('skirt',Math.sin(t*.9)*sk,0,Math.sin(t*1.3)*sk*.6); R('hem',Math.sin(t*1.2+1)*sk*1.4,0,Math.sin(t*1.5)*sk); };
   return rig; }
-// 碼頭木板高 0.8 公尺、湖那一端在 z=-3.2；椅子面向湖
+// 木板中心 0.80–0.81 m，厚 0.055 m。兩版提燈的模型原點均在燈中央。
+// 數值來自實際 GLB，不能以掛燈中心的高度當作落在木板的高度。
+const memorialDeck=.833, lampBase=1.00319;
+// 掃描件的玻璃與外框共用一張不透明貼圖，限定燈芯周圍透光，保留外框的鐵鏽。
+function lanternGlass(mat){
+  mat.onBeforeCompile=shader=>{
+    shader.vertexShader='varying vec3 lampPos;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\nlampPos=position;');
+    shader.fragmentShader='varying vec3 lampPos;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>', `
+      #include <emissivemap_fragment>
+      vec3 qLamp=lampPos+vec3(.015,.235,.025);
+      float mantle=(1.-smoothstep(.17,.39,abs(qLamp.y)))*(1.-smoothstep(.33,.43,length(qLamp.xz)));
+      totalEmissiveRadiance+=emissive*mantle*(.32+2.9*diffuseColor.r);
+    `);
+  };
+  mat.customProgramCacheKey=()=>'story-lantern-1';
+}
+function restMemorialProps(lamp,pin,t){
+  const u=Math.max(0,Math.min(1,t/2.6)), k=u*u*(3-2*u);
+  lamp.position.set(-.085,1.35+(memorialDeck+lampBase*.26-1.35)*k,-2.5-.25*k);
+  lamp.rotation.z=(1-u)*Math.sin(t*3)*.06;
+  // 椅面距椅腳 .428 公尺。讓簪尾和簪頭都靠在木板，長軸沿座面。
+  pin.position.set(.42,memorialDeck+.428+.0335,-2.70);
+  pin.rotation.set(-.16,1.08,0,'YXZ');
+}
+
 function makeMemorial(load){ const T=THREE, g=new T.Group();
   const chair=new T.Group(); load('models/home/Rockingchair_01.glb',m=>{ const o=m.scene.clone(true); o.traverse(x=>{ x.frustumCulled=false; }); chair.add(o); });
-  chair.position.set(.42,.72,-2.55); chair.rotation.y=Math.PI; g.add(chair);
+  chair.position.set(.42,memorialDeck-.10164,-2.55); chair.rotation.y=Math.PI; g.add(chair);
   const poleM=new T.MeshStandardMaterial({color:0xb8975a,roughness:.55}), pole=new T.Group();
   { const m=new T.Mesh(new T.CylinderGeometry(.009,.02,3.2,10),poleM); m.position.y=1.6; pole.add(m);
     for(let i=1;i<9;i++){ const r=new T.Mesh(new T.TorusGeometry(.02-.0011*i,.004,6,14),poleM); r.rotation.x=Math.PI/2; r.position.y=i*.36; pole.add(r); } }
@@ -169,8 +194,8 @@ function createEndingWorld(W,c){
   let built=false, mem=null, lamp=null, lampL=null, t=0;
   // 平常釣魚時椅子往碼頭右側挪一點，不要擋在正前方的拋竿視線上
   function build(){ built=true; mem=makeMemorial(load); mem.g.position.x=.45; S.add(mem.g);
-    lamp=new T.Group(); lampL=new T.PointLight(0xcfe0ff,1.6,7,1.6); lampL.position.y=.22; lamp.add(lampL); lamp.position.set(-.05,.8,-2.75); mem.g.add(lamp);
-    load('models/lantern.glb',g=>{ const o=g.scene.clone(true); o.scale.setScalar(.2); o.position.y=1.003*.2;   /* 燈的原點在正中央：往上抬半個燈高，底部剛好坐在木板上（原本沉進木板裡） */ o.traverse(m=>{ if(m.isMesh){ m.frustumCulled=false; const mt=m.material; if(mt&&mt.map){ m.material=mt.clone(); m.material.emissive=new T.Color(0xcfe0ff); m.material.emissiveMap=mt.map; m.material.emissiveIntensity=.75; } } }); lamp.add(o); });
+    lamp=new T.Group(); lampL=new T.PointLight(0xcfe0ff,1.6,7,1.6); lampL.position.y=.22; lamp.add(lampL); lamp.position.set(-.085,memorialDeck,-2.75); mem.g.add(lamp);
+    load('models/lantern.glb',g=>{ const o=g.scene.clone(true); o.scale.setScalar(.2); o.position.y=lampBase*.2;   /* 燈的原點在正中央：往上抬半個燈高，底部剛好坐在木板上（原本沉進木板裡） */ o.traverse(m=>{ if(m.isMesh){ m.frustumCulled=false; const mt=m.material; if(mt&&mt.map){ m.material=mt.clone(); m.material.emissive=new T.Color(0xcfe0ff); m.material.emissiveMap=mt.map; m.material.emissiveIntensity=.75; lanternGlass(m.material); } } }); lamp.add(o); });
   }
   function update(dt){ const done=c.done(); if(!done&&!built) return; if(!built) build(); t+=dt;
     const show=done&&c.lake()&&!c.ending(); mem.g.visible=show;
@@ -236,7 +261,7 @@ function endingShots(E,c){
   const sw=(x,z,t)=>W.swell?W.swell(x,z,t):0;
   // 老漁人的提燈：掛在漁船船頭，暖黃色的燈火（之後幾幕也會用到）
   const lampG=new T.Group(), lampL=new T.PointLight(0xffb866,0,9,1.6); lampG.add(lampL);
-  load('models/lantern.glb',g=>{ const o=T.SkeletonUtils?T.SkeletonUtils.clone(g.scene):g.scene.clone(true); o.scale.setScalar(.26); o.traverse(m=>{ if(m.isMesh){ m.frustumCulled=false; const mt=m.material; if(mt&&mt.map){ m.material=mt.clone(); m.material.emissive=new T.Color(0xffc070); m.material.emissiveMap=mt.map; m.material.emissiveIntensity=.75; } } }); lampG.add(o); });
+  load('models/lantern.glb',g=>{ const o=T.SkeletonUtils?T.SkeletonUtils.clone(g.scene):g.scene.clone(true); o.scale.setScalar(.26); o.traverse(m=>{ if(m.isMesh){ m.frustumCulled=false; const mt=m.material; if(mt&&mt.map){ m.material=mt.clone(); m.material.emissive=new T.Color(0xffc070); m.material.emissiveMap=mt.map; m.material.emissiveIntensity=.75; lanternGlass(m.material); } } }); lampG.add(o); });
   // 滄淵：深淵之王的模型（約 9 公尺高），面向漁船
   const king=new T.Group(); // 滄淵模型有骨架（SkinnedMesh），要用 SkeletonUtils 複製，骨頭才會跟著搬到新位置
   load(window.__MER?'models/king_v2.glb':'models/seaking.glb',g=>{ const o=T.SkeletonUtils?T.SkeletonUtils.clone(g.scene):g.scene; o.traverse(m=>{ if(m.isMesh){ m.frustumCulled=false; if(m.material){ m.material=m.material.clone(); m.material.emissive=new T.Color(0x000000); m.material.color.setScalar(.82); } } }); o.scale.setScalar(5); king.add(o); king.updateMatrixWorld(true);
@@ -557,7 +582,7 @@ function endingShots(E,c){
   const pin=new T.Group(); load('item_hairpin.glb',g=>{ const o=g.scene.clone(true); o.traverse(m=>{ m.frustumCulled=false; }); const b=new T.Box3().setFromObject(o), sz=b.getSize(new T.Vector3()); o.scale.setScalar(.2/Math.max(sz.x,sz.y,sz.z,1e-6)); pin.add(o); });
   const hengLook=(x,z)=>Math.atan2(x-heng.position.x,z-heng.position.z);
   const lamp2=new T.Group(), lamp2L=new T.PointLight(0xffb866,0,8,1.6); lamp2.add(lamp2L);
-  load('models/lantern.glb',g=>{ const o=g.scene.clone(true); o.scale.setScalar(.15);   /* 小女孩提的燈：約 30 公分（原本快半公尺） */ o.traverse(m=>{ if(m.isMesh){ m.frustumCulled=false; const mt=m.material; if(mt&&mt.map){ m.material=mt.clone(); m.material.emissive=new T.Color(0xffc070); m.material.emissiveMap=mt.map; m.material.emissiveIntensity=.75; } } }); lamp2.add(o); });
+  load('models/lantern.glb',g=>{ const o=g.scene.clone(true); o.scale.setScalar(.15);   /* 小女孩提的燈：約 30 公分（原本快半公尺） */ o.traverse(m=>{ if(m.isMesh){ m.frustumCulled=false; const mt=m.material; if(mt&&mt.map){ m.material=mt.clone(); m.material.emissive=new T.Color(0xffc070); m.material.emissiveMap=mt.map; m.material.emissiveIntensity=.75; lanternGlass(m.material); } } }); lamp2.add(o); });
   // 船槳由兩手的實際位置決定，槳葉過水線才留下波紋。
   const oar=new T.Group(),wood=new T.MeshStandardMaterial({color:0x885830,roughness:.46});
   const shaft=new T.Mesh(new T.CylinderGeometry(.015,.015,1.76,10),wood);
@@ -592,6 +617,15 @@ function endingShots(E,c){
   const merL=new T.PointLight(0xcfe0ff,0,7,1.5); merL.position.set(.8,2.2,1.4); merG.add(merL);
   // 最亮的那片月鱗：從霜汐手上飄進提燈，燈火由暖黃變成月光色
   const scaleTex=(()=>{ const cv=document.createElement('canvas'); cv.width=cv.height=64; const g=cv.getContext('2d'), rg=g.createRadialGradient(32,32,0,32,32,32); rg.addColorStop(0,'rgba(255,255,255,1)'); rg.addColorStop(.25,'rgba(210,230,255,.85)'); rg.addColorStop(1,'rgba(160,200,255,0)'); g.fillStyle=rg; g.fillRect(0,0,64,64); return new T.CanvasTexture(cv); })();
+  // 接觸陰影只存在於碼頭分鏡，沿著簪頭和簪身分開投影。
+  const seatedShadow=new T.Group();
+  for(const [x,z,w,d,angle] of [[.486,-2.666,.147,.118,1.08],[.387,-2.718,.025,.157,1.08]]){
+    const shade=new T.Mesh(new T.PlaneGeometry(w,d),new T.MeshBasicMaterial({
+      map:scaleTex,color:0x090604,transparent:true,opacity:.78,depthWrite:false}));
+    shade.rotation.set(-Math.PI/2,angle,0,'YXZ');
+    shade.position.set(x,memorialDeck+.429,z);
+    seatedShadow.add(shade);
+  }
   const moonScale=new T.Sprite(new T.SpriteMaterial({map:scaleTex,transparent:true,depthWrite:false,blending:T.AdditiveBlending,fog:false})); moonScale.scale.set(.13,.2,1);
   const silverC=new T.Color(0xcfe0ff), warmC=new T.Color(0xffb866);
   // 霜汐游走時留下的銀光尾跡
@@ -849,9 +883,9 @@ function endingShots(E,c){
       enter:()=>{ S.remove(merG); S.remove(king); S.remove(lampG); S.remove(heng); S.remove(lamp2); S.remove(oldG); trail.splice(0).forEach(d=>S.remove(d.sp)); keep(chair); keep(pole); if(!document.querySelector('link[data-lake-font]')&&navigator.onLine){fl.dataset.lakeFont='1'; document.head.appendChild(fl);} },
       subs:[[1.4,'天快亮的時候，你划回了碼頭。','',4.4],[7.2,'碼頭盡頭，老漁人的舊椅子還在。\n椅邊靠著他的竹竿。','',5.4]]},
     // 第四幕二：你把那盞月光色的燈，放在椅子旁邊
-    {d:9,hour:5.85,sea:false,from:[[-1.05,1.62,-.9],[.35,.95,-2.75]],to:[[-.8,1.48,-1.35],[.3,.95,-2.75]],
-      enter:()=>{ keep(lampG); lampG.position.set(-.05,1.35,-2.5); lampL.color.copy(silverC); lampL.intensity=2; keep(pin); pin.position.set(.42,1.2,-2.55); pin.rotation.set(Math.PI/2,0,.6); },
-      tick:(t)=>{ const u=Math.min(1,t/2.6); lampG.position.set(-.05,1.35-(1.35-.86)*(u*u*(3-2*u)),-2.5-.25*u); lampG.rotation.z=(1-u)*Math.sin(t*3)*.06; },
+    {d:9,hour:5.85,sea:false,from:[[-.41,1.69,-4.14],[-.08,1.2,-2.75]],to:[[.19,1.74,-3.19],[.42,1.295,-2.70]],
+      enter:()=>{ keep(lampG); lampL.color.copy(silverC); lampL.intensity=2; keep(pin); keep(seatedShadow); pin.visible=true; restMemorialProps(lampG,pin,0); },
+      tick:t=>restMemorialProps(lampG,pin,t),
       subs:[[1,'你把燈，放在椅子旁邊。','',3.6],[5,'椅子上，多了一支舊髮簪——是林秋月的。','q',4]]},
     // 第四幕三：手記自己翻到最後，出現一頁從沒看過的字
     {d:12,hour:5.95,sea:false,from:[[-.6,1.45,-1.6],[.25,.9,-2.75]],to:[[-.5,1.4,-1.75],[.25,.9,-2.75]],fadeOut:true,
