@@ -64,6 +64,7 @@ function hullOut(p,o){ const b=base(); if(!yacht.visible){ o.set(p.x-b.x,0,p.z-b
 
 if(window.__MDL){ window.__MDL.attachYacht(yacht,setHull,SPOTS); }
 /* Persistent visible reefs and hull collision; open ocean has no phantom reef. */
+function atReef(){return loc==='sea'&&SPOTS[G.spot].id==='reef';}
 const reefRoot=new T.Group(); reefRoot.visible=false; S.add(reefRoot);
 if(T.GLTFLoader) new T.GLTFLoader().load('rock_moss_set_01.glb',gl=>{
   const rock=gl.scene.getObjectByName('rock_moss_set_01_rock04')||gl.scene;
@@ -71,7 +72,7 @@ if(T.GLTFLoader) new T.GLTFLoader().load('rock_moss_set_01.glb',gl=>{
     const g=new T.Group(),o=rock.clone(true); o.position.set(0,0,0); g.add(o); g.updateMatrixWorld(true);
     let b=new T.Box3().setFromObject(g),sz=b.getSize(new T.Vector3()),ct=b.getCenter(new T.Vector3());
     o.position.sub(ct); g.scale.setScalar(h/Math.max(.01,sz.y)); g.position.set(x,-h*.28,z); reefRoot.add(g);
-    W.fishingPhysics.addObject(g,()=>reefRoot.visible,'礁岩');W.optics.add(g);W.submerged.add(g);
+    W.fishingPhysics.addObject(g,atReef,'礁岩');W.optics.add(g);W.submerged.add(g);
   }
 });
 const hullCollider=W.fishingPhysics.addBox({x:-HX,y:-.8,z:HZ0},{x:HX,y:1.7,z:HZ1},()=>yacht.visible,'船體');
@@ -373,7 +374,7 @@ function recordPhoto(scene,target=photoTarget(scene)){
 
 let marineWakeT=0;
 function update(dt,t){
-  reefRoot.visible=loc==='sea'&&SPOTS[G.spot].id==='reef';
+  reefRoot.visible=atReef();
   const wx=c.wx(), day=W.info.day;
   if(wx.r>.4) lastRain=60; else lastRain=Math.max(0,lastRain-dt);
   updEv(dt,t,wx,day); updChase(dt);

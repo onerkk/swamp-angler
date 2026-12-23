@@ -1,4 +1,4 @@
-/*APPV:20261223103354*/
+/*APPV:20261223113553*/
 // A restored species may be known without a measured catch. Keep this state
 // separate from zero, from an undiscovered species and from a measured record.
 const CatchRecords=(()=>{
@@ -3685,31 +3685,50 @@ function stepBoatMotion(boat,throttle,turn,yacht,dt){
 
 // Sweep a tapered hull against the active obstruction bounds. The physics
 // registry remains unchanged and available to the fishing line throughout.
-function moveBoatHull(physics,base,headBefore,headAfter,nx,nz,yacht,hull){
+function moveBoatHull(physics,base,headBefore,headAfter,nx,nz,yacht,hull,guard=false){
+  // Navigation reserves room for wave roll, pitch and the arc between
+  // rotation samples. The bare sweep remains usable for exact contact.
+  const clearance=guard?(yacht?.20:.10):0;
+  const paddle=guard&&!yacht;
   const bow=yacht?(hull?.HZ0??hull?.bow??-3):-2.35;
-  const stern=yacht?(hull?.HZ1??hull?.stern??3):1.65;
-  const beam=yacht?(hull?.HX??hull?.beam??.93):.76;
-  const reach=Math.hypot(Math.max(-bow,stern),beam)+.02;
+  // The 4 m scan has a 0.774 m half-beam and the loading skiff reaches
+  // 1.80 m aft. Include both profiles while navigating with a safety margin.
+  const stern=yacht?(hull?.HZ1??hull?.stern??3):(guard?1.8:1.65);
+  const beam=yacht?(hull?.HX??hull?.beam??.93):(guard?.78:.76);
+  const reach=Math.hypot(Math.max(-bow,stern),beam)+clearance+.02;
   // A diagonal impact may redirect the rest of a long move beyond the
   // straight-line bounding box. Sliding never adds distance.
   const range=reach+Math.hypot(nx-base.x,nz-base.z);
   const nearby=[];
+  function solid(b){
+    return b.label!=='船體'&&b.label!=='睡蓮葉'&&
+      b.max.y>=(yacht?-.61:-.23)&&b.min.y<=(yacht?1.55:(paddle?1.8:.5));
+  }
+  function inRange(b,x,z,r){
+    return b.frame||(b.min.x<=x+r&&b.max.x>=x-r&&b.min.z<=z+r&&b.max.z>=z-r);
+  }
   for(const b of physics.boxes){
-    if(b.label==='船體'||b.label==='睡蓮葉')continue;
-    if(b.max.y<(yacht?-.61:-.23)||b.min.y>(yacht?1.55:.5))continue;
-    if(!b.frame&&(b.min.x>base.x+range||b.max.x<base.x-range||
-      b.min.z>base.z+range||b.max.z<base.z-range))continue;
-    nearby.push(b);
+    if(inRange(b,base.x,base.z,range)&&solid(b))nearby.push(b);
   }
   if(!nearby.length)return {x:nx,z:nz,head:headAfter,speedScale:1};
-  const tip=.22*beam,shoulder=bow+(stern-bow)*.31;
+  // The outboard's foredeck flares sooner than the pointed wooden bow.
+  const broad=yacht&&guard;
+  const tip=(broad?.34:.22)*beam,shoulder=bow+(stern-bow)*(broad?.22:.31);
   const len=Math.hypot(shoulder-bow,beam-tip),ax=(shoulder-bow)/len,az=(tip-beam)/len;
   let x=base.x,z=base.z,head=headBefore,hitX=0,hitZ=0,hitT=1;
+  let exitAt=0,outX=0,outZ=0;
   // Continuous separating-axis test. Project the hull, box and requested
   // travel onto the two box axes and four distinct hull edge normals.
   // Return current penetration for the rotation test, and the earliest
   // entering time/normal for the translational slide.
   function probe(b,angle,dx,dz){
+    // Keep the paddle's swept space local to the rower. Widening the
+    // entire hull would block legitimate bow/stern docking manoeuvres.
+    const body=probePart(b,angle,dx,dz,false);
+    if(!paddle||body>0)return body;
+    return probePart(b,angle,dx,dz,true);
+  }
+  function probePart(b,angle,dx,dz,blade){
     const c=Math.cos(angle),s=Math.sin(angle),frame=b.frame;
     const bx=frame?Math.cos(frame.head):1,bz=frame?-Math.sin(frame.head):0;
     const mx=(b.min.x+b.max.x)*.5,mz=(b.min.z+b.max.z)*.5;
@@ -3717,7 +3736,10 @@ function moveBoatHull(physics,base,headBefore,headAfter,nx,nz,yacht,hull){
     const cz=(frame?frame.z+bz*mx+bx*mz:mz)-z;
     const hx=(b.max.x-b.min.x)*.5,hz=(b.max.z-b.min.z)*.5;
     let enter=-Infinity,exit=Infinity,depth=Infinity,ex=0,ez=0,px=0,pz=0;
-    for(let i=0;i<6;i++){
+    // Paddle tips at +/-1.46 m, hand translation, forward/back strokes,
+    // water pitch and roll. The rectangular crosspiece needs four axes.
+    const axes=blade?4:6;
+    for(let i=0;i<axes;i++){
       let u,v;
       if(i===0){u=bx;v=bz;}
       else if(i===1){u=-bz;v=bx;}
@@ -3725,10 +3747,13 @@ function moveBoatHull(physics,base,headBefore,headAfter,nx,nz,yacht,hull){
       else if(i===3){u=s;v=c;}
       else{const a=i===4?ax:-ax;u=a*c+az*s;v=-a*s+az*c;}
       const side=Math.abs(u*c-v*s),back=u*s+v*c;
-      const radius=Math.abs(u*bx+v*bz)*hx+Math.abs(v*bx-u*bz)*hz;
+      const radius=Math.abs(u*bx+v*bz)*hx+Math.abs(v*bx-u*bz)*hz+clearance;
       const mid=cx*u+cz*v;
-      const low=mid-radius-Math.max(bow*back+tip*side,shoulder*back+beam*side,stern*back+beam*side);
-      const high=mid+radius-Math.min(bow*back-tip*side,shoulder*back-beam*side,stern*back-beam*side);
+      const front=blade?Math.max(-1.52*back,.17*back)+1.60*side:
+        Math.max(bow*back+tip*side,shoulder*back+beam*side,stern*back+beam*side);
+      const rear=blade?Math.min(-1.52*back,.17*back)-1.60*side:
+        Math.min(bow*back-tip*side,shoulder*back-beam*side,stern*back-beam*side);
+      const low=mid-radius-front,high=mid+radius-rear;
       if(-low<depth){depth=-low;px=-u;pz=-v;}
       if(high<depth){depth=high;px=u;pz=v;}
       const speed=dx*u+dz*v;
@@ -3741,11 +3766,40 @@ function moveBoatHull(physics,base,headBefore,headAfter,nx,nz,yacht,hull){
     // A model can load while already overlapping the hull. Always permit
     // separating or tangential travel, including backing away at the dock.
     if(depth>=0){
+      exitAt=exit; outX=px; outZ=pz;
       if(dx*px+dz*pz< -1e-9){hitT=0;hitX=px;hitZ=pz;}
       return depth;
     }
     if(enter>=0&&enter<hitT){hitT=enter;hitX=ex;hitZ=ez;}
     return 0;
+  }
+  // A teleport, a just-loaded obstruction, or a larger replacement hull can
+  // start INSIDE several bounds. Rejecting the next move cannot repair an
+  // idle boat. Follow each candidate ray to the end of the connected run
+  // of overlapping intervals. Each box/part pair is exited at most once per ray.
+  // Check the full registry here: the escape may end outside the swept area.
+  if(guard){
+    for(const b of nearby){
+      if(probe(b,head,0,0)<=1e-7)continue;
+      const normalX=outX,normalZ=outZ;
+      let best=Infinity,bestX=x,bestZ=z;
+      for(let i=-1;i<32;i++){
+        const dx=i<0?normalX:Math.cos(i*Math.PI/16);
+        const dz=i<0?normalZ:Math.sin(i*Math.PI/16);
+        let d=0;
+        while(d<best){
+          x=base.x+d*dx; z=base.z+d*dz;
+          let advance=0;
+          for(const other of physics.boxes){
+            if(!inRange(other,x,z,reach)||!solid(other))continue;
+            if(probe(other,head,dx,dz)>1e-7)advance=Math.max(advance,exitAt);
+          }
+          if(advance<=0){ best=d; bestX=x; bestZ=z; break; }
+          d+=advance+.002;
+        }
+      }
+      return {x:bestX,z:bestZ,head,speedScale:0,recovered:true};
+    }
   }
   const yaw=Math.atan2(Math.sin(headAfter-headBefore),Math.cos(headAfter-headBefore));
   const steps=Math.max(1,Math.ceil(Math.abs(yaw)*reach/.045));
@@ -8285,27 +8339,42 @@ function logList(){ const L=Array.isArray(save.catchLog)?save.catchLog.filter(r=
     return row(`${sp?sp.name:r.id} ${tag}`,`${fmtW(r.w)}・${CatchRecords.length(r.L)}<br><small>${notes}</small>${img}`,`<small>${r.out||''}<br>${when}</small>`); }).join('');
   return o; }
 function open(k){
+  if(cur==='set'&&k!=='set')window.AnglerVoice?.stop('try');
   cur=k;if(k==='log')dexSel=null;resetArm=false;
   try{render();sheet.classList.remove('hidden');document.body.classList.add('sheetOn');}
   catch(error){close();throw error;}
+  if(k==='set')window.AnglerVoice?.warm([voiceSample()]);
 }
 window.__openSheet=k=>open(k);
+function voiceSample(){
+  const id=$('voiceSample').value;
+  return window.VoiceScript?.get(id)||window.CatchVoice?.lines.find(x=>x.id===id);
+}
 function refreshVoices(){
   const help=$('voiceHelp');
   if(!help)return;
   const enabled=save.voice!==false,master=Snd.isOn();
+  const v=window.AnglerVoice,waiting=v?.pendingSample(),playing=v?.group()==='try';
+  if(waiting||playing)$('voiceSample').value=waiting||v.current();
   $('voiceLevel').textContent=$('voiceVol').value+'%';
   $('voiceCatch').disabled=!master||!enabled;
   $('voiceTry').disabled=!master||!enabled||+$('voiceVol').value===0;
-  help.textContent=!master?'請先打開上方的音效總開關。':!enabled?'語音已關閉，保留字幕與配樂。':+$('voiceVol').value===0?'音量為零，調高即可試聽。':'說話時自動降低配樂與環境聲。';
+  $('voiceTry').textContent=waiting?'取消':playing?'停止':'試聽';
+  help.textContent=!master?'請先打開上方的音效總開關。':!enabled?'語音已關閉，保留字幕與配樂。':+$('voiceVol').value===0?'音量為零，調高即可試聽。':
+    waiting?'等霜汐說完，就會開始試聽。':'說話時自動降低配樂與環境聲。';
 }
+if(window.AnglerVoice)window.AnglerVoice.refreshPreview=refreshVoices;
 shB.addEventListener('input',e=>{
   if(e.target.id!=='voiceVol')return;
   save.voiceVol=+e.target.value;window.AnglerVoice?.update();refreshVoices();
 });
 shB.addEventListener('change',e=>{
   const el=e.target;
-  if(el.id==='voiceSample'){window.AnglerVoice?.stop('try');return;}
+  if(el.id==='voiceSample'){
+    window.AnglerVoice?.stop('try');
+    window.AnglerVoice?.warm([voiceSample()]);
+    return;
+  }
   if(el.id==='voiceOn')save.voice=el.checked;
   else if(el.id==='voiceCatch'){
     save.voiceCatch=el.checked;
@@ -8318,10 +8387,8 @@ shB.addEventListener('click',e=>{
   if(e.target.id!=='voiceTry')return;
   Snd.init();
   const v=window.AnglerVoice;
-  if(v?.group()==='try'){v.stop();return;}
-  const id=$('voiceSample').value;
-  const line=window.VoiceScript?.get(id)||window.CatchVoice?.lines.find(x=>x.id===id);
-  if(!v?.say(line,'try'))toast('請確認音效與語音音量','warn',2100);
+  if(v?.pendingSample()||v?.group()==='try'){v.stop('try');return;}
+  if(!v?.say(voiceSample(),'try'))toast('請確認音效與語音音量','warn',2100);
 });
 function close(){ window.AnglerVoice?.stop('try');sheet.classList.add('hidden'); document.body.classList.remove('sheetOn'); cur=null; DEXV.stop(); }
 $('bShop').addEventListener('click',()=>open('shop'));
@@ -10131,6 +10198,7 @@ function hullOut(p,o){ const b=base(); if(!yacht.visible){ o.set(p.x-b.x,0,p.z-b
 
 if(window.__MDL){ window.__MDL.attachYacht(yacht,setHull,SPOTS); }
 /* Persistent visible reefs and hull collision; open ocean has no phantom reef. */
+function atReef(){return loc==='sea'&&SPOTS[G.spot].id==='reef';}
 const reefRoot=new T.Group(); reefRoot.visible=false; S.add(reefRoot);
 if(T.GLTFLoader) new T.GLTFLoader().load('rock_moss_set_01.glb',gl=>{
   const rock=gl.scene.getObjectByName('rock_moss_set_01_rock04')||gl.scene;
@@ -10138,7 +10206,7 @@ if(T.GLTFLoader) new T.GLTFLoader().load('rock_moss_set_01.glb',gl=>{
     const g=new T.Group(),o=rock.clone(true); o.position.set(0,0,0); g.add(o); g.updateMatrixWorld(true);
     let b=new T.Box3().setFromObject(g),sz=b.getSize(new T.Vector3()),ct=b.getCenter(new T.Vector3());
     o.position.sub(ct); g.scale.setScalar(h/Math.max(.01,sz.y)); g.position.set(x,-h*.28,z); reefRoot.add(g);
-    W.fishingPhysics.addObject(g,()=>reefRoot.visible,'礁岩');W.optics.add(g);W.submerged.add(g);
+    W.fishingPhysics.addObject(g,atReef,'礁岩');W.optics.add(g);W.submerged.add(g);
   }
 });
 const hullCollider=W.fishingPhysics.addBox({x:-HX,y:-.8,z:HZ0},{x:HX,y:1.7,z:HZ1},()=>yacht.visible,'船體');
@@ -10440,7 +10508,7 @@ function recordPhoto(scene,target=photoTarget(scene)){
 
 let marineWakeT=0;
 function update(dt,t){
-  reefRoot.visible=loc==='sea'&&SPOTS[G.spot].id==='reef';
+  reefRoot.visible=atReef();
   const wx=c.wx(), day=W.info.day;
   if(wx.r>.4) lastRain=60; else lastRain=Math.max(0,lastRain-dt);
   updEv(dt,t,wx,day); updChase(dt);
@@ -11793,6 +11861,50 @@ const MOON_STORY=[
  {t:'第六片・月神鯉',b:'「最後一片月鱗被月神鯉吞下了。牠是月光灣的守護者，不肯把鱗片交給任何人，因為牠怕我一離開，這裡就再也沒有月光。」<br><br>「請你在月夜釣起月神鯉。牠很強，比你見過的任何魚都強。」'},
  {t:'終章・月光之路',b:'「七片月鱗都回來了……你看，水面上的月光連成一條路了。」<br><br>「謝謝你。從今以後，我可以順著月光往返大海與這片濕地。如果你在海上看見我，別驚訝。」<br><br>「這支月神之竿送給你。月神鯉會繼續守護這裡，月夜時牠還會出現——下次，別讓牠失望。」'}];
 
+// The six rocks are lake scenery. Tying them to the nocturnal NPC would let a
+// boat park where the rocks appear at dusk. Keep the same footprint while the
+// scan is downloading, or if the device cannot load the model.
+function installMoonReef(T,W,G,position){
+  const reef=new T.Group();
+  reef.name='MoonBayReef'; reef.userData.lake=true;
+  reef.position.copy(position); reef.visible=(G.loc||'lake')==='lake';
+  W.scene.add(reef);
+  const proxy=new T.Group(), geo=new T.DodecahedronGeometry(1,1);
+  const mat=new T.MeshStandardMaterial({color:0x534f3e,roughness:.92});
+  geo.computeBoundingBox();
+  const size=geo.boundingBox.getSize(new T.Vector3());
+  // Local mesh bounds from rock_moss_set_01.glb, including node offsets.
+  const bounds=[
+    [-3.914,-.6566,-3.8238,-1.6764,.8161,-.455],
+    [-1.2731,-.4656,-3.7672,1.3823,.7964,-.5035],
+    [1.982,-.4109,-3.1464,4.0906,.6888,-1.0668],
+    [-3.6503,-.661,.6898,-1.5226,1.1073,2.6545],
+    [-.7107,-.5726,.1263,1.1067,.6329,3.1249],
+    [1.5992,-.5281,.0971,3.7252,.7338,2.8544]
+  ];
+  for(const [x,y,z,X,Y,Z] of bounds){
+    const rock=new T.Mesh(geo,mat);
+    rock.scale.set((X-x)/size.x,(Y-y)/size.y,(Z-z)/size.z);
+    rock.position.set((X+x)/2,(Y+y)/2,(Z+z)/2);
+    proxy.add(rock);
+  }
+  function place(model){
+    model.scale.setScalar(1.3); model.position.y=-.35;
+    reef.add(model);
+  }
+  place(proxy);
+  const ph=W.fishingPhysics;
+  const rocks=ph.addObject(reef,()=>reef.visible&&(G.loc||'lake')==='lake','月光灣礁石');
+  if(T.GLTFLoader) new T.GLTFLoader().load('rock_moss_set_01.glb',g=>{
+    if(!g?.scene?.getObjectByProperty('isMesh',true))return;
+    reef.remove(proxy); geo.dispose(); mat.dispose();
+    place(g.scene);
+    ph.measure(rocks);
+    W.optics?.add(reef); W.submerged?.add(reef,{staticLake:true});
+  },undefined,()=>{ /* Keep the six visible collision proxies on failure. */ });
+  return reef;
+}
+
 function createMoonBay(W,c){
 'use strict';
 const T=THREE, S=W.scene, G=c.G, SV=c.save; SV.moon=SV.moon||{met:false,sc:0,read:-1,done:false}; const MS=SV.moon;
@@ -11828,9 +11940,11 @@ halo.renderOrder=-2; S.add(halo);
 const spot=(typeof SPOTS!=='undefined'&&SPOTS.find(s=>s.id==='moon'))||{pos:[-10,-40],head:.35};
 const fw=new T.Vector3(-Math.sin(spot.head),0,-Math.cos(spot.head)), rt=new T.Vector3(Math.cos(spot.head),0,-Math.sin(spot.head));
 const NP=new T.Vector3(spot.pos[0],0,spot.pos[1]).addScaledVector(fw,11).addScaledVector(rt,3.5);
+installMoonReef(T,W,G,NP);
+// Face the player from the gap between rocks 2 and 5. The active tail
+// sweeps a larger radius than the torso when following the player's boat.
+NP.x-=.32; NP.z-=.30;
 const npc=new T.Group(); npc.position.copy(NP); npc.visible=false; S.add(npc);
-if(T.GLTFLoader) new T.GLTFLoader().load('rock_moss_set_01.glb',g=>{ const r=g.scene; r.scale.setScalar(1.3); r.position.y=-.35; npc.add(r); });
-else { const r=new T.Mesh(new T.DodecahedronGeometry(.9,1),new T.MeshStandardMaterial({color:0x3a4238,roughness:.9})); r.scale.set(1.2,.6,1); npc.add(r); }
 // 夜裡的霜汐：用自己的貼圖發光（天越暗越亮），旁邊再放一盞月光，照出臉、頭髮和鱗片的立體感
 const merMats=[], moonL=new T.PointLight(0xc8d8ff,0,10,1.3); moonL.position.set(1.2,2.6,1.6); npc.add(moonL);
 const moonL2=new T.PointLight(0x8fb0ff,0,7,1.5); moonL2.position.set(-1.4,1.4,-1.0); npc.add(moonL2);
@@ -11852,9 +11966,45 @@ let merRig=null,merClock=0;
 const glow=new T.Sprite(new T.SpriteMaterial({map:halo.material.map,color:0x66ccff,blending:T.AdditiveBlending,depthWrite:false,transparent:true})); glow.scale.set(4,4,1); glow.position.y=.47; npc.add(glow);
 /* 對話介面 */
 const st=document.createElement('style'); st.textContent=`
-#moonTalk{position:fixed;right:14px;bottom:calc(env(safe-area-inset-bottom,0px) + 36px);z-index:6;width:62px;height:62px;padding:0;border-radius:50%;border:1px solid rgba(160,210,255,.6);background:radial-gradient(circle at 40% 35%,rgba(90,130,210,.95),rgba(50,40,120,.95));color:#eaf4ff;font-weight:800;font-size:11px;line-height:1.1;box-shadow:0 0 16px rgba(110,180,255,.55);font-family:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;white-space:nowrap}
+body{--talk-y:calc(var(--act-base) + var(--act-size) / 2)}
+#moonTalk{position:fixed;right:var(--talk-right);bottom:calc(var(--talk-y) - 31px);z-index:6;width:62px;height:62px;padding:0;border-radius:50%;border:1px solid rgba(160,210,255,.6);background:radial-gradient(circle at 40% 35%,rgba(90,130,210,.95),rgba(50,40,120,.95));color:#eaf4ff;font-weight:800;font-size:11px;line-height:1.1;box-shadow:0 0 16px rgba(110,180,255,.55);font-family:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;white-space:nowrap}
+/* 保留角色上方的泡泡，夾在上方儀表與下方船控之間。只改 transform，不在每幀讀取排版。 */
+#moonSay{
+  --ml:max(12px,env(safe-area-inset-left,0px));--mr:max(12px,env(safe-area-inset-right,0px));
+  --mt:calc(max(var(--hudY,145px),env(safe-area-inset-top,0px) + 145px) + 52px);--mb:calc(env(safe-area-inset-bottom,0px) + 330px);
+  --room:calc(100vw - var(--ml) - var(--mr));
+  --dx:clamp(0px,var(--sx,50vw) - var(--ml) - 50%,var(--room) - 100%);
+  --dy:clamp(0px,var(--sy,40vh) - var(--mt) - 100%,100vh - var(--mt) - var(--mb) - 100%);
+  position:fixed;z-index:15;left:var(--ml);top:var(--mt);width:max-content;max-width:min(32em,var(--room));
+  transform:translate(var(--dx),var(--dy));padding:8px 13px;border-radius:14px;background:rgba(14,22,40,.87);
+  border:1px solid rgba(190,215,255,.35);color:#e9f1ff;font:14px/1.6 "Noto Serif TC",serif;text-align:center;text-wrap:balance;
+  pointer-events:none;opacity:0;transition:opacity .35s;text-shadow:0 1px 3px #000
+}
+body.voyaging:not(.navOpen) #moonSay{--mt:calc(max(var(--hudY,105px),env(safe-area-inset-top,0px) + 105px) + 52px);--mb:calc(env(safe-area-inset-bottom,0px) + 248px)}
+@media(orientation:portrait) and (max-height:600px){
+  body:not(.voyaging) #moonSay,body.navOpen #moonSay{--mr:calc(122px + env(safe-area-inset-right,0px));--mb:calc(env(safe-area-inset-bottom,0px) + 218px)}
+}
+@media(orientation:portrait) and (max-height:520px){
+  #moonSay{padding:4px 8px;line-height:1.35}
+}
+@media(orientation:landscape) and (max-height:540px){
+  /* 展開選單或持竿時保留搖桿與操作鍵之間的空間。航行時改用羅盤與相機之間的空間。 */
+  #moonSay{
+    --ml:calc(max(16px,env(safe-area-inset-left,0px)) + 106px);--mr:calc(env(safe-area-inset-right,0px) + 202px);
+    top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 30px);transform:translateX(var(--dx))
+  }
+  body.voyaging:not(.navOpen) #moonSay{
+    --ml:calc(max(12px,env(safe-area-inset-left,0px)) + 204px);--mr:calc(max(12px,env(safe-area-inset-right,0px)) + 130px);
+    top:calc(env(safe-area-inset-top,0px) + 10px);bottom:auto
+  }
+}
+body.fighting #moonSay{
+  left:50%;top:calc(env(safe-area-inset-top,0px) + 52px);bottom:auto;transform:translateX(-50%);max-width:min(32em,80vw)
+}
+body:is(.sheetOn,.attide,.athome,.cine,.ending,.merDeparture,.underwater,.catching,.intro) :is(#moonTalk,#moonSay),
 #moonTalk.hidden,#moonBox.hidden{display:none}#moonTalk.dot::after{content:'';position:absolute;top:4px;right:6px;width:10px;height:10px;border-radius:50%;background:#ffd56a}#moonTalk .ic{font-size:24px}
-#moonBox{position:fixed;inset:0;z-index:9;background:rgba(4,10,24,.72);display:flex;align-items:flex-end;justify-content:center}
+body:has(#moonBox:not(.hidden)) #toast{top:calc(env(safe-area-inset-top,0px) + 6px)}
+#moonBox{position:fixed;inset:0;z-index:25;background:rgba(4,10,24,.72);display:flex;align-items:flex-end;justify-content:center}
 #moonBox .mb{width:min(560px,100%);max-height:84vh;overflow:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;background:linear-gradient(180deg,rgba(18,30,58,.98),rgba(12,18,34,.98));border-radius:22px 22px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom,0px));color:#e6f0ff;border-top:1px solid rgba(150,200,255,.35)}
 #moonBox h3{margin:0 0 6px;font-size:19px;display:flex;justify-content:space-between;align-items:center;color:#cfe6ff}
 #moonBox .ch{margin:14px 0;padding:12px 14px;border-radius:14px;background:rgba(120,170,255,.08);line-height:1.75;font-size:15px}
@@ -11891,7 +12041,7 @@ const st2=document.createElement('style'); st2.textContent=`#scaleFx{position:fi
 #scaleFx b{display:block;margin-top:14px;text-align:center;color:#eaf4ff;font-size:22px;font-weight:900;text-shadow:0 0 12px rgba(120,170,255,.9);white-space:nowrap}
 #scaleFx.go{display:block;animation:scF 2.6s ease-in-out forwards}#scaleFx.go i{animation:scS 2.6s ease-in-out forwards}
 @keyframes scS{0%{transform:scale(.2) rotate(-30deg);opacity:0}20%{transform:scale(1.15) rotate(10deg);opacity:1}35%{transform:scale(1) rotate(0)}100%{transform:scale(.9) rotate(360deg)}}
-@keyframes scF{0%,70%{left:50%;top:42%;opacity:1}100%{left:calc(100% - 46px);top:calc(100% - 70px);opacity:0;transform:translate(-50%,-50%) scale(.3)}}`;
+@keyframes scF{0%,70%{left:50%;top:42%;opacity:1}100%{left:calc(100% - var(--talk-right) - 31px);top:calc(100% - var(--talk-y));opacity:0;transform:translate(-50%,-50%) scale(.3)}}`;
 document.head.appendChild(st2);
 function scaleFx(n){ fx.querySelector('b').textContent=`🌙 月鱗 ${Math.min(7,n)}/7`; fx.classList.remove('go'); void fx.offsetWidth; fx.classList.add('go');
   if(c.Snd&&c.Snd.fanfare) c.Snd.fanfare(1); if(c.vib) c.vib([30,40,30,40,90]); setTimeout(()=>fx.classList.remove('go'),2700);
@@ -11899,7 +12049,7 @@ function scaleFx(n){ fx.querySelector('b').textContent=`🌙 月鱗 ${Math.min(7
 let endGlow=0;
 const cam=new T.Vector3();
 // 靠近月光灣時，霜汐會轉頭看你、輕輕擺尾，並依故事進度主動說話（頭上的對話泡泡）
-const say=document.createElement('div'); say.style.cssText='position:fixed;z-index:15;max-width:62vw;padding:9px 13px;border-radius:14px;background:rgba(14,22,40,.78);border:1px solid rgba(190,215,255,.35);color:#e9f1ff;font-size:14px;line-height:1.6;pointer-events:none;opacity:0;transition:opacity .6s;transform:translate(-50%,-100%);text-shadow:0 1px 3px #000;font-family:"Noto Serif TC",serif';
+const say=document.createElement('div'); say.id='moonSay'; say.setAttribute('role','status');
 document.body.appendChild(say);
 const SAYV=new T.Vector3(); let sayT=0, sayI=0, sayNear=false, sayLast='', sayOn=0;
 function sayLines(){ const S=window.__STORY, d=id=>!!(S&&S.done&&S.done(id)), end=c.save&&c.save.story&&c.save.story.ending;
@@ -11914,8 +12064,11 @@ function updSay(dt,dist,show){ const want=show&&dist<20; if(want&&!sayNear){ say
     if(box.classList.contains('hidden')&&!document.body.matches('.cine,.ending,.catching,.sheetOn,.athome')&&!window.AnglerVoice?.current())
       window.AnglerVoice?.say(window.VoiceScript?.lookup(t),'bay',4.8);
     say.textContent=t; say.style.opacity=1; sayOn=4.8; sayT=8.5; }
-  sayOn-=dt; if(sayOn<=0) say.style.opacity=0;
-  SAYV.set(NP.x,NP.y+2.55,NP.z).project(W.camera); const vis=SAYV.z<1; say.style.left=((SAYV.x+1)/2*innerWidth)+'px'; say.style.top=((1-SAYV.y)/2*innerHeight)+'px'; if(!vis) say.style.opacity=0; }
+  sayOn-=dt; if(sayOn<=0){ say.style.opacity=0; return; }
+  SAYV.set(NP.x,NP.y+2.55,NP.z).project(W.camera);
+  // 轉身時仍保留正在說的字幕，避免投影到相機後面而消失。
+  say.style.setProperty('--sx',SAYV.z<1?Math.round((SAYV.x+1)*.5*innerWidth)+'px':'50vw');
+  say.style.setProperty('--sy',SAYV.z<1?Math.round((1-SAYV.y)*.5*innerHeight)+'px':'40vh'); }
 function update(dt){ W.camera.getWorldPosition(cam); merNight();
   const nk=W.U.uNight?W.U.uNight.value:0, cl=W.U.uCloud?W.U.uCloud.value:0, vis=nk*(1-.8*Math.min(1,cl));
   moonDir(c.hour?c.hour():22,MD); const above=MD.y>-.02;
@@ -16103,7 +16256,7 @@ const PWA=(()=>{ let deferred=null, installed=matchMedia('(display-mode: standal
   window.addEventListener('appinstalled',()=>{ installed=true; deferred=null; });
 /* 自動偵測新版本：網頁內建這次部署的版本號，定時（開啟時、每 10 分鐘、切回畫面時）比對伺服器上的 version.json；
    有新版就在畫面上方跳出「有新版本」，玩家按下後清掉舊快取並重新載入（存檔在 localStorage，不受影響） */
-(()=>{ const APP_VER='20261223103354'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
+(()=>{ const APP_VER='20261223113553'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
   { const tag=document.createElement('div'); tag.id='verTag'; tag.textContent='版本 '+APP_VER.slice(4,8)+'-'+APP_VER.slice(8,12); tag.style.cssText='position:fixed;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 6px);z-index:95;font:11px system-ui;color:rgba(255,255,255,.45);pointer-events:none';
     document.body.appendChild(tag); const sb=document.getElementById('startBtn'); if(sb) sb.addEventListener('click',()=>setTimeout(()=>tag.remove(),400)); }   /* 標題畫面右下角顯示版本號：一眼就能確認手機上跑的是不是最新版 */
   const bar=document.createElement('div');bar.id='updateNotice'; bar.style.cssText='position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translateX(-50%);z-index:90;display:none;align-items:center;gap:10px;padding:9px 14px;border-radius:999px;background:rgba(20,30,48,.92);border:1px solid rgba(255,214,120,.6);color:#ffe3a3;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.45);font-family:sans-serif';
@@ -17500,7 +17653,7 @@ function showStoryBook(){ let i=0; const el=document.createElement('div');
 function createVoicePlayer(env){
   let ctx,voice,world,score,save,master,active=null;
   const store=new Map(),priorities={bay:0,fish:1,release:1,mer:2,gift:2,ledger:2,chapter:3,page:3,try:3,lantern:3,intro:4,film:4};
-  let bytes=0;
+  let bytes=0,clearAt=0;
   const cap=14*1024*1024;
   const now=()=>env.performance.now()/1000;
   const volume=()=>Number.isFinite(save?.voiceVol)?Math.min(1,Math.max(0,save.voiceVol/100)):.88;
@@ -17508,7 +17661,10 @@ function createVoicePlayer(env){
   const notify=()=>env.onChange?.(active?.line.id||null);
   function attach(audio,output,effects,music,settings,on){
     stop();ctx=audio;world=effects;score=music;save=settings;master=on;
+    clearAt=0;
     voice=ctx.createGain();voice.gain.value=volume();voice.connect(output);
+    // Decode the primed take as soon as audio unlocks, before staging the intro.
+    if(first)warm(['intro-0']);
   }
   function move(gain,n,tc){
     gain.cancelScheduledValues(ctx.currentTime);gain.setTargetAtTime(n,ctx.currentTime,tc);
@@ -17519,11 +17675,13 @@ function createVoicePlayer(env){
   }
   function stop(group){
     const job=active;
+    if(group==='try'&&job?.preview){job.preview=null;notify();return;}
     if(!job||group&&group!==job.group)return;
     active=null;
     if(job.source){
       move(job.gain.gain,0,.009);
-      try{job.source.stop(ctx.currentTime+.045);}catch(_){}
+      clearAt=ctx.currentTime+.045;
+      try{job.source.stop(clearAt);}catch(_){}
       lower(false);
     }
     notify();
@@ -17544,7 +17702,7 @@ function createVoicePlayer(env){
   let first=null;
   function download(id){
     const guard=new AbortController(),timer=setTimeout(()=>guard.abort(),9000);
-    return Promise.resolve().then(()=>env.fetch('voices/'+id+'.mp3?v=cast2',{signal:guard.signal}))
+    return Promise.resolve().then(()=>env.fetch('voices/'+id+'.mp3?v=cast3',{signal:guard.signal}))
       .then(res=>{if(!res.ok)throw Error('no clip');return res.arrayBuffer();})
       .finally(()=>clearTimeout(timer));
   }
@@ -17578,7 +17736,8 @@ function createVoicePlayer(env){
   }
   function warm(list){
     if(!allowed())return;
-    for(const x of list.slice(0,5)){
+    // The film supplies the current and next shot, sometimes with two letters.
+    for(const x of list.slice(0,8)){
       const line=lineOf(x);
       if(line&&!store.has(line.id))load(line);
     }
@@ -17586,7 +17745,15 @@ function createVoicePlayer(env){
   function say(input,group,seconds=0,delay=0){
     const line=lineOf(input);
     if(!line||!allowed()||save.voiceCatch===false&&['fish','release'].includes(group))return false;
-    if(active&&((priorities[active.group]||0)>(priorities[group]||0)||group==='release'))return false;
+    // A sample tapped during a spoken bay line belongs to that one line.
+    // Only its natural end can start the sample. Skips and newer scenes drop it.
+    if(group==='try'&&active?.group==='bay'&&active.source&&ctx.currentTime>=active.start){
+      active.preview=line;
+      warm([line]);
+      notify();
+      return true;
+    }
+    if(active&&((priorities[active.preview?'try':active.group]||0)>(priorities[group]||0)||group==='release'))return false;
     stop();
     const job=active={line,group,at:now(),seconds};
     notify();
@@ -17594,18 +17761,23 @@ function createVoicePlayer(env){
       // Revoked by a tap, a skipped scene, a new catch or a visibility change.
       if(active!==job)return;
       if(!allowed()||!buffer){stop();if(!buffer)env.unavailable?.(group);return;}
-      const age=now()-job.at,wait=Math.max(0,delay-age);
+      const age=now()-job.at,wait=Math.max(0,delay-age,clearAt-ctx.currentTime);
       const room=seconds>0?seconds-age-wait:Infinity;
-      const rate=Math.max(1,buffer.duration/Math.max(.01,room-.035));
-      if(room<=0||rate>1.115||age>5){stop();return;}
+      // Preserve the actor's pitch. Allow a short trailing breath to cross
+      // the cue boundary, but never squeeze a late line into the next shot.
+      const cinematic=group==='intro'||group==='film';
+      if(room<=0||buffer.duration>room+.09||age>5||(cinematic&&age-delay>.5)){stop();return;}
       const src=ctx.createBufferSource(),trim=ctx.createGain();
-      src.buffer=buffer;src.playbackRate.value=rate;
-      job.source=src;job.gain=trim;job.start=ctx.currentTime+wait;job.rate=rate;
+      src.buffer=buffer;
+      job.source=src;job.gain=trim;job.start=ctx.currentTime+wait;
       src.connect(trim);trim.connect(voice);
       trim.gain.value=1;lower(true);
       src.onended=()=>{
         src.disconnect();trim.disconnect();
-        if(active===job){active=null;lower(false);notify();}
+        if(active!==job)return;
+        active=null;lower(false);
+        if(job.preview&&say(job.preview,'try',0,.16))return;
+        notify();
       };
       src.start(job.start);
     }).catch(()=>{if(active===job)stop();});
@@ -17618,7 +17790,7 @@ function createVoicePlayer(env){
     if(!job||job.line.role!==role)return null;
     if(!job.source)return 0;
     const buf=job.source.buffer,x=buf.getChannelData(0);
-    const t=(ctx.currentTime-job.start)*job.rate;
+    const t=ctx.currentTime-job.start;
     if(t<0||t>=buf.duration)return 0;
     const a=Math.max(0,Math.floor((t-.007)*buf.sampleRate)),b=Math.min(x.length,a+Math.ceil(.032*buf.sampleRate));
     let energy=0;
@@ -17626,7 +17798,7 @@ function createVoicePlayer(env){
     return Math.min(.91,Math.max(0,3.65*Math.sqrt(energy*4/Math.max(1,b-a))-.028));
   }
   return {attach,say,warm,primeIntro,stop,update,mouth,current:()=>active?.line.id||null,
-    group:()=>active?.group||null,available:allowed};
+    pendingSample:()=>active?.preview?.id||null,group:()=>active?.group||null,available:allowed};
 }
 if(typeof module!=='undefined'&&module.exports)module.exports=createVoicePlayer;
 if(typeof window==='undefined')return;
@@ -17637,8 +17809,7 @@ function paint(id){
     btn.setAttribute('aria-pressed',playing?'true':'false');
     btn.textContent=playing?'■ 停止朗讀':'▶ 朗讀';
   }
-  const demo=doc.getElementById('voiceTry');
-  if(demo)demo.textContent=player.group()==='try'?'停止':'試聽';
+  player.refreshPreview?.();
 }
 const player=createVoicePlayer({
   script:window.VoiceScript,document:doc,performance:window.performance,fetch:(...a)=>window.fetch(...a),onChange:paint,
@@ -20914,13 +21085,18 @@ function updateKayak(dt){
   WL.paddle(dt,s.yacht?0:clamp(Math.max(Math.abs(thr),Math.abs(turn)*.7),0,1),AT.ring);   // 遊艇靠引擎，不划槳
   stowRod(s.yacht&&G.boatStation==='helm'?1:WL.padOn());
   G.boatV=KY.v; G.boatW=KY.w;   /* 遊艇的姿態（抬頭、轉彎側傾）與艏浪、航跡依船速計算 */
-  if(Math.abs(KY.v)<.002&&Math.abs(KY.w)<.002) return;
-  const heading=G.head-KY.w*dt;
-  const fx=-Math.sin(heading), fz=-Math.cos(heading);
-  let nx=G.base.x+fx*KY.v*dt, nz=G.base.z+fz*KY.v*dt;
-  const r=Math.hypot(nx,nz), Rm=W.shoreR(Math.atan2(nx,-nz))-5; if(r>Rm){ nx*=Rm/r; nz*=Rm/r; KY.v*=-.2; }
-  if(G.loc!=='sea'&&Math.abs(nx)<2.2&&nz>-4.6&&nz<7){ if(2.2-Math.abs(nx)<nz+4.6){ nx=nx<0?-2.2:2.2; } else nz=-4.6; KY.v*=.3; }
-  const moved=moveBoatHull(PH,G.base,G.head,heading,nx,nz,s.yacht,s.yacht?SEA.hullDims():null);
+  // Even a moored boat must be checked after a teleport or late model load.
+  const idle=Math.abs(KY.v)<.002&&Math.abs(KY.w)<.002;
+  const heading=idle?G.head:G.head-KY.w*dt;
+  let nx=G.base.x,nz=G.base.z;
+  if(!idle){
+    nx-=Math.sin(heading)*KY.v*dt; nz-=Math.cos(heading)*KY.v*dt;
+    const r=Math.hypot(nx,nz), Rm=W.shoreR(Math.atan2(nx,-nz))-5; if(r>Rm){ nx*=Rm/r; nz*=Rm/r; KY.v*=-.2; }
+    if(G.loc!=='sea'&&Math.abs(nx)<2.2&&nz>-4.6&&nz<7){ if(2.2-Math.abs(nx)<nz+4.6){ nx=nx<0?-2.2:2.2; } else nz=-4.6; KY.v*=.3; }
+  }
+  const moved=moveBoatHull(PH,G.base,G.head,heading,nx,nz,s.yacht,s.yacht?SEA.hullDims():null,true);
+  if(idle&&!moved.recovered)return;
+  if(moved.recovered)KY.w=0;
   G.base.x=moved.x; G.base.z=moved.z;
   G.boatW=dt>0?(G.head-moved.head)/dt:0;
   G.head=moved.head;

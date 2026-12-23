@@ -21,7 +21,7 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 CHAPTERS = 'c1 c2 c3 pin c4 ice c5 lantern c6 c7 e1 e2 e3 e4 e5'.split()
 MOVIES = ('opening', 'invitation', 'lantern', 'ghost')
-CASES = ('settings', 'diary', 'intro', 'ending', 'fish', 'mermaid', 'release',
+CASES = ('settings', 'bay', 'diary', 'intro', 'ending', 'fish', 'mermaid', 'release',
          'fishoff', 'delayed', 'missing', 'muted', 'disabled', 'hidden', *MOVIES)
 
 
@@ -88,8 +88,11 @@ PROBE = r"""
       const pcm = this.buffer.getChannelData(0);
       let peak = 0;
       for (let j=0; j<pcm.length; j+=16) peak = Math.max(peak,Math.abs(pcm[j]));
-      const row = {id, peak, state:this.context.state, length:this.buffer.duration, ended:false};
-      this.addEventListener('ended', () => {row.ended=true}, {once:true});
+      const row = {id, peak, state:this.context.state, length:this.buffer.duration, ended:false,
+                   rate:this.playbackRate.value, start:args[0]||this.context.currentTime};
+      this.addEventListener('ended', () => {
+        row.ended=true;row.end=this.context.currentTime;
+      }, {once:true});
       q.started.push(row);
     }
     return start.apply(this,args);
@@ -170,6 +173,9 @@ def check(page, base, case):
                 hour=7.1, story=story, wxMode='clear', wxCur='clear', kayak=1, yacht=1, intro=1)
     if case == 'disabled':
         seed['voice'] = False
+    if case == 'bay':
+        seed.update(spot=4, hour=23.65)
+        story['ending'] = 1
     errors = []
     page.on('pageerror', lambda exc: errors.append(str(exc)))
     page.route('https://**/*', lambda route: route.abort())
@@ -198,7 +204,7 @@ def check(page, base, case):
     def started(index=0):
         page.wait_for_function(f'vqa.started.length>{index}', timeout=6500)
         row = ev(f'vqa.started[{index}]')
-        assert row['peak'] > .005 and row['state'] == 'running', row
+        assert row['peak'] > .005 and row['state'] == 'running' and row['rate'] == 1, row
         return row['id']
 
     def stopped():
@@ -209,6 +215,28 @@ def check(page, base, case):
     boot()
     if case in MOVIES:
         movie(page, case, tap, started)
+        stopped()
+    elif case == 'bay':
+        ev("__MOONPH.fix(.5);vqa.sim(100,()=>!!AnglerVoice.current())")
+        assert started() == 'bay-0'
+        tap('#bSet')
+        tap('#voiceTry')
+        assert ev("AnglerVoice.current()") == 'bay-0'
+        assert page.locator('#voiceTry').text_content() == '取消'
+        assert '說完' in page.locator('#voiceHelp').text_content()
+        tap('#voiceTry')
+        assert ev("AnglerVoice.pendingSample()") is None
+        tap('#voiceTry')
+        page.locator('#voiceSample').select_option('intro-4')
+        assert page.locator('#voiceTry').text_content() == '試聽'
+        tap('#voiceTry')
+        assert ev("AnglerVoice.pendingSample()") == 'intro-4'
+        assert started(1) == 'intro-4'
+        bay, sample = ev('vqa.started')
+        assert bay['ended'] and bay['end'] >= bay['start'] + bay['length'] - .025, bay
+        assert sample['start'] >= bay['end'] + .10, (bay, sample)
+        assert page.locator('#voiceTry').text_content() == '停止'
+        tap('#shX')
         stopped()
     elif case == 'settings':
         tap('#bSet')
@@ -314,7 +342,17 @@ def check(page, base, case):
             tap('#voiceCatch')
             assert saved()['voiceCatch'] is False
             tap('#shX')
-        ev('__testFight(0,-4.25); vqa.sim(1)')
+        # The same fish must reach the net with audio on and off. Random runs
+        # under the dock sometimes lose the fish before the audio assertion.
+        # Only the isolated QA tab is seeded, after scene initialization.
+        ev("""(() => {
+          let seed = 20261223;
+          Math.random = () => {
+            seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+            return seed / 4294967296;
+          };
+          __testFight(0,-4.25); vqa.sim(1);
+        })()""")
         assert ev("__G.state==='fight'")
         page.keyboard.down('Space')
         ev("vqa.sim(650,()=>__G.state!=='fight'||__G.f.netOn)")
@@ -322,7 +360,8 @@ def check(page, base, case):
         if ev("__G.state==='fight'&&__G.f.netOn"):
             page.keyboard.press('Space')
         ev("vqa.sim(180,()=>__G.state==='catch')")
-        assert ev("__G.state==='catch'") and saved()['total'] == seed['total'] + 1
+        assert ev("__G.state==='catch'") and saved()['total'] == seed['total'] + 1, (
+            case, ev("__G.state"), saved()['total'])
         if case != 'fishoff':
             assert started().startswith('fish-')
         if case == 'release':

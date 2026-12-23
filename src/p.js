@@ -9,6 +9,50 @@ const MOON_STORY=[
  {t:'第六片・月神鯉',b:'「最後一片月鱗被月神鯉吞下了。牠是月光灣的守護者，不肯把鱗片交給任何人，因為牠怕我一離開，這裡就再也沒有月光。」<br><br>「請你在月夜釣起月神鯉。牠很強，比你見過的任何魚都強。」'},
  {t:'終章・月光之路',b:'「七片月鱗都回來了……你看，水面上的月光連成一條路了。」<br><br>「謝謝你。從今以後，我可以順著月光往返大海與這片濕地。如果你在海上看見我，別驚訝。」<br><br>「這支月神之竿送給你。月神鯉會繼續守護這裡，月夜時牠還會出現——下次，別讓牠失望。」'}];
 
+// The six rocks are lake scenery. Tying them to the nocturnal NPC would let a
+// boat park where the rocks appear at dusk. Keep the same footprint while the
+// scan is downloading, or if the device cannot load the model.
+function installMoonReef(T,W,G,position){
+  const reef=new T.Group();
+  reef.name='MoonBayReef'; reef.userData.lake=true;
+  reef.position.copy(position); reef.visible=(G.loc||'lake')==='lake';
+  W.scene.add(reef);
+  const proxy=new T.Group(), geo=new T.DodecahedronGeometry(1,1);
+  const mat=new T.MeshStandardMaterial({color:0x534f3e,roughness:.92});
+  geo.computeBoundingBox();
+  const size=geo.boundingBox.getSize(new T.Vector3());
+  // Local mesh bounds from rock_moss_set_01.glb, including node offsets.
+  const bounds=[
+    [-3.914,-.6566,-3.8238,-1.6764,.8161,-.455],
+    [-1.2731,-.4656,-3.7672,1.3823,.7964,-.5035],
+    [1.982,-.4109,-3.1464,4.0906,.6888,-1.0668],
+    [-3.6503,-.661,.6898,-1.5226,1.1073,2.6545],
+    [-.7107,-.5726,.1263,1.1067,.6329,3.1249],
+    [1.5992,-.5281,.0971,3.7252,.7338,2.8544]
+  ];
+  for(const [x,y,z,X,Y,Z] of bounds){
+    const rock=new T.Mesh(geo,mat);
+    rock.scale.set((X-x)/size.x,(Y-y)/size.y,(Z-z)/size.z);
+    rock.position.set((X+x)/2,(Y+y)/2,(Z+z)/2);
+    proxy.add(rock);
+  }
+  function place(model){
+    model.scale.setScalar(1.3); model.position.y=-.35;
+    reef.add(model);
+  }
+  place(proxy);
+  const ph=W.fishingPhysics;
+  const rocks=ph.addObject(reef,()=>reef.visible&&(G.loc||'lake')==='lake','月光灣礁石');
+  if(T.GLTFLoader) new T.GLTFLoader().load('rock_moss_set_01.glb',g=>{
+    if(!g?.scene?.getObjectByProperty('isMesh',true))return;
+    reef.remove(proxy); geo.dispose(); mat.dispose();
+    place(g.scene);
+    ph.measure(rocks);
+    W.optics?.add(reef); W.submerged?.add(reef,{staticLake:true});
+  },undefined,()=>{ /* Keep the six visible collision proxies on failure. */ });
+  return reef;
+}
+
 function createMoonBay(W,c){
 'use strict';
 const T=THREE, S=W.scene, G=c.G, SV=c.save; SV.moon=SV.moon||{met:false,sc:0,read:-1,done:false}; const MS=SV.moon;
@@ -44,9 +88,11 @@ halo.renderOrder=-2; S.add(halo);
 const spot=(typeof SPOTS!=='undefined'&&SPOTS.find(s=>s.id==='moon'))||{pos:[-10,-40],head:.35};
 const fw=new T.Vector3(-Math.sin(spot.head),0,-Math.cos(spot.head)), rt=new T.Vector3(Math.cos(spot.head),0,-Math.sin(spot.head));
 const NP=new T.Vector3(spot.pos[0],0,spot.pos[1]).addScaledVector(fw,11).addScaledVector(rt,3.5);
+installMoonReef(T,W,G,NP);
+// Face the player from the gap between rocks 2 and 5. The active tail
+// sweeps a larger radius than the torso when following the player's boat.
+NP.x-=.32; NP.z-=.30;
 const npc=new T.Group(); npc.position.copy(NP); npc.visible=false; S.add(npc);
-if(T.GLTFLoader) new T.GLTFLoader().load('rock_moss_set_01.glb',g=>{ const r=g.scene; r.scale.setScalar(1.3); r.position.y=-.35; npc.add(r); });
-else { const r=new T.Mesh(new T.DodecahedronGeometry(.9,1),new T.MeshStandardMaterial({color:0x3a4238,roughness:.9})); r.scale.set(1.2,.6,1); npc.add(r); }
 // 夜裡的霜汐：用自己的貼圖發光（天越暗越亮），旁邊再放一盞月光，照出臉、頭髮和鱗片的立體感
 const merMats=[], moonL=new T.PointLight(0xc8d8ff,0,10,1.3); moonL.position.set(1.2,2.6,1.6); npc.add(moonL);
 const moonL2=new T.PointLight(0x8fb0ff,0,7,1.5); moonL2.position.set(-1.4,1.4,-1.0); npc.add(moonL2);
@@ -68,9 +114,45 @@ let merRig=null,merClock=0;
 const glow=new T.Sprite(new T.SpriteMaterial({map:halo.material.map,color:0x66ccff,blending:T.AdditiveBlending,depthWrite:false,transparent:true})); glow.scale.set(4,4,1); glow.position.y=.47; npc.add(glow);
 /* 對話介面 */
 const st=document.createElement('style'); st.textContent=`
-#moonTalk{position:fixed;right:14px;bottom:calc(env(safe-area-inset-bottom,0px) + 36px);z-index:6;width:62px;height:62px;padding:0;border-radius:50%;border:1px solid rgba(160,210,255,.6);background:radial-gradient(circle at 40% 35%,rgba(90,130,210,.95),rgba(50,40,120,.95));color:#eaf4ff;font-weight:800;font-size:11px;line-height:1.1;box-shadow:0 0 16px rgba(110,180,255,.55);font-family:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;white-space:nowrap}
+body{--talk-y:calc(var(--act-base) + var(--act-size) / 2)}
+#moonTalk{position:fixed;right:var(--talk-right);bottom:calc(var(--talk-y) - 31px);z-index:6;width:62px;height:62px;padding:0;border-radius:50%;border:1px solid rgba(160,210,255,.6);background:radial-gradient(circle at 40% 35%,rgba(90,130,210,.95),rgba(50,40,120,.95));color:#eaf4ff;font-weight:800;font-size:11px;line-height:1.1;box-shadow:0 0 16px rgba(110,180,255,.55);font-family:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;white-space:nowrap}
+/* 保留角色上方的泡泡，夾在上方儀表與下方船控之間。只改 transform，不在每幀讀取排版。 */
+#moonSay{
+  --ml:max(12px,env(safe-area-inset-left,0px));--mr:max(12px,env(safe-area-inset-right,0px));
+  --mt:calc(max(var(--hudY,145px),env(safe-area-inset-top,0px) + 145px) + 52px);--mb:calc(env(safe-area-inset-bottom,0px) + 330px);
+  --room:calc(100vw - var(--ml) - var(--mr));
+  --dx:clamp(0px,var(--sx,50vw) - var(--ml) - 50%,var(--room) - 100%);
+  --dy:clamp(0px,var(--sy,40vh) - var(--mt) - 100%,100vh - var(--mt) - var(--mb) - 100%);
+  position:fixed;z-index:15;left:var(--ml);top:var(--mt);width:max-content;max-width:min(32em,var(--room));
+  transform:translate(var(--dx),var(--dy));padding:8px 13px;border-radius:14px;background:rgba(14,22,40,.87);
+  border:1px solid rgba(190,215,255,.35);color:#e9f1ff;font:14px/1.6 "Noto Serif TC",serif;text-align:center;text-wrap:balance;
+  pointer-events:none;opacity:0;transition:opacity .35s;text-shadow:0 1px 3px #000
+}
+body.voyaging:not(.navOpen) #moonSay{--mt:calc(max(var(--hudY,105px),env(safe-area-inset-top,0px) + 105px) + 52px);--mb:calc(env(safe-area-inset-bottom,0px) + 248px)}
+@media(orientation:portrait) and (max-height:600px){
+  body:not(.voyaging) #moonSay,body.navOpen #moonSay{--mr:calc(122px + env(safe-area-inset-right,0px));--mb:calc(env(safe-area-inset-bottom,0px) + 218px)}
+}
+@media(orientation:portrait) and (max-height:520px){
+  #moonSay{padding:4px 8px;line-height:1.35}
+}
+@media(orientation:landscape) and (max-height:540px){
+  /* 展開選單或持竿時保留搖桿與操作鍵之間的空間。航行時改用羅盤與相機之間的空間。 */
+  #moonSay{
+    --ml:calc(max(16px,env(safe-area-inset-left,0px)) + 106px);--mr:calc(env(safe-area-inset-right,0px) + 202px);
+    top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 30px);transform:translateX(var(--dx))
+  }
+  body.voyaging:not(.navOpen) #moonSay{
+    --ml:calc(max(12px,env(safe-area-inset-left,0px)) + 204px);--mr:calc(max(12px,env(safe-area-inset-right,0px)) + 130px);
+    top:calc(env(safe-area-inset-top,0px) + 10px);bottom:auto
+  }
+}
+body.fighting #moonSay{
+  left:50%;top:calc(env(safe-area-inset-top,0px) + 52px);bottom:auto;transform:translateX(-50%);max-width:min(32em,80vw)
+}
+body:is(.sheetOn,.attide,.athome,.cine,.ending,.merDeparture,.underwater,.catching,.intro) :is(#moonTalk,#moonSay),
 #moonTalk.hidden,#moonBox.hidden{display:none}#moonTalk.dot::after{content:'';position:absolute;top:4px;right:6px;width:10px;height:10px;border-radius:50%;background:#ffd56a}#moonTalk .ic{font-size:24px}
-#moonBox{position:fixed;inset:0;z-index:9;background:rgba(4,10,24,.72);display:flex;align-items:flex-end;justify-content:center}
+body:has(#moonBox:not(.hidden)) #toast{top:calc(env(safe-area-inset-top,0px) + 6px)}
+#moonBox{position:fixed;inset:0;z-index:25;background:rgba(4,10,24,.72);display:flex;align-items:flex-end;justify-content:center}
 #moonBox .mb{width:min(560px,100%);max-height:84vh;overflow:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;background:linear-gradient(180deg,rgba(18,30,58,.98),rgba(12,18,34,.98));border-radius:22px 22px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom,0px));color:#e6f0ff;border-top:1px solid rgba(150,200,255,.35)}
 #moonBox h3{margin:0 0 6px;font-size:19px;display:flex;justify-content:space-between;align-items:center;color:#cfe6ff}
 #moonBox .ch{margin:14px 0;padding:12px 14px;border-radius:14px;background:rgba(120,170,255,.08);line-height:1.75;font-size:15px}
@@ -107,7 +189,7 @@ const st2=document.createElement('style'); st2.textContent=`#scaleFx{position:fi
 #scaleFx b{display:block;margin-top:14px;text-align:center;color:#eaf4ff;font-size:22px;font-weight:900;text-shadow:0 0 12px rgba(120,170,255,.9);white-space:nowrap}
 #scaleFx.go{display:block;animation:scF 2.6s ease-in-out forwards}#scaleFx.go i{animation:scS 2.6s ease-in-out forwards}
 @keyframes scS{0%{transform:scale(.2) rotate(-30deg);opacity:0}20%{transform:scale(1.15) rotate(10deg);opacity:1}35%{transform:scale(1) rotate(0)}100%{transform:scale(.9) rotate(360deg)}}
-@keyframes scF{0%,70%{left:50%;top:42%;opacity:1}100%{left:calc(100% - 46px);top:calc(100% - 70px);opacity:0;transform:translate(-50%,-50%) scale(.3)}}`;
+@keyframes scF{0%,70%{left:50%;top:42%;opacity:1}100%{left:calc(100% - var(--talk-right) - 31px);top:calc(100% - var(--talk-y));opacity:0;transform:translate(-50%,-50%) scale(.3)}}`;
 document.head.appendChild(st2);
 function scaleFx(n){ fx.querySelector('b').textContent=`🌙 月鱗 ${Math.min(7,n)}/7`; fx.classList.remove('go'); void fx.offsetWidth; fx.classList.add('go');
   if(c.Snd&&c.Snd.fanfare) c.Snd.fanfare(1); if(c.vib) c.vib([30,40,30,40,90]); setTimeout(()=>fx.classList.remove('go'),2700);
@@ -115,7 +197,7 @@ function scaleFx(n){ fx.querySelector('b').textContent=`🌙 月鱗 ${Math.min(7
 let endGlow=0;
 const cam=new T.Vector3();
 // 靠近月光灣時，霜汐會轉頭看你、輕輕擺尾，並依故事進度主動說話（頭上的對話泡泡）
-const say=document.createElement('div'); say.style.cssText='position:fixed;z-index:15;max-width:62vw;padding:9px 13px;border-radius:14px;background:rgba(14,22,40,.78);border:1px solid rgba(190,215,255,.35);color:#e9f1ff;font-size:14px;line-height:1.6;pointer-events:none;opacity:0;transition:opacity .6s;transform:translate(-50%,-100%);text-shadow:0 1px 3px #000;font-family:"Noto Serif TC",serif';
+const say=document.createElement('div'); say.id='moonSay'; say.setAttribute('role','status');
 document.body.appendChild(say);
 const SAYV=new T.Vector3(); let sayT=0, sayI=0, sayNear=false, sayLast='', sayOn=0;
 function sayLines(){ const S=window.__STORY, d=id=>!!(S&&S.done&&S.done(id)), end=c.save&&c.save.story&&c.save.story.ending;
@@ -130,8 +212,11 @@ function updSay(dt,dist,show){ const want=show&&dist<20; if(want&&!sayNear){ say
     if(box.classList.contains('hidden')&&!document.body.matches('.cine,.ending,.catching,.sheetOn,.athome')&&!window.AnglerVoice?.current())
       window.AnglerVoice?.say(window.VoiceScript?.lookup(t),'bay',4.8);
     say.textContent=t; say.style.opacity=1; sayOn=4.8; sayT=8.5; }
-  sayOn-=dt; if(sayOn<=0) say.style.opacity=0;
-  SAYV.set(NP.x,NP.y+2.55,NP.z).project(W.camera); const vis=SAYV.z<1; say.style.left=((SAYV.x+1)/2*innerWidth)+'px'; say.style.top=((1-SAYV.y)/2*innerHeight)+'px'; if(!vis) say.style.opacity=0; }
+  sayOn-=dt; if(sayOn<=0){ say.style.opacity=0; return; }
+  SAYV.set(NP.x,NP.y+2.55,NP.z).project(W.camera);
+  // 轉身時仍保留正在說的字幕，避免投影到相機後面而消失。
+  say.style.setProperty('--sx',SAYV.z<1?Math.round((SAYV.x+1)*.5*innerWidth)+'px':'50vw');
+  say.style.setProperty('--sy',SAYV.z<1?Math.round((1-SAYV.y)*.5*innerHeight)+'px':'40vh'); }
 function update(dt){ W.camera.getWorldPosition(cam); merNight();
   const nk=W.U.uNight?W.U.uNight.value:0, cl=W.U.uCloud?W.U.uCloud.value:0, vis=nk*(1-.8*Math.min(1,cl));
   moonDir(c.hour?c.hour():22,MD); const above=MD.y>-.02;

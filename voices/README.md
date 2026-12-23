@@ -2,7 +2,11 @@
 
 這裡的 MP3 是預先生成的國語合成語音。遊戲只按事件載入需要的檔案，手機端不用安裝模型，不用麥克風，不把玩家資料送往語音服務。這套聲線未模仿指定真人，也不標榜特定地區口音。
 
-## 素材與處理方式
+## 上線版 cast3
+
+2026-12-23 更新。使用 Sound 原創國語合成聲線重錄 122 句，另剪輯 25 句釣客既有素材，保留其餘 64 句。選取結果、來源與驗證見[重配紀錄](../docs/moon-voice-cast3.md)。以下是舊版製程，執行 mix 會覆寫同名音檔。若只更動個別錄音，請用 --only 限定範圍並保留其他成品。
+
+## 原有素材與處理方式
 
 - 文字來源為本遊戲原有故事、手記與新增的漁獲反應。保留繁體中文字幕。部分鏡頭的語音會在原意範圍內精簡，避免對白被下一鏡截斷。
 - 合成採用 [Kokoro-82M v1.1-zh](https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh)（模型隨附 Apache-2.0 授權），以 [sherpa-onnx 的 ONNX 發行包](https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_1.tar.bz2) 離線執行。這個目錄沒有模型權重或語音引擎。
@@ -10,7 +14,7 @@
 - 第二版（cast2）在聲音解碼前依每句的情緒、重音與強度調整音素時間、音高和力度。OpenCC、拼音及讀音修正只用在合成輸入。Praat、SciPy 與 FFmpeg 處理停頓、空間感與動態。釣客的笑聲、人物吸氣等短反應採用[真人錄音選段](../tools/performance/SOURCES.md)。輸出為 24 kHz、單聲道、64 kbps MP3。
 - 收魚配樂與魚尾打水的來源見[魚與釣具的聲音](../sfx/fish/README.md)。水岸、鳥蟲、天氣和物件來源見[場景與物件音效](../sfx/scene/README.md)。
 
-## 重製本版
+## 重製舊版 cast2
 
 從專案根目錄執行，需要 Node.js、Python 3、FFmpeg（含 libmp3lame）。將上方 ONNX 發行包解壓到專案外的同層目錄。這版指定 model.onnx 的 SHA-256 為 `99db0bc8fd0c5033d249fe922db16768b71b4a6b26cfd93d206fbf66c76efb5f`。內部節點名稱與這份模型對應，換模型時須先核對節點，另建工作目錄。
 

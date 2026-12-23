@@ -1180,13 +1180,18 @@ function updateKayak(dt){
   WL.paddle(dt,s.yacht?0:clamp(Math.max(Math.abs(thr),Math.abs(turn)*.7),0,1),AT.ring);   // 遊艇靠引擎，不划槳
   stowRod(s.yacht&&G.boatStation==='helm'?1:WL.padOn());
   G.boatV=KY.v; G.boatW=KY.w;   /* 遊艇的姿態（抬頭、轉彎側傾）與艏浪、航跡依船速計算 */
-  if(Math.abs(KY.v)<.002&&Math.abs(KY.w)<.002) return;
-  const heading=G.head-KY.w*dt;
-  const fx=-Math.sin(heading), fz=-Math.cos(heading);
-  let nx=G.base.x+fx*KY.v*dt, nz=G.base.z+fz*KY.v*dt;
-  const r=Math.hypot(nx,nz), Rm=W.shoreR(Math.atan2(nx,-nz))-5; if(r>Rm){ nx*=Rm/r; nz*=Rm/r; KY.v*=-.2; }
-  if(G.loc!=='sea'&&Math.abs(nx)<2.2&&nz>-4.6&&nz<7){ if(2.2-Math.abs(nx)<nz+4.6){ nx=nx<0?-2.2:2.2; } else nz=-4.6; KY.v*=.3; }
-  const moved=moveBoatHull(PH,G.base,G.head,heading,nx,nz,s.yacht,s.yacht?SEA.hullDims():null);
+  // Even a moored boat must be checked after a teleport or late model load.
+  const idle=Math.abs(KY.v)<.002&&Math.abs(KY.w)<.002;
+  const heading=idle?G.head:G.head-KY.w*dt;
+  let nx=G.base.x,nz=G.base.z;
+  if(!idle){
+    nx-=Math.sin(heading)*KY.v*dt; nz-=Math.cos(heading)*KY.v*dt;
+    const r=Math.hypot(nx,nz), Rm=W.shoreR(Math.atan2(nx,-nz))-5; if(r>Rm){ nx*=Rm/r; nz*=Rm/r; KY.v*=-.2; }
+    if(G.loc!=='sea'&&Math.abs(nx)<2.2&&nz>-4.6&&nz<7){ if(2.2-Math.abs(nx)<nz+4.6){ nx=nx<0?-2.2:2.2; } else nz=-4.6; KY.v*=.3; }
+  }
+  const moved=moveBoatHull(PH,G.base,G.head,heading,nx,nz,s.yacht,s.yacht?SEA.hullDims():null,true);
+  if(idle&&!moved.recovered)return;
+  if(moved.recovered)KY.w=0;
   G.base.x=moved.x; G.base.z=moved.z;
   G.boatW=dt>0?(G.head-moved.head)/dt:0;
   G.head=moved.head;

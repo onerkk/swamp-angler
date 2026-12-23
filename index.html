@@ -82,7 +82,9 @@ body.fighting #toast{top:calc(env(safe-area-inset-top,0px) + 12px);max-width:cal
 #sFill{background:linear-gradient(90deg,#4aa3ff,#7cc4ff)!important}
 #steer{position:absolute;left:50%;top:-6px;transform:translate(-50%,-100%);font-size:15px;font-weight:800;padding:7px 16px;border-radius:999px;background:var(--glass-strong);border:1px solid var(--stroke);z-index:4;white-space:nowrap;color:var(--warn)}
 #steer.ok{color:var(--good);border-color:rgba(95,211,141,.5)}
-#act{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 24px);transform:translateX(-50%);width:104px;height:104px;z-index:5}
+/* 霜汐互動與月鱗動畫共用主操作的位置與尺寸，橫向及航行時並排。 */
+body{--act-size:104px;--act-base:calc(env(safe-area-inset-bottom,0px) + 24px);--act-right:auto;--talk-right:max(14px,env(safe-area-inset-right,0px))}
+#act{position:fixed;left:max(181px,50%);right:var(--act-right);bottom:var(--act-base);transform:translateX(-50%);width:var(--act-size);height:var(--act-size);z-index:5}
 #act svg{position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;transform:rotate(-90deg);pointer-events:none}
 #act .trk{fill:none;stroke:rgba(255,255,255,.14);stroke-width:5}
 #act .pw{fill:none;stroke:var(--accent);stroke-width:5;stroke-linecap:round}
@@ -201,7 +203,7 @@ body.catching #top,body.catching #top2{opacity:0;pointer-events:none}
 body.immersive #top2{display:none}
 body.immersive #top>.chip,body.immersive #bMap,body.immersive #bShop,body.immersive #bQuest,body.immersive #bLog{opacity:0;pointer-events:none}
 #joy{position:fixed;left:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 30px);width:108px;height:108px;border-radius:50%;background:var(--glass);border:1px solid var(--stroke);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);z-index:5;touch-action:none}
-#joyK{position:absolute;left:31px;top:31px;width:46px;height:46px;border-radius:50%;background:rgba(255,255,255,.32);border:1px solid rgba(255,255,255,.5);pointer-events:none}
+#joyK{position:absolute;left:calc(50% - 23px);top:calc(50% - 23px);width:46px;height:46px;border-radius:50%;background:rgba(255,255,255,.32);border:1px solid rgba(255,255,255,.5);pointer-events:none}
 #joy span{position:absolute;left:0;right:0;bottom:-20px;text-align:center;font-size:12px;color:var(--fg-dim);text-shadow:0 1px 3px rgba(0,0,0,.8);pointer-events:none}
 #hook{position:fixed;left:58%;top:30%;height:190px;display:flex;gap:8px;z-index:5;pointer-events:none}
 #hook .ht{width:6px;height:100%;border-radius:3px;background:rgba(255,255,255,.15);position:relative;overflow:hidden}
@@ -266,7 +268,7 @@ body.merDeparture :is(#act,#actSub,#fpsDisplay,#joy,#top,#top2,#top3,#dragDock,#
 #story{position:fixed;top:0;right:0;bottom:0;left:0;z-index:9;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:20px}
 #story .card{animation:none}#stT{color:#bfe8ff;font-size:18px}#stB{font-size:15px;color:var(--fg);line-height:1.8}#stR{color:#ffd75e;font-weight:800}
 .chip.dotn{position:relative}.chip.dotn::after{content:"";position:absolute;top:-2px;right:-2px;width:9px;height:9px;border-radius:50%;background:var(--bad)}
-#scene{position:fixed;left:12px;top:calc(var(--hudY,150px) + 8px);z-index:4;padding:5px 12px;border-radius:999px;background:linear-gradient(90deg,rgba(255,200,90,.82),rgba(255,140,170,.82));color:#2a1406;font-weight:900;font-size:13px;max-width:62vw;box-shadow:0 2px 10px rgba(0,0,0,.25);transition:padding .3s,font-size .3s;pointer-events:none}
+#scene{position:fixed;left:max(12px,env(safe-area-inset-left,0px));top:calc(var(--hudY,150px) + 8px);z-index:4;padding:5px 12px;border-radius:999px;background:linear-gradient(90deg,rgba(255,200,90,.82),rgba(255,140,170,.82));color:#2a1406;font-weight:900;font-size:13px;max-width:62vw;box-shadow:0 2px 10px rgba(0,0,0,.25);transition:padding .3s,font-size .3s;pointer-events:none}
 #scene small{display:block;font-size:10px;font-weight:700;opacity:.85}
 #scene.mini{padding:4px 9px;font-size:12px}#scene.mini small{display:none}
 #cameraSlot{display:inline-block;flex:0 0 40px;width:40px;height:40px}#bCam{display:flex;align-items:center;justify-content:center;padding:0;position:fixed;right:12px;top:calc(env(safe-area-inset-top,0px) + 142px);z-index:150;pointer-events:auto;opacity:1;min-width:44px;min-height:44px}#bCam:disabled{opacity:.5}
@@ -385,9 +387,10 @@ body.fighting #top,body.fighting #top2,body.fighting #magWin,body.fighting .hotC
 #top,#top2{transition:opacity .5s}
 /* 橫向（手機橫拿）：寬螢幕視野；收線鈕移到右下（右手拇指）、搖桿留左下（左手拇指）、搏魚面板縮到左下角，畫面中央全部留給竿與水 */
 @media (orientation:landscape) and (max-height:540px){
-  #act{left:auto;right:calc(env(safe-area-inset-right,0px) + 22px);bottom:calc(env(safe-area-inset-bottom,0px) + 16px);transform:none;width:96px;height:96px}
+  body{--act-size:96px;--act-base:calc(env(safe-area-inset-bottom,0px) + 16px);--act-right:calc(env(safe-area-inset-right,0px) + 22px);--talk-right:calc(var(--act-right) + var(--act-size) + 10px)}
+  #act{left:auto;transform:none}
   #fight{left:calc(env(safe-area-inset-left,0px) + 140px);transform:none;bottom:calc(env(safe-area-inset-bottom,0px) + 10px);width:min(42vw,380px);padding:6px 12px 4px}
-  #joy{bottom:calc(env(safe-area-inset-bottom,0px) + 16px);width:96px;height:96px}
+  #joy{left:max(16px,env(safe-area-inset-left,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 16px);width:96px;height:96px}
   #top{padding-top:calc(env(safe-area-inset-top,0px) + 6px)}
   #top2{top:calc(env(safe-area-inset-top,0px) + 48px);flex-wrap:wrap;max-width:46vw}
   .chip{padding:5px 10px}
@@ -496,6 +499,7 @@ body:has(#intro:not(.hidden)) :is(#top,#top2,#top3,#bCam,#fpsDisplay,#act,#actSu
 #top svg,#top2 svg,#bCam svg,#top3 svg{pointer-events:none}
 #top .ledger{height:44px;gap:6px;padding:4px 12px;font-size:13px}
 .ledger>div{font-size:11px;color:#dbe6e1}
+#top .ledger #titleC{font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;line-height:15px}
 .ledger .xpb{height:3px;width:35px;margin-top:3px}
 .ledger .xpb i{background:#85d5bc}
 .coinIcon{width:12px;height:12px;border-radius:50%;background:linear-gradient(120deg,#fceabc,#e7af4b 60%,#b27329);box-shadow:inset 0 0 0 1px #ffe6a2,inset 0 0 0 3px #9364246b;margin-left:3px}
@@ -507,7 +511,7 @@ body:has(#intro:not(.hidden)) :is(#top,#top2,#top3,#bCam,#fpsDisplay,#act,#actSu
 #tackleMenu{position:relative}
 #tackleMenu path{stroke-width:3.5}
 body:has(#top3 :is(.dot,.has,.glow,.ready)) #tackleMenu:not([aria-expanded=true])::after{content:"";position:absolute;right:4px;top:4px;width:7px;height:7px;border-radius:50%;background:#ffc579}
-#top3{pointer-events:none}
+body #top3{left:max(12px,env(safe-area-inset-left,0px));pointer-events:none}
 #top3>*{pointer-events:auto}
 body:not(.toolsOpen) #top3>:not(#bossBtn){display:none!important}
 body.toolsOpen #top3{flex-wrap:wrap;left:max(10px,env(safe-area-inset-left,0px));gap:5px}
@@ -552,7 +556,7 @@ body #top3 #storyBtn{background:#12292c!important;border-radius:13px}
 #baitN{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media(max-width:490px){
   #top .ledger{display:grid;grid-template-columns:auto auto auto;align-content:center;justify-content:center;row-gap:1px;white-space:nowrap;min-width:0}
-  #top .ledger #titleC{grid-column:1/-1;max-width:100px;margin:0;line-height:12px;text-align:center}
+  #top .ledger #titleC{grid-column:1/-1;max-width:100px;margin:0;text-align:center}
   #top .ledger .xpb{margin-top:1px}
   #top .ledger:has(#titleC:not(:empty)) .coinIcon{display:none}
   #top .ledger #coin{overflow:hidden;text-overflow:ellipsis}
@@ -637,18 +641,22 @@ body #top3 #storyBtn{background:#12292c!important;border-radius:13px}
 body.voyaging #boatTools{bottom:calc(146px + env(safe-area-inset-bottom,0px))}
 body.voyaging #dragDock,body.voyaging:not(.navOpen) :is(#top,#top2,#top3,#fxBar,#hotChip,#combo,#castTag){visibility:hidden!important;pointer-events:none!important}
 body.voyaging:not(.navOpen) #bCam{left:auto!important;right:max(12px,env(safe-area-inset-right,0px))!important;top:calc(15px + env(safe-area-inset-top,0px))!important;border-radius:15px}
+@media(orientation:landscape){
+  body:not(.athome,.attide,.fighting) #fpsDisplay{left:auto!important;right:max(12px,env(safe-area-inset-right,0px));top:calc(62px + env(safe-area-inset-top,0px));bottom:auto!important}
+}
 body.voyaging:not(.navOpen) #fpsDisplay{left:auto!important;right:max(12px,env(safe-area-inset-right,0px));top:calc(71px + env(safe-area-inset-top,0px))!important;bottom:auto!important}
 body.voyaging.navOpen #boatDial{visibility:hidden}
 body.voyaging.navOpen #voyageBar{top:auto;bottom:calc(146px + env(safe-area-inset-bottom,0px));justify-content:flex-start}
 body.voyaging.navOpen #boatMenu{position:absolute;left:0;bottom:0}
 body.voyaging #joy{background:radial-gradient(ellipse at center,#bce3dd2e,#09242ab3 65%,#0a222ade);border:1px solid #dff7ee88;box-shadow:0 4px 18px #00181936,inset 0 0 0 6px #0e252d33}
 body.voyaging #joyK{background:radial-gradient(ellipse at 31% 22%,#edf6ec99,#8ab3ae8c 60%,#204b5088);box-shadow:0 3px 7px #0016196b,inset 0 1px 2px #fffc}
-body.voyaging #act{left:auto;right:max(12px,env(safe-area-inset-right,0px));transform:none}
+body.voyaging{--act-right:max(12px,env(safe-area-inset-right,0px));--talk-right:calc(var(--act-right) + var(--act-size) + 10px)}
+body.voyaging #act{left:auto;transform:none}
 body.voyaging #actSub{bottom:calc(4px + env(safe-area-inset-bottom,0px));text-shadow:0 1px 4px #000,0 0 7px #000;max-width:90vw;white-space:normal;text-align:center}
 @media(orientation:landscape) and (max-height:540px){
   #boatTools{bottom:calc(180px + env(safe-area-inset-bottom,0px))}
-  body.voyaging #boatTools,body.voyaging.navOpen #voyageBar{bottom:calc(119px + env(safe-area-inset-bottom,0px))}
-  body.voyaging #boatTools{flex-direction:row;align-items:center}
+  body.voyaging.navOpen #voyageBar{bottom:calc(127px + env(safe-area-inset-bottom,0px))}
+  body.voyaging #boatTools{bottom:calc(119px + env(safe-area-inset-bottom,0px));flex-direction:row;align-items:center}
   body.voyaging #joy{bottom:calc(24px + env(safe-area-inset-bottom,0px))}
   body.voyaging #actSub{max-width:52vw}
 }
@@ -792,7 +800,7 @@ function showErr(h){var e=document.getElementById('err');e.innerHTML=h;e.classLi
 </script>
 <script>
 (async function(){
-  const version='20261223103354', note=document.getElementById('loadNote');
+  const version='20261223113553', note=document.getElementById('loadNote');
   for(let attempt=0;attempt<4;attempt++){
     const controller=new AbortController();
     const timeout=setTimeout(()=>controller.abort(),18000);

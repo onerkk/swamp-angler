@@ -601,27 +601,42 @@ function logList(){ const L=Array.isArray(save.catchLog)?save.catchLog.filter(r=
     return row(`${sp?sp.name:r.id} ${tag}`,`${fmtW(r.w)}・${CatchRecords.length(r.L)}<br><small>${notes}</small>${img}`,`<small>${r.out||''}<br>${when}</small>`); }).join('');
   return o; }
 function open(k){
+  if(cur==='set'&&k!=='set')window.AnglerVoice?.stop('try');
   cur=k;if(k==='log')dexSel=null;resetArm=false;
   try{render();sheet.classList.remove('hidden');document.body.classList.add('sheetOn');}
   catch(error){close();throw error;}
+  if(k==='set')window.AnglerVoice?.warm([voiceSample()]);
 }
 window.__openSheet=k=>open(k);
+function voiceSample(){
+  const id=$('voiceSample').value;
+  return window.VoiceScript?.get(id)||window.CatchVoice?.lines.find(x=>x.id===id);
+}
 function refreshVoices(){
   const help=$('voiceHelp');
   if(!help)return;
   const enabled=save.voice!==false,master=Snd.isOn();
+  const v=window.AnglerVoice,waiting=v?.pendingSample(),playing=v?.group()==='try';
+  if(waiting||playing)$('voiceSample').value=waiting||v.current();
   $('voiceLevel').textContent=$('voiceVol').value+'%';
   $('voiceCatch').disabled=!master||!enabled;
   $('voiceTry').disabled=!master||!enabled||+$('voiceVol').value===0;
-  help.textContent=!master?'請先打開上方的音效總開關。':!enabled?'語音已關閉，保留字幕與配樂。':+$('voiceVol').value===0?'音量為零，調高即可試聽。':'說話時自動降低配樂與環境聲。';
+  $('voiceTry').textContent=waiting?'取消':playing?'停止':'試聽';
+  help.textContent=!master?'請先打開上方的音效總開關。':!enabled?'語音已關閉，保留字幕與配樂。':+$('voiceVol').value===0?'音量為零，調高即可試聽。':
+    waiting?'等霜汐說完，就會開始試聽。':'說話時自動降低配樂與環境聲。';
 }
+if(window.AnglerVoice)window.AnglerVoice.refreshPreview=refreshVoices;
 shB.addEventListener('input',e=>{
   if(e.target.id!=='voiceVol')return;
   save.voiceVol=+e.target.value;window.AnglerVoice?.update();refreshVoices();
 });
 shB.addEventListener('change',e=>{
   const el=e.target;
-  if(el.id==='voiceSample'){window.AnglerVoice?.stop('try');return;}
+  if(el.id==='voiceSample'){
+    window.AnglerVoice?.stop('try');
+    window.AnglerVoice?.warm([voiceSample()]);
+    return;
+  }
   if(el.id==='voiceOn')save.voice=el.checked;
   else if(el.id==='voiceCatch'){
     save.voiceCatch=el.checked;
@@ -634,10 +649,8 @@ shB.addEventListener('click',e=>{
   if(e.target.id!=='voiceTry')return;
   Snd.init();
   const v=window.AnglerVoice;
-  if(v?.group()==='try'){v.stop();return;}
-  const id=$('voiceSample').value;
-  const line=window.VoiceScript?.get(id)||window.CatchVoice?.lines.find(x=>x.id===id);
-  if(!v?.say(line,'try'))toast('請確認音效與語音音量','warn',2100);
+  if(v?.pendingSample()||v?.group()==='try'){v.stop('try');return;}
+  if(!v?.say(voiceSample(),'try'))toast('請確認音效與語音音量','warn',2100);
 });
 function close(){ window.AnglerVoice?.stop('try');sheet.classList.add('hidden'); document.body.classList.remove('sheetOn'); cur=null; DEXV.stop(); }
 $('bShop').addEventListener('click',()=>open('shop'));
