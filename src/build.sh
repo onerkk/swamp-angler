@@ -29,7 +29,6 @@ fi
 SCAN_VERSION=$(sha256sum scan.js | cut -c1-12)
 { echo "/*APPV:$STAMP*/"; cat "$bundle"; printf "\n/*ENDAPPV:%s*/\n" "$STAMP"; } > ../app_main.js
 sed -i -e "s/__APP_BUILD__/$STAMP/" -e "s/__SCAN_BUILD__/$SCAN_VERSION/" ../app_main.js
-sed "s/__APP_BUILD__/$STAMP/g" a.html > ../index.html
 
 
 # 資產指紋與模型版本網址。主程式的首尾版本標記供首頁確認下載完整。
@@ -58,6 +57,9 @@ if not unchanged:
 PY
 )
 
+# Use the decoded stream size after injecting model revisions, not the compressed HTTP length.
+APP_BYTES=$(wc -c < ../app_main.js | tr -d ' ')
+sed -e "s/__APP_BUILD__/$STAMP/g" -e "s/__APP_BYTES__/$APP_BYTES/g" a.html > ../index.html
 sed -i "s/const VER='[^']*'/const VER='swamp-$STAMP'/" ../sw.js
 echo "{\"v\":\"$STAMP\"}" > ../version.json
 echo "BUILT $STAMP"

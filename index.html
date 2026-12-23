@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
+<meta charset="utf-8">
 <script>
 /* 保留錯誤原文與行號，手機可展開截圖，重複錯誤不佔用操作區。 */
 (function(){
@@ -29,10 +30,28 @@
   window.__showErr=show; })();
 </script>
 
-<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#0b1210">
 <title>濕地垂釣</title>
+<link rel="preload" as="image" href="media/wetland-bass-share.jpg">
+<script>
+/* Start one versioned request while the rest of the document is still arriving.
+   Catch early rejections until the progress UI and retry handler are installed. */
+if(typeof fetch==='function'&&typeof AbortController==='function'){
+  const controller=new AbortController();
+  const manual=new URL(location.href).searchParams.has('bootRetry');
+  const request=fetch('app_main.js?v=20261223154220',{
+    signal:controller.signal,mode:'same-origin',cache:manual?'reload':'force-cache',priority:'high'
+  });
+  request.catch(()=>{});
+  window.__gameRequest={controller,request};
+}
+</script>
+<script defer src="vendor/three.min.js"></script>
+<script defer src="vendor/GLTFLoader.js?v=20261223154220"></script>
+<script defer src="vendor/DRACOLoader.js?v=20261223154220"></script>
+<script defer src="vendor/SkeletonUtils.js"></script>
+<script defer src="vendor/RGBELoader.js"></script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -564,13 +583,29 @@ body:has(#intro:not(.hidden)) :is(#top,#top2,#top3,#bCam,#fpsDisplay,#act,#actSu
 #startBtn{width:min(100%,390px);position:relative;border-radius:12px;letter-spacing:.14em;background:linear-gradient(108deg,#ffe1a6,#ecae5b);color:#1b251e;border:1px solid #ffdc93;box-shadow:inset 0 1px #fff9,0 3px #966536,0 10px 20px #0003;transition:transform .14s}
 #startBtn:enabled:after{content:"";position:absolute;width:10px;height:10px;border-right:2px solid;border-top:2px solid;transform:rotate(45deg);right:22px;top:calc(50% - 5px)}
 #startBtn:enabled:active{transform:translateY(2px);box-shadow:0 1px #966536}
-#loadNote{font-size:12px;text-align:left;max-width:390px;line-height:1.5}
-#startBtn:enabled~#loadNote:not(:empty){color:#aec3c3}
-#intro #cloudLine{max-width:390px;font-size:12px!important;margin-top:16px!important;overflow-wrap:anywhere}
+#loadNote{font-size:13px;text-align:left;max-width:390px;line-height:1.55;color:#cadaD8}
+#entryWait{width:min(100%,390px);color:#fff3d7;cursor:progress}
+#entryWait[hidden],#intro[data-wait] :is(#cloudLine,#startBtn:disabled){display:none}
+#intro[data-wait] #startBtn:enabled{margin-top:14px}
+.entryRow{display:flex;align-items:center;gap:9px;line-height:1.5;font-size:16px;font-weight:650;letter-spacing:.035em}
+.entryRow svg{flex:none;color:#ffcf83}
+#entryValue,#entryClock{font-variant-numeric:tabular-nums;white-space:nowrap}
+#entryValue{margin-left:auto;color:#ffd18a;letter-spacing:.015em}
+#entryBar{background:#244042;position:relative;height:5px;margin:13px 0 0;border-radius:6px;overflow:hidden}
+#entryFill{position:absolute;inset:0;background:linear-gradient(90deg,#d99b50,#ffe2a3);transform-origin:left;transform:scaleX(var(--loaded,0));border-radius:6px;transition:transform .2s ease-out}
+#entryBar:not([aria-valuenow]) #entryFill{width:42%;background:linear-gradient(90deg,transparent,#ffce85,transparent);animation:entryWave 1.55s ease-in-out infinite alternate}
+@keyframes entryWave{from{transform:translateX(-24%)}to{transform:translateX(164%)}}
+@media(prefers-reduced-motion:reduce){#entryFill{transition:none}#entryBar:not([aria-valuenow]) #entryFill{animation:none;width:100%;transform:none}}
+#entryMeta{display:flex;align-items:baseline;gap:8px;width:min(100%,390px);margin-top:9px}
+#entryClock{font-size:12px;color:#c0d4d1;margin-left:auto}
+#intro:not([data-wait]) #entryClock{display:none}
+#entryMeta #loadNote{margin:0}
+#intro:not([data-wait]) #loadNote{color:#aec3c3}
+#intro #cloudLine{max-width:390px;font-size:12px!important;margin-top:12px!important;overflow-wrap:anywhere}
 @media(orientation:landscape){
   #intro{padding:6vh max(5vw,env(safe-area-inset-left,0px)) max(24px,6vh)}
   #intro::before{background:linear-gradient(90deg,#061619 3%,#061619eb 22%,#0616199c 41%,transparent 71%),url("media/wetland-bass-share.jpg") right 24% / max(79vw,100vh) auto no-repeat}
-  #intro #cloudLine,#intro p,#startBtn,#loadNote{max-width:min(390px,43vw)}
+  #intro #cloudLine,#intro p,#startBtn,#entryMeta,#entryWait{max-width:min(390px,43vw)}
 }
 @media(max-height:525px){
   #intro{padding-block:12px 20px}
@@ -578,7 +613,8 @@ body:has(#intro:not(.hidden)) :is(#top,#top2,#top3,#bCam,#fpsDisplay,#act,#actSu
   #intro p{font-size:12px;line-height:1.5;margin:3px 0 10px}
   #startBtn{height:46px;font-size:16px}
   #intro #cloudLine{margin-top:10px!important}
-  #loadNote{margin-top:4px}
+  #entryMeta{margin-top:5px}
+  #entryBar{margin-top:8px}
 }
 @media(orientation:portrait) and (max-height:705px){#intro h1{font-size:40px}#intro p{font-size:13px;line-height:1.55}#intro::before{background-size:100% 100%,max(100vw,72svh) auto}}
 #top,#top2{gap:5px}
@@ -766,11 +802,7 @@ window.__CDN={base:'https://cdn.jsdelivr.net/gh/onerkk/swamp-angler@main/',on:fa
   url(u){ try{ if(!this.on||!u||/^(https?:|data:|blob:)/.test(u)||!/\.(glb|jpg|jpeg|png|webp|hdr|mp3)(\?|$)/i.test(u)) return u; return this.base+u.replace(/^\.?\//,''); }catch(e){ return u; } },
   fail(u){ if(this.on&&u&&u.indexOf(this.base)===0){ this.on=false; try{ localStorage.setItem('swampAngler.cdn','off'); }catch(e){} console.warn('CDN 下載失敗，改用本站',u); } }};
 </script>
-<script defer src="vendor/three.min.js"></script>
-<script defer src="vendor/GLTFLoader.js?v=20261223143908"></script>
-<script defer src="vendor/DRACOLoader.js?v=20261223143908"></script>
-<script defer src="vendor/SkeletonUtils.js"></script>
-<script defer src="vendor/RGBELoader.js"></script>
+
 </head>
 <body>
 <canvas id="c"></canvas>
@@ -795,7 +827,7 @@ window.__CDN={base:'https://cdn.jsdelivr.net/gh/onerkk/swamp-angler@main/',on:fa
   <button class="chip sm" id="bGoal" aria-label="目標與成就"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 11-7-7M12 8a4 4 0 104 4m-4 0 8-8m-3 3V4l3-2v2h2l-2 3z"/></svg>目標</button><span id="cameraSlot" data-screenshot-ignore aria-hidden="true"></span>
 </div>
 <button class="chip sm" id="bCam" aria-label="截圖目前畫面" title="截圖目前畫面" data-screenshot-ignore><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3zM16 13a4 4 0 11-8 0 4 4 0 018 0"/></svg></button>
-<div id="scare"><img src="ghost_face.jpg" alt=""></div>
+<div id="scare"><img data-src="ghost_face.jpg" alt="" decoding="async" fetchpriority="low"></div>
 <div id="grillUI" class="hidden"><div class="gt" id="gTitle">烤魚</div>
 <div class="gb"><span>靠火這面</span><div class="bar"><i id="gA"></i><b></b></div></div>
 <div class="gb"><span>另一面</span><div class="bar"><i id="gB"></i><b></b></div></div>
@@ -874,18 +906,30 @@ window.__CDN={base:'https://cdn.jsdelivr.net/gh/onerkk/swamp-angler@main/',on:fa
 <div id="sheet" class="hidden"><div class="sheet"><div class="sh-hd"><b id="shT"></b><button class="ib" id="shX" aria-label="關閉">✕</button></div><div id="shB"></div></div></div>
 <div id="uwTag" class="tg hidden"><div class="lv"><small>LVL</small><b id="uLv">1</b></div><div class="nm"><b id="uName"></b><span id="uRar"></span></div></div>
 <div id="fade"></div>
-<div id="intro">
+<div id="intro" data-wait>
   <div id="launchInfo"></div>
   <div class="en">SWAMP ANGLER</div>
   <h1>濕地垂釣</h1>
   <p>按住蓄力，放開拋竿。魚進入藍區或黃區時輕點起鉤，按住收線，張力太高就鬆手。</p>
+  <div id="entryWait">
+    <div class="entryRow">
+      <svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" aria-hidden="true">
+        <path d="M7 14a6 6 0 0 1 12 0M13 2v2M4.6 5.6l1.6 1.6m13.6 0 1.6-1.6M2 12h2m18 0h2M1.5 16c4.8-3 7.5 3 12 0s7.4 2.6 11 0M4 20c4-2 6.3 2.2 10 0s5.7 1.1 8 .2"/>
+      </svg>
+      <span id="entryStage" role="status">正在下載遊戲</span><span id="entryValue" aria-hidden="true"></span>
+    </div>
+    <div id="entryBar" role="progressbar" aria-labelledby="entryStage"><i id="entryFill"></i></div>
+  </div>
   <button id="startBtn" disabled>正在載入遊戲…</button>
   <script>
 // 錯誤直接顯示在載入畫面上（手機看不到主控台）：有問題時截圖就能看出原因
 window.__ERRS=[]; window.addEventListener('error',e=>{ try{ const m=(e.message||'')+' @'+((e.filename||'').split('/').pop())+':'+(e.lineno||''); window.__ERRS.push(m); const t=document.getElementById('loadErr'); if(t){ t.style.display='block'; t.textContent='⚠️ 發生錯誤：'+window.__ERRS.slice(-3).join(' ｜ '); } }catch(x){} });
 window.addEventListener('unhandledrejection',e=>{ try{ const r=e.reason, m=(r&&(r.message||r.code))||String(r); window.__ERRS.push('promise: '+m); }catch(x){} });
 </script>
-<div id="loadNote" role="status">正在下載遊戲主程式…</div>
+<div id="entryMeta">
+  <div id="loadNote" role="status">首次進入或更新會稍久，請稍候。</div>
+  <span id="entryClock" aria-live="off">已等 0 秒</span>
+</div>
 <div id="loadErr" style="display:none;margin-top:6px;font-size:12px;color:#ff9a8a;word-break:break-all"></div>
 </div>
 <div id="err" class="hidden"></div>
@@ -893,11 +937,70 @@ window.addEventListener('unhandledrejection',e=>{ try{ const r=e.reason, m=(r&&(
 function showErr(h){var e=document.getElementById('err');e.innerHTML=h;e.classList.remove('hidden');}
 </script>
 <script>
+/* Only the download has a measurable total. A moving light indicates
+   indeterminate work during engine setup and first-frame rendering. */
+window.__entry=(()=>{
+  const el=id=>document.getElementById(id);
+  const cover=el('intro'),wait=el('entryWait'),bar=el('entryBar'),value=el('entryValue');
+  const label=el('entryStage'),clock=el('entryClock'),note=el('loadNote'),button=el('startBtn');
+  const total=Number('1990825');
+  let since=0,timer,previous=-1,entering=false;
+  function tick(){
+    const seconds=Math.floor((performance.now()-since)/1000);
+    clock.textContent='已等 '+seconds+' 秒';
+    const slow='下載時間較長，請留在此頁。';
+    if(seconds>=8&&label.textContent==='正在下載遊戲'&&note.textContent!==slow)note.textContent=slow;
+  }
+  function begin(){
+    since=performance.now();
+    tick();clearInterval(timer);timer=setInterval(tick,1000);
+    cover.setAttribute('data-wait','');wait.hidden=false;
+  }
+  function stage(name,hint){
+    label.textContent=name;note.textContent=hint;previous=-1;
+    bar.removeAttribute('aria-valuenow');value.textContent='';
+  }
+  function progress(bytes){
+    if(!total||bytes>total)return;
+    const pct=Math.floor(bytes*100/total);
+    if(pct===previous)return;
+    previous=pct;
+    bar.setAttribute('aria-valuenow',String(pct));
+    bar.style.setProperty('--loaded',String(bytes/total));
+    value.textContent=pct+'%';
+  }
+  function stop(){
+    clearInterval(timer);wait.hidden=true;cover.removeAttribute('data-wait');
+  }
+  function enter(){
+    entering=true;button.disabled=true;
+    cover.setAttribute('data-entering','');
+    stage('正在進入釣場','正在準備畫面，請稍候。');
+    begin();
+  }
+  function finish(){
+    if(!entering)return;
+    entering=false;stop();cover.removeAttribute('data-entering');cover.classList.add('hidden');
+  }
+  begin();
+  function failed(){
+    if(!entering)return;
+    entering=false;stop();cover.removeAttribute('data-entering');
+    note.textContent='釣場畫面無法顯示，請重新載入。';
+    button.disabled=false;button.textContent='重新載入';
+    button.addEventListener('click',ev=>{
+      ev.stopImmediatePropagation();button.disabled=true;location.reload();
+    },{capture:true,once:true});
+  }
+  return {stage,progress,stop,enter,finish,failed};
+})();
+
 /* The document and game script can come from separate cache generations.
    Fetch in parallel with the deferred engine, but start only one matching pair. */
 (async function loadGame(){
-  const version='20261223143908';
+  const version='20261223154220';
   const note=document.getElementById('loadNote'),button=document.getElementById('startBtn');
+  const ui=window.__entry;
   const current=new URL(location.href);
   const parsed=new Promise(resolve=>document.addEventListener('DOMContentLoaded',resolve,{once:true}));
   function restart(target,automatic){
@@ -909,6 +1012,7 @@ function showErr(h){var e=document.getElementById('err');e.innerHTML=h;e.classLi
     location.replace(url.href);
   }
   function offerRetry(message,target=version){
+    ui?.stop();
     note.textContent=message;
     button.textContent='重新載入';
     button.disabled=false;
@@ -919,7 +1023,9 @@ function showErr(h){var e=document.getElementById('err');e.innerHTML=h;e.classLi
     },{capture:true,once:true});
   }
   async function download(attempt){
-    const controller=new AbortController();
+    const early=attempt?null:window.__gameRequest;
+    delete window.__gameRequest;
+    const controller=early?.controller||new AbortController();
     let timer;
     function arm(ms=20000){
       clearTimeout(timer);
@@ -928,9 +1034,9 @@ function showErr(h){var e=document.getElementById('err');e.innerHTML=h;e.classLi
     arm();
     try{
       const retry=attempt?'&r='+Date.now():'';
-      const response=await fetch('app_main.js?v='+version+retry,{
+      const response=await (early?.request||fetch('app_main.js?v='+version+retry,{
         signal:controller.signal,cache:attempt?'reload':'default',mode:'same-origin'
-      });
+      }));
       if(!response.ok)throw new Error('下載失敗（HTTP '+response.status+'）');
       if(!response.body?.getReader||typeof TextDecoder==='undefined'){
         arm(90000);
@@ -939,7 +1045,7 @@ function showErr(h){var e=document.getElementById('err');e.innerHTML=h;e.classLi
       // Reset the idle timer on each chunk. Content-Length can be the gzip
       // size, while the stream exposes uncompressed bytes.
       const reader=response.body.getReader(),decoder=new TextDecoder();
-      let received=0,next=65536,code='';
+      let received=0,code='';
       arm();
       for(;;){
         const {done,value}=await reader.read();
@@ -947,10 +1053,7 @@ function showErr(h){var e=document.getElementById('err');e.innerHTML=h;e.classLi
         arm();
         code+=decoder.decode(value,{stream:true});
         received+=value.byteLength;
-        if(received>=next){
-          note.textContent='正在載入遊戲主程式… 已讀取 '+Math.floor(received/1024)+' KB';
-          next=received+65536;
-        }
+        ui?.progress(received);
       }
     }catch(e){
       if(controller.signal.aborted)throw new Error('下載逾時');
@@ -961,6 +1064,7 @@ function showErr(h){var e=document.getElementById('err');e.innerHTML=h;e.classLi
   let code;
   for(let attempt=0;attempt<3;attempt++){
     try{
+      if(attempt)ui?.stage('正在重新下載遊戲','第 '+attempt+' 次重試，請稍候。');
       code=await download(attempt);
       const stamp=/^\/\*APPV:(\d{14})\*\//.exec(code)?.[1];
       if(!stamp)throw new Error('主程式格式異常');
@@ -968,7 +1072,7 @@ function showErr(h){var e=document.getElementById('err');e.innerHTML=h;e.classLi
         // Retry the document, not the same obsolete script URL. Keep all
         // player links and fragment state. Never redirect an active session.
         if(!current.searchParams.has('bootSync')&&!window.__GAME_READY){
-          note.textContent='發現新版遊戲，正在同步首頁…';
+          ui?.stage('正在同步新版遊戲','請稍候，完成後會自動重新開啟。');
           restart(stamp,true);
         }else offerRetry('網站更新尚未同步，請稍後再試。',stamp);
         return;
@@ -982,11 +1086,11 @@ function showErr(h){var e=document.getElementById('err');e.innerHTML=h;e.classLi
         offerRetry(offline?'目前沒有網路，連線後請重試。':e.message+'，請重新載入。');
         return;
       }
-      note.textContent=e.message+'，正在重試（'+(attempt+1)+'/2）…';
+      ui?.stage('正在恢復連線',e.message+'，將自動重試（'+(attempt+1)+'/2）。');
       await new Promise(resolve=>setTimeout(resolve,attempt?1250:350));
     }
   }
-  note.textContent='正在準備 3D 引擎…';
+  ui?.stage('正在啟動 3D 引擎','遊戲下載完成，請稍候。');
   let slow=false;
   const refresh=()=>restart(version,false);
   const engineTimer=setTimeout(()=>{
@@ -1004,7 +1108,12 @@ function showErr(h){var e=document.getElementById('err');e.innerHTML=h;e.classLi
   }
   // Only run once, after validation. Avoid a second download and blob: script
   // restrictions in embedded browsers. Do not retry a partially executed game.
-  note.textContent='正在建立釣場…';
+  ui?.stage('正在建立釣場','正在準備場景和釣具，請稍候。');
+  // Let the stage paint before synchronous WebGL setup. Hidden pages can pause rAF.
+  if(!document.hidden&&window.requestAnimationFrame)await new Promise(resolve=>{
+    const fallback=setTimeout(resolve,100);
+    window.requestAnimationFrame(()=>{clearTimeout(fallback);setTimeout(resolve,0);});
+  });
   const script=document.createElement('script');
   script.textContent=code;
   document.body.appendChild(script);
@@ -1016,6 +1125,7 @@ function showErr(h){var e=document.getElementById('err');e.innerHTML=h;e.classLi
     }else offerRetry('遊戲初始化失敗，請重新載入。');
     return;
   }
+  ui?.stop();
   if(current.searchParams.has('bootSync')||current.searchParams.has('bootRetry')){
     current.searchParams.delete('bootSync');current.searchParams.delete('bootRetry');
     try{history.replaceState(history.state,'',current.href);}catch(_){}

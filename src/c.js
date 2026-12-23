@@ -474,7 +474,19 @@ const R_BASE=new T.Vector3(...FISHING_VIEW.rodBase), R_DIR=new T.Vector3(...FISH
 const texC=(w,h,draw,rx,ry)=>{ const cv=document.createElement('canvas'); cv.width=w; cv.height=h; draw(cv.getContext('2d'),w,h); const t=new T.CanvasTexture(cv); t.wrapS=t.wrapT=T.RepeatWrapping; t.repeat.set(rx||1,ry||1); return t; };
 const carbonTex=texC(256,256,(g,w,h)=>{ g.fillStyle='#d0d1d3'; g.fillRect(0,0,w,h); for(let y=0;y<h;y+=8) for(let x=0;x<w;x+=8){ const on=((x+y)/8)%2===0, gr=g.createLinearGradient(x,y,on?x+8:x,on?y:y+8); gr.addColorStop(0,'#7c8087'); gr.addColorStop(.5,on?'#c5c8cc':'#a1a7ae'); gr.addColorStop(1,'#868b91'); g.fillStyle=gr; g.fillRect(x+.5,y+.5,7,7); } },3,4);
 carbonTex.encoding=T.sRGBEncoding;carbonTex.anisotropy=8;
-const weaveTex=texC(128,128,(g,w,h)=>{for(let y=0;y<h;y++)for(let x=0;x<w;x++){const n=128+26*Math.sin((x+y)*Math.PI/4)*Math.sin((x-y)*Math.PI/4);g.fillStyle=`rgb(${n},${n},${n})`;g.fillRect(x,y,1,1);}},3,4);
+const weaveTex=texC(128,128,(g,w,h)=>{
+  /* 26 sin((x+y)π/4) sin((x-y)π/4) = 13 (cos(yπ/2) - cos(xπ/2)). */
+  // Write all pixels at once instead of parsing 16,384 CSS colours.
+  const wave=[13,0,-13,0];
+  const image=g.createImageData(w,h),data=image.data;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const i=(y*w+x)*4;
+    const n=128+wave[y%4]-wave[x%4];
+    data[i]=data[i+1]=data[i+2]=n;
+    data[i+3]=255;
+  }
+  g.putImageData(image,0,0);
+},3,4);
 const brushedTex=texC(128,128,(g,w,h)=>{for(let y=0;y<h;y++){const n=128+12*Math.sin(y*2.91)+5*Math.sin(y*9.3);g.fillStyle=`rgb(${n},${n},${n})`;g.fillRect(0,y,w,1);}},1,3);
 const finishAssets={carbon:carbonTex,weave:weaveTex,brushed:brushedTex,normals:createDetailNormals(T)};
 const evaTex=texC(64,64,(g,w,h)=>{ g.fillStyle='#202124'; g.fillRect(0,0,w,h); for(let i=0;i<500;i++){ g.fillStyle=Math.random()<.5?'rgba(0,0,0,.55)':'rgba(70,72,78,.35)'; g.beginPath(); g.arc(Math.random()*w,Math.random()*h,Math.random()*1.3+.3,0,7); g.fill(); } },2,6);
@@ -674,6 +686,9 @@ if(T.GLTFLoader) new T.GLTFLoader().load('models/rod_real2.glb',g=>{ try{
       mats.push(realRod.blank);
     }
     if(geo.attributes.uv)geo.setAttribute('uv2',geo.attributes.uv);const mesh=new T.Mesh(geo,mats.length>1||Array.isArray(o.material)?mats:mats[0]); mesh.frustumCulled=false; mesh.castShadow=false; mesh.receiveShadow=false; cont.add(mesh); }
+  /* Streaming can finish between the periodic layer scans. */
+  cont.traverse(o=>{if(o.isMesh)o.layers.set(2);});
+  if(realRod.handle)realRod.handle.layers.set(2);
   realRod.cont=cont; rodGroup.add(cont); realRod.ready=true;
   if(realRod.handle){
     rod.gripBack=.052; crank.position.set(-.0765,-.1465,0); knobObj.position.set(.0685,-.0175,.088);
@@ -1407,7 +1422,7 @@ const previewFinish=createTacklePreview(W,(kind,id)=>{
  // Three.js clone omits onBeforeCompile. Keep the bend on preview materials
  // while the preview palette remains independent of the equipped one.
  const copyMaterial=m=>{const copy=m.clone();copy.onBeforeCompile=m.onBeforeCompile;copy.customProgramCacheKey=m.customProgramCacheKey;return copy;};
- root.traverse(o=>{if(o.isMesh){o.material=Array.isArray(o.material)?o.material.map(copyMaterial):copyMaterial(o.material);o.frustumCulled=false;}});
+ root.traverse(o=>{if(o.isMesh){o.layers.set(0);o.material=Array.isArray(o.material)?o.material.map(copyMaterial):copyMaterial(o.material);o.frustumCulled=false;}});
  if(kind==='rod'){
   const mats=[];root.traverse(o=>{if(o.isMesh)mats.push(...(Array.isArray(o.material)?o.material:[o.material]));});applyTackleFinish(T,mats,id==='def'?'factory':id,factoryRodColor,id==='def'?factoryRodGold:false,finishAssets);
   root.updateMatrixWorld(true);const reel=root.getObjectByName('tackleReel');return{root,focus:reel?reel.getWorldPosition(new T.Vector3()):new T.Vector3(-.2,-.65,-1)};

@@ -1150,7 +1150,7 @@ const frameGrab=(()=>{ let tex=null,w=0,h=0,stamp=-1,no=0; const size=new T.Vect
       if(!tex||W!==w||H!==h){ if(tex) tex.dispose(); w=W; h=H; const fmt=(renderer.getContext().getContextAttributes()||{}).alpha===false?T.RGBFormat:T.RGBAFormat; tex=new T.DataTexture(null,w,h,fmt); tex.minFilter=tex.magFilter=T.LinearFilter; tex.generateMipmaps=false; stamp=-1; }
       if(stamp!==no){ renderer.copyFramebufferToTexture(zero,tex); stamp=no; frameGrab.copies++; } return tex; },
     release(){ if(tex){ tex.dispose(); tex=null; } w=h=0; stamp=-1; }, copies:0 }; })();
-const introEl=document.getElementById('intro'); const introOn=()=>!!(introEl&&!introEl.classList.contains('hidden'));   /* 開始畫面還蓋著的時候，後處理效果看不出來，不用算 */
+const introEl=document.getElementById('intro'); const introOn=()=>!!(introEl&&!introEl.hasAttribute('data-entering')&&!introEl.classList.contains('hidden'));   /* 開始畫面還蓋著的時候，後處理效果看不出來，不用算 */
 const taa=createTAA({renderer,grab:()=>frameGrab.get()});
 function taaOn(){ return materialQuality.tier==='high'&&(window.__gfxStatus?.level??7)>=4&&!window.__noTAA&&!(window.__SAVE&&window.__SAVE.taa===false)&&!introOn(); }
 function raysOn(){ return materialQuality.tier==='high'&&(window.__gfxStatus?.level??7)>=4&&!window.__noRays&&!(window.__SAVE&&window.__SAVE.rays===false)&&!introOn(); }
@@ -1171,7 +1171,7 @@ function markViewModel(){
   }
   scene.traverse(o=>{if(o.isLight)o.layers.enable(VM);});
 }
-function renderViewModel(){ if(window.__noVM) return; if(vmTick--<=0){ vmTick=30; markViewModel(); }
+function renderViewModel(){ if(window.__noVM) return;
   const bg=scene.background, ac=renderer.autoClear, tone=renderer.toneMapping, enc=renderer.outputEncoding,subPass=submerged.pass.value;
   try{ scene.background=null; renderer.autoClear=false; renderer.setRenderTarget(null); renderer.clearDepth(); camera.layers.set(VM); submerged.pass.value=-1; radiance.render(scene,camera); }
   catch(e){ window.__noVM=true; console.warn('viewmodel off',e); }
@@ -1185,6 +1185,9 @@ function storyStage(mode){
 }
 function render(){prepareScene(scene);const updateWorld=scene.autoUpdate;const oldEnv=scene.environment;if(window.__effectBudget?.environment===false)scene.environment=null;const auto=renderer.shadowMap.autoUpdate,request=renderer.shadowMap.needsUpdate;
  try{
+  /* Assign the rod before any pass. Otherwise the first reflection and main
+     view compile and draw it as world scenery, then draw it again in hand. */
+  if(!window.__noVM&&vmTick--<=0){vmTick=30;markViewModel();}
   if(heldCatch&&!window.__noVM)heldCatch.traverseVisible(o=>{
     if(o.isMesh||o.isSprite){catchLayers.set(o,o.layers.mask);o.layers.set(VM);}
   });

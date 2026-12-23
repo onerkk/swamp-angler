@@ -62,7 +62,7 @@ PROBE = """() => {
     if(m.name==='Object_6'&&m.isSkinnedMesh&&m.material.map?.image)out.arms++;
     if(m.material.color?.getHex()===0xf2b705 && m.geometry.type==='SphereGeometry')out.plastic=true;
     if(Array.isArray(m.material)&&m.material.some(k=>k.customProgramCacheKey()==='realRodCurve'))
-      out.rod=true;
+      out.rod=m.layers.mask===4;
   });
   s.getObjectByName('MoonSkiffTimber')?.traverseVisible(m=>{
     if(m.isMesh&&[m.material].flat().some(k=>k.map?.image))out.timber=true;
@@ -154,7 +154,9 @@ def check(browser, url, case, args):
                 if elapsed >= 5 and CRITICAL.issubset(hits) and (case=='control' or result['mer']):
                     break
             elif (result['rocks'] == 6 and result['arms'] == 2 and result['wood']
-                  and result['rod'] and result['mer']):
+                  and result['rod'] and result['mer']
+                  # Full assets may arrive before either queued variant is requested.
+                  and (case != 'lod' or LOD.issubset(hits))):
                 break
             assert elapsed < 75, (case, result, hits, errors[:3])
         assert ev("__G.state==='idle' && !__G.boatExterior && __MOON.active()")

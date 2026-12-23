@@ -31,7 +31,8 @@ test('account map bypass does not mark story chapters complete',()=>{
 });
 async function cloudFixture(cloud){
  const a=createAccountAssist(),saved={coins:10,lv:1,dex:{}},writes=[],grants=[];let changed,applied=null;
- const ref={get:async()=>({exists:!!cloud,data:()=>({save:cloud})}),set:async d=>writes.push(d)};
+ let doc=cloud?{save:cloud}:null;
+ const ref={get:async()=>({exists:!!doc,data:()=>doc}),set:async d=>{writes.push(d);doc={...doc,...d};}};
  const auth={setPersistence:async()=>{},getRedirectResult:async()=>null,onAuthStateChanged:cb=>{changed=cb;}};
  const authFactory=()=>auth;authFactory.Auth={Persistence:{LOCAL:'local'}};
  const ctx={console,Promise,Date,JSON,navigator:{},localStorage:{getItem:()=> '1',setItem:()=>{}},setTimeout:()=>1,clearTimeout:()=>{},

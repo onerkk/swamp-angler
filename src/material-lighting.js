@@ -26,9 +26,32 @@ function createProgressiveEnvironment(T,R,scene,onReady){
 }
 /* Tangent-space normals describe surface detail; they do not replace lighting or IBL. */
 function createDetailNormals(T){
- const n=256,out={};
- const height={brushed:(x,y)=>.007*Math.sin(y*Math.PI/2)+.004*Math.sin(y*Math.PI*7/16),weave:(x,y)=>.035*Math.sin((x+y)*Math.PI/8)*Math.sin((x-y)*Math.PI/8),grip:(x,y)=>.03*Math.sin(x*Math.PI/4)*Math.sin(y*Math.PI/4)};
- for(const [kind,h]of Object.entries(height)){const data=new Uint8Array(n*n*4);for(let y=0;y<n;y++)for(let x=0;x<n;x++){const v=new T.Vector3(-(h(x+1,y)-h(x-1,y))*8,-(h(x,y+1)-h(x,y-1))*8,1).normalize(),i=(y*n+x)*4;data[i]=Math.round((v.x*.5+.5)*255);data[i+1]=Math.round((v.y*.5+.5)*255);data[i+2]=Math.round((v.z*.5+.5)*255);data[i+3]=255;}
+ const n=256,out={},v=new T.Vector3();
+ // Keep the full signed argument range of each sine. Wrapping to one
+ // period changes the rounding of near-zero slopes by one byte.
+ const weave=Float64Array.from({length:3*n+1},(_,i)=>Math.sin((i-n)*Math.PI/8));
+ const grip=Float64Array.from({length:n+2},(_,i)=>Math.sin((i-1)*Math.PI/4));
+ const height={
+  brushed:(x,y)=>.007*Math.sin(y*Math.PI/2)+.004*Math.sin(y*Math.PI*7/16),
+  weave:(x,y)=>.035*weave[x+y+n]*weave[x-y+n],
+  grip:(x,y)=>.03*grip[x+1]*grip[y+1]
+ };
+ for(const [kind,h]of Object.entries(height)){
+  const data=new Uint8Array(n*n*4);
+  const width=kind==='brushed'?1:n;
+  const pixels=new Uint32Array(data.buffer);
+  for(let y=0;y<n;y++){
+   for(let x=0;x<width;x++){
+    const i=(y*n+x)*4;
+    v.set(-(h(x+1,y)-h(x-1,y))*8,-(h(x,y+1)-h(x,y-1))*8,1).normalize();
+    data[i]=Math.round((v.x*.5+.5)*255);
+    data[i+1]=Math.round((v.y*.5+.5)*255);
+    data[i+2]=Math.round((v.z*.5+.5)*255);
+    data[i+3]=255;
+   }
+   // Brushed metal varies only along y, so fill the entire row at once.
+   if(width===1)pixels.fill(pixels[y*n],y*n,(y+1)*n);
+  }
   const t=new T.DataTexture(data,n,n,T.RGBAFormat);t.name='Surface normal: '+kind;t.wrapS=t.wrapT=T.RepeatWrapping;t.generateMipmaps=true;t.minFilter=T.LinearMipmapLinearFilter;t.magFilter=T.LinearFilter;t.encoding=T.LinearEncoding;t.needsUpdate=true;out[kind]=t;
  }out.weave.repeat.set(3,4);out.brushed.repeat.set(1,3);out.grip.repeat.set(2,6);return out;
 }

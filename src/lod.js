@@ -21,7 +21,7 @@ function pairLODMeshes(full,lod,lodOf,fullOf,slot='far'){
 }
 function createGeometryLOD(){
  const lodOf=new WeakMap(),fullOf=new WeakMap(),stats={paired:0,near:0,far:0};let list=[],ilist=[],scanT=0,cam=null,pos=null;
- function install(T){
+ function install(T,schedule=fn=>fn()){
   if(!T||!T.GLTFLoader||T.GLTFLoader.prototype.__geometryLOD)return;const load=T.GLTFLoader.prototype.load;T.GLTFLoader.prototype.__geometryLOD=true;
   T.GLTFLoader.prototype.load=function(url,onLoad,onProgress,onError){
    const lodURL=lodFileFor(url);if(!lodURL||typeof onLoad!=='function')return load.call(this,url,onLoad,onProgress,onError);
@@ -37,8 +37,10 @@ function createGeometryLOD(){
      if(slot==='far')stats.paired+=count;
     }catch(e){console.warn('lod pair',e);}
    }
-   load.call(loader,lodURL,g=>pair('far',g),undefined,()=>{});
-   load.call(loader,lodFileFor(url,0),g=>pair('mid',g),undefined,()=>{});
+   schedule(()=>{
+    load.call(loader,lodURL,g=>pair('far',g),undefined,()=>{});
+    load.call(loader,lodFileFor(url,0),g=>pair('mid',g),undefined,()=>{});
+   });
    return load.call(loader,url,g=>{
     const originals=[];
     g.scene.traverse(o=>{if(o.isMesh)originals.push({name:o.name,isMesh:true,isSkinnedMesh:o.isSkinnedMesh,geometry:o.geometry});});

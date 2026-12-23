@@ -444,7 +444,8 @@ function render(){
     { const st=window.__CLOUD?window.__CLOUD.status():{state:'nocfg'};
       if(st.state==='in'){ h+=row('☁️ 雲端存檔','已登入 '+st.name+'<br><span style="color:'+(st.sync==='error'?'#ffb4a8':st.sync==='pending'?'#efc04c':'#9fe0b0')+'">'+(st.detail||'')+'</span>',`<button class="sbtn" data-a="cloud" data-v="out">登出</button>`);
         h+=row('🔄 立即同步','馬上把進度存到雲端，並從雲端讀回來核對。換手機、清除瀏覽紀錄之前按一下，看到「已確認」才算存好',`<button class="sbtn pri" data-a="cloud" data-v="sync">立即同步</button>`); }
-      else if(st.state==='out') h+=row('☁️ 雲端存檔','用 Google 帳號登入，換手機或清除瀏覽器也不會丟進度。目前的本機進度會先上傳，不會被洗掉',`<button class="sbtn pri" data-a="cloud" data-v="in">Google 登入</button>`);
+      else if(st.state==='waiting') h+=row('☁️ 雲端存檔',`<span role="status">${st.detail}</span>`,`<button class="sbtn" disabled aria-busy="true">${st.label}</button>`);
+      else if(st.state==='out') h+=row('☁️ 雲端存檔',st.detail||'登入 Google 後會先比對本機與雲端的進度，方便換裝置繼續玩。',`<button class="sbtn pri" data-a="cloud" data-v="in">${st.detail?'重新連線':'Google 登入'}</button>`);
       else h+=row('☁️ 雲端存檔','Google 登入尚未設定',`<span class="lk">尚未設定</span>`);
       if(st.state==='in') h+=row('🛟 救回存檔','進度不見時用：檢查雲端存檔、雲端備份、本機備份，救回進度最高的那份',`<button class="sbtn" data-a="cloud" data-v="rescue">檢查並救回</button>`);
       if(st.state==='in'&&window.__CLOUD.compensate&&st.owner) h+=row('🩹 一次性補償','存檔救不回時用：恢復到遺失前的 Lv 63、金幣、主線、魚王、裝備、標本館',`<button class="sbtn" data-a="cloud" data-v="comp">恢復進度</button>`);
@@ -605,7 +606,7 @@ function open(k){
   cur=k;if(k==='log')dexSel=null;resetArm=false;
   try{render();sheet.classList.remove('hidden');document.body.classList.add('sheetOn');}
   catch(error){close();throw error;}
-  if(k==='set')window.AnglerVoice?.warm([voiceSample()]);
+  if(k==='set'){ window.AnglerVoice?.warm([voiceSample()]); window.__CLOUD?.warmLogin?.(); }
 }
 window.__openSheet=k=>open(k);
 function voiceSample(){

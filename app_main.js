@@ -1,4 +1,4 @@
-/*APPV:20261223143908*/
+/*APPV:20261223154220*/
 // A restored species may be known without a measured catch. Keep this state
 // separate from zero, from an undiscovered species and from a measured record.
 const CatchRecords=(()=>{
@@ -305,7 +305,7 @@ function pairLODMeshes(full,lod,lodOf,fullOf,slot='far'){
 }
 function createGeometryLOD(){
  const lodOf=new WeakMap(),fullOf=new WeakMap(),stats={paired:0,near:0,far:0};let list=[],ilist=[],scanT=0,cam=null,pos=null;
- function install(T){
+ function install(T,schedule=fn=>fn()){
   if(!T||!T.GLTFLoader||T.GLTFLoader.prototype.__geometryLOD)return;const load=T.GLTFLoader.prototype.load;T.GLTFLoader.prototype.__geometryLOD=true;
   T.GLTFLoader.prototype.load=function(url,onLoad,onProgress,onError){
    const lodURL=lodFileFor(url);if(!lodURL||typeof onLoad!=='function')return load.call(this,url,onLoad,onProgress,onError);
@@ -321,8 +321,10 @@ function createGeometryLOD(){
      if(slot==='far')stats.paired+=count;
     }catch(e){console.warn('lod pair',e);}
    }
-   load.call(loader,lodURL,g=>pair('far',g),undefined,()=>{});
-   load.call(loader,lodFileFor(url,0),g=>pair('mid',g),undefined,()=>{});
+   schedule(()=>{
+    load.call(loader,lodURL,g=>pair('far',g),undefined,()=>{});
+    load.call(loader,lodFileFor(url,0),g=>pair('mid',g),undefined,()=>{});
+   });
    return load.call(loader,url,g=>{
     const originals=[];
     g.scene.traverse(o=>{if(o.isMesh)originals.push({name:o.name,isMesh:true,isSkinnedMesh:o.isSkinnedMesh,geometry:o.geometry});});
@@ -3412,9 +3414,32 @@ function createProgressiveEnvironment(T,R,scene,onReady){
 }
 /* Tangent-space normals describe surface detail; they do not replace lighting or IBL. */
 function createDetailNormals(T){
- const n=256,out={};
- const height={brushed:(x,y)=>.007*Math.sin(y*Math.PI/2)+.004*Math.sin(y*Math.PI*7/16),weave:(x,y)=>.035*Math.sin((x+y)*Math.PI/8)*Math.sin((x-y)*Math.PI/8),grip:(x,y)=>.03*Math.sin(x*Math.PI/4)*Math.sin(y*Math.PI/4)};
- for(const [kind,h]of Object.entries(height)){const data=new Uint8Array(n*n*4);for(let y=0;y<n;y++)for(let x=0;x<n;x++){const v=new T.Vector3(-(h(x+1,y)-h(x-1,y))*8,-(h(x,y+1)-h(x,y-1))*8,1).normalize(),i=(y*n+x)*4;data[i]=Math.round((v.x*.5+.5)*255);data[i+1]=Math.round((v.y*.5+.5)*255);data[i+2]=Math.round((v.z*.5+.5)*255);data[i+3]=255;}
+ const n=256,out={},v=new T.Vector3();
+ // Keep the full signed argument range of each sine. Wrapping to one
+ // period changes the rounding of near-zero slopes by one byte.
+ const weave=Float64Array.from({length:3*n+1},(_,i)=>Math.sin((i-n)*Math.PI/8));
+ const grip=Float64Array.from({length:n+2},(_,i)=>Math.sin((i-1)*Math.PI/4));
+ const height={
+  brushed:(x,y)=>.007*Math.sin(y*Math.PI/2)+.004*Math.sin(y*Math.PI*7/16),
+  weave:(x,y)=>.035*weave[x+y+n]*weave[x-y+n],
+  grip:(x,y)=>.03*grip[x+1]*grip[y+1]
+ };
+ for(const [kind,h]of Object.entries(height)){
+  const data=new Uint8Array(n*n*4);
+  const width=kind==='brushed'?1:n;
+  const pixels=new Uint32Array(data.buffer);
+  for(let y=0;y<n;y++){
+   for(let x=0;x<width;x++){
+    const i=(y*n+x)*4;
+    v.set(-(h(x+1,y)-h(x-1,y))*8,-(h(x,y+1)-h(x,y-1))*8,1).normalize();
+    data[i]=Math.round((v.x*.5+.5)*255);
+    data[i+1]=Math.round((v.y*.5+.5)*255);
+    data[i+2]=Math.round((v.z*.5+.5)*255);
+    data[i+3]=255;
+   }
+   // Brushed metal varies only along y, so fill the entire row at once.
+   if(width===1)pixels.fill(pixels[y*n],y*n,(y+1)*n);
+  }
   const t=new T.DataTexture(data,n,n,T.RGBAFormat);t.name='Surface normal: '+kind;t.wrapS=t.wrapT=T.RepeatWrapping;t.generateMipmaps=true;t.minFilter=T.LinearMipmapLinearFilter;t.magFilter=T.LinearFilter;t.encoding=T.LinearEncoding;t.needsUpdate=true;out[kind]=t;
  }out.weave.repeat.set(3,4);out.brushed.repeat.set(1,3);out.grip.repeat.set(2,6);return out;
 }
@@ -5488,7 +5513,7 @@ const frameGrab=(()=>{ let tex=null,w=0,h=0,stamp=-1,no=0; const size=new T.Vect
       if(!tex||W!==w||H!==h){ if(tex) tex.dispose(); w=W; h=H; const fmt=(renderer.getContext().getContextAttributes()||{}).alpha===false?T.RGBFormat:T.RGBAFormat; tex=new T.DataTexture(null,w,h,fmt); tex.minFilter=tex.magFilter=T.LinearFilter; tex.generateMipmaps=false; stamp=-1; }
       if(stamp!==no){ renderer.copyFramebufferToTexture(zero,tex); stamp=no; frameGrab.copies++; } return tex; },
     release(){ if(tex){ tex.dispose(); tex=null; } w=h=0; stamp=-1; }, copies:0 }; })();
-const introEl=document.getElementById('intro'); const introOn=()=>!!(introEl&&!introEl.classList.contains('hidden'));   /* 開始畫面還蓋著的時候，後處理效果看不出來，不用算 */
+const introEl=document.getElementById('intro'); const introOn=()=>!!(introEl&&!introEl.hasAttribute('data-entering')&&!introEl.classList.contains('hidden'));   /* 開始畫面還蓋著的時候，後處理效果看不出來，不用算 */
 const taa=createTAA({renderer,grab:()=>frameGrab.get()});
 function taaOn(){ return materialQuality.tier==='high'&&(window.__gfxStatus?.level??7)>=4&&!window.__noTAA&&!(window.__SAVE&&window.__SAVE.taa===false)&&!introOn(); }
 function raysOn(){ return materialQuality.tier==='high'&&(window.__gfxStatus?.level??7)>=4&&!window.__noRays&&!(window.__SAVE&&window.__SAVE.rays===false)&&!introOn(); }
@@ -5509,7 +5534,7 @@ function markViewModel(){
   }
   scene.traverse(o=>{if(o.isLight)o.layers.enable(VM);});
 }
-function renderViewModel(){ if(window.__noVM) return; if(vmTick--<=0){ vmTick=30; markViewModel(); }
+function renderViewModel(){ if(window.__noVM) return;
   const bg=scene.background, ac=renderer.autoClear, tone=renderer.toneMapping, enc=renderer.outputEncoding,subPass=submerged.pass.value;
   try{ scene.background=null; renderer.autoClear=false; renderer.setRenderTarget(null); renderer.clearDepth(); camera.layers.set(VM); submerged.pass.value=-1; radiance.render(scene,camera); }
   catch(e){ window.__noVM=true; console.warn('viewmodel off',e); }
@@ -5523,6 +5548,9 @@ function storyStage(mode){
 }
 function render(){prepareScene(scene);const updateWorld=scene.autoUpdate;const oldEnv=scene.environment;if(window.__effectBudget?.environment===false)scene.environment=null;const auto=renderer.shadowMap.autoUpdate,request=renderer.shadowMap.needsUpdate;
  try{
+  /* Assign the rod before any pass. Otherwise the first reflection and main
+     view compile and draw it as world scenery, then draw it again in hand. */
+  if(!window.__noVM&&vmTick--<=0){vmTick=30;markViewModel();}
   if(heldCatch&&!window.__noVM)heldCatch.traverseVisible(o=>{
     if(o.isMesh||o.isSprite){catchLayers.set(o,o.layers.mask);o.layers.set(VM);}
   });
@@ -7268,7 +7296,19 @@ const R_BASE=new T.Vector3(...FISHING_VIEW.rodBase), R_DIR=new T.Vector3(...FISH
 const texC=(w,h,draw,rx,ry)=>{ const cv=document.createElement('canvas'); cv.width=w; cv.height=h; draw(cv.getContext('2d'),w,h); const t=new T.CanvasTexture(cv); t.wrapS=t.wrapT=T.RepeatWrapping; t.repeat.set(rx||1,ry||1); return t; };
 const carbonTex=texC(256,256,(g,w,h)=>{ g.fillStyle='#d0d1d3'; g.fillRect(0,0,w,h); for(let y=0;y<h;y+=8) for(let x=0;x<w;x+=8){ const on=((x+y)/8)%2===0, gr=g.createLinearGradient(x,y,on?x+8:x,on?y:y+8); gr.addColorStop(0,'#7c8087'); gr.addColorStop(.5,on?'#c5c8cc':'#a1a7ae'); gr.addColorStop(1,'#868b91'); g.fillStyle=gr; g.fillRect(x+.5,y+.5,7,7); } },3,4);
 carbonTex.encoding=T.sRGBEncoding;carbonTex.anisotropy=8;
-const weaveTex=texC(128,128,(g,w,h)=>{for(let y=0;y<h;y++)for(let x=0;x<w;x++){const n=128+26*Math.sin((x+y)*Math.PI/4)*Math.sin((x-y)*Math.PI/4);g.fillStyle=`rgb(${n},${n},${n})`;g.fillRect(x,y,1,1);}},3,4);
+const weaveTex=texC(128,128,(g,w,h)=>{
+  /* 26 sin((x+y)π/4) sin((x-y)π/4) = 13 (cos(yπ/2) - cos(xπ/2)). */
+  // Write all pixels at once instead of parsing 16,384 CSS colours.
+  const wave=[13,0,-13,0];
+  const image=g.createImageData(w,h),data=image.data;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const i=(y*w+x)*4;
+    const n=128+wave[y%4]-wave[x%4];
+    data[i]=data[i+1]=data[i+2]=n;
+    data[i+3]=255;
+  }
+  g.putImageData(image,0,0);
+},3,4);
 const brushedTex=texC(128,128,(g,w,h)=>{for(let y=0;y<h;y++){const n=128+12*Math.sin(y*2.91)+5*Math.sin(y*9.3);g.fillStyle=`rgb(${n},${n},${n})`;g.fillRect(0,y,w,1);}},1,3);
 const finishAssets={carbon:carbonTex,weave:weaveTex,brushed:brushedTex,normals:createDetailNormals(T)};
 const evaTex=texC(64,64,(g,w,h)=>{ g.fillStyle='#202124'; g.fillRect(0,0,w,h); for(let i=0;i<500;i++){ g.fillStyle=Math.random()<.5?'rgba(0,0,0,.55)':'rgba(70,72,78,.35)'; g.beginPath(); g.arc(Math.random()*w,Math.random()*h,Math.random()*1.3+.3,0,7); g.fill(); } },2,6);
@@ -7468,6 +7508,9 @@ if(T.GLTFLoader) new T.GLTFLoader().load('models/rod_real2.glb',g=>{ try{
       mats.push(realRod.blank);
     }
     if(geo.attributes.uv)geo.setAttribute('uv2',geo.attributes.uv);const mesh=new T.Mesh(geo,mats.length>1||Array.isArray(o.material)?mats:mats[0]); mesh.frustumCulled=false; mesh.castShadow=false; mesh.receiveShadow=false; cont.add(mesh); }
+  /* Streaming can finish between the periodic layer scans. */
+  cont.traverse(o=>{if(o.isMesh)o.layers.set(2);});
+  if(realRod.handle)realRod.handle.layers.set(2);
   realRod.cont=cont; rodGroup.add(cont); realRod.ready=true;
   if(realRod.handle){
     rod.gripBack=.052; crank.position.set(-.0765,-.1465,0); knobObj.position.set(.0685,-.0175,.088);
@@ -8201,7 +8244,7 @@ const previewFinish=createTacklePreview(W,(kind,id)=>{
  // Three.js clone omits onBeforeCompile. Keep the bend on preview materials
  // while the preview palette remains independent of the equipped one.
  const copyMaterial=m=>{const copy=m.clone();copy.onBeforeCompile=m.onBeforeCompile;copy.customProgramCacheKey=m.customProgramCacheKey;return copy;};
- root.traverse(o=>{if(o.isMesh){o.material=Array.isArray(o.material)?o.material.map(copyMaterial):copyMaterial(o.material);o.frustumCulled=false;}});
+ root.traverse(o=>{if(o.isMesh){o.layers.set(0);o.material=Array.isArray(o.material)?o.material.map(copyMaterial):copyMaterial(o.material);o.frustumCulled=false;}});
  if(kind==='rod'){
   const mats=[];root.traverse(o=>{if(o.isMesh)mats.push(...(Array.isArray(o.material)?o.material:[o.material]));});applyTackleFinish(T,mats,id==='def'?'factory':id,factoryRodColor,id==='def'?factoryRodGold:false,finishAssets);
   root.updateMatrixWorld(true);const reel=root.getObjectByName('tackleReel');return{root,focus:reel?reel.getWorldPosition(new T.Vector3()):new T.Vector3(-.2,-.65,-1)};
@@ -8658,7 +8701,8 @@ function render(){
     { const st=window.__CLOUD?window.__CLOUD.status():{state:'nocfg'};
       if(st.state==='in'){ h+=row('☁️ 雲端存檔','已登入 '+st.name+'<br><span style="color:'+(st.sync==='error'?'#ffb4a8':st.sync==='pending'?'#efc04c':'#9fe0b0')+'">'+(st.detail||'')+'</span>',`<button class="sbtn" data-a="cloud" data-v="out">登出</button>`);
         h+=row('🔄 立即同步','馬上把進度存到雲端，並從雲端讀回來核對。換手機、清除瀏覽紀錄之前按一下，看到「已確認」才算存好',`<button class="sbtn pri" data-a="cloud" data-v="sync">立即同步</button>`); }
-      else if(st.state==='out') h+=row('☁️ 雲端存檔','用 Google 帳號登入，換手機或清除瀏覽器也不會丟進度。目前的本機進度會先上傳，不會被洗掉',`<button class="sbtn pri" data-a="cloud" data-v="in">Google 登入</button>`);
+      else if(st.state==='waiting') h+=row('☁️ 雲端存檔',`<span role="status">${st.detail}</span>`,`<button class="sbtn" disabled aria-busy="true">${st.label}</button>`);
+      else if(st.state==='out') h+=row('☁️ 雲端存檔',st.detail||'登入 Google 後會先比對本機與雲端的進度，方便換裝置繼續玩。',`<button class="sbtn pri" data-a="cloud" data-v="in">${st.detail?'重新連線':'Google 登入'}</button>`);
       else h+=row('☁️ 雲端存檔','Google 登入尚未設定',`<span class="lk">尚未設定</span>`);
       if(st.state==='in') h+=row('🛟 救回存檔','進度不見時用：檢查雲端存檔、雲端備份、本機備份，救回進度最高的那份',`<button class="sbtn" data-a="cloud" data-v="rescue">檢查並救回</button>`);
       if(st.state==='in'&&window.__CLOUD.compensate&&st.owner) h+=row('🩹 一次性補償','存檔救不回時用：恢復到遺失前的 Lv 63、金幣、主線、魚王、裝備、標本館',`<button class="sbtn" data-a="cloud" data-v="comp">恢復進度</button>`);
@@ -8819,7 +8863,7 @@ function open(k){
   cur=k;if(k==='log')dexSel=null;resetArm=false;
   try{render();sheet.classList.remove('hidden');document.body.classList.add('sheetOn');}
   catch(error){close();throw error;}
-  if(k==='set')window.AnglerVoice?.warm([voiceSample()]);
+  if(k==='set'){ window.AnglerVoice?.warm([voiceSample()]); window.__CLOUD?.warmLogin?.(); }
 }
 window.__openSheet=k=>open(k);
 function voiceSample(){
@@ -10109,7 +10153,7 @@ function outdoorSun(h){
   const t=Math.max(0,Math.min(1,Math.min(h-6,18.4-h)/.32));
   return t*t*(3-2*t);
 }
-function createReal(W,P,initialSet){
+function createReal(W,P,initialSet,initialHour){
 'use strict';
 const T=THREE, U=W.U;
 const clamp=(x,a,b)=>x<a?a:x>b?b:x, sstep=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t);};
@@ -10218,6 +10262,11 @@ U.uCloudPlate.value=prep(panoLoad('sea_day_full.jpg',()=>{
   if(cloudPhoto)cloudPhoto.retryAt=Date.now()+5000;
   cloudPhoto=null;
 }));
+/* Start the saved view before requesting woodland props or speculative fish. */
+if(Number.isFinite(initialHour)){
+  const [a,b]=sched(initialHour);
+  loadKey(a);loadKey(b);
+}
 /* 目前這個地點、這個時段要用的實拍照片是不是都載好了（換地點時黑幕等這個） */
 W.photoReady=h=>{ try{ const [a,b]=sched(h), A=tex[SET+'_'+a], B=tex[SET+'_'+b]; return !!(A&&A.ready&&B&&B.ready); }catch(e){ return true; } };
 W.setPhotoHook((h,wx)=>{
@@ -11500,7 +11549,16 @@ function load(f){
 }
 const ready=f=>files[f]&&files[f].g;
 function onReady(f,fn){ if(ready(f)) fn(files[f].g); else (waiters[f]=waiters[f]||[]).push(fn); }
-function preload(set){ (RSETS[set]||[]).forEach(load); }
+function preload(set){
+  for(const key of RSETS[set]||[]){
+    if(!W.entryWork||set==='tide'||!['lake','sea','ice'].includes(set)||
+       window.__G?.state!=='intro'||key==='yacht'||key==='bluegill'||key==='mermaid_v2'){
+      load(key);
+    }else{
+      W.entryWork.add(()=>{if(window.__G?.loc===set)load(key);},'fish');
+    }
+  }
+}
 
 /* 擺尾著色器：跟程序化魚同一套，頭在 +X、身長 1 */
 function bendify(m,uni,K){ K=K||1; m.onBeforeCompile=s=>{ s.uniforms.uSwim=uni.uSwim; s.uniforms.uAmp=uni.uAmp;
@@ -16925,31 +16983,102 @@ try{ if(navigator.storage&&navigator.storage.persist) navigator.storage.persiste
 const OWNER=['onerkk@gmail.com'];
 const TEST=!!c.test, FIELD=TEST?'test':'save', TFIELD=TEST?'tt':'t';
 const KEY='swampAngler.cloud', BK=TEST?'swampAngler.test.backup':'swampAngler.backup';
-let auth=null, db=null, user=null, dirtyT=null, inited=null, busy=false, owner=false, gate=null, loggingOut=false;
+let auth=null, db=null, user=null, dirtyT=null, inited=null, owner=false, gate=null, loggingOut=false;
 const isOwner=u=>!!(u&&u.email&&u.emailVerified!==false&&OWNER.includes(u.email.toLowerCase()));
 const score=s=>s?((s.lv||1)*1000+(s.xp||0)+Object.keys(s.dex||{}).length*60+Math.min(50000,(s.coins||0))/100):0;
-function addScript(u){ return new Promise((ok,no)=>{ const s=document.createElement('script'); s.src=u; s.onload=ok; s.onerror=()=>no(new Error('載入失敗 '+u)); document.head.appendChild(s); }); }
-async function init(){ if(inited) return inited; if(!window.FIREBASE_CFG) return null;
-  inited=(async()=>{ const V='10.14.1'; for(const m of ['app','auth','firestore']) await addScript(`https://www.gstatic.com/firebasejs/${V}/firebase-${m}-compat.js`);
-    firebase.initializeApp(window.FIREBASE_CFG); auth=firebase.auth(); db=firebase.firestore();
-    try{ await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL); }catch(e){}
-    try{ const r=await auth.getRedirectResult(); if(r&&r.user) c.toast('已登入 '+(r.user.displayName||''),'good',2000); }catch(e){ c.toast('登入失敗：'+(e.message||e),'bad',3000); }
-    auth.onAuthStateChanged(u=>{ let had=false; try{ had=localStorage.getItem(KEY)==='1'; }catch(e){} user=u; owner=isOwner(u); authKnown=true; if(window.__ASSIST) window.__ASSIST.authenticate(u); if(u) localStorage.setItem(KEY,'1');
-      else { pulledUid=''; verified=false; if(had&&!loggingOut&&!TEST){ try{ localStorage.removeItem(KEY); }catch(e){} c.toast('⚠️ 雲端登入已失效：進度目前只存在這支裝置，請到設定重新用 Google 登入','warn',6000); } loggingOut=false; } line();
-      if(TEST){ showGate(); if(owner){ if(!c.save().testSeeded) copyMain(true); else onLogin().then(()=>{ if(c.grant) c.grant(); }); } }
-      else if(u) onLogin().then(r=>{ if(sameUser(u)&&r!=='applied'&&c.assistGrant) c.assistGrant(); });
-      c.refresh&&c.refresh(); }); return true; })();
-  return inited; }
+// 只在設定頁或需要還原登入時準備 SDK。保留成功載入的模組，失敗時只重試缺的部分。
+const modules=Object.create(null);
+function loadModule(name){
+  if(modules[name]) return modules[name];
+  modules[name]=new Promise((resolve,reject)=>{
+    const script=document.createElement('script');
+    const timer=setTimeout(()=>finish(false),15000);
+    function finish(ok){
+      clearTimeout(timer); script.onload=script.onerror=null;
+      if(ok) resolve();
+      else { script.remove?.(); reject(new Error('無法載入 Google 登入服務')); }
+    }
+    script.setAttribute?.('data-optional-asset','');
+    script.src='https://www.gstatic.com/firebasejs/10.14.1/firebase-'+name+'-compat.js';
+    script.onload=()=>finish(true); script.onerror=()=>finish(false);
+    document.head.appendChild(script);
+  }).catch(e=>{ delete modules[name]; throw e; });
+  return modules[name];
+}
+async function prepareSDK(){
+  await loadModule('app');
+  await Promise.all([loadModule('auth'),loadModule('firestore')]);
+}
+function warmLogin(){
+  if(window.FIREBASE_CFG&&!inited&&!phase&&!navigator.connection?.saveData) prepareSDK().catch(()=>{});
+}
+const steps={
+  restore:'正在確認 Google 登入狀態，請稍候…',
+  loading:'正在準備 Google 登入，請稍候…',
+  popup:'請在 Google 視窗選擇帳號，完成後會自動同步進度。'
+};
+let phase='', authKnown=false;
+function setPhase(next){
+  phase=next; line(); if(TEST) showGate(); c.refresh?.();
+}
+function remembered(){ try{ return localStorage.getItem(KEY)==='1'; }catch(e){ return false; } }
+function receiveUser(u){
+  const had=remembered();
+  if(user&&!sameUser(u)){
+    clearTimeout(pullT); clearTimeout(retryT); clearTimeout(dirtyT); dirtyT=null;
+    pulledUid=''; verified=false; lastDaily=''; pullTry=retryN=0; refusedToast=false;
+    pushing=pullP=null; again=false;
+    Object.assign(sync,{state:'idle',err:'',lv:0,t:0,raw:0,packed:0});
+  }
+  user=u; owner=isOwner(u); authKnown=true; if(window.__ASSIST) window.__ASSIST.authenticate(u);
+  if(u){ try{ localStorage.setItem(KEY,'1'); }catch(e){} }
+  else { if(had&&!loggingOut&&!TEST){ try{ localStorage.removeItem(KEY); }catch(e){} c.toast('⚠️ 雲端登入已失效：進度目前只存在這支裝置，請到設定重新用 Google 登入','warn',6000); } loggingOut=false; }
+  line();
+  if(TEST){ showGate(); if(owner){ if(!c.save().testSeeded) copyMain(true); else onLogin().then(()=>{ if(sameUser(u)&&c.grant) c.grant(); }); } }
+  else if(u) onLogin().then(r=>{ if(sameUser(u)&&r!=='applied'&&c.assistGrant) c.assistGrant(); });
+  c.refresh?.();
+}
+async function init(){
+  if(inited) return inited;
+  if(!window.FIREBASE_CFG) return null;
+  inited=(async()=>{
+    await prepareSDK();
+    if(!auth){ firebase.initializeApp(window.FIREBASE_CFG); auth=firebase.auth(); }
+    db=firebase.firestore();
+    // 只走彈窗登入，無須等待整頁跳轉的結果。儲存空間受限時仍可沿用預設登入方式。
+    try{ await withTimeout(auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL),15000,'確認登入狀態'); }
+    catch(e){ if(e.code==='timeout') throw e; }
+    // 等候首次回報，避免已登入的裝置又彈出帳號選單。若逾時，先取消舊監聽再開放重試。
+    let active=true, unsubscribe;
+    try{
+      await withTimeout(new Promise((resolve,reject)=>{
+        unsubscribe=auth.onAuthStateChanged(u=>{ if(!active) return; receiveUser(u); resolve(); },reject);
+      }),15000,'確認登入狀態');
+    }catch(e){ active=false; unsubscribe?.(); throw e; }
+    return true;
+  })().catch(e=>{ inited=null; throw e; });
+  return inited;
+}
 async function login(){ if(!window.FIREBASE_CFG){ c.toast('Google 登入尚未設定（需要專案擁有者填入 Firebase 設定）','warn',3200); return; }
-  if(busy) return; busy=true; try{ await init(); const p=new firebase.auth.GoogleAuthProvider(); p.setCustomParameters({prompt:'select_account'});
+  if(user||steps[phase]) return;
+  let next='';
+  try{
+    if(!authKnown){ setPhase('loading'); await init(); }
+    if(user) return;
+    setPhase('popup');
+    const p=new firebase.auth.GoogleAuthProvider(); p.setCustomParameters({prompt:'select_account'});
     /* 只用彈出視窗登入。以前彈出失敗會改用「整頁跳轉」登入，但遊戲放在 GitHub Pages、登入輔助頁在 firebaseapp.com，
        新版瀏覽器擋第三方儲存空間，跳轉回來讀不到登入結果，就一直要求重新登入（Firebase 官方文件說明的問題，建議改用彈出視窗） */
     try{ await auth.signInWithPopup(p); }catch(e){ const code=e.code||'';
       if(/popup-blocked/.test(code)) c.toast('瀏覽器擋住了登入視窗：請允許這個網站開啟彈出視窗，再按一次登入','warn',5200);
       else if(/popup-closed|cancelled/.test(code)) c.toast('登入視窗被關掉了，再按一次登入就好','warn',3200);
       else throw e; }
-  }catch(e){ c.toast('登入失敗：'+(e.message||e),'bad',3200); } busy=false; }
-async function logout(){ if(!auth) return; clearTimeout(dirtyT); dirtyT=null; await push(); loggingOut=true; localStorage.removeItem(KEY); await auth.signOut(); c.toast('已登出，本機進度保留','',2000); }
+  }catch(e){
+    if(!authKnown){ next='failed'; if(remembered()&&!TEST){ next='offline'; retryConnect(); } c.toast('暫時無法連上 Google，請檢查網路後再試。','warn',4200); }
+    else c.toast('登入失敗：'+(e.message||e),'bad',3200);
+  }finally{ setPhase(next); }
+}
+async function logout(){ if(!auth) return; const u=user; clearTimeout(dirtyT); dirtyT=null; await push(); if(!sameUser(u)) return; loggingOut=true; try{ localStorage.removeItem(KEY); }catch(e){} await auth.signOut(); c.toast('已登出，本機進度保留','',2000); }
 function docRef(){ return db.collection('saves').doc(user.uid); }
 /* 比對是不是同一個帳號要比 uid：登入狀態回呼每次給的使用者物件不一定是同一個，直接比物件會誤判成「換人了」而中途放棄上傳 */
 const sameUser=u=>!!(user&&u&&user.uid===u.uid);
@@ -16975,7 +17104,11 @@ async function unpack(v){ if(v==null||v==='') return null; if(typeof v==='object
     const bin=atob(v.slice(3)), u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i);
     return JSON.parse(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text()); }
   throw new Error('unreadable'); }
-const withTimeout=(p,ms,what)=>Promise.race([p,new Promise((_,no)=>setTimeout(()=>no(Object.assign(new Error(what+'逾時'),{code:'timeout'})),ms))]);
+async function withTimeout(p,ms,what){
+  let timer;
+  try{ return await Promise.race([p,new Promise((_,no)=>{ timer=setTimeout(()=>no(Object.assign(new Error(what+'逾時'),{code:'timeout'})),ms); })]); }
+  finally{ clearTimeout(timer); }
+}
 async function serverDoc(){ const d=await withTimeout(docRef().get({source:'server'}),20000,'讀取雲端'); return d.exists?(d.data()||{}):{}; }
 function errText(e){ const code=(e&&e.code)||''; if(/timeout|unavailable|network|offline/.test(code)||/offline|network/i.test((e&&e.message)||'')) return '網路不通或太慢';
   if(/permission-denied/.test(code)) return '雲端拒絕存取（權限）'; if(/resource-exhausted/.test(code)) return '雲端今天的額度用完了'; if(/invalid-argument/.test(code)) return '存檔太大或格式不被接受';
@@ -16986,19 +17119,17 @@ function setSync(state,err,lv,t){ sync.state=state; sync.err=err||''; if(state==
 const hm=t=>{ const d=new Date(t), p=n=>String(n).padStart(2,'0'), same=new Date().toDateString()===d.toDateString(); return (same?'':(d.getMonth()+1)+'/'+d.getDate()+' ')+p(d.getHours())+':'+p(d.getMinutes()); };
 function detail(){ if(!user) return ''; const kb=n=>Math.max(1,Math.round(n/1024))+' KB';
   if(sync.state==='ok') return `✅ 雲端已存到 Lv ${sync.lv}（${hm(sync.t)}${sync.raw?'，存檔 '+kb(sync.raw)+(sync.packed<sync.raw?'、壓縮後 '+kb(sync.packed):''):''}）`;
-  if(sync.state==='pulling') return '正在讀取雲端存檔…';
+  if(sync.state==='pulling') return '正在比對雲端與本機進度，請稍候…';
   if(sync.state==='pending') return `⏳ 還沒同步上去（${sync.err}），會自動重試`+(sync.t?`；上次成功：Lv ${sync.lv}（${hm(sync.t)}）`:'');
   if(sync.state==='error') return `⚠️ ${sync.err}`+(sync.t?`；上次成功：Lv ${sync.lv}（${hm(sync.t)}）`:'');
   return '連線中…'; }
 /* 開始畫面上的一行字：有沒有登入、有沒有存到雲端，一開遊戲就看得到 */
 let lineEl=null;
 function line(){ try{ if(!window.FIREBASE_CFG||TEST) return; const intro=document.getElementById('intro'), sb=document.getElementById('startBtn'); if(!intro||!sb) return;
-    if(!lineEl){ lineEl=document.createElement('div'); lineEl.id='cloudLine'; lineEl.style.cssText='margin-top:10px;font-size:13px;line-height:1.5;color:#cfe0ea;opacity:.92'; sb.insertAdjacentElement('afterend',lineEl); }
-    const wantAuto=localStorage.getItem(KEY)==='1';
+    if(!lineEl){ lineEl=document.createElement('div'); lineEl.id='cloudLine'; lineEl.setAttribute('role','status'); lineEl.style.cssText='margin-top:10px;font-size:13px;line-height:1.5;color:#cfe0ea;opacity:.92'; sb.insertAdjacentElement('afterend',lineEl); }
     if(user){ lineEl.style.color=sync.state==='error'?'#ffb4a8':sync.state==='pending'?'#efc04c':'#cfe0ea'; lineEl.textContent='☁️ '+(user.displayName||user.email||'已登入')+'：'+detail(); }
-    else if(wantAuto&&!authKnown){ lineEl.style.color='#cfe0ea'; lineEl.textContent='☁️ 雲端連線中…'; }
+    else if(phase){ lineEl.style.color=steps[phase]?'#cfe0ea':'#efc04c'; lineEl.textContent='☁️ '+status().detail; }
     else { lineEl.style.color='#efc04c'; lineEl.textContent='⚠️ 進度只存在此裝置。清除資料或換機前，請到「設定」登入 Google 同步。'; } }catch(e){} }
-let authKnown=false;
 // 文件大小估算：每個欄位佔多少，超過上限前先丟最舊的每日備份
 let sizes={};
 const flen=v=>v==null?0:typeof v==='string'?v.length:JSON.stringify(v).length;
@@ -17015,22 +17146,25 @@ async function copies(D){ const C=[]; const add=async(n,v)=>{ if(v==null) return
 let pulledUid='', cloudLv=0, refusedToast=false, lastDaily='', verified=false, pushing=null, again=false, retryN=0, retryT=null, pullTry=0, pullT=null, errToast='';
 function push(extra){ if(!user||!db||(TEST&&!owner)) return Promise.resolve(); if(pulledUid!==user.uid) return Promise.resolve(); if(window.__SAVE_LOCK) return Promise.resolve();
   if(pushing){ again=true; return pushing; }
-  pushing=(async()=>{ try{ await doPush(extra); }finally{ pushing=null; if(again){ again=false; dirty(); } } })(); return pushing; }
+  const job=doPush(extra).finally(()=>{ if(pushing===job){ pushing=null; if(again){ again=false; dirty(); } } });
+  pushing=job; return job; }
 async function doPush(extra){ const u=user, cur=c.save(), lv=cur.lv||1;
   if(lv<cloudLv){   /* 以等級判斷：花金幣、賣東西都不會讓等級下降，只有存檔被清掉、換成舊進度時才會 */
     setSync('error',`這支裝置的進度（Lv ${lv}）比雲端（Lv ${cloudLv}）低，沒有上傳、雲端不會被蓋掉。要用雲端進度請按「救回存檔」`);
     if(!refusedToast){ refusedToast=true; c.toast('⚠️ 本機進度比雲端低，不會覆蓋雲端。要用雲端進度請到設定按「救回存檔」','warn',5200); } return; }
   try{ const js=JSON.stringify(cur), packed=await pack(cur), now=Date.now(), today=new Date().toDateString();
+    if(!sameUser(u)) return;
     const upd=Object.assign({[P+'s']:packed,[P+'t']:now,[P+'lv']:lv,name:u.displayName||'',v:2},extra||{}); let D=null;
-    if(lastDaily!==today){ D=await serverDoc(); measure(D); const k=P+'d'+new Date().getDay();
+    if(lastDaily!==today){ D=await serverDoc(); if(!sameUser(u)) return; measure(D); const k=P+'d'+new Date().getDay();
       // 每天第一次上傳：把雲端原本那份留成每日備份（星期一到星期日各一份，保留 7 天）
       const before=D[P+'s']||(D[FIELD]&&typeof D[FIELD]==='object'?await pack(D[FIELD]):null); if(before&&D[k+'_d']!==today&&!upd[k]){ upd[k]=before; upd[k+'_d']=today; } }
+    if(!sameUser(u)) return;
     fit(upd,D);
     await withTimeout(docRef().set(upd,{merge:true}),20000,'上傳'); if(!sameUser(u)) return;
     for(const k in upd){ if(upd[k]&&typeof upd[k]==='object'&&typeof upd[k].isEqual==='function'||upd[k]&&upd[k].__del) delete sizes[k]; else sizes[k]=k.length+flen(upd[k]); }
     lastDaily=today; cloudLv=Math.max(cloudLv,lv); sync.raw=js.length; sync.packed=packed.length;
     if(!verified){   /* 每次開遊戲第一次上傳：從伺服器讀回來核對，確定真的存進去了 */
-      const D2=await serverDoc(), back=await unpack(D2[P+'s']); if(!back||(back.lv||1)!==lv||(back.total||0)!==(cur.total||0)) throw Object.assign(new Error('上傳後從雲端讀回來的內容不一致'),{code:'verify'});
+      const D2=await serverDoc(), back=await unpack(D2[P+'s']); if(!sameUser(u)) return; if(!back||(back.lv||1)!==lv||(back.total||0)!==(cur.total||0)) throw Object.assign(new Error('上傳後從雲端讀回來的內容不一致'),{code:'verify'});
       verified=true; measure(D2); cleanLegacy(D2,cur); }
     retryN=0; errToast=''; setSync('ok','',lv,now);
   }catch(e){ console.warn('cloud push',e); if(!sameUser(u)) return; retryN++; const txt=errText(e), soft=/timeout|unavailable/.test((e&&e.code)||'')||txt==='網路不通或太慢';
@@ -17047,36 +17181,38 @@ function cleanLegacy(D,cur){ try{ const del={}, sc=score(cur), old=k=>D[k]&&type
 /* 同一個帳號同時只讀一次；已經讀回比對過就不再重來（登入狀態回呼可能連續觸發兩次） */
 let pullP=null, pullFor='';
 function onLogin(){ const u=user; if(!u||!db) return Promise.resolve(); if(pulledUid===u.uid) return Promise.resolve(); if(pullP&&pullFor===u.uid) return pullP;
-  pullFor=u.uid; pullP=pullOnce().finally(()=>{ pullP=null; }); return pullP; }
+  pullFor=u.uid; const job=pullOnce().finally(()=>{ if(pullP===job) pullP=null; }); pullP=job; return job; }
 async function pullOnce(){ const u=user; if(!u||!db) return; setSync('pulling'); let D;
   try{ D=await serverDoc(); }
   catch(e){ if(!sameUser(u)) return; pullTry++; const wait=Math.min(60000,[3000,6000,15000,30000][pullTry-1]||60000);
     setSync('error',`讀不到雲端存檔（${errText(e)}），${Math.round(wait/1000)} 秒後自動重試。讀到之前不會上傳，雲端的進度不會被蓋掉`);
     if(pullTry===1) c.toast('雲端存檔暫時讀不到，會自動重試；先用這支裝置上的進度','warn',3600);
-    clearTimeout(pullT); pullT=setTimeout(()=>{ if(sameUser(u)&&pulledUid!==u.uid) onLogin().then(r=>{ if(r!=='applied'&&r!=='retry'&&!TEST&&c.assistGrant) c.assistGrant(); }); },wait); return 'retry'; }
+    clearTimeout(pullT); pullT=setTimeout(()=>{ if(sameUser(u)&&pulledUid!==u.uid) onLogin().then(r=>{ if(sameUser(u)&&r!=='applied'&&r!=='retry'&&!TEST&&c.assistGrant) c.assistGrant(); }); },wait); return 'retry'; }
   if(!sameUser(u)) return; let main=null;
-  try{ main=await unpack(D[P+'s']); }catch(e){ setSync('error',(e&&e.code==='old-browser'?e.message:'雲端存檔讀不出來')+'。為了安全，這支裝置不會上傳'); return 'unreadable'; }
+  try{ main=await unpack(D[P+'s']); }catch(e){ if(!sameUser(u)) return; setSync('error',(e&&e.code==='old-browser'?e.message:'雲端存檔讀不出來')+'。為了安全，這支裝置不會上傳'); return 'unreadable'; }
   const legacy=D[FIELD]&&typeof D[FIELD]==='object'?D[FIELD]:null, cloud=score(legacy)>score(main)?legacy:main;   /* 還沒更新的舊版程式存的那份如果比較新，也算數 */
-  const all=await copies(D); cloudLv=Math.max(0,...all.map(x=>x[1].lv||0)); measure(D); pullTry=0; pulledUid=u.uid;
+  const all=await copies(D); if(!sameUser(u)) return; cloudLv=Math.max(0,...all.map(x=>x[1].lv||0)); measure(D); pullTry=0; pulledUid=u.uid;
   const local=c.save();
-  if(!cloud){ await push(); if(!TEST&&sync.state==='ok') c.toast('已把目前的進度存到雲端','good',2400); return; }
+  if(!cloud){ await push(); if(sameUser(u)&&!TEST&&sync.state==='ok') c.toast('已把目前的進度存到雲端','good',2400); return; }
   const sl=score(local), sc=score(cloud);
   // 雲端進度較高：直接載入雲端，本機原本的進度先備份
   if(sc>sl+1){ try{ localStorage.setItem(BK,JSON.stringify(local)); }catch(e){}
     c.toast(`已載入雲端存檔（Lv ${cloud.lv||1}），本機原本的進度已備份`,'good',3200); setSync('ok','',cloud.lv||1,D[P+'t']||D[TFIELD]||Date.now()); c.apply(cloud); return 'applied'; }
   // 以本機為準：雲端原本那份（跟本機不一樣時）先留成「被覆蓋前的備份」再上傳
   let extra=null; if(JSON.stringify(cloud)!==JSON.stringify(local)){ try{ extra={[P+'p']:cloud===main&&typeof D[P+'s']==='string'?D[P+'s']:await pack(cloud),[P+'pt']:Date.now()}; }catch(e){} }
-  await push(extra); }
+  if(sameUser(u)) await push(extra); }
 // 測試帳號：把正式版進度（本機或雲端，取進度較高的那份）複製過來，金幣維持 999,999
-async function copyMain(auto){ if(!TEST||!owner) return; let best=null;
+async function copyMain(auto){ if(!TEST||!owner) return; const u=user; let best=null;
   try{ const l=JSON.parse(localStorage.getItem('swampAngler.v1')||'null'); if(l) best=l; }catch(e){}
   try{ const D=await serverDoc(); for(const v of [D.m2s,D.save]){ let cs=null; try{ cs=await unpack(v); }catch(e){} if(cs&&score(cs)>score(best)) best=cs; } }catch(e){ console.warn('copy main',e); }
-  if(!best){ const s=c.save(); s.testSeeded=1; if(auto){ await onLogin(); if(c.grant) c.grant(); } else c.toast('找不到正式版進度','warn',2000); return; }
+  if(!sameUser(u)) return;
+  if(!best){ const s=c.save(); s.testSeeded=1; if(auto){ await onLogin(); if(sameUser(u)&&c.grant) c.grant(); } else c.toast('找不到正式版進度','warn',2000); return; }
   const o=JSON.parse(JSON.stringify(best)); o.testSeeded=1; o.coins=Math.max(999999,o.coins||0);
   c.toast(auto?'🧪 測試帳號：已複製正式版進度':'已複製正式版進度','good',1800);
   try{ const D0=await serverDoc(), upd={[P+'s']:await pack(o),[P+'t']:Date.now(),[P+'lv']:o.lv||1}; if(D0[P+'s']){ upd[P+'p']=D0[P+'s']; upd[P+'pt']=Date.now(); }   /* 蓋掉測試存檔前先在雲端留一份（救回存檔找得到） */
+    if(!sameUser(u)) return;
     await withTimeout(docRef().set(upd,{merge:true}),20000,'上傳'); }catch(e){ console.warn('copy main write',e); }
-  setTimeout(()=>c.apply(o),auto?900:600); }
+  setTimeout(()=>{ if(sameUser(u)) c.apply(o); },auto?900:600); }
 /* 有變動後最多 6 秒一定送出（節流）。以前是「每次存檔都重新倒數 6 秒」，連續存檔時計時器一直被重設，永遠輪不到上傳 */
 function dirty(){ if(!user||(TEST&&!owner)) return; if(dirtyT) return; dirtyT=setTimeout(()=>{ dirtyT=null; push(); },6000); }
 // 切到背景、關閉頁面前立刻把進度推上雲端（不等 6 秒），減少「玩了一段卻沒同步到」的情況
@@ -17087,7 +17223,15 @@ async function syncNow(){ if(!user){ c.toast('請先用 Google 登入','warn',20
   if(pulledUid!==user.uid){ c.toast('正在讀取雲端存檔…','',1600); clearTimeout(pullT); const r=await onLogin(); if(r==='applied'||r==='retry'||r==='unreadable'){ if(r!=='applied') c.toast(detail(),'warn',4200); return; } }
   verified=false; refusedToast=false; clearTimeout(dirtyT); dirtyT=null; await push();
   c.toast(sync.state==='ok'?`☁️ 已確認存到雲端：Lv ${sync.lv}`:detail(),sync.state==='ok'?'good':'warn',sync.state==='ok'?2600:5200); }
-function status(){ if(!window.FIREBASE_CFG) return {state:'nocfg'}; if(!user) return {state:'out'}; return {state:'in',name:(user.displayName||user.email||'')+(TEST?'（測試帳號）':''),owner:isOwner(user),detail:detail(),sync:sync.state}; }
+function status(){
+  if(!window.FIREBASE_CFG) return {state:'nocfg'};
+  if(!user){
+    if(steps[phase]) return {state:'waiting',detail:steps[phase],label:phase==='popup'?'等待選擇':'連線中…'};
+    if(phase==='offline') return {state:'out',detail:'暫時連不上雲端，進度先存在本機，稍後會自動重試。'};
+    if(phase==='failed') return {state:'out',detail:'暫時連不上 Google，請檢查網路後再試。'};
+    return {state:'out'};
+  }
+  return {state:'in',name:(user.displayName||user.email||'')+(TEST?'（測試帳號）':''),owner:isOwner(user),detail:detail(),sync:sync.state}; }
 // 測試帳號的門：沒登入或不是擁有者就整個畫面擋住，驗證通過才放行
 function showGate(){ if(!TEST) return;
   if(owner){ if(gate){ gate.remove(); gate=null; } return; }
@@ -17096,23 +17240,32 @@ function showGate(){ if(!TEST) return;
     document.body.appendChild(gate);
     gate.addEventListener('click',e=>{ const a=e.target.dataset&&e.target.dataset.g; if(a==='in') login(); else if(a==='out') logout(); }); }
   const btn='height:48px;padding:0 22px;border-radius:14px;border:0;font:inherit;font-size:16px;font-weight:800;margin:6px;cursor:pointer';
-  const home=location.pathname;
+  const home=location.pathname, st=status();
   const msg=!window.FIREBASE_CFG?'Google 登入尚未設定，測試帳號無法使用。'
     :user?`目前登入的是 ${user.email||user.displayName||'其他帳號'}，這個帳號沒有測試權限。`
-    :'測試帳號只限擁有者的 Google 帳號，請先登入。';
+    :st.detail||'測試帳號只限擁有者的 Google 帳號，請先登入。';
   gate.innerHTML=`<div style="max-width:420px"><div style="font-size:40px">🧪</div><div style="font-size:20px;font-weight:900;margin:8px 0">濕地垂釣・測試帳號</div>
-    <div style="opacity:.8;line-height:1.7;margin-bottom:14px">${msg}</div>
-    ${window.FIREBASE_CFG?(user?`<button data-g="out" style="${btn};background:#444;color:#fff">登出換帳號</button>`:`<button data-g="in" style="${btn};background:#e8b84a;color:#1d1606">Google 登入</button>`):''}
+    <div role="status" style="opacity:.8;line-height:1.7;margin-bottom:14px">${msg}</div>
+    ${window.FIREBASE_CFG?(user?`<button data-g="out" style="${btn};background:#444;color:#fff">登出換帳號</button>`:`<button data-g="in" ${st.state==='waiting'?'disabled':''} style="${btn};background:#e8b84a;color:#1d1606">${st.label||'Google 登入'}</button>`):''}
     <a href="${home}" style="display:inline-block;${btn};line-height:48px;background:#2a3440;color:#fff;text-decoration:none">回到正式版</a></div>`; }
-if(TEST){ const go=()=>{ showGate(); if(window.FIREBASE_CFG) init().catch(()=>{}); };
+// 還原登入在背景執行，不阻擋本機開始遊戲。測試帳號仍須通過帳號驗證。
+let connTry=0, connTimer;
+function retryConnect(){ clearTimeout(connTimer); connTimer=setTimeout(autoConnect,Math.min(60000,5000*(++connTry))); }
+async function autoConnect(){
+  if(!window.FIREBASE_CFG||(!TEST&&!remembered())||authKnown||steps[phase]) return;
+  setPhase('restore');
+  try{ await init(); setPhase(''); }
+  catch(e){
+    setPhase(TEST?'failed':'offline');
+    if(TEST) return;
+    if(!connTry) c.toast('⚠️ 連不上雲端存檔，進度先存在這支裝置，連上後會自動同步','warn',4200);
+    retryConnect();
+  }
+}
+if(TEST){ const go=()=>{ if(window.FIREBASE_CFG) autoConnect(); else showGate(); };
   if(document.body) go(); else document.addEventListener('DOMContentLoaded',go); }
-// 之前登入過就自動接上
-/* 之前登入過：自動連上雲端。連不上（沒網路、載入被擋）要講出來並持續重試——以前失敗就靜悄悄地不管，玩家以為有登入其實整段都沒同步 */
-let connTry=0;
-function autoConnect(){ if(TEST||localStorage.getItem(KEY)!=='1'||!window.FIREBASE_CFG) return;
-  init().catch(e=>{ inited=null; connTry++; if(lineEl){ lineEl.style.color='#efc04c'; lineEl.textContent='⚠️ 連不上雲端（網路不通或被擋），進度先存在這支裝置，會自動重試'; }
-    if(connTry===1) c.toast('⚠️ 連不上雲端存檔，進度先存在這支裝置，連上後會自動同步','warn',4200); setTimeout(autoConnect,Math.min(60000,5000*connTry)); }); }
-line(); autoConnect();
+else if(remembered()) autoConnect();
+else line();
 window.addEventListener('beforeunload',()=>{ if(user&&dirtyT){ clearTimeout(dirtyT); dirtyT=null; push(); } });
 async function rescue(){ if(!user){ c.toast('請先用 Google 登入','warn',2000); return; } try{ await init(); const D=await serverDoc(); const C=await copies(D);
     try{ const b=JSON.parse(localStorage.getItem(BK)||'null'); if(b) C.push(['本機備份',b]); }catch(e){}
@@ -17143,7 +17296,7 @@ function compensate(){ if(!isOwner(user)){ c.toast('只有擁有者帳號可以�
   s.home=s.home||{}; s.home.mounts=s.home.mounts||[]; s.catchLog=s.catchLog||[];
   big.forEach(([id,w,L],k)=>{ const sp=SP.find(x=>x.id===id); if(!sp) return; const len=L||(sp.len?sp.len[1]*.9/100:2); const rec={id,w,L:+len.toFixed(2),d:now-k*1000,t:now-k*1000,z:''}; if(!s.home.mounts.some(m=>m.id===id&&Math.abs(m.w-w)<.1)) s.home.mounts.push(rec); s.catchLog.push(Object.assign({},rec)); s.dex[id]=s.dex[id]||{partial:true}; });
   s.tal={}; s.testSeeded=1; c.apply(s); setTimeout(push,1500); }
-return {compensate,rescue,login,logout,dirty,status,syncNow,isTest:()=>TEST,copyMain:()=>copyMain(false),restoreBackup:()=>{ const b=localStorage.getItem(BK); if(!b){ c.toast('沒有備份','warn',1600); return; } c.apply(JSON.parse(b)); }};
+return {compensate,rescue,warmLogin,login,logout,dirty,status,syncNow,isTest:()=>TEST,copyMain:()=>copyMain(false),restoreBackup:()=>{ const b=localStorage.getItem(BK); if(!b){ c.toast('沒有備份','warn',1600); return; } c.apply(JSON.parse(b)); }};
 }
 /* ===== 安裝到桌面（PWA） ===== */
 const PWA=(()=>{ let deferred=null, installed=matchMedia('(display-mode: standalone)').matches||matchMedia('(display-mode: fullscreen)').matches||navigator.standalone===true;   /* 安裝設定是全螢幕模式，也要算已安裝 */
@@ -17151,7 +17304,7 @@ const PWA=(()=>{ let deferred=null, installed=matchMedia('(display-mode: standal
   window.addEventListener('appinstalled',()=>{ installed=true; deferred=null; });
 /* 自動偵測新版本：網頁內建這次部署的版本號，定時（開啟時、每 10 分鐘、切回畫面時）比對伺服器上的 version.json；
    有新版就在畫面上方跳出「有新版本」，玩家按下後清掉舊快取並重新載入（存檔在 localStorage，不受影響） */
-(()=>{ const APP_VER='20261223143908'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
+(()=>{ const APP_VER='20261223154220'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
   { const tag=document.createElement('div'); tag.id='verTag'; tag.textContent='版本 '+APP_VER.slice(4,8)+'-'+APP_VER.slice(8,12); tag.style.cssText='position:fixed;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 6px);z-index:95;font:11px system-ui;color:rgba(255,255,255,.45);pointer-events:none';
     document.body.appendChild(tag); const sb=document.getElementById('startBtn'); if(sb) sb.addEventListener('click',()=>setTimeout(()=>tag.remove(),400)); }   /* 標題畫面右下角顯示版本號：一眼就能確認手機上跑的是不是最新版 */
   const bar=document.createElement('div');bar.id='updateNotice'; bar.style.cssText='position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translateX(-50%);z-index:90;display:none;align-items:center;gap:10px;padding:9px 14px;border-radius:999px;background:rgba(20,30,48,.92);border:1px solid rgba(255,214,120,.6);color:#ffe3a3;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.45);font-family:sans-serif';
@@ -21021,7 +21174,8 @@ const bob=P.bobber, rod=P.rod;
 const practice=createDockPractice($('dockPractice'),save,()=>persist());
 if(!SPOTS[save.spot]||(SPOTS[save.spot].kayak&&!save.kayak)||(SPOTS[save.spot].yacht&&!save.yacht))save.spot=0;
 if(typeof save.hour==='number'&&Number.isFinite(save.hour))G.hour=save.hour;
-try{window.__REAL=createReal(W,P,SPOTS[save.spot].loc||'lake');}catch(error){console.warn('場景細節載入失敗',error);}
+const ARMS=createArms(W,P); window.__ARMS=ARMS;
+try{window.__REAL=createReal(W,P,SPOTS[save.spot].loc||'lake',G.hour);}catch(error){console.warn('場景細節載入失敗',error);}
 function period(h){ h=((h%24)+24)%24; return h>=4.8&&h<8.5?'dawn':h<16.5&&h>=8.5?'day':h>=16.5&&h<19.8?'dusk':'night'; }
 const PER_WAIT={dawn:.75,day:1.1,dusk:.75,night:1.0};
 const tv2b=new T.Vector3(), tv3b=new T.Vector3(), tv4b=new T.Vector3();
@@ -21269,7 +21423,7 @@ const SNAG={g:new THREE.Group()}; // Kept for existing UI cleanup.
 // 魚訊放大視窗：等魚時在右上角放大顯示浮標（浮標釣）或竿尖（沉底釣），小螢幕也看得清楚試咬與咬口
 const MAG=document.createElement('div'); MAG.id='magWin'; MAG.style.cssText='position:fixed;right:10px;top:calc(var(--hudY,150px) + 54px);z-index:6;width:74px;height:96px;border-radius:12px;border:1px solid rgba(243,235,205,.42);display:none;pointer-events:none;overflow:hidden';
 // 放大視窗裡的浮標：用和 3D 浮標同一份外形與配色畫出立體感（左右明暗、清漆高光），不再是平面圖示
-function floatImage(){ const P0=window.__FLOAT_PROFILE||[[0,-.095],[.028,0],[.004,.06]], S=560, H=.27, cv=document.createElement('canvas'); cv.width=60; cv.height=Math.round(H*S); const g=cv.getContext('2d'), cx=30, Y=y=>(.17-y)*S;
+function floatImage(){ const P0=window.__FLOAT_PROFILE||[[0,-.095],[.028,0],[.004,.06]], S=560, H=.27, cv=document.createElement('canvas'); cv.width=60; cv.height=Math.round(H*S); const g=cv.getContext('2d',{willReadFrequently:true}), cx=30, Y=y=>(.17-y)*S;
   const col=y=>{ const v=(y+.095)/.157; return v<.18?'#1d2a22':v<.2?'#c9a24a':v<.58?'#141414':v<.6?'#e8d27a':'#ff4a12'; };
   const rAt=y=>{ for(let i=1;i<P0.length;i++){ const [r0,y0]=P0[i-1],[r1,y1]=P0[i]; if(y>=y0&&y<=y1) return r0+(r1-r0)*(y-y0)/Math.max(1e-6,y1-y0); } return 0; };
   for(let py=0;py<cv.height;py++){ const y=.17-py/S; let r=0, c; if(y<=.062){ r=rAt(y); c=col(y); } else { r=.0035; const k=(y-.06)/.125; c=k<.24?'#ff3b10':k<.44?'#d8ff2a':k<.64?'#ff3b10':k<.8?'#f4f4f0':'#ff3b10'; if(y>.185){ r=.0055*Math.sqrt(Math.max(0,1-((y-.19)/.0055)**2)); c='#fff080'; } }
@@ -21608,7 +21762,14 @@ window.addEventListener('keydown',e=>{ if(e.repeat||document.querySelector('[dat
   keys[e.code]=true; if(e.code==='Space'&&G.state!=='intro'&&G.state!=='catch'){ e.preventDefault(); actDown(); } });
 window.addEventListener('keyup',e=>{ keys[e.code]=false; if(e.code==='Space'&&G.held){ e.preventDefault(); actUp(); } });
 
-$('startBtn').addEventListener('click',()=>{ Snd.init(); $('intro').classList.add('hidden'); G.state='idle';if(window.__DIAG)window.__DIAG.start();
+let entering=false,firstFrameErrors=0,pendingCoverPaint=true;
+$('startBtn').addEventListener('click',()=>{
+  if(entering||G.state!=='intro')return;
+  entering=true;pendingCoverPaint=true;
+  if(window.__entry)window.__entry.enter();else $('intro').classList.add('hidden');
+  G.state='idle';
+  try{Snd.init();}catch(error){console.warn('Audio initialization failed',error);}
+  if(window.__DIAG)window.__DIAG.start();
   // 預覽結局：網址帶 ending 參數時，開始後直接播放結局（測試與重看用）
   if(/[?&]ending=[1-9]/.test(location.search)) window.__playEnding();  // 第一幀前取得鏡頭，避免新存檔先播放序幕
   else {
@@ -21757,7 +21918,22 @@ const HOME3D=createLazyHomeScene(()=>createHomeScene(W,{openShop,save,home:()=>H
     card.classList.remove('hidden'); }}));
 window.__HOME=createHome({save,persist:()=>persist(),toast:(...a)=>toastHome(...a),setCoins:()=>setCoins(),addXP:x=>META.addXP(x),syncHUD:()=>META.syncHUD(),hour:()=>G.hour,setHour:h=>{ G.hour=h; W.setTime(h,true); },fxChanged:()=>{ if(window.__ECO&&window.__ECO.render) window.__ECO.render(); }}); const HOME=window.__HOME;
 const META=createMeta({W,save,persist,toast,Snd,SPECIES,RAR,P,setCoins,vib,PRESETS,goSpot,curSpot:()=>G.spot,setHour:h=>{ G.hour=h; W.setTime(h,true); }});
-const UW=createUnderwater(W,P);
+/* Warm only after the first visible frame. A fast cast may get here first. */
+let waterScene;
+function ensureWaterScene(){
+  if(!waterScene){
+    const scene=createUnderwater(W,P);
+    scene.resize(innerWidth,innerHeight);
+    waterScene=scene;
+  }
+  return waterScene;
+}
+const UW={
+  active:()=>waterScene?.active()||false,resize:(w,h)=>waterScene?.resize(w,h),
+  start:fd=>ensureWaterScene().start(fd),update:dt=>waterScene?.update(dt),
+  end:()=>waterScene?.end(),bite:()=>waterScene?.bite(),
+  setProgress:t=>waterScene?.setProgress(t),render:()=>waterScene?.render()
+};
 const tvSea=new THREE.Vector3();
 window.__MDL=createModels(W); const MDL=window.__MDL,RESIDENTS=createSurfaceResidents(W,P,MDL);
 // 打開設定、商店等面板或新手指引時，鱷魚與女鬼都不會發動（玩家沒在看湖面）
@@ -21819,7 +21995,6 @@ function pullThroughIce(pull){
   bob.rotation.set(.08*pull*Math.cos(G.t*3),0,-.08*pull*Math.sin(G.t*3));
 }
 const MIST=createMorningMist(W,{hour:()=>G.hour,wx:()=>WL.wx(),sea:()=>G.loc==='sea',underwater:()=>UW.active(),wind:()=>WL.wind()}); window.__MIST=MIST;
-const ARMS=createArms(W,P); window.__ARMS=ARMS;
 const LURE=createLure(W,P,{G,toast,Snd,mood:()=>{ const p=period(G.hour), wx=WL.wx(); return (p==='dawn'||p==='dusk'?1.25:p==='day'?.85:.8)*(wx.c>.5?1.12:1)*(G.loc==='ice'?.8:1); },uwOn:()=>save.uw!==false,reelSpd:()=>META.gear().reel.spd,onChase:()=>{ if(!G.fd) prepFish(); if(!G.fd||G.fd.item) return null; const f=P.getFish(G.fd.sp); if(f) seeThrough(f.group); return f?{group:f.group,uni:f.uni,L:G.fd.L}:null; }}); window.__G=G;
 window.__MOON=createMoonBay(W,{G,save,persist,toast,Snd,vib,hour:()=>((G.hour%24)+24)%24,zoneId:()=>WL.zoneId?WL.zoneId():'',period:()=>period(G.hour),giveRod:()=>{ const i=GEAR.rod.findIndex(r=>r.req==='moon'); if(i>=0&&save.gear.rod.indexOf(i)<0){ save.gear.rod.push(i); persist(); } }});
 window.__TAL=createTalents({save,persist,toast,Snd,vib,setCoins,addXP:x=>META.addXP(x),loc:()=>G.loc||'lake',zoneId:()=>WL.zoneId?WL.zoneId():'',period:()=>period(G.hour)}); window.__SEA=SEA;
@@ -22507,12 +22682,20 @@ let homeWarmAt=0;
 /* 標本館：一公尺以上的標本照真實大小吊掛展示（從小屋進去） */
 const TROPHY_HALL=createTrophyHall(W);
 { const hb=document.getElementById('bHall'); if(hb) hb.addEventListener('click',()=>{ Snd.init&&Snd.init(); TROPHY_HALL.enter(); }); }
-let lastIntroRender=-Infinity;
+let initialFrame=true;
+W.entryWork.add(()=>{
+  const face=$('scare')?.querySelector('img[data-src]');
+  if(face)face.src=face.dataset.src;
+  if(save.uw!==false)ensureWaterScene();
+},'underwater');
 function frame(now){
+  /* The opaque cover needs no 3D passes. Keep the tap responsive while assets
+     stream in, and paint its acknowledgement before the first shader compile. */
+  if(G.state==='intro'||pendingCoverPaint){
+    pendingCoverPaint=false;frameLimiter.reset(now);requestAnimationFrame(frame);return;
+  }
   const frameSeconds=frameLimiter.step(now);
   if(frameSeconds===null){requestAnimationFrame(frame);return;}
-  // The opaque cover only needs a few warm-up frames while textures and shaders arrive.
-  if(G.state==='intro'&&now-lastIntroRender<350){frameLimiter.reset(now);requestAnimationFrame(frame);return;}
   if(graphicsRecovery.paused()||document.hidden||screenCapture.paused()){
     frameLimiter.reset(now);requestAnimationFrame(frame);return;
   }
@@ -22548,10 +22731,17 @@ function frame(now){
     else if(TIDE.active())TIDE.render(dt);
     else if(HOME3D.active())HOME3D.render(dt);
     else if(UW.active())UW.render();
-    else if(G.state!=='intro'||now-lastIntroRender>=50){
-      lastIntroRender=now;
+    else{
       window.__GEOLOD?.update(W.scene,W.camera,dt,window.__effectTier);
       W.render();LURE.renderPiP(W.renderer,dt);
+    }
+    if(entering&&!graphicsRecovery.paused()){
+      entering=false;
+      window.__entry?.finish();
+    }
+    if(initialFrame){
+      initialFrame=false;
+      W.entryWork.setActive(true);
     }
     if(HOME3D.active()){
       if(!homeWarmAt)homeWarmAt=now;
@@ -22561,6 +22751,7 @@ function frame(now){
     if(G.state!=='intro')fpsDisplay.frame(frameSeconds);
     diag?.frame(frameSeconds);diag?.scene(G.state==='home'?'home':G.loc||'lake','ready');
   }catch(error){
+    if(entering&&++firstFrameErrors>=3){entering=false;console.error(error);window.__entry?.failed();return;}
     if(G.state==='home'||HOME3D.active())recoverHome(error);
     else console.error(error);
   }
@@ -22593,18 +22784,26 @@ requestAnimationFrame(frame);
     }
     if(THREE.ImageBitmapLoader)wrap(THREE.ImageBitmapLoader.prototype);
     installSceneRecovery(THREE);
-    window.__GEOLOD=createGeometryLOD();window.__GEOLOD.install(THREE);
+    window.__GEOLOD=createGeometryLOD();
   }catch(e){console.warn('3D 資源初始化',e);}
   try{
-    const W=createWorld({canvas:document.getElementById('c')});W.renderer.info.autoReset=false; window.__DIAG=createDiag(W,{get G(){ return window.__G||{}; },get save(){ return (window.__G&&window.__G.saveRef)||{}; },persist:()=>{if(window.__SAVE_LOCK)return;if(window.__G?.saveRef)localStorage.setItem(window.__SAVE_KEY||'swampAngler.v1',JSON.stringify(window.__G.saveRef));}}); const P=createProps(W);
+    const W=createWorld({canvas:document.getElementById('c')});
+    /* Let full meshes and the first draw go ahead of background variants. */
+    W.entryWork=createHomeWorkQueue({
+      schedule:fn=>setTimeout(fn,40),
+      report:error=>console.warn('背景資源載入失敗',error)
+    });
+    W.entryWork.setActive(false);
+    window.__GEOLOD?.install(THREE,fn=>W.entryWork.add(fn,'lod'));
+    W.renderer.info.autoReset=false; window.__DIAG=createDiag(W,{get G(){ return window.__G||{}; },get save(){ return (window.__G&&window.__G.saveRef)||{}; },persist:()=>{if(window.__SAVE_LOCK)return;if(window.__G?.saveRef)localStorage.setItem(window.__SAVE_KEY||'swampAngler.v1',JSON.stringify(window.__G.saveRef));}}); const P=createProps(W);
     startGame(W,P);
     window.__GAME_READY=true;
     const start=document.getElementById('startBtn'),note=document.getElementById('loadNote');
     start.textContent=window.__resourcePolicy.recovery?'開始釣魚（保護模式）':'開始釣魚';
     start.disabled=false;
-    note.textContent='可以開始釣魚。場景細節會陸續載入。';
+    note.textContent='釣場已就緒，進場後會繼續載入細節。';
   }
   catch(e){ console.error(e); showErr('這個瀏覽器無法啟動 WebGL 3D 畫面。<br><small>'+String(e&&e.message||e)+'</small>'); }
 })();
 
-/*ENDAPPV:20261223143908*/
+/*ENDAPPV:20261223154220*/

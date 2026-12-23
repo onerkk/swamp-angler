@@ -50,7 +50,16 @@ function load(f){
 }
 const ready=f=>files[f]&&files[f].g;
 function onReady(f,fn){ if(ready(f)) fn(files[f].g); else (waiters[f]=waiters[f]||[]).push(fn); }
-function preload(set){ (RSETS[set]||[]).forEach(load); }
+function preload(set){
+  for(const key of RSETS[set]||[]){
+    if(!W.entryWork||set==='tide'||!['lake','sea','ice'].includes(set)||
+       window.__G?.state!=='intro'||key==='yacht'||key==='bluegill'||key==='mermaid_v2'){
+      load(key);
+    }else{
+      W.entryWork.add(()=>{if(window.__G?.loc===set)load(key);},'fish');
+    }
+  }
+}
 
 /* 擺尾著色器：跟程序化魚同一套，頭在 +X、身長 1 */
 function bendify(m,uni,K){ K=K||1; m.onBeforeCompile=s=>{ s.uniforms.uSwim=uni.uSwim; s.uniforms.uAmp=uni.uAmp;

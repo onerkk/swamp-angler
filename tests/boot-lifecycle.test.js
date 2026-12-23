@@ -9,6 +9,7 @@ const source=html.slice(html.indexOf('(async function loadGame(){'),html.lastInd
 test('published shell, service worker and both ends of the shipped game agree',()=>{
   assert.match(version,/^\d{14}$/);
   assert.ok(source.includes("const version='"+version+"'"));
+  assert.ok(html.includes("const total=Number('"+Buffer.byteLength(main)+"')"));
   assert.ok(main.startsWith('/*APPV:'+version+'*/'));
   assert.ok(main.trimEnd().endsWith('/*ENDAPPV:'+version+'*/'));
   assert.ok(main.includes("const APP_VER='"+version+"'"));

@@ -7,31 +7,102 @@ try{ if(navigator.storage&&navigator.storage.persist) navigator.storage.persiste
 const OWNER=['onerkk@gmail.com'];
 const TEST=!!c.test, FIELD=TEST?'test':'save', TFIELD=TEST?'tt':'t';
 const KEY='swampAngler.cloud', BK=TEST?'swampAngler.test.backup':'swampAngler.backup';
-let auth=null, db=null, user=null, dirtyT=null, inited=null, busy=false, owner=false, gate=null, loggingOut=false;
+let auth=null, db=null, user=null, dirtyT=null, inited=null, owner=false, gate=null, loggingOut=false;
 const isOwner=u=>!!(u&&u.email&&u.emailVerified!==false&&OWNER.includes(u.email.toLowerCase()));
 const score=s=>s?((s.lv||1)*1000+(s.xp||0)+Object.keys(s.dex||{}).length*60+Math.min(50000,(s.coins||0))/100):0;
-function addScript(u){ return new Promise((ok,no)=>{ const s=document.createElement('script'); s.src=u; s.onload=ok; s.onerror=()=>no(new Error('載入失敗 '+u)); document.head.appendChild(s); }); }
-async function init(){ if(inited) return inited; if(!window.FIREBASE_CFG) return null;
-  inited=(async()=>{ const V='10.14.1'; for(const m of ['app','auth','firestore']) await addScript(`https://www.gstatic.com/firebasejs/${V}/firebase-${m}-compat.js`);
-    firebase.initializeApp(window.FIREBASE_CFG); auth=firebase.auth(); db=firebase.firestore();
-    try{ await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL); }catch(e){}
-    try{ const r=await auth.getRedirectResult(); if(r&&r.user) c.toast('已登入 '+(r.user.displayName||''),'good',2000); }catch(e){ c.toast('登入失敗：'+(e.message||e),'bad',3000); }
-    auth.onAuthStateChanged(u=>{ let had=false; try{ had=localStorage.getItem(KEY)==='1'; }catch(e){} user=u; owner=isOwner(u); authKnown=true; if(window.__ASSIST) window.__ASSIST.authenticate(u); if(u) localStorage.setItem(KEY,'1');
-      else { pulledUid=''; verified=false; if(had&&!loggingOut&&!TEST){ try{ localStorage.removeItem(KEY); }catch(e){} c.toast('⚠️ 雲端登入已失效：進度目前只存在這支裝置，請到設定重新用 Google 登入','warn',6000); } loggingOut=false; } line();
-      if(TEST){ showGate(); if(owner){ if(!c.save().testSeeded) copyMain(true); else onLogin().then(()=>{ if(c.grant) c.grant(); }); } }
-      else if(u) onLogin().then(r=>{ if(sameUser(u)&&r!=='applied'&&c.assistGrant) c.assistGrant(); });
-      c.refresh&&c.refresh(); }); return true; })();
-  return inited; }
+// 只在設定頁或需要還原登入時準備 SDK。保留成功載入的模組，失敗時只重試缺的部分。
+const modules=Object.create(null);
+function loadModule(name){
+  if(modules[name]) return modules[name];
+  modules[name]=new Promise((resolve,reject)=>{
+    const script=document.createElement('script');
+    const timer=setTimeout(()=>finish(false),15000);
+    function finish(ok){
+      clearTimeout(timer); script.onload=script.onerror=null;
+      if(ok) resolve();
+      else { script.remove?.(); reject(new Error('無法載入 Google 登入服務')); }
+    }
+    script.setAttribute?.('data-optional-asset','');
+    script.src='https://www.gstatic.com/firebasejs/10.14.1/firebase-'+name+'-compat.js';
+    script.onload=()=>finish(true); script.onerror=()=>finish(false);
+    document.head.appendChild(script);
+  }).catch(e=>{ delete modules[name]; throw e; });
+  return modules[name];
+}
+async function prepareSDK(){
+  await loadModule('app');
+  await Promise.all([loadModule('auth'),loadModule('firestore')]);
+}
+function warmLogin(){
+  if(window.FIREBASE_CFG&&!inited&&!phase&&!navigator.connection?.saveData) prepareSDK().catch(()=>{});
+}
+const steps={
+  restore:'正在確認 Google 登入狀態，請稍候…',
+  loading:'正在準備 Google 登入，請稍候…',
+  popup:'請在 Google 視窗選擇帳號，完成後會自動同步進度。'
+};
+let phase='', authKnown=false;
+function setPhase(next){
+  phase=next; line(); if(TEST) showGate(); c.refresh?.();
+}
+function remembered(){ try{ return localStorage.getItem(KEY)==='1'; }catch(e){ return false; } }
+function receiveUser(u){
+  const had=remembered();
+  if(user&&!sameUser(u)){
+    clearTimeout(pullT); clearTimeout(retryT); clearTimeout(dirtyT); dirtyT=null;
+    pulledUid=''; verified=false; lastDaily=''; pullTry=retryN=0; refusedToast=false;
+    pushing=pullP=null; again=false;
+    Object.assign(sync,{state:'idle',err:'',lv:0,t:0,raw:0,packed:0});
+  }
+  user=u; owner=isOwner(u); authKnown=true; if(window.__ASSIST) window.__ASSIST.authenticate(u);
+  if(u){ try{ localStorage.setItem(KEY,'1'); }catch(e){} }
+  else { if(had&&!loggingOut&&!TEST){ try{ localStorage.removeItem(KEY); }catch(e){} c.toast('⚠️ 雲端登入已失效：進度目前只存在這支裝置，請到設定重新用 Google 登入','warn',6000); } loggingOut=false; }
+  line();
+  if(TEST){ showGate(); if(owner){ if(!c.save().testSeeded) copyMain(true); else onLogin().then(()=>{ if(sameUser(u)&&c.grant) c.grant(); }); } }
+  else if(u) onLogin().then(r=>{ if(sameUser(u)&&r!=='applied'&&c.assistGrant) c.assistGrant(); });
+  c.refresh?.();
+}
+async function init(){
+  if(inited) return inited;
+  if(!window.FIREBASE_CFG) return null;
+  inited=(async()=>{
+    await prepareSDK();
+    if(!auth){ firebase.initializeApp(window.FIREBASE_CFG); auth=firebase.auth(); }
+    db=firebase.firestore();
+    // 只走彈窗登入，無須等待整頁跳轉的結果。儲存空間受限時仍可沿用預設登入方式。
+    try{ await withTimeout(auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL),15000,'確認登入狀態'); }
+    catch(e){ if(e.code==='timeout') throw e; }
+    // 等候首次回報，避免已登入的裝置又彈出帳號選單。若逾時，先取消舊監聽再開放重試。
+    let active=true, unsubscribe;
+    try{
+      await withTimeout(new Promise((resolve,reject)=>{
+        unsubscribe=auth.onAuthStateChanged(u=>{ if(!active) return; receiveUser(u); resolve(); },reject);
+      }),15000,'確認登入狀態');
+    }catch(e){ active=false; unsubscribe?.(); throw e; }
+    return true;
+  })().catch(e=>{ inited=null; throw e; });
+  return inited;
+}
 async function login(){ if(!window.FIREBASE_CFG){ c.toast('Google 登入尚未設定（需要專案擁有者填入 Firebase 設定）','warn',3200); return; }
-  if(busy) return; busy=true; try{ await init(); const p=new firebase.auth.GoogleAuthProvider(); p.setCustomParameters({prompt:'select_account'});
+  if(user||steps[phase]) return;
+  let next='';
+  try{
+    if(!authKnown){ setPhase('loading'); await init(); }
+    if(user) return;
+    setPhase('popup');
+    const p=new firebase.auth.GoogleAuthProvider(); p.setCustomParameters({prompt:'select_account'});
     /* 只用彈出視窗登入。以前彈出失敗會改用「整頁跳轉」登入，但遊戲放在 GitHub Pages、登入輔助頁在 firebaseapp.com，
        新版瀏覽器擋第三方儲存空間，跳轉回來讀不到登入結果，就一直要求重新登入（Firebase 官方文件說明的問題，建議改用彈出視窗） */
     try{ await auth.signInWithPopup(p); }catch(e){ const code=e.code||'';
       if(/popup-blocked/.test(code)) c.toast('瀏覽器擋住了登入視窗：請允許這個網站開啟彈出視窗，再按一次登入','warn',5200);
       else if(/popup-closed|cancelled/.test(code)) c.toast('登入視窗被關掉了，再按一次登入就好','warn',3200);
       else throw e; }
-  }catch(e){ c.toast('登入失敗：'+(e.message||e),'bad',3200); } busy=false; }
-async function logout(){ if(!auth) return; clearTimeout(dirtyT); dirtyT=null; await push(); loggingOut=true; localStorage.removeItem(KEY); await auth.signOut(); c.toast('已登出，本機進度保留','',2000); }
+  }catch(e){
+    if(!authKnown){ next='failed'; if(remembered()&&!TEST){ next='offline'; retryConnect(); } c.toast('暫時無法連上 Google，請檢查網路後再試。','warn',4200); }
+    else c.toast('登入失敗：'+(e.message||e),'bad',3200);
+  }finally{ setPhase(next); }
+}
+async function logout(){ if(!auth) return; const u=user; clearTimeout(dirtyT); dirtyT=null; await push(); if(!sameUser(u)) return; loggingOut=true; try{ localStorage.removeItem(KEY); }catch(e){} await auth.signOut(); c.toast('已登出，本機進度保留','',2000); }
 function docRef(){ return db.collection('saves').doc(user.uid); }
 /* 比對是不是同一個帳號要比 uid：登入狀態回呼每次給的使用者物件不一定是同一個，直接比物件會誤判成「換人了」而中途放棄上傳 */
 const sameUser=u=>!!(user&&u&&user.uid===u.uid);
@@ -57,7 +128,11 @@ async function unpack(v){ if(v==null||v==='') return null; if(typeof v==='object
     const bin=atob(v.slice(3)), u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i);
     return JSON.parse(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text()); }
   throw new Error('unreadable'); }
-const withTimeout=(p,ms,what)=>Promise.race([p,new Promise((_,no)=>setTimeout(()=>no(Object.assign(new Error(what+'逾時'),{code:'timeout'})),ms))]);
+async function withTimeout(p,ms,what){
+  let timer;
+  try{ return await Promise.race([p,new Promise((_,no)=>{ timer=setTimeout(()=>no(Object.assign(new Error(what+'逾時'),{code:'timeout'})),ms); })]); }
+  finally{ clearTimeout(timer); }
+}
 async function serverDoc(){ const d=await withTimeout(docRef().get({source:'server'}),20000,'讀取雲端'); return d.exists?(d.data()||{}):{}; }
 function errText(e){ const code=(e&&e.code)||''; if(/timeout|unavailable|network|offline/.test(code)||/offline|network/i.test((e&&e.message)||'')) return '網路不通或太慢';
   if(/permission-denied/.test(code)) return '雲端拒絕存取（權限）'; if(/resource-exhausted/.test(code)) return '雲端今天的額度用完了'; if(/invalid-argument/.test(code)) return '存檔太大或格式不被接受';
@@ -68,19 +143,17 @@ function setSync(state,err,lv,t){ sync.state=state; sync.err=err||''; if(state==
 const hm=t=>{ const d=new Date(t), p=n=>String(n).padStart(2,'0'), same=new Date().toDateString()===d.toDateString(); return (same?'':(d.getMonth()+1)+'/'+d.getDate()+' ')+p(d.getHours())+':'+p(d.getMinutes()); };
 function detail(){ if(!user) return ''; const kb=n=>Math.max(1,Math.round(n/1024))+' KB';
   if(sync.state==='ok') return `✅ 雲端已存到 Lv ${sync.lv}（${hm(sync.t)}${sync.raw?'，存檔 '+kb(sync.raw)+(sync.packed<sync.raw?'、壓縮後 '+kb(sync.packed):''):''}）`;
-  if(sync.state==='pulling') return '正在讀取雲端存檔…';
+  if(sync.state==='pulling') return '正在比對雲端與本機進度，請稍候…';
   if(sync.state==='pending') return `⏳ 還沒同步上去（${sync.err}），會自動重試`+(sync.t?`；上次成功：Lv ${sync.lv}（${hm(sync.t)}）`:'');
   if(sync.state==='error') return `⚠️ ${sync.err}`+(sync.t?`；上次成功：Lv ${sync.lv}（${hm(sync.t)}）`:'');
   return '連線中…'; }
 /* 開始畫面上的一行字：有沒有登入、有沒有存到雲端，一開遊戲就看得到 */
 let lineEl=null;
 function line(){ try{ if(!window.FIREBASE_CFG||TEST) return; const intro=document.getElementById('intro'), sb=document.getElementById('startBtn'); if(!intro||!sb) return;
-    if(!lineEl){ lineEl=document.createElement('div'); lineEl.id='cloudLine'; lineEl.style.cssText='margin-top:10px;font-size:13px;line-height:1.5;color:#cfe0ea;opacity:.92'; sb.insertAdjacentElement('afterend',lineEl); }
-    const wantAuto=localStorage.getItem(KEY)==='1';
+    if(!lineEl){ lineEl=document.createElement('div'); lineEl.id='cloudLine'; lineEl.setAttribute('role','status'); lineEl.style.cssText='margin-top:10px;font-size:13px;line-height:1.5;color:#cfe0ea;opacity:.92'; sb.insertAdjacentElement('afterend',lineEl); }
     if(user){ lineEl.style.color=sync.state==='error'?'#ffb4a8':sync.state==='pending'?'#efc04c':'#cfe0ea'; lineEl.textContent='☁️ '+(user.displayName||user.email||'已登入')+'：'+detail(); }
-    else if(wantAuto&&!authKnown){ lineEl.style.color='#cfe0ea'; lineEl.textContent='☁️ 雲端連線中…'; }
+    else if(phase){ lineEl.style.color=steps[phase]?'#cfe0ea':'#efc04c'; lineEl.textContent='☁️ '+status().detail; }
     else { lineEl.style.color='#efc04c'; lineEl.textContent='⚠️ 進度只存在此裝置。清除資料或換機前，請到「設定」登入 Google 同步。'; } }catch(e){} }
-let authKnown=false;
 // 文件大小估算：每個欄位佔多少，超過上限前先丟最舊的每日備份
 let sizes={};
 const flen=v=>v==null?0:typeof v==='string'?v.length:JSON.stringify(v).length;
@@ -97,22 +170,25 @@ async function copies(D){ const C=[]; const add=async(n,v)=>{ if(v==null) return
 let pulledUid='', cloudLv=0, refusedToast=false, lastDaily='', verified=false, pushing=null, again=false, retryN=0, retryT=null, pullTry=0, pullT=null, errToast='';
 function push(extra){ if(!user||!db||(TEST&&!owner)) return Promise.resolve(); if(pulledUid!==user.uid) return Promise.resolve(); if(window.__SAVE_LOCK) return Promise.resolve();
   if(pushing){ again=true; return pushing; }
-  pushing=(async()=>{ try{ await doPush(extra); }finally{ pushing=null; if(again){ again=false; dirty(); } } })(); return pushing; }
+  const job=doPush(extra).finally(()=>{ if(pushing===job){ pushing=null; if(again){ again=false; dirty(); } } });
+  pushing=job; return job; }
 async function doPush(extra){ const u=user, cur=c.save(), lv=cur.lv||1;
   if(lv<cloudLv){   /* 以等級判斷：花金幣、賣東西都不會讓等級下降，只有存檔被清掉、換成舊進度時才會 */
     setSync('error',`這支裝置的進度（Lv ${lv}）比雲端（Lv ${cloudLv}）低，沒有上傳、雲端不會被蓋掉。要用雲端進度請按「救回存檔」`);
     if(!refusedToast){ refusedToast=true; c.toast('⚠️ 本機進度比雲端低，不會覆蓋雲端。要用雲端進度請到設定按「救回存檔」','warn',5200); } return; }
   try{ const js=JSON.stringify(cur), packed=await pack(cur), now=Date.now(), today=new Date().toDateString();
+    if(!sameUser(u)) return;
     const upd=Object.assign({[P+'s']:packed,[P+'t']:now,[P+'lv']:lv,name:u.displayName||'',v:2},extra||{}); let D=null;
-    if(lastDaily!==today){ D=await serverDoc(); measure(D); const k=P+'d'+new Date().getDay();
+    if(lastDaily!==today){ D=await serverDoc(); if(!sameUser(u)) return; measure(D); const k=P+'d'+new Date().getDay();
       // 每天第一次上傳：把雲端原本那份留成每日備份（星期一到星期日各一份，保留 7 天）
       const before=D[P+'s']||(D[FIELD]&&typeof D[FIELD]==='object'?await pack(D[FIELD]):null); if(before&&D[k+'_d']!==today&&!upd[k]){ upd[k]=before; upd[k+'_d']=today; } }
+    if(!sameUser(u)) return;
     fit(upd,D);
     await withTimeout(docRef().set(upd,{merge:true}),20000,'上傳'); if(!sameUser(u)) return;
     for(const k in upd){ if(upd[k]&&typeof upd[k]==='object'&&typeof upd[k].isEqual==='function'||upd[k]&&upd[k].__del) delete sizes[k]; else sizes[k]=k.length+flen(upd[k]); }
     lastDaily=today; cloudLv=Math.max(cloudLv,lv); sync.raw=js.length; sync.packed=packed.length;
     if(!verified){   /* 每次開遊戲第一次上傳：從伺服器讀回來核對，確定真的存進去了 */
-      const D2=await serverDoc(), back=await unpack(D2[P+'s']); if(!back||(back.lv||1)!==lv||(back.total||0)!==(cur.total||0)) throw Object.assign(new Error('上傳後從雲端讀回來的內容不一致'),{code:'verify'});
+      const D2=await serverDoc(), back=await unpack(D2[P+'s']); if(!sameUser(u)) return; if(!back||(back.lv||1)!==lv||(back.total||0)!==(cur.total||0)) throw Object.assign(new Error('上傳後從雲端讀回來的內容不一致'),{code:'verify'});
       verified=true; measure(D2); cleanLegacy(D2,cur); }
     retryN=0; errToast=''; setSync('ok','',lv,now);
   }catch(e){ console.warn('cloud push',e); if(!sameUser(u)) return; retryN++; const txt=errText(e), soft=/timeout|unavailable/.test((e&&e.code)||'')||txt==='網路不通或太慢';
@@ -129,36 +205,38 @@ function cleanLegacy(D,cur){ try{ const del={}, sc=score(cur), old=k=>D[k]&&type
 /* 同一個帳號同時只讀一次；已經讀回比對過就不再重來（登入狀態回呼可能連續觸發兩次） */
 let pullP=null, pullFor='';
 function onLogin(){ const u=user; if(!u||!db) return Promise.resolve(); if(pulledUid===u.uid) return Promise.resolve(); if(pullP&&pullFor===u.uid) return pullP;
-  pullFor=u.uid; pullP=pullOnce().finally(()=>{ pullP=null; }); return pullP; }
+  pullFor=u.uid; const job=pullOnce().finally(()=>{ if(pullP===job) pullP=null; }); pullP=job; return job; }
 async function pullOnce(){ const u=user; if(!u||!db) return; setSync('pulling'); let D;
   try{ D=await serverDoc(); }
   catch(e){ if(!sameUser(u)) return; pullTry++; const wait=Math.min(60000,[3000,6000,15000,30000][pullTry-1]||60000);
     setSync('error',`讀不到雲端存檔（${errText(e)}），${Math.round(wait/1000)} 秒後自動重試。讀到之前不會上傳，雲端的進度不會被蓋掉`);
     if(pullTry===1) c.toast('雲端存檔暫時讀不到，會自動重試；先用這支裝置上的進度','warn',3600);
-    clearTimeout(pullT); pullT=setTimeout(()=>{ if(sameUser(u)&&pulledUid!==u.uid) onLogin().then(r=>{ if(r!=='applied'&&r!=='retry'&&!TEST&&c.assistGrant) c.assistGrant(); }); },wait); return 'retry'; }
+    clearTimeout(pullT); pullT=setTimeout(()=>{ if(sameUser(u)&&pulledUid!==u.uid) onLogin().then(r=>{ if(sameUser(u)&&r!=='applied'&&r!=='retry'&&!TEST&&c.assistGrant) c.assistGrant(); }); },wait); return 'retry'; }
   if(!sameUser(u)) return; let main=null;
-  try{ main=await unpack(D[P+'s']); }catch(e){ setSync('error',(e&&e.code==='old-browser'?e.message:'雲端存檔讀不出來')+'。為了安全，這支裝置不會上傳'); return 'unreadable'; }
+  try{ main=await unpack(D[P+'s']); }catch(e){ if(!sameUser(u)) return; setSync('error',(e&&e.code==='old-browser'?e.message:'雲端存檔讀不出來')+'。為了安全，這支裝置不會上傳'); return 'unreadable'; }
   const legacy=D[FIELD]&&typeof D[FIELD]==='object'?D[FIELD]:null, cloud=score(legacy)>score(main)?legacy:main;   /* 還沒更新的舊版程式存的那份如果比較新，也算數 */
-  const all=await copies(D); cloudLv=Math.max(0,...all.map(x=>x[1].lv||0)); measure(D); pullTry=0; pulledUid=u.uid;
+  const all=await copies(D); if(!sameUser(u)) return; cloudLv=Math.max(0,...all.map(x=>x[1].lv||0)); measure(D); pullTry=0; pulledUid=u.uid;
   const local=c.save();
-  if(!cloud){ await push(); if(!TEST&&sync.state==='ok') c.toast('已把目前的進度存到雲端','good',2400); return; }
+  if(!cloud){ await push(); if(sameUser(u)&&!TEST&&sync.state==='ok') c.toast('已把目前的進度存到雲端','good',2400); return; }
   const sl=score(local), sc=score(cloud);
   // 雲端進度較高：直接載入雲端，本機原本的進度先備份
   if(sc>sl+1){ try{ localStorage.setItem(BK,JSON.stringify(local)); }catch(e){}
     c.toast(`已載入雲端存檔（Lv ${cloud.lv||1}），本機原本的進度已備份`,'good',3200); setSync('ok','',cloud.lv||1,D[P+'t']||D[TFIELD]||Date.now()); c.apply(cloud); return 'applied'; }
   // 以本機為準：雲端原本那份（跟本機不一樣時）先留成「被覆蓋前的備份」再上傳
   let extra=null; if(JSON.stringify(cloud)!==JSON.stringify(local)){ try{ extra={[P+'p']:cloud===main&&typeof D[P+'s']==='string'?D[P+'s']:await pack(cloud),[P+'pt']:Date.now()}; }catch(e){} }
-  await push(extra); }
+  if(sameUser(u)) await push(extra); }
 // 測試帳號：把正式版進度（本機或雲端，取進度較高的那份）複製過來，金幣維持 999,999
-async function copyMain(auto){ if(!TEST||!owner) return; let best=null;
+async function copyMain(auto){ if(!TEST||!owner) return; const u=user; let best=null;
   try{ const l=JSON.parse(localStorage.getItem('swampAngler.v1')||'null'); if(l) best=l; }catch(e){}
   try{ const D=await serverDoc(); for(const v of [D.m2s,D.save]){ let cs=null; try{ cs=await unpack(v); }catch(e){} if(cs&&score(cs)>score(best)) best=cs; } }catch(e){ console.warn('copy main',e); }
-  if(!best){ const s=c.save(); s.testSeeded=1; if(auto){ await onLogin(); if(c.grant) c.grant(); } else c.toast('找不到正式版進度','warn',2000); return; }
+  if(!sameUser(u)) return;
+  if(!best){ const s=c.save(); s.testSeeded=1; if(auto){ await onLogin(); if(sameUser(u)&&c.grant) c.grant(); } else c.toast('找不到正式版進度','warn',2000); return; }
   const o=JSON.parse(JSON.stringify(best)); o.testSeeded=1; o.coins=Math.max(999999,o.coins||0);
   c.toast(auto?'🧪 測試帳號：已複製正式版進度':'已複製正式版進度','good',1800);
   try{ const D0=await serverDoc(), upd={[P+'s']:await pack(o),[P+'t']:Date.now(),[P+'lv']:o.lv||1}; if(D0[P+'s']){ upd[P+'p']=D0[P+'s']; upd[P+'pt']=Date.now(); }   /* 蓋掉測試存檔前先在雲端留一份（救回存檔找得到） */
+    if(!sameUser(u)) return;
     await withTimeout(docRef().set(upd,{merge:true}),20000,'上傳'); }catch(e){ console.warn('copy main write',e); }
-  setTimeout(()=>c.apply(o),auto?900:600); }
+  setTimeout(()=>{ if(sameUser(u)) c.apply(o); },auto?900:600); }
 /* 有變動後最多 6 秒一定送出（節流）。以前是「每次存檔都重新倒數 6 秒」，連續存檔時計時器一直被重設，永遠輪不到上傳 */
 function dirty(){ if(!user||(TEST&&!owner)) return; if(dirtyT) return; dirtyT=setTimeout(()=>{ dirtyT=null; push(); },6000); }
 // 切到背景、關閉頁面前立刻把進度推上雲端（不等 6 秒），減少「玩了一段卻沒同步到」的情況
@@ -169,7 +247,15 @@ async function syncNow(){ if(!user){ c.toast('請先用 Google 登入','warn',20
   if(pulledUid!==user.uid){ c.toast('正在讀取雲端存檔…','',1600); clearTimeout(pullT); const r=await onLogin(); if(r==='applied'||r==='retry'||r==='unreadable'){ if(r!=='applied') c.toast(detail(),'warn',4200); return; } }
   verified=false; refusedToast=false; clearTimeout(dirtyT); dirtyT=null; await push();
   c.toast(sync.state==='ok'?`☁️ 已確認存到雲端：Lv ${sync.lv}`:detail(),sync.state==='ok'?'good':'warn',sync.state==='ok'?2600:5200); }
-function status(){ if(!window.FIREBASE_CFG) return {state:'nocfg'}; if(!user) return {state:'out'}; return {state:'in',name:(user.displayName||user.email||'')+(TEST?'（測試帳號）':''),owner:isOwner(user),detail:detail(),sync:sync.state}; }
+function status(){
+  if(!window.FIREBASE_CFG) return {state:'nocfg'};
+  if(!user){
+    if(steps[phase]) return {state:'waiting',detail:steps[phase],label:phase==='popup'?'等待選擇':'連線中…'};
+    if(phase==='offline') return {state:'out',detail:'暫時連不上雲端，進度先存在本機，稍後會自動重試。'};
+    if(phase==='failed') return {state:'out',detail:'暫時連不上 Google，請檢查網路後再試。'};
+    return {state:'out'};
+  }
+  return {state:'in',name:(user.displayName||user.email||'')+(TEST?'（測試帳號）':''),owner:isOwner(user),detail:detail(),sync:sync.state}; }
 // 測試帳號的門：沒登入或不是擁有者就整個畫面擋住，驗證通過才放行
 function showGate(){ if(!TEST) return;
   if(owner){ if(gate){ gate.remove(); gate=null; } return; }
@@ -178,23 +264,32 @@ function showGate(){ if(!TEST) return;
     document.body.appendChild(gate);
     gate.addEventListener('click',e=>{ const a=e.target.dataset&&e.target.dataset.g; if(a==='in') login(); else if(a==='out') logout(); }); }
   const btn='height:48px;padding:0 22px;border-radius:14px;border:0;font:inherit;font-size:16px;font-weight:800;margin:6px;cursor:pointer';
-  const home=location.pathname;
+  const home=location.pathname, st=status();
   const msg=!window.FIREBASE_CFG?'Google 登入尚未設定，測試帳號無法使用。'
     :user?`目前登入的是 ${user.email||user.displayName||'其他帳號'}，這個帳號沒有測試權限。`
-    :'測試帳號只限擁有者的 Google 帳號，請先登入。';
+    :st.detail||'測試帳號只限擁有者的 Google 帳號，請先登入。';
   gate.innerHTML=`<div style="max-width:420px"><div style="font-size:40px">🧪</div><div style="font-size:20px;font-weight:900;margin:8px 0">濕地垂釣・測試帳號</div>
-    <div style="opacity:.8;line-height:1.7;margin-bottom:14px">${msg}</div>
-    ${window.FIREBASE_CFG?(user?`<button data-g="out" style="${btn};background:#444;color:#fff">登出換帳號</button>`:`<button data-g="in" style="${btn};background:#e8b84a;color:#1d1606">Google 登入</button>`):''}
+    <div role="status" style="opacity:.8;line-height:1.7;margin-bottom:14px">${msg}</div>
+    ${window.FIREBASE_CFG?(user?`<button data-g="out" style="${btn};background:#444;color:#fff">登出換帳號</button>`:`<button data-g="in" ${st.state==='waiting'?'disabled':''} style="${btn};background:#e8b84a;color:#1d1606">${st.label||'Google 登入'}</button>`):''}
     <a href="${home}" style="display:inline-block;${btn};line-height:48px;background:#2a3440;color:#fff;text-decoration:none">回到正式版</a></div>`; }
-if(TEST){ const go=()=>{ showGate(); if(window.FIREBASE_CFG) init().catch(()=>{}); };
+// 還原登入在背景執行，不阻擋本機開始遊戲。測試帳號仍須通過帳號驗證。
+let connTry=0, connTimer;
+function retryConnect(){ clearTimeout(connTimer); connTimer=setTimeout(autoConnect,Math.min(60000,5000*(++connTry))); }
+async function autoConnect(){
+  if(!window.FIREBASE_CFG||(!TEST&&!remembered())||authKnown||steps[phase]) return;
+  setPhase('restore');
+  try{ await init(); setPhase(''); }
+  catch(e){
+    setPhase(TEST?'failed':'offline');
+    if(TEST) return;
+    if(!connTry) c.toast('⚠️ 連不上雲端存檔，進度先存在這支裝置，連上後會自動同步','warn',4200);
+    retryConnect();
+  }
+}
+if(TEST){ const go=()=>{ if(window.FIREBASE_CFG) autoConnect(); else showGate(); };
   if(document.body) go(); else document.addEventListener('DOMContentLoaded',go); }
-// 之前登入過就自動接上
-/* 之前登入過：自動連上雲端。連不上（沒網路、載入被擋）要講出來並持續重試——以前失敗就靜悄悄地不管，玩家以為有登入其實整段都沒同步 */
-let connTry=0;
-function autoConnect(){ if(TEST||localStorage.getItem(KEY)!=='1'||!window.FIREBASE_CFG) return;
-  init().catch(e=>{ inited=null; connTry++; if(lineEl){ lineEl.style.color='#efc04c'; lineEl.textContent='⚠️ 連不上雲端（網路不通或被擋），進度先存在這支裝置，會自動重試'; }
-    if(connTry===1) c.toast('⚠️ 連不上雲端存檔，進度先存在這支裝置，連上後會自動同步','warn',4200); setTimeout(autoConnect,Math.min(60000,5000*connTry)); }); }
-line(); autoConnect();
+else if(remembered()) autoConnect();
+else line();
 window.addEventListener('beforeunload',()=>{ if(user&&dirtyT){ clearTimeout(dirtyT); dirtyT=null; push(); } });
 async function rescue(){ if(!user){ c.toast('請先用 Google 登入','warn',2000); return; } try{ await init(); const D=await serverDoc(); const C=await copies(D);
     try{ const b=JSON.parse(localStorage.getItem(BK)||'null'); if(b) C.push(['本機備份',b]); }catch(e){}
@@ -225,7 +320,7 @@ function compensate(){ if(!isOwner(user)){ c.toast('只有擁有者帳號可以�
   s.home=s.home||{}; s.home.mounts=s.home.mounts||[]; s.catchLog=s.catchLog||[];
   big.forEach(([id,w,L],k)=>{ const sp=SP.find(x=>x.id===id); if(!sp) return; const len=L||(sp.len?sp.len[1]*.9/100:2); const rec={id,w,L:+len.toFixed(2),d:now-k*1000,t:now-k*1000,z:''}; if(!s.home.mounts.some(m=>m.id===id&&Math.abs(m.w-w)<.1)) s.home.mounts.push(rec); s.catchLog.push(Object.assign({},rec)); s.dex[id]=s.dex[id]||{partial:true}; });
   s.tal={}; s.testSeeded=1; c.apply(s); setTimeout(push,1500); }
-return {compensate,rescue,login,logout,dirty,status,syncNow,isTest:()=>TEST,copyMain:()=>copyMain(false),restoreBackup:()=>{ const b=localStorage.getItem(BK); if(!b){ c.toast('沒有備份','warn',1600); return; } c.apply(JSON.parse(b)); }};
+return {compensate,rescue,warmLogin,login,logout,dirty,status,syncNow,isTest:()=>TEST,copyMain:()=>copyMain(false),restoreBackup:()=>{ const b=localStorage.getItem(BK); if(!b){ c.toast('沒有備份','warn',1600); return; } c.apply(JSON.parse(b)); }};
 }
 /* ===== 安裝到桌面（PWA） ===== */
 const PWA=(()=>{ let deferred=null, installed=matchMedia('(display-mode: standalone)').matches||matchMedia('(display-mode: fullscreen)').matches||navigator.standalone===true;   /* 安裝設定是全螢幕模式，也要算已安裝 */

@@ -221,7 +221,8 @@ const bob=P.bobber, rod=P.rod;
 const practice=createDockPractice($('dockPractice'),save,()=>persist());
 if(!SPOTS[save.spot]||(SPOTS[save.spot].kayak&&!save.kayak)||(SPOTS[save.spot].yacht&&!save.yacht))save.spot=0;
 if(typeof save.hour==='number'&&Number.isFinite(save.hour))G.hour=save.hour;
-try{window.__REAL=createReal(W,P,SPOTS[save.spot].loc||'lake');}catch(error){console.warn('場景細節載入失敗',error);}
+const ARMS=createArms(W,P); window.__ARMS=ARMS;
+try{window.__REAL=createReal(W,P,SPOTS[save.spot].loc||'lake',G.hour);}catch(error){console.warn('場景細節載入失敗',error);}
 function period(h){ h=((h%24)+24)%24; return h>=4.8&&h<8.5?'dawn':h<16.5&&h>=8.5?'day':h>=16.5&&h<19.8?'dusk':'night'; }
 const PER_WAIT={dawn:.75,day:1.1,dusk:.75,night:1.0};
 const tv2b=new T.Vector3(), tv3b=new T.Vector3(), tv4b=new T.Vector3();
@@ -469,7 +470,7 @@ const SNAG={g:new THREE.Group()}; // Kept for existing UI cleanup.
 // 魚訊放大視窗：等魚時在右上角放大顯示浮標（浮標釣）或竿尖（沉底釣），小螢幕也看得清楚試咬與咬口
 const MAG=document.createElement('div'); MAG.id='magWin'; MAG.style.cssText='position:fixed;right:10px;top:calc(var(--hudY,150px) + 54px);z-index:6;width:74px;height:96px;border-radius:12px;border:1px solid rgba(243,235,205,.42);display:none;pointer-events:none;overflow:hidden';
 // 放大視窗裡的浮標：用和 3D 浮標同一份外形與配色畫出立體感（左右明暗、清漆高光），不再是平面圖示
-function floatImage(){ const P0=window.__FLOAT_PROFILE||[[0,-.095],[.028,0],[.004,.06]], S=560, H=.27, cv=document.createElement('canvas'); cv.width=60; cv.height=Math.round(H*S); const g=cv.getContext('2d'), cx=30, Y=y=>(.17-y)*S;
+function floatImage(){ const P0=window.__FLOAT_PROFILE||[[0,-.095],[.028,0],[.004,.06]], S=560, H=.27, cv=document.createElement('canvas'); cv.width=60; cv.height=Math.round(H*S); const g=cv.getContext('2d',{willReadFrequently:true}), cx=30, Y=y=>(.17-y)*S;
   const col=y=>{ const v=(y+.095)/.157; return v<.18?'#1d2a22':v<.2?'#c9a24a':v<.58?'#141414':v<.6?'#e8d27a':'#ff4a12'; };
   const rAt=y=>{ for(let i=1;i<P0.length;i++){ const [r0,y0]=P0[i-1],[r1,y1]=P0[i]; if(y>=y0&&y<=y1) return r0+(r1-r0)*(y-y0)/Math.max(1e-6,y1-y0); } return 0; };
   for(let py=0;py<cv.height;py++){ const y=.17-py/S; let r=0, c; if(y<=.062){ r=rAt(y); c=col(y); } else { r=.0035; const k=(y-.06)/.125; c=k<.24?'#ff3b10':k<.44?'#d8ff2a':k<.64?'#ff3b10':k<.8?'#f4f4f0':'#ff3b10'; if(y>.185){ r=.0055*Math.sqrt(Math.max(0,1-((y-.19)/.0055)**2)); c='#fff080'; } }
@@ -808,7 +809,14 @@ window.addEventListener('keydown',e=>{ if(e.repeat||document.querySelector('[dat
   keys[e.code]=true; if(e.code==='Space'&&G.state!=='intro'&&G.state!=='catch'){ e.preventDefault(); actDown(); } });
 window.addEventListener('keyup',e=>{ keys[e.code]=false; if(e.code==='Space'&&G.held){ e.preventDefault(); actUp(); } });
 
-$('startBtn').addEventListener('click',()=>{ Snd.init(); $('intro').classList.add('hidden'); G.state='idle';if(window.__DIAG)window.__DIAG.start();
+let entering=false,firstFrameErrors=0,pendingCoverPaint=true;
+$('startBtn').addEventListener('click',()=>{
+  if(entering||G.state!=='intro')return;
+  entering=true;pendingCoverPaint=true;
+  if(window.__entry)window.__entry.enter();else $('intro').classList.add('hidden');
+  G.state='idle';
+  try{Snd.init();}catch(error){console.warn('Audio initialization failed',error);}
+  if(window.__DIAG)window.__DIAG.start();
   // 預覽結局：網址帶 ending 參數時，開始後直接播放結局（測試與重看用）
   if(/[?&]ending=[1-9]/.test(location.search)) window.__playEnding();  // 第一幀前取得鏡頭，避免新存檔先播放序幕
   else {
@@ -957,7 +965,22 @@ const HOME3D=createLazyHomeScene(()=>createHomeScene(W,{openShop,save,home:()=>H
     card.classList.remove('hidden'); }}));
 window.__HOME=createHome({save,persist:()=>persist(),toast:(...a)=>toastHome(...a),setCoins:()=>setCoins(),addXP:x=>META.addXP(x),syncHUD:()=>META.syncHUD(),hour:()=>G.hour,setHour:h=>{ G.hour=h; W.setTime(h,true); },fxChanged:()=>{ if(window.__ECO&&window.__ECO.render) window.__ECO.render(); }}); const HOME=window.__HOME;
 const META=createMeta({W,save,persist,toast,Snd,SPECIES,RAR,P,setCoins,vib,PRESETS,goSpot,curSpot:()=>G.spot,setHour:h=>{ G.hour=h; W.setTime(h,true); }});
-const UW=createUnderwater(W,P);
+/* Warm only after the first visible frame. A fast cast may get here first. */
+let waterScene;
+function ensureWaterScene(){
+  if(!waterScene){
+    const scene=createUnderwater(W,P);
+    scene.resize(innerWidth,innerHeight);
+    waterScene=scene;
+  }
+  return waterScene;
+}
+const UW={
+  active:()=>waterScene?.active()||false,resize:(w,h)=>waterScene?.resize(w,h),
+  start:fd=>ensureWaterScene().start(fd),update:dt=>waterScene?.update(dt),
+  end:()=>waterScene?.end(),bite:()=>waterScene?.bite(),
+  setProgress:t=>waterScene?.setProgress(t),render:()=>waterScene?.render()
+};
 const tvSea=new THREE.Vector3();
 window.__MDL=createModels(W); const MDL=window.__MDL,RESIDENTS=createSurfaceResidents(W,P,MDL);
 // 打開設定、商店等面板或新手指引時，鱷魚與女鬼都不會發動（玩家沒在看湖面）
@@ -1019,7 +1042,6 @@ function pullThroughIce(pull){
   bob.rotation.set(.08*pull*Math.cos(G.t*3),0,-.08*pull*Math.sin(G.t*3));
 }
 const MIST=createMorningMist(W,{hour:()=>G.hour,wx:()=>WL.wx(),sea:()=>G.loc==='sea',underwater:()=>UW.active(),wind:()=>WL.wind()}); window.__MIST=MIST;
-const ARMS=createArms(W,P); window.__ARMS=ARMS;
 const LURE=createLure(W,P,{G,toast,Snd,mood:()=>{ const p=period(G.hour), wx=WL.wx(); return (p==='dawn'||p==='dusk'?1.25:p==='day'?.85:.8)*(wx.c>.5?1.12:1)*(G.loc==='ice'?.8:1); },uwOn:()=>save.uw!==false,reelSpd:()=>META.gear().reel.spd,onChase:()=>{ if(!G.fd) prepFish(); if(!G.fd||G.fd.item) return null; const f=P.getFish(G.fd.sp); if(f) seeThrough(f.group); return f?{group:f.group,uni:f.uni,L:G.fd.L}:null; }}); window.__G=G;
 window.__MOON=createMoonBay(W,{G,save,persist,toast,Snd,vib,hour:()=>((G.hour%24)+24)%24,zoneId:()=>WL.zoneId?WL.zoneId():'',period:()=>period(G.hour),giveRod:()=>{ const i=GEAR.rod.findIndex(r=>r.req==='moon'); if(i>=0&&save.gear.rod.indexOf(i)<0){ save.gear.rod.push(i); persist(); } }});
 window.__TAL=createTalents({save,persist,toast,Snd,vib,setCoins,addXP:x=>META.addXP(x),loc:()=>G.loc||'lake',zoneId:()=>WL.zoneId?WL.zoneId():'',period:()=>period(G.hour)}); window.__SEA=SEA;
@@ -1707,12 +1729,20 @@ let homeWarmAt=0;
 /* 標本館：一公尺以上的標本照真實大小吊掛展示（從小屋進去） */
 const TROPHY_HALL=createTrophyHall(W);
 { const hb=document.getElementById('bHall'); if(hb) hb.addEventListener('click',()=>{ Snd.init&&Snd.init(); TROPHY_HALL.enter(); }); }
-let lastIntroRender=-Infinity;
+let initialFrame=true;
+W.entryWork.add(()=>{
+  const face=$('scare')?.querySelector('img[data-src]');
+  if(face)face.src=face.dataset.src;
+  if(save.uw!==false)ensureWaterScene();
+},'underwater');
 function frame(now){
+  /* The opaque cover needs no 3D passes. Keep the tap responsive while assets
+     stream in, and paint its acknowledgement before the first shader compile. */
+  if(G.state==='intro'||pendingCoverPaint){
+    pendingCoverPaint=false;frameLimiter.reset(now);requestAnimationFrame(frame);return;
+  }
   const frameSeconds=frameLimiter.step(now);
   if(frameSeconds===null){requestAnimationFrame(frame);return;}
-  // The opaque cover only needs a few warm-up frames while textures and shaders arrive.
-  if(G.state==='intro'&&now-lastIntroRender<350){frameLimiter.reset(now);requestAnimationFrame(frame);return;}
   if(graphicsRecovery.paused()||document.hidden||screenCapture.paused()){
     frameLimiter.reset(now);requestAnimationFrame(frame);return;
   }
@@ -1748,10 +1778,17 @@ function frame(now){
     else if(TIDE.active())TIDE.render(dt);
     else if(HOME3D.active())HOME3D.render(dt);
     else if(UW.active())UW.render();
-    else if(G.state!=='intro'||now-lastIntroRender>=50){
-      lastIntroRender=now;
+    else{
       window.__GEOLOD?.update(W.scene,W.camera,dt,window.__effectTier);
       W.render();LURE.renderPiP(W.renderer,dt);
+    }
+    if(entering&&!graphicsRecovery.paused()){
+      entering=false;
+      window.__entry?.finish();
+    }
+    if(initialFrame){
+      initialFrame=false;
+      W.entryWork.setActive(true);
     }
     if(HOME3D.active()){
       if(!homeWarmAt)homeWarmAt=now;
@@ -1761,6 +1798,7 @@ function frame(now){
     if(G.state!=='intro')fpsDisplay.frame(frameSeconds);
     diag?.frame(frameSeconds);diag?.scene(G.state==='home'?'home':G.loc||'lake','ready');
   }catch(error){
+    if(entering&&++firstFrameErrors>=3){entering=false;console.error(error);window.__entry?.failed();return;}
     if(G.state==='home'||HOME3D.active())recoverHome(error);
     else console.error(error);
   }
@@ -1793,16 +1831,24 @@ requestAnimationFrame(frame);
     }
     if(THREE.ImageBitmapLoader)wrap(THREE.ImageBitmapLoader.prototype);
     installSceneRecovery(THREE);
-    window.__GEOLOD=createGeometryLOD();window.__GEOLOD.install(THREE);
+    window.__GEOLOD=createGeometryLOD();
   }catch(e){console.warn('3D 資源初始化',e);}
   try{
-    const W=createWorld({canvas:document.getElementById('c')});W.renderer.info.autoReset=false; window.__DIAG=createDiag(W,{get G(){ return window.__G||{}; },get save(){ return (window.__G&&window.__G.saveRef)||{}; },persist:()=>{if(window.__SAVE_LOCK)return;if(window.__G?.saveRef)localStorage.setItem(window.__SAVE_KEY||'swampAngler.v1',JSON.stringify(window.__G.saveRef));}}); const P=createProps(W);
+    const W=createWorld({canvas:document.getElementById('c')});
+    /* Let full meshes and the first draw go ahead of background variants. */
+    W.entryWork=createHomeWorkQueue({
+      schedule:fn=>setTimeout(fn,40),
+      report:error=>console.warn('背景資源載入失敗',error)
+    });
+    W.entryWork.setActive(false);
+    window.__GEOLOD?.install(THREE,fn=>W.entryWork.add(fn,'lod'));
+    W.renderer.info.autoReset=false; window.__DIAG=createDiag(W,{get G(){ return window.__G||{}; },get save(){ return (window.__G&&window.__G.saveRef)||{}; },persist:()=>{if(window.__SAVE_LOCK)return;if(window.__G?.saveRef)localStorage.setItem(window.__SAVE_KEY||'swampAngler.v1',JSON.stringify(window.__G.saveRef));}}); const P=createProps(W);
     startGame(W,P);
     window.__GAME_READY=true;
     const start=document.getElementById('startBtn'),note=document.getElementById('loadNote');
     start.textContent=window.__resourcePolicy.recovery?'開始釣魚（保護模式）':'開始釣魚';
     start.disabled=false;
-    note.textContent='可以開始釣魚。場景細節會陸續載入。';
+    note.textContent='釣場已就緒，進場後會繼續載入細節。';
   }
   catch(e){ console.error(e); showErr('這個瀏覽器無法啟動 WebGL 3D 畫面。<br><small>'+String(e&&e.message||e)+'</small>'); }
 })();

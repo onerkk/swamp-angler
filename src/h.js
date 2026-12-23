@@ -14,7 +14,7 @@ function outdoorSun(h){
   const t=Math.max(0,Math.min(1,Math.min(h-6,18.4-h)/.32));
   return t*t*(3-2*t);
 }
-function createReal(W,P,initialSet){
+function createReal(W,P,initialSet,initialHour){
 'use strict';
 const T=THREE, U=W.U;
 const clamp=(x,a,b)=>x<a?a:x>b?b:x, sstep=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t);};
@@ -123,6 +123,11 @@ U.uCloudPlate.value=prep(panoLoad('sea_day_full.jpg',()=>{
   if(cloudPhoto)cloudPhoto.retryAt=Date.now()+5000;
   cloudPhoto=null;
 }));
+/* Start the saved view before requesting woodland props or speculative fish. */
+if(Number.isFinite(initialHour)){
+  const [a,b]=sched(initialHour);
+  loadKey(a);loadKey(b);
+}
 /* 目前這個地點、這個時段要用的實拍照片是不是都載好了（換地點時黑幕等這個） */
 W.photoReady=h=>{ try{ const [a,b]=sched(h), A=tex[SET+'_'+a], B=tex[SET+'_'+b]; return !!(A&&A.ready&&B&&B.ready); }catch(e){ return true; } };
 W.setPhotoHook((h,wx)=>{
