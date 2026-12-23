@@ -23,3 +23,17 @@ test('mid and low tiers use the 35% version up close while high keeps the origin
  cam.position.set(0,0,40);scene.updateMatrixWorld(true);L.update(scene,cam,1/60,'mid');assert.equal(mesh.geometry,farGeo);
  cam.position.set(0,0,3);scene.updateMatrixWorld(true);L.update(scene,cam,1/60,'high');assert.equal(mesh.geometry,fullGeo);
 });
+test('a complete rock scan renders immediately and can pair both late LODs after reparenting',()=>{
+ const full=model(8),far=model(1),mid=model(2),requests={},source=full.children[0];
+ class Loader{load(url,done){requests[url]=done;}}
+ const lod=createGeometryLOD();lod.install({GLTFLoader:Loader});
+ const file='rock_moss_set_01.glb',parent=new T.Group();let count=0;
+ new Loader().load(file,g=>{count++;parent.add(g.scene.children[0]);});
+ requests[file]({scene:full});
+ assert.equal(count,1);assert.equal(source.parent,parent);
+ requests[lodFileFor(file,0)]({scene:mid});
+ requests[lodFileFor(file,1)]({scene:far});
+ assert.equal(lod.variant(source.geometry,'mid'),mid.children[0].geometry);
+ assert.equal(lod.variant(source.geometry,'far'),far.children[0].geometry);
+ assert.equal(count,1);
+});

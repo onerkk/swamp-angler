@@ -130,24 +130,46 @@ test('a deeply bent tip carries the guide frame smoothly through vertical',()=>{
 test('canoe depth mask covers the cabin but stays inside the tapered bow',async()=>{
   const scene=await staticGLB(require.resolve('../models/canoe.glb'));
   const boat=new T.Group(),source=fs.readFileSync(require.resolve('../src/f.js'),'utf8');
-  const ctx={T:{...T,GLTFLoader:class{load(path,cb){cb({scene});}}},boat,padG:null,
+  let load;
+  const ctx={T:{...T,GLTFLoader:class{load(path,cb){load=()=>cb({scene});}}},boat,padG:null,
     createHullLighting:require('../src/wake.js').createHullLighting,
     mergeMeshesByMaterial:require('../src/batching.js').mergeMeshesByMaterial};
   vm.createContext(ctx);
-  vm.runInContext(source.slice(source.indexOf('const timberSky='),source.indexOf('{ const yel=')),ctx);
-  boat.updateMatrixWorld(true);
-  const cap=boat.children.find(m=>m.userData.hullCap);
-  const hits=(x,z)=>new T.Raycaster(new T.Vector3(x,1,z),new T.Vector3(0,-1,0)).intersectObject(cap).length>0;
-  assert(!cap.material.colorWrite&&cap.material.depthWrite);
-  assert(cap.position.y>.2);
-  for(const side of [-1,1]){
-    assert(hits(side*.64,0));
-    assert(hits(side*.48,1.51));
-    assert(hits(side*.12,-1.85));
-    assert(!hits(side*.3,-2.13));
-    assert(!hits(side*.79,0));
+  vm.runInContext(source.slice(source.indexOf('const timberSky='),source.indexOf('/* First-person paddle */')),ctx);
+  function checkMask(){
+    boat.updateMatrixWorld(true);
+    const cap=boat.children.find(m=>m.userData.hullCap);
+    const hits=(x,z)=>new T.Raycaster(new T.Vector3(x,1,z),new T.Vector3(0,-1,0)).intersectObject(cap).length>0;
+    assert(!cap.material.colorWrite&&cap.material.depthWrite);
+    assert(cap.position.y>.2);
+    for(const side of [-1,1]){
+      assert(hits(side*.64,0));
+      assert(hits(side*.48,1.51));
+      assert(hits(side*.12,-1.85));
+      assert(!hits(side*.3,-2.13));
+      assert(!hits(side*.79,0));
+    }
+    assert(boat.getObjectByName('bowPainter')?.isMesh);
   }
-  assert(boat.getObjectByName('bowPainter')?.isMesh);
+  checkMask();
+  const wood=boat.getObjectByName('MoonSkiffTimber'),rope=boat.getObjectByName('bowPainter');
+  assert(wood?.material.map?.isDataTexture&&wood.material.bumpMap===wood.material.map);
+  const size=new T.Box3().setFromObject(wood).getSize(new T.Vector3());
+  near(size.z,4);near(size.x,1.548);
+  const yAt=z=>new T.Raycaster(new T.Vector3(0,1,z),new T.Vector3(0,-1,0)).intersectObject(wood)[0].point.y;
+  near(yAt(-1.78),.319);near(yAt(-.22),.178);near(yAt(-.894),-.185);
+  const cap=boat.children.find(c=>c.userData.hullCap),crew=new T.Group();
+  boat.add(crew);
+  const resources=[wood.geometry,wood.material,wood.material.map,cap.geometry,cap.material];
+  let disposed=0;
+  for(const resource of resources)resource.addEventListener('dispose',()=>disposed++);
+  load();
+  checkMask();
+  assert.equal(disposed,resources.length);
+  assert.equal(boat.children.filter(c=>c.userData.hullCap).length,1);
+  assert(!boat.getObjectByName('MoonSkiffTimber'));
+  assert(crew.visible&&crew.parent===boat);
+  assert(boat.getObjectByName('bowPainter')===rope);
 });
 
 test('line passes through the same guides after a rapid turn and a boat roll',()=>{

@@ -17,10 +17,42 @@ function installMoonReef(T,W,G,position){
   reef.name='MoonBayReef'; reef.userData.lake=true;
   reef.position.copy(position); reef.visible=(G.loc||'lake')==='lake';
   W.scene.add(reef);
-  const proxy=new T.Group(), geo=new T.DodecahedronGeometry(1,1);
-  const mat=new T.MeshStandardMaterial({color:0x534f3e,roughness:.92});
-  geo.computeBoundingBox();
-  const size=geo.boundingBox.getSize(new T.Vector3());
+  /* Generated with tools/bake-moon-stones.cjs. Sampled from the six original scans (18 bearings × 9 inner rings and two poles). */
+  // Each pair is a radius in 1/40 units of half-extent and a diffuse level in 3/255.
+  // Same footprint at every stage, even before the Draco decoder arrives.
+  const packed=[
+    'ouyyBxDFvusvmoishwhvhvhvjtnupvsuvtyyywsuxuFuEpsrmsjshygtfrgwhvmuJAzousstqupzvvHsIuutnyjwirhufpfthuxrHoIwtnonnqpyvvFwGuxwozltkxmykpixvuwoFqFrztstqysxzzKwGuzwsyozozrztuwwzmGrDvABxypzpuwBwCTCLuDrxysuvsEBDqFpIlGxxuvwuznzpDzAxsMCKyFBzwAxGxMrLuIwKAwtvvuzpzqBpCFFGEDBCFAFBEABxyzABzBAzvxwwxwBuzrvuAFGCCBGyDxFwExBxDwAuBtCtzvBvAwCwByDADvD',
+    'vzuBsDrCqyrBrDrBsywzAvDrFyEyByzwwzuAuFtttBsHsDsGtCtBrytrAvzCyECsxgoomhljojliskuxuBuzpymultnrwzuEtFyGqviygBfygzhlsowhwmrsmxlvkymAsxtysCxCoqhpewdBdEgtqmAczgrxlylzkzmBsxuzvzAznvhseycBdDgApkKhFotBnulymxnwvwBwyuMvnvivevdzdAjBstYuUyyurupxpwqszxPqLpNorvkugvfzgzpyyAIBFrDBAyxyxxBxJzNxKzGxxxqumqltmyzABAABAzxpzxAzAyCyDBDwCABBzAyAwAvyxzAu',
+    'AxFsxluosrrlsmumxkzjBkBqzoxnwnwmxvAxFAIvwpqrnrlnmmrjAkJkLyDrysvntprqrnsmDtKtzoqtlrjnkonoylMlJmEpyrutqrpqprrsEsBgHvuxnujskpnqFsInEoClBttpqtpsqvtAzjxmEizuqulumtttMtGtDnCjEnyqutuuxxAtvlxjCkLzxzquswBuTuIrFoFlKsGrBwCvEqBmvmBpGnQoMBFBIAOqRmQuNwPwMjOBNsMqJlCkzjImJoLsHnGoGqFmIqInKsJoJoIqInHlGjIoIqBlBmDoEpEnFwFrBoBpDqDuCqCpCoCoBnAnAmzo',
+    'gubsasasasatbtdsgpiplsqtsuswqwlygtfsesbt8s8s9tatcshwkvCIAxEyHyJAGBxAlBfweuas8t8u9uatdsirBwytwvytBuCCtuuzuAkvfxar9waxawcvfsCvEtyswsxuzqBwstsssonvjzgwczaxcxfyzBEvGwCsxtzsEsBtuvtqsnGEnuCtfwhDjAlwFrEuGuFvDvEzOzKzAxusCwLtInxnyrBAqszpEuGqKuMRLJLxXHQCJxGxNyMoHpypAoDuEvDtDACECHEBGEIENBICHAHzIxJxBqDzEEEDBwzyzwyyzzzzABBBAyzyzAAAByBACxyx',
+    'yABDzAwAwyyCAEyxuwtutvuuxyzwCBEBFzGyDAsAsCrBsyvCxzzzxvvwvutwuyyAEzFuIyGuByqEmBkFmDwECCFxHvBAywuxxEAwHyDrKuIwsEmEjBiCrFEDGvGlGwCrBtDBHEHyCpEyHxGtqCmAizhBvACBCuBlAsywzxBtLvDpAtCoFrMzqCpAkxkzwyzyAwzowxxBxwDtICFuCpFsIxRywCvyrzpxAvAAAABCzzyyBuHBBuCyIyGzJyNwHEBBzyBvDDDBCEEBFCCzBAEIBByxzvCxGzKBIzCDCFDEBDBEBECDCGADzCzDyByAzCADCFFJFGBH',
+    'qAwBvEuCrCrFtFsGsCrEuJtFtCtGvEuDtFtDuAAvFAzCsErBtGsBsCtFpFoqtCwDBCHDJCDBxzyoFsJsCxxGrJmtnupBrJmwrxrtwwDrEpypurvoBlFqGywvrBkrlwpAvAqumynuqvwsCnunsnvpCnGoGtyxtvpAlqswyzoulvlwowtuHoujrmBlDsEBJxEzywuBnuurAxpsmtmwoyvwLtyoulGpBsxABDLBBByyyyCvCBsxoypxryzwLAAsCqHIDCyCzDCBCGyHyFEHCBuCsAtBxCGFDHCBExBCAByBABBGBFzEzFAGBGCGABBDDEDMDGFOEMBF'
+  ];
+  const alphabet='0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_';
+  const proxy=new T.Group();
+  const detail=(()=>{
+    // One small seamless granite grain, reused for stone colour and relief.
+    const n=64, data=new Uint8Array(n*n*4),noise=new Float32Array(n*n);
+    let state=4307;
+    for(let i=0;i<noise.length;i++)noise[i]=((state=Math.imul(state,16807)>>>0)/4294967296)-.5;
+    for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+      let height=0;
+      for(let k=1;k<=16;k*=2){
+        const u=x/k,v=y/k,a=Math.floor(u),b=Math.floor(v),tx=u-a,ty=v-b,mask=n/k-1;
+        const sample=(i,j)=>noise[(i&mask)+n*(j&mask)];
+        height+=((1-tx)*sample(a,b)+tx*sample(a+1,b))*(1-ty)+((1-tx)*sample(a,b+1)+tx*sample(a+1,b+1))*ty;
+      }
+      const i=(x+y*n)*4;
+      data[i]=data[i+1]=data[i+2]=Math.min(255,Math.max(50,177+height*61));
+      data[i+3]=255;
+    }
+    const tile=new T.DataTexture(data,n,n,T.RGBAFormat);
+    tile.wrapS=tile.wrapT=T.RepeatWrapping;tile.repeat.set(4,4);
+    tile.generateMipmaps=true;tile.minFilter=T.LinearMipmapLinearFilter;tile.magFilter=T.LinearFilter;tile.needsUpdate=true;
+    return tile;
+  })();
+  const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.96,envMapIntensity:.52,
+    map:detail,bumpMap:detail,bumpScale:.009});
   // Local mesh bounds from rock_moss_set_01.glb, including node offsets.
   const bounds=[
     [-3.914,-.6566,-3.8238,-1.6764,.8161,-.455],
@@ -30,9 +62,34 @@ function installMoonReef(T,W,G,position){
     [-.7107,-.5726,.1263,1.1067,.6329,3.1249],
     [1.5992,-.5281,.0971,3.7252,.7338,2.8544]
   ];
-  for(const [x,y,z,X,Y,Z] of bounds){
+  for(const [index,[x,y,z,X,Y,Z]] of bounds.entries()){
+    const geo=new T.BufferGeometry(),points=[],uv=[],colors=[],faces=[],tint=new T.Color();
+    const at=(j,i)=>j===0?0:j===10?163:1+(j-1)*18+i%18;
+    // Polar UV discs put an unbroken patch of granite across each upper face.
+    for(let j=0;j<=10;j++)for(let i=0;i<((j===0||j===10)?1:18);i++){
+      const sample=2*at(j,i),a=i*Math.PI/9,t=j*Math.PI/10;
+      const radius=alphabet.indexOf(packed[index][sample])/40;
+      const light=alphabet.indexOf(packed[index][sample+1])*3/255;
+      points.push(Math.cos(a)*Math.sin(t)*radius,Math.cos(t)*radius,Math.sin(a)*Math.sin(t)*radius);
+      const ring=Math.min(j,10-j)/10;
+      uv.push(ring*Math.cos(a),ring*Math.sin(a));
+      tint.setRGB(light,light*.86,light*.60).convertSRGBToLinear().multiplyScalar(1.43);
+      colors.push(tint.r,tint.g,tint.b);
+    }
+    for(let j=0;j<10;j++)for(let i=0;i<18;i++){
+      const a=at(j,i),b=at(j,i+1),c=at(j+1,i),d=at(j+1,i+1);
+      if(j>0)faces.push(a,b,c);
+      if(j<9)faces.push(c,b,d);
+    }
+    geo.setAttribute('position',new T.Float32BufferAttribute(points,3));
+    geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+    geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+    geo.setIndex(faces);
+    geo.center();
+    const size=geo.boundingBox.getSize(new T.Vector3());
+    geo.scale((X-x)/size.x,(Y-y)/size.y,(Z-z)/size.z);geo.computeVertexNormals();
     const rock=new T.Mesh(geo,mat);
-    rock.scale.set((X-x)/size.x,(Y-y)/size.y,(Z-z)/size.z);
+    rock.name='MoonBayStone'+index;
     rock.position.set((X+x)/2,(Y+y)/2,(Z+z)/2);
     proxy.add(rock);
   }
@@ -41,11 +98,15 @@ function installMoonReef(T,W,G,position){
     reef.add(model);
   }
   place(proxy);
+  W.optics?.add(reef); W.submerged?.add(reef,{staticLake:true});
   const ph=W.fishingPhysics;
   const rocks=ph.addObject(reef,()=>reef.visible&&(G.loc||'lake')==='lake','月光灣礁石');
   if(T.GLTFLoader) new T.GLTFLoader().load('rock_moss_set_01.glb',g=>{
     if(!g?.scene?.getObjectByProperty('isMesh',true))return;
-    reef.remove(proxy); geo.dispose(); mat.dispose();
+    W.submerged?.remove?.(reef); W.optics?.remove?.(reef);
+    reef.remove(proxy);
+    for(const rock of proxy.children)rock.geometry.dispose();
+    detail.dispose(); mat.dispose();
     place(g.scene);
     ph.measure(rocks);
     W.optics?.add(reef); W.submerged?.add(reef,{staticLake:true});
@@ -97,20 +158,26 @@ const npc=new T.Group(); npc.position.copy(NP); npc.visible=false; S.add(npc);
 const merMats=[], moonL=new T.PointLight(0xc8d8ff,0,10,1.3); moonL.position.set(1.2,2.6,1.6); npc.add(moonL);
 const moonL2=new T.PointLight(0x8fb0ff,0,7,1.5); moonL2.position.set(-1.4,1.4,-1.0); npc.add(moonL2);
 function merNight(){ const lt=W.info?W.info.light:1, k=Math.max(0,.65-lt); merMats.forEach(m=>m.emissiveIntensity=.046+k*.20); moonL.intensity=k*2.6; moonL2.intensity=k*1.6; }
-const merT=new T.TextureLoader().load('mer_front2.png',t=>{ const a=t.image.width/t.image.height; mer.scale.set(1.9*a,1.9,1); }); merT.encoding=T.sRGBEncoding;
-const mer=new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({map:merT,transparent:true,alphaTest:.05,depthWrite:true,side:T.DoubleSide,fog:false}));
-mer.position.y=1.25; npc.add(mer);
-/* 3D 霜汐：載入後取代平面圖（依玩家設定圖生成的模型） */
-let mer3=null;
-if(T.GLTFLoader) new T.GLTFLoader().load('models/mermaid_v2.glb',g=>{ const o=g.scene; o.traverse(x=>{ if(x.isMesh){ const mp=x.material.map; if(mp){ mp.generateMipmaps=false; mp.minFilter=T.LinearFilter; } x.material=new T.MeshStandardMaterial({map:mp||null,vertexColors:!mp&&!!x.geometry.attributes.color,roughness:.42,metalness:.08,emissive:new T.Color(0xe4ecff),emissiveMap:mp||null,emissiveIntensity:.15});  x.frustumCulled=false; } });
+/* Keep the waterline and dialogue anchor stable as the swimmer arrives.
+   The rescue GLB is the same sculpt with uncompressed geometry. */
+let mer3=null,merRig=null,merClock=0;
+function installSwimmer(g){
+  if(mer3)return;
+  const o=g.scene; o.traverse(x=>{ if(x.isMesh){ const mp=x.material.map; if(mp){ mp.generateMipmaps=false; mp.minFilter=T.LinearFilter; } x.material=new T.MeshStandardMaterial({map:mp||null,vertexColors:!mp&&!!x.geometry.attributes.color,roughness:.42,metalness:.08,emissive:new T.Color(0xe4ecff),emissiveMap:mp||null,emissiveIntensity:.15});  x.frustumCulled=false; } });
   o.updateMatrixWorld(true); const b=new T.Box3().setFromObject(o), sz=b.getSize(new T.Vector3()), s=1.9/Math.max(sz.y,1e-6); o.scale.setScalar(s);
   o.updateMatrixWorld(true); const b2=new T.Box3().setFromObject(o), c2=b2.getCenter(new T.Vector3()); o.position.set(-c2.x,-.92-b2.min.y,-c2.z);
-  mer3=new T.Group(); mer3.add(o); npc.add(mer3); mer.visible=false; mer3.updateMatrixWorld(true); try{ if(window.__MER){ const ctl=window.__MER.rig(o); merMats.push(ctl.mesh.material); let wv=0;
+  mer3=new T.Group(); mer3.add(o); npc.add(mer3); mer3.updateMatrixWorld(true); try{ if(window.__MER){ const ctl=window.__MER.rig(o); merMats.push(ctl.mesh.material); let wv=0;
       merRig={pose:p=>{ ctl.swim(Math.min(.6,p.tail*2.2)); if(p.breathe>.015) ctl.talk(.3); ctl.head(p.headYaw,p.headPitch); if(p.tail>.17&&(wv-=p.dt)<=0){ wv=9; ctl.wave(); ctl.smile(4); } }}; }   // 霜汐：完整骨架與表情，靠近時微笑揮手、說話時嘴巴會動
     else merRig=autoRig(o,'tail'); }catch(e){ console.warn('mer rig',e); }
   /* 魚尾垂進水裡的部分交給水下層，水線附近加上濕潤反光 */
-  if(W.optics) W.optics.add(o); if(W.submerged) W.submerged.add(o,{solid:true}); });
-let merRig=null,merClock=0;
+  if(W.optics) W.optics.add(o); if(W.submerged) W.submerged.add(o,{solid:true});
+}
+if(T.GLTFLoader){
+  const loader=new T.GLTFLoader();
+  loader.load('models/mermaid_v2.glb',installSwimmer,undefined,()=>{
+    loader.load('models/moon_rescue.glb',installSwimmer,undefined,()=>console.warn('Moon Bay swimmer offline'));
+  });
+}
 const glow=new T.Sprite(new T.SpriteMaterial({map:halo.material.map,color:0x66ccff,blending:T.AdditiveBlending,depthWrite:false,transparent:true})); glow.scale.set(4,4,1); glow.position.y=.47; npc.add(glow);
 /* 對話介面 */
 const st=document.createElement('style'); st.textContent=`
@@ -228,7 +295,7 @@ function update(dt){ W.camera.getWorldPosition(cam); merNight();
   act+=((active()?1:0)-act)*Math.min(1,dt*.8);
   { const ended=c.save&&c.save.story&&c.save.story.ending, nightK=Math.max(0,Math.min(1,(.25-W.info.day)*5)), want=ended&&c.G&&c.G.loc==='lake'?.35*nightK:0;   // 月潮回來後：湖上夜晚永遠帶著淡淡的生物螢光
     endGlow+=(want-endGlow)*Math.min(1,dt*.5); W.U.uBio.value=Math.max(act,endGlow); }
-  merClock+=dt; npc.visible=act>.05&&!c.G?.merShow&&!window.__ENDON?.()&&!c.G?.cinePan; if(npc.visible){ mer.material.opacity=act; mer.rotation.y=Math.atan2(cam.x-NP.x,cam.z-NP.z); if(mer3) mer3.rotation.y=mer.rotation.y; { const tt=merClock, dd=Math.hypot(cam.x-NP.x,cam.z-NP.z), nearK=Math.max(0,Math.min(1,(22-dd)/10)), talk=sayOn>0?1:0;
+  merClock+=dt; npc.visible=act>.05&&!c.G?.merShow&&!window.__ENDON?.()&&!c.G?.cinePan; if(npc.visible){ if(mer3)mer3.rotation.y=Math.atan2(cam.x-NP.x,cam.z-NP.z); { const tt=merClock, dd=Math.hypot(cam.x-NP.x,cam.z-NP.z), nearK=Math.max(0,Math.min(1,(22-dd)/10)), talk=sayOn>0?1:0;
       if(mer3) mer3.position.y=W.swell(NP.x,NP.z,c.G.t)+Math.sin(tt*1.1)*.031*(1+nearK);   // 在水裡輕輕上下浮動
       if(merRig) merRig.pose({dt,t:tt,tail:.1+.12*nearK,tailF:1.6+.8*nearK,breathe:.012+.01*talk,headPitch:.06+.12*talk*Math.abs(Math.sin(tt*2.2))+.04*Math.sin(tt/2.3),headYaw:.15*Math.sin(tt/3.1)*(1-nearK),headRoll:.1*nearK*Math.sin(tt*.8)}); } glow.material.opacity=.095*act*(0.8+0.2*Math.sin(performance.now()*.002)); }
   updSay(dt,Math.hypot(cam.x-NP.x,cam.z-NP.z),npc.visible&&act>.5&&!(window.__ENDON&&window.__ENDON())&&!(c.G&&c.G.state==='home'));

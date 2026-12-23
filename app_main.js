@@ -1,4 +1,4 @@
-/*APPV:20261223134908*/
+/*APPV:20261223143908*/
 // A restored species may be known without a measured catch. Keep this state
 // separate from zero, from an undiscovered species and from a measured record.
 const CatchRecords=(()=>{
@@ -223,6 +223,65 @@ function createImageBudget(policy,makeCanvas=()=>document.createElement('canvas'
 function installImageBudget(T,budget){for(const name of['ImageLoader','ImageBitmapLoader']){if(!T[name])continue;const original=T[name].prototype.load;T[name].prototype.load=function(url,loaded,progress,failed){return original.call(this,url,image=>{const result=budget.resize(image);try{result.__assetURL=String(url).split('/').pop().slice(0,160);}catch(_){}try{if(loaded)loaded(result);}finally{if(result!==image&&typeof image.close==='function')image.close();}},progress,failed);};}}
 function createTextureVariants(T,loader){const textures=new Map(),sources=new Map();return function(file,rx=1,ry=1,rotation=0){const key=[file,rx,ry,rotation].join('|');if(textures.has(key))return textures.get(key);let source=sources.get(file);if(!source){source={variants:[],ready:false};sources.set(file,source);source.texture=loader.load(file,loaded=>{source.ready=true;source.texture=loaded;for(const t of source.variants){t.image=loaded.image;t.needsUpdate=true;}});}const t=source.texture.clone();source.variants.push(t);t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(rx,ry);t.rotation=rotation;t.anisotropy=4;textures.set(key,t);return t;};}
 if(typeof module!=='undefined'&&module.exports)module.exports={deviceResourcePolicy,budgetImageSize,createImageBudget,installImageBudget,createTextureVariants};
+
+// A transient reset must not strand the player's equipment or the Moon Bay
+// scene until the next session. Keep the existing loader and its request
+// coalescing. Apply this before LOD, so a retry never re-fetches optional LODs.
+function installSceneRecovery(T,host=window){
+ const main=new Set(['models/arms.glb','models/rod_real2.glb','models/canoe.glb',
+   'rock_moss_set_01.glb','models/mermaid_v2.glb']);
+ const proto=T.GLTFLoader?.prototype;
+ if(!proto||proto.__sceneRecovery)return;
+ const load=proto.load;
+ proto.__sceneRecovery=true;
+ proto.load=function(url,done,progress,failed){
+   if(!main.has(url)||typeof done!=='function')return load.call(this,url,done,progress,failed);
+   const loader=this;
+   let finished=false,attempt=0,current=0,timeout,retry;
+   const resume=()=>{if(!finished&&!current)request();};
+   function stop(){
+     finished=true;
+     host.clearTimeout(timeout);host.clearTimeout(retry);
+     host.removeEventListener('online',resume);
+   }
+   function request(){
+     host.clearTimeout(retry);
+     host.removeEventListener('online',resume);
+     const run=current=++attempt;
+     const path=run===1?url:loader.manager.resolveURL(url);
+     const target=run===1?url:path+(path.includes('?')?'&':'?')+'retry='+run;
+     function fail(error){
+       if(finished||run!==current)return;
+       host.clearTimeout(timeout);current=0;
+       if(attempt>=3){
+         stop();
+         if(failed)failed(error);else console.warn('Scene model unavailable',url,error);
+         return;
+       }
+       host.addEventListener('online',resume);
+       if(host.navigator.onLine!==false)retry=host.setTimeout(resume,run===1?400:1600);
+     }
+     function arm(){
+       host.clearTimeout(timeout);
+       timeout=host.setTimeout(()=>fail(new Error('Model stalled: '+url)),30000);
+     }
+     arm();
+     return load.call(loader,target,g=>{
+       if(finished)return;
+       // A stalled request can still finish before its retry. Commit only once.
+       if(!g?.scene?.getObjectByProperty('isMesh',true)){
+         fail(new Error('Model has no mesh: '+url));return;
+       }
+       stop();done(g);
+     },evt=>{
+       if(finished||run!==current)return;
+       arm();if(progress)progress(evt);
+     },fail);
+   }
+   return request();
+ };
+}
+if(typeof module!=='undefined'&&module.exports)module.exports.installSceneRecovery=installSceneRecovery;
 /* 遠近細節（LOD）：倒木、樹樁、岸邊岩石原檔一個就有 4～8 萬面，湖區同時有十幾個，主畫面、倒影、陰影各畫一次。
    遠處改用預先簡化的幾何（約 12% 面數，models/lod/），材質、貼圖完全不變，切換時不會重新編譯著色器；近處仍是原檔。
    切換距離依材質等級：高 18 公尺、中 11 公尺、低 7 公尺，並留 15% 緩衝避免在邊界來回閃。
@@ -250,12 +309,27 @@ function createGeometryLOD(){
   if(!T||!T.GLTFLoader||T.GLTFLoader.prototype.__geometryLOD)return;const load=T.GLTFLoader.prototype.load;T.GLTFLoader.prototype.__geometryLOD=true;
   T.GLTFLoader.prototype.load=function(url,onLoad,onProgress,onError){
    const lodURL=lodFileFor(url);if(!lodURL||typeof onLoad!=='function')return load.call(this,url,onLoad,onProgress,onError);
-   const loader=this;let full=null,lod=null,mid=null,left=3;
-   // 簡化檔載入失敗也照常交出原檔，只是沒有遠景簡化
-   const done=()=>{if(--left>0)return;try{if(lod)stats.paired+=pairLODMeshes(full.scene,lod.scene,lodOf,fullOf,'far');if(mid)pairLODMeshes(full.scene,mid.scene,lodOf,fullOf,'mid');}catch(e){console.warn('lod pair',e);}onLoad(full);};
-   load.call(loader,lodURL,g=>{lod=g;done();},undefined,()=>done());
-   load.call(loader,lodFileFor(url,0),g=>{mid=g;done();},undefined,()=>done());
-   return load.call(loader,url,g=>{full=g;done();},onProgress,onError);
+   const loader=this,optional={};
+   let full=null;
+   // The detailed model must not wait for either optional request. If a
+   // variant arrives late, pair by the original meshes, even if a consumer
+   // has since reparented children or the renderer has swapped geometry.
+   function pair(slot,model){
+    if(!full){optional[slot]=model;return;}
+    try{
+     const count=pairLODMeshes(full,model.scene,lodOf,fullOf,slot);
+     if(slot==='far')stats.paired+=count;
+    }catch(e){console.warn('lod pair',e);}
+   }
+   load.call(loader,lodURL,g=>pair('far',g),undefined,()=>{});
+   load.call(loader,lodFileFor(url,0),g=>pair('mid',g),undefined,()=>{});
+   return load.call(loader,url,g=>{
+    const originals=[];
+    g.scene.traverse(o=>{if(o.isMesh)originals.push({name:o.name,isMesh:true,isSkinnedMesh:o.isSkinnedMesh,geometry:o.geometry});});
+    full={traverse:visit=>originals.forEach(visit)};
+    for(const slot in optional){pair(slot,optional[slot]);delete optional[slot];}
+    onLoad(g);
+   },onProgress,onError);
   };
  }
  function update(scene,camera,dt,tier){
@@ -8905,7 +8979,7 @@ if(T.GLTFLoader) new T.GLTFLoader().load('dead_tree_trunk_02.glb',gl=>{ snagSrc=
 snag(-33,-30,5); snag(-22,-35,3.6); snag(-36,-17,6.5); snag(-18,-29,2.4); snag(-29,-39,4.2); snag(-40,-26,3.2);
 // 原本的圓柱浮木拿掉（像一根黑色水管）；倒木區已有實拍的倒木、樹樁、枯枝
 
-/* ---------- 黃色獨木舟與槳 ---------- */
+/* ---------- 木船與槳 ---------- */
 let padG=null; const paddleTilt={x:0,z:0};
 /* 槳掛在鏡頭上（永遠在胸前、轉頭也跟著）：鏡頭座標下方 .27、前方 .82；padOn＝握槳程度（0 握竿、1 握槳），划船時升起、停下後收回畫面下方 */
 const PAD_Y=-.27, PAD_Z=-.82; let padOn=0;
@@ -8991,27 +9065,125 @@ function bowPainter(){
   mesh.name='bowPainter';mesh.renderOrder=-2;mesh.castShadow=mesh.receiveShadow=true;
   return mesh;
 }
-/* 木船：「Wooden Boat」by donnichols（Sketchfab，CC BY 4.0），實拍質感的老木划艇（原檔附的兩支槳拿掉了，用遊戲自己的槳）。載入後取代程式做的塑膠艇；船頭朝 −Z */
-if(T.GLTFLoader) new T.GLTFLoader().load('models/canoe.glb',g=>{ const o=g.scene; o.traverse(x=>{ if(x.isMesh){ const source=x.material,mp=source.map; if(mp){ tuneTextureSampling(T,mp,W.renderer.capabilities.getMaxAnisotropy()); } x.material=new T.MeshStandardMaterial({map:mp||null,normalMap:source.normalMap||null,roughnessMap:source.roughnessMap||null,vertexColors:!mp&&!!x.geometry.attributes.color,roughness:.91,metalness:0,side:T.DoubleSide}); x.material.onBeforeCompile=shadeTimber;   /* 木船的船殼、艙底只有一層、法線朝外：坐在船裡看到的都是背面，不雙面畫就會整片被剔除，直接看穿到湖水 */ x.castShadow=x.receiveShadow=true; } });
-  const w=new T.Group(); w.add(o); w.rotation.y=Math.PI; w.updateMatrixWorld(true); let b=new T.Box3().setFromObject(w); const sz=b.getSize(new T.Vector3()); w.scale.setScalar(4.0/Math.max(sz.z,1e-6));   // 依真實比例等比縮放：長 4 公尺（寬約 1.55、深約 0.6 公尺），不再壓扁
-  w.updateMatrixWorld(true); b=new T.Box3().setFromObject(w); const c=b.getCenter(new T.Vector3()); w.position.set(-c.x,-.2-b.min.y,-.35-c.z);
-  o.traverse(x=>{ if(x.isMesh) x.renderOrder=-2; });
-  // 先畫船底，再寫入高於波峰的深度遮罩，最後才畫船外的湖面、漣漪與浮葉。
+// Build from sections measured on the 4 m canoe, before downloads or Draco.
+// One wood draw, a depth mask and a shared painter for both versions.
+function skiffTimber(){
+  const data=new Uint8Array(256*64*4);
+  const wave=Float32Array.from({length:256},(_,i)=>Math.sin(i*Math.PI/128));
+  let seed=701;
+  const grit=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)-.5;
+  for(let x=0;x<256;x++){
+    const warp=4.48*wave[x]+1.52*wave[(3*x+64)&255];
+    for(let y=0;y<64;y++){
+      const b=y*4+warp+1.64*wave[(2*x+y*8)&255];
+      const k=1+.19*wave[(4*b+64)&255]+.14*wave[(13*b+x)&255]+.11*wave[(23*b)&255]+grit()*.26;
+      const i=(y*256+x)*4;
+      data[i]=87*k;data[i+1]=59*k;data[i+2]=42*k;data[i+3]=255;
+    }
+  }
+  const map=new T.DataTexture(data,256,64,T.RGBAFormat);
+  map.encoding=T.sRGBEncoding;map.wrapS=map.wrapT=T.RepeatWrapping;map.generateMipmaps=true;
+  map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter;map.needsUpdate=true;
+  const mat=new T.MeshStandardMaterial({map,bumpMap:map,bumpScale:.004,vertexColors:true,roughness:.87,side:T.DoubleSide});
+  mat.onBeforeCompile=shadeTimber;
+  const pts=[],uv=[],colors=[],idx=[];
+  function panel(a,b,c,d,tone,cross=false){
+    const i=pts.length/3;
+    for(const [x,y,z] of [a,b,c,d]){
+      pts.push(x,y,z);
+      uv.push((cross?x:z)*.63,((cross?z:x)+y)*2+tone*3);
+      colors.push(tone,tone,tone);
+    }
+    idx.push(i,i+1,i+2,i,i+2,i+3);
+  }
+  /* Measured gunwale half-widths (mm), stem to transom. */
+  const widths=[4,84,167,246,320,389,452,510,560,603,640,673,701,723,
+    742,756,767,773,774,772,766,755,739,719,695,670,643,621];
+  const sections=widths.map((mm,i)=>({w:mm*.001,z:i===0?-2.35:i===27?1.65:-2.34+i*.15}));
+  const edge=({w,z},s,y,inset)=>[s*Math.max(.002,w-inset),y,z];
+  const skin=[[-.20,.18],[-.105,.147],[0,.107],[.108,.068],[.214,.032],[.31,0],[.334,0],[.334,.047],[.295,.047]];
+  const tones=[.46,.69,.53,.81,.93,.6,1.31,.77];
+  for(let i=1;i<sections.length;i++){
+    const a=sections[i-1],b=sections[i],at=(v,s)=>skin.map(([y,inset])=>edge(v,s,y,inset));
+    for(const s of [-1,1]){
+      const p=at(a,s),q=at(b,s);
+      for(let j=0;j<tones.length;j++)panel(p[j],p[j+1],q[j+1],q[j],tones[j]);
+      for(const [y,inset] of skin.slice(1,5))
+        panel(edge(a,s,y,inset+.002),edge(a,s,y+.006,inset),edge(b,s,y+.006,inset),edge(b,s,y,inset+.002),.14);
+    }
+    const deck=(y,inset,shade)=>panel(edge(a,-1,y,inset),edge(a,1,y,inset),edge(b,1,y,inset),edge(b,-1,y,inset),shade);
+    deck(-.185,.169,.38);
+    if(i<=5)deck(.319,.008,1.15);
+  }
+  for(const end of [sections[0],sections[sections.length-1]]){
+    for(let i=0;i<=5;i++){
+      const [y,n]=skin[i],[top,m]=skin[i+1];
+      panel(edge(end,-1,y,n),edge(end,1,y,n),edge(end,1,top,m),edge(end,-1,top,m),tones[i],true);
+    }
+  }
+  function board(x,z,w,d,top,base,tone){
+    const plane=y=>[[x-w,y,z-d],[x+w,y,z-d],[x+w,y,z+d],[x-w,y,z+d]];
+    const bottom=plane(base),lid=plane(top);
+    panel(...lid,tone,true);
+    for(let i=0;i<4;i++){
+      const j=(i+1)%4;
+      panel(bottom[i],bottom[j],lid[j],lid[i],tone*.6,true);
+    }
+  }
+  for(const i of [7,10,14,18,21]){
+    const v=sections[i];
+    board(0,v.z,v.w-.169,.023,-.144,-.19,.67);
+    for(const s of [-1,1]){
+      const a={...v,z:v.z-.023},b={...v,z:v.z+.023};
+      panel(edge(a,s,-.18,.188),edge(b,s,-.18,.188),edge(b,s,.296,.045),edge(a,s,.296,.045),.62);
+    }
+  }
+  for(const s of [-1,1])board(s*.293,-.23,.029,.039,.155,-.187,.76);
+  board(0,-.23,.655,.118,.178,.153,1.15);
+  for(let i=0;i<4;i++)board(0,.964+i*.166,.651-i*.018,.081,.178,.153,.94+.1*(i%2));
+  const geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.Float32BufferAttribute(pts,3));
+  geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geo.setIndex(idx);geo.computeVertexNormals();
+  const mesh=new T.Mesh(geo,mat);mesh.name='MoonSkiffTimber';mesh.renderOrder=-2;
+  mesh.castShadow=mesh.receiveShadow=true;
+  /* Slice the same sections at y=.24, between the top two planks. */
+  const inset=.032*(.31-.24)/(.31-.214);
+  const chine=(v,s)=>new T.Vector2(s*.98*Math.max(.002,v.w-inset),v.z);
+  const lip=sections.map(v=>chine(v,1)).concat(sections.reverse().map(v=>chine(v,-1)));
+  const mask=new T.ShapeGeometry(new T.Shape(lip)).rotateX(Math.PI/2);
+  return [mesh,hullMask(mesh,mask)];
+}
+function hullMask(w,capGeo=null){
+  // Draw hull first, then write depth above the wave crests, then draw the lake.
   const capHeight=.24;
-  let capGeo=null;
-  try{capGeo=canoeCap(T,w,capHeight);}catch(e){console.warn('hull cap',e);}
+  if(!capGeo)try{capGeo=canoeCap(T,w,capHeight);}catch(e){console.warn('hull cap',e);}
   const fromHull=!!capGeo; if(!capGeo){ capGeo=new T.CircleGeometry(1,40); capGeo.rotateX(-Math.PI/2); }
   const cap=new T.Mesh(capGeo,new T.MeshBasicMaterial({colorWrite:false,depthWrite:true,side:T.DoubleSide}));
   cap.position.y=capHeight;
   if(!fromHull){cap.scale.set(.62,1,1.72);cap.position.z=-.35;}
-  cap.renderOrder=-1; cap.frustumCulled=false; cap.userData.hullCap=true; boat.add(cap);
-  boat.children.forEach(ch=>{ if(ch!==padG&&ch!==w&&ch!==cap) ch.visible=false; }); boat.add(w,bowPainter()); canoeLighting=createHullLighting(T,boat,w,false); });   // 只藏舊塑膠艇的船身，槳要留著
-{ const yel=new T.MeshStandardMaterial({color:0xf2b705,roughness:.32}), blk=new T.MeshStandardMaterial({color:0x151515,roughness:.6}), gry=new T.MeshStandardMaterial({color:0x33363b,metalness:.5,roughness:.4});
-  const hull=new T.Mesh(new T.SphereGeometry(1,48,20),yel); hull.scale.set(.36,.22,1.95); hull.position.set(0,.02,-.15); boat.add(hull);
-  const ridge=new T.Mesh(new T.SphereGeometry(1,24,10),yel); ridge.scale.set(.06,.05,1.2); ridge.position.set(0,.215,-.9); boat.add(ridge);
-  const hatch=new T.Mesh(new T.CylinderGeometry(.12,.12,.025,24),blk); hatch.scale.z=1.35; hatch.position.set(0,.235,-.75); boat.add(hatch);
-  for(const s of [1,-1]){ const b=new T.Mesh(new T.CylinderGeometry(.004,.004,.62,5),blk); b.rotation.set(Math.PI/2,0,s*.45); b.position.set(0,.232,-1.3); boat.add(b); }
-  const rim=new T.Mesh(new T.TorusGeometry(.3,.025,8,24),blk); rim.scale.set(.85,1.6,1); rim.rotation.x=Math.PI/2; rim.position.set(0,.22,.2); boat.add(rim);
+  cap.renderOrder=-1; cap.frustumCulled=false; cap.userData.hullCap=true;
+  return cap;
+}
+let [boardingHull,boardingMask]=skiffTimber();
+boat.add(boardingHull,boardingMask,bowPainter());
+canoeLighting=createHullLighting(T,boat,boardingHull,false);
+/* 木船：「Wooden Boat」by donnichols（Sketchfab，CC BY 4.0），實拍質感的老木划艇（原檔附的兩支槳拿掉了，用遊戲自己的槳）。載入後取代內建木船；船頭朝 −Z */
+if(T.GLTFLoader) new T.GLTFLoader().load('models/canoe.glb',g=>{ const o=g.scene; o.traverse(x=>{ if(x.isMesh){ const source=x.material,mp=source.map; if(mp){ tuneTextureSampling(T,mp,W.renderer.capabilities.getMaxAnisotropy()); } x.material=new T.MeshStandardMaterial({map:mp||null,normalMap:source.normalMap||null,roughnessMap:source.roughnessMap||null,vertexColors:!mp&&!!x.geometry.attributes.color,roughness:.91,metalness:0,side:T.DoubleSide}); x.material.onBeforeCompile=shadeTimber;   /* 木船的船殼、艙底只有一層、法線朝外：坐在船裡看到的都是背面，不雙面畫就會整片被剔除，直接看穿到湖水 */ x.castShadow=x.receiveShadow=true; } });
+  const w=new T.Group(); w.add(o); w.rotation.y=Math.PI; w.updateMatrixWorld(true); let b=new T.Box3().setFromObject(w); const sz=b.getSize(new T.Vector3()); w.scale.setScalar(4.0/Math.max(sz.z,1e-6));   // 依真實比例等比縮放：長 4 公尺（寬約 1.55、深約 0.6 公尺），不再壓扁
+  w.updateMatrixWorld(true); b=new T.Box3().setFromObject(w); const c=b.getCenter(new T.Vector3()); w.position.set(-c.x,-.2-b.min.y,-.35-c.z);
+  o.traverse(x=>{ if(x.isMesh) x.renderOrder=-2; });
+  const cap=hullMask(w),lighting=createHullLighting(T,boat,w,false);
+  // The paddler may already be sitting here when the scan arrives.
+  // Swap only the two temporary pieces, retaining the crew and painter.
+  boat.remove(boardingHull,boardingMask);
+  boat.add(w,cap);canoeLighting=lighting;
+  boardingHull.material.map.dispose();
+  for(const m of [boardingHull,boardingMask]){m.geometry.dispose();m.material.dispose();}
+  boardingHull=boardingMask=null;
+});
+/* First-person paddle */
+{
   const pad=new T.Group(); pad.position.set(0,PAD_Y-.6,PAD_Z); pad.visible=false; W.camera.add(pad); padG=pad;
   /* 木槳（配原木獨木舟）：木色槳桿、兩端橢圓槳葉 */
   const wood=new T.MeshStandardMaterial({color:0x8a5a32,roughness:.7}), woodD=new T.MeshStandardMaterial({color:0x6e4524,roughness:.75});
@@ -12271,10 +12443,42 @@ function installMoonReef(T,W,G,position){
   reef.name='MoonBayReef'; reef.userData.lake=true;
   reef.position.copy(position); reef.visible=(G.loc||'lake')==='lake';
   W.scene.add(reef);
-  const proxy=new T.Group(), geo=new T.DodecahedronGeometry(1,1);
-  const mat=new T.MeshStandardMaterial({color:0x534f3e,roughness:.92});
-  geo.computeBoundingBox();
-  const size=geo.boundingBox.getSize(new T.Vector3());
+  /* Generated with tools/bake-moon-stones.cjs. Sampled from the six original scans (18 bearings × 9 inner rings and two poles). */
+  // Each pair is a radius in 1/40 units of half-extent and a diffuse level in 3/255.
+  // Same footprint at every stage, even before the Draco decoder arrives.
+  const packed=[
+    'ouyyBxDFvusvmoishwhvhvhvjtnupvsuvtyyywsuxuFuEpsrmsjshygtfrgwhvmuJAzousstqupzvvHsIuutnyjwirhufpfthuxrHoIwtnonnqpyvvFwGuxwozltkxmykpixvuwoFqFrztstqysxzzKwGuzwsyozozrztuwwzmGrDvABxypzpuwBwCTCLuDrxysuvsEBDqFpIlGxxuvwuznzpDzAxsMCKyFBzwAxGxMrLuIwKAwtvvuzpzqBpCFFGEDBCFAFBEABxyzABzBAzvxwwxwBuzrvuAFGCCBGyDxFwExBxDwAuBtCtzvBvAwCwByDADvD',
+    'vzuBsDrCqyrBrDrBsywzAvDrFyEyByzwwzuAuFtttBsHsDsGtCtBrytrAvzCyECsxgoomhljojliskuxuBuzpymultnrwzuEtFyGqviygBfygzhlsowhwmrsmxlvkymAsxtysCxCoqhpewdBdEgtqmAczgrxlylzkzmBsxuzvzAznvhseycBdDgApkKhFotBnulymxnwvwBwyuMvnvivevdzdAjBstYuUyyurupxpwqszxPqLpNorvkugvfzgzpyyAIBFrDBAyxyxxBxJzNxKzGxxxqumqltmyzABAABAzxpzxAzAyCyDBDwCABBzAyAwAvyxzAu',
+    'AxFsxluosrrlsmumxkzjBkBqzoxnwnwmxvAxFAIvwpqrnrlnmmrjAkJkLyDrysvntprqrnsmDtKtzoqtlrjnkonoylMlJmEpyrutqrpqprrsEsBgHvuxnujskpnqFsInEoClBttpqtpsqvtAzjxmEizuqulumtttMtGtDnCjEnyqutuuxxAtvlxjCkLzxzquswBuTuIrFoFlKsGrBwCvEqBmvmBpGnQoMBFBIAOqRmQuNwPwMjOBNsMqJlCkzjImJoLsHnGoGqFmIqInKsJoJoIqInHlGjIoIqBlBmDoEpEnFwFrBoBpDqDuCqCpCoCoBnAnAmzo',
+    'gubsasasasatbtdsgpiplsqtsuswqwlygtfsesbt8s8s9tatcshwkvCIAxEyHyJAGBxAlBfweuas8t8u9uatdsirBwytwvytBuCCtuuzuAkvfxar9waxawcvfsCvEtyswsxuzqBwstsssonvjzgwczaxcxfyzBEvGwCsxtzsEsBtuvtqsnGEnuCtfwhDjAlwFrEuGuFvDvEzOzKzAxusCwLtInxnyrBAqszpEuGqKuMRLJLxXHQCJxGxNyMoHpypAoDuEvDtDACECHEBGEIENBICHAHzIxJxBqDzEEEDBwzyzwyyzzzzABBBAyzyzAAAByBACxyx',
+    'yABDzAwAwyyCAEyxuwtutvuuxyzwCBEBFzGyDAsAsCrBsyvCxzzzxvvwvutwuyyAEzFuIyGuByqEmBkFmDwECCFxHvBAywuxxEAwHyDrKuIwsEmEjBiCrFEDGvGlGwCrBtDBHEHyCpEyHxGtqCmAizhBvACBCuBlAsywzxBtLvDpAtCoFrMzqCpAkxkzwyzyAwzowxxBxwDtICFuCpFsIxRywCvyrzpxAvAAAABCzzyyBuHBBuCyIyGzJyNwHEBBzyBvDDDBCEEBFCCzBAEIBByxzvCxGzKBIzCDCFDEBDBEBECDCGADzCzDyByAzCADCFFJFGBH',
+    'qAwBvEuCrCrFtFsGsCrEuJtFtCtGvEuDtFtDuAAvFAzCsErBtGsBsCtFpFoqtCwDBCHDJCDBxzyoFsJsCxxGrJmtnupBrJmwrxrtwwDrEpypurvoBlFqGywvrBkrlwpAvAqumynuqvwsCnunsnvpCnGoGtyxtvpAlqswyzoulvlwowtuHoujrmBlDsEBJxEzywuBnuurAxpsmtmwoyvwLtyoulGpBsxABDLBBByyyyCvCBsxoypxryzwLAAsCqHIDCyCzDCBCGyHyFEHCBuCsAtBxCGFDHCBExBCAByBABBGBFzEzFAGBGCGABBDDEDMDGFOEMBF'
+  ];
+  const alphabet='0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_';
+  const proxy=new T.Group();
+  const detail=(()=>{
+    // One small seamless granite grain, reused for stone colour and relief.
+    const n=64, data=new Uint8Array(n*n*4),noise=new Float32Array(n*n);
+    let state=4307;
+    for(let i=0;i<noise.length;i++)noise[i]=((state=Math.imul(state,16807)>>>0)/4294967296)-.5;
+    for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+      let height=0;
+      for(let k=1;k<=16;k*=2){
+        const u=x/k,v=y/k,a=Math.floor(u),b=Math.floor(v),tx=u-a,ty=v-b,mask=n/k-1;
+        const sample=(i,j)=>noise[(i&mask)+n*(j&mask)];
+        height+=((1-tx)*sample(a,b)+tx*sample(a+1,b))*(1-ty)+((1-tx)*sample(a,b+1)+tx*sample(a+1,b+1))*ty;
+      }
+      const i=(x+y*n)*4;
+      data[i]=data[i+1]=data[i+2]=Math.min(255,Math.max(50,177+height*61));
+      data[i+3]=255;
+    }
+    const tile=new T.DataTexture(data,n,n,T.RGBAFormat);
+    tile.wrapS=tile.wrapT=T.RepeatWrapping;tile.repeat.set(4,4);
+    tile.generateMipmaps=true;tile.minFilter=T.LinearMipmapLinearFilter;tile.magFilter=T.LinearFilter;tile.needsUpdate=true;
+    return tile;
+  })();
+  const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.96,envMapIntensity:.52,
+    map:detail,bumpMap:detail,bumpScale:.009});
   // Local mesh bounds from rock_moss_set_01.glb, including node offsets.
   const bounds=[
     [-3.914,-.6566,-3.8238,-1.6764,.8161,-.455],
@@ -12284,9 +12488,34 @@ function installMoonReef(T,W,G,position){
     [-.7107,-.5726,.1263,1.1067,.6329,3.1249],
     [1.5992,-.5281,.0971,3.7252,.7338,2.8544]
   ];
-  for(const [x,y,z,X,Y,Z] of bounds){
+  for(const [index,[x,y,z,X,Y,Z]] of bounds.entries()){
+    const geo=new T.BufferGeometry(),points=[],uv=[],colors=[],faces=[],tint=new T.Color();
+    const at=(j,i)=>j===0?0:j===10?163:1+(j-1)*18+i%18;
+    // Polar UV discs put an unbroken patch of granite across each upper face.
+    for(let j=0;j<=10;j++)for(let i=0;i<((j===0||j===10)?1:18);i++){
+      const sample=2*at(j,i),a=i*Math.PI/9,t=j*Math.PI/10;
+      const radius=alphabet.indexOf(packed[index][sample])/40;
+      const light=alphabet.indexOf(packed[index][sample+1])*3/255;
+      points.push(Math.cos(a)*Math.sin(t)*radius,Math.cos(t)*radius,Math.sin(a)*Math.sin(t)*radius);
+      const ring=Math.min(j,10-j)/10;
+      uv.push(ring*Math.cos(a),ring*Math.sin(a));
+      tint.setRGB(light,light*.86,light*.60).convertSRGBToLinear().multiplyScalar(1.43);
+      colors.push(tint.r,tint.g,tint.b);
+    }
+    for(let j=0;j<10;j++)for(let i=0;i<18;i++){
+      const a=at(j,i),b=at(j,i+1),c=at(j+1,i),d=at(j+1,i+1);
+      if(j>0)faces.push(a,b,c);
+      if(j<9)faces.push(c,b,d);
+    }
+    geo.setAttribute('position',new T.Float32BufferAttribute(points,3));
+    geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+    geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+    geo.setIndex(faces);
+    geo.center();
+    const size=geo.boundingBox.getSize(new T.Vector3());
+    geo.scale((X-x)/size.x,(Y-y)/size.y,(Z-z)/size.z);geo.computeVertexNormals();
     const rock=new T.Mesh(geo,mat);
-    rock.scale.set((X-x)/size.x,(Y-y)/size.y,(Z-z)/size.z);
+    rock.name='MoonBayStone'+index;
     rock.position.set((X+x)/2,(Y+y)/2,(Z+z)/2);
     proxy.add(rock);
   }
@@ -12295,11 +12524,15 @@ function installMoonReef(T,W,G,position){
     reef.add(model);
   }
   place(proxy);
+  W.optics?.add(reef); W.submerged?.add(reef,{staticLake:true});
   const ph=W.fishingPhysics;
   const rocks=ph.addObject(reef,()=>reef.visible&&(G.loc||'lake')==='lake','月光灣礁石');
   if(T.GLTFLoader) new T.GLTFLoader().load('rock_moss_set_01.glb',g=>{
     if(!g?.scene?.getObjectByProperty('isMesh',true))return;
-    reef.remove(proxy); geo.dispose(); mat.dispose();
+    W.submerged?.remove?.(reef); W.optics?.remove?.(reef);
+    reef.remove(proxy);
+    for(const rock of proxy.children)rock.geometry.dispose();
+    detail.dispose(); mat.dispose();
     place(g.scene);
     ph.measure(rocks);
     W.optics?.add(reef); W.submerged?.add(reef,{staticLake:true});
@@ -12351,20 +12584,26 @@ const npc=new T.Group(); npc.position.copy(NP); npc.visible=false; S.add(npc);
 const merMats=[], moonL=new T.PointLight(0xc8d8ff,0,10,1.3); moonL.position.set(1.2,2.6,1.6); npc.add(moonL);
 const moonL2=new T.PointLight(0x8fb0ff,0,7,1.5); moonL2.position.set(-1.4,1.4,-1.0); npc.add(moonL2);
 function merNight(){ const lt=W.info?W.info.light:1, k=Math.max(0,.65-lt); merMats.forEach(m=>m.emissiveIntensity=.046+k*.20); moonL.intensity=k*2.6; moonL2.intensity=k*1.6; }
-const merT=new T.TextureLoader().load('mer_front2.png',t=>{ const a=t.image.width/t.image.height; mer.scale.set(1.9*a,1.9,1); }); merT.encoding=T.sRGBEncoding;
-const mer=new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({map:merT,transparent:true,alphaTest:.05,depthWrite:true,side:T.DoubleSide,fog:false}));
-mer.position.y=1.25; npc.add(mer);
-/* 3D 霜汐：載入後取代平面圖（依玩家設定圖生成的模型） */
-let mer3=null;
-if(T.GLTFLoader) new T.GLTFLoader().load('models/mermaid_v2.glb',g=>{ const o=g.scene; o.traverse(x=>{ if(x.isMesh){ const mp=x.material.map; if(mp){ mp.generateMipmaps=false; mp.minFilter=T.LinearFilter; } x.material=new T.MeshStandardMaterial({map:mp||null,vertexColors:!mp&&!!x.geometry.attributes.color,roughness:.42,metalness:.08,emissive:new T.Color(0xe4ecff),emissiveMap:mp||null,emissiveIntensity:.15});  x.frustumCulled=false; } });
+/* Keep the waterline and dialogue anchor stable as the swimmer arrives.
+   The rescue GLB is the same sculpt with uncompressed geometry. */
+let mer3=null,merRig=null,merClock=0;
+function installSwimmer(g){
+  if(mer3)return;
+  const o=g.scene; o.traverse(x=>{ if(x.isMesh){ const mp=x.material.map; if(mp){ mp.generateMipmaps=false; mp.minFilter=T.LinearFilter; } x.material=new T.MeshStandardMaterial({map:mp||null,vertexColors:!mp&&!!x.geometry.attributes.color,roughness:.42,metalness:.08,emissive:new T.Color(0xe4ecff),emissiveMap:mp||null,emissiveIntensity:.15});  x.frustumCulled=false; } });
   o.updateMatrixWorld(true); const b=new T.Box3().setFromObject(o), sz=b.getSize(new T.Vector3()), s=1.9/Math.max(sz.y,1e-6); o.scale.setScalar(s);
   o.updateMatrixWorld(true); const b2=new T.Box3().setFromObject(o), c2=b2.getCenter(new T.Vector3()); o.position.set(-c2.x,-.92-b2.min.y,-c2.z);
-  mer3=new T.Group(); mer3.add(o); npc.add(mer3); mer.visible=false; mer3.updateMatrixWorld(true); try{ if(window.__MER){ const ctl=window.__MER.rig(o); merMats.push(ctl.mesh.material); let wv=0;
+  mer3=new T.Group(); mer3.add(o); npc.add(mer3); mer3.updateMatrixWorld(true); try{ if(window.__MER){ const ctl=window.__MER.rig(o); merMats.push(ctl.mesh.material); let wv=0;
       merRig={pose:p=>{ ctl.swim(Math.min(.6,p.tail*2.2)); if(p.breathe>.015) ctl.talk(.3); ctl.head(p.headYaw,p.headPitch); if(p.tail>.17&&(wv-=p.dt)<=0){ wv=9; ctl.wave(); ctl.smile(4); } }}; }   // 霜汐：完整骨架與表情，靠近時微笑揮手、說話時嘴巴會動
     else merRig=autoRig(o,'tail'); }catch(e){ console.warn('mer rig',e); }
   /* 魚尾垂進水裡的部分交給水下層，水線附近加上濕潤反光 */
-  if(W.optics) W.optics.add(o); if(W.submerged) W.submerged.add(o,{solid:true}); });
-let merRig=null,merClock=0;
+  if(W.optics) W.optics.add(o); if(W.submerged) W.submerged.add(o,{solid:true});
+}
+if(T.GLTFLoader){
+  const loader=new T.GLTFLoader();
+  loader.load('models/mermaid_v2.glb',installSwimmer,undefined,()=>{
+    loader.load('models/moon_rescue.glb',installSwimmer,undefined,()=>console.warn('Moon Bay swimmer offline'));
+  });
+}
 const glow=new T.Sprite(new T.SpriteMaterial({map:halo.material.map,color:0x66ccff,blending:T.AdditiveBlending,depthWrite:false,transparent:true})); glow.scale.set(4,4,1); glow.position.y=.47; npc.add(glow);
 /* 對話介面 */
 const st=document.createElement('style'); st.textContent=`
@@ -12482,7 +12721,7 @@ function update(dt){ W.camera.getWorldPosition(cam); merNight();
   act+=((active()?1:0)-act)*Math.min(1,dt*.8);
   { const ended=c.save&&c.save.story&&c.save.story.ending, nightK=Math.max(0,Math.min(1,(.25-W.info.day)*5)), want=ended&&c.G&&c.G.loc==='lake'?.35*nightK:0;   // 月潮回來後：湖上夜晚永遠帶著淡淡的生物螢光
     endGlow+=(want-endGlow)*Math.min(1,dt*.5); W.U.uBio.value=Math.max(act,endGlow); }
-  merClock+=dt; npc.visible=act>.05&&!c.G?.merShow&&!window.__ENDON?.()&&!c.G?.cinePan; if(npc.visible){ mer.material.opacity=act; mer.rotation.y=Math.atan2(cam.x-NP.x,cam.z-NP.z); if(mer3) mer3.rotation.y=mer.rotation.y; { const tt=merClock, dd=Math.hypot(cam.x-NP.x,cam.z-NP.z), nearK=Math.max(0,Math.min(1,(22-dd)/10)), talk=sayOn>0?1:0;
+  merClock+=dt; npc.visible=act>.05&&!c.G?.merShow&&!window.__ENDON?.()&&!c.G?.cinePan; if(npc.visible){ if(mer3)mer3.rotation.y=Math.atan2(cam.x-NP.x,cam.z-NP.z); { const tt=merClock, dd=Math.hypot(cam.x-NP.x,cam.z-NP.z), nearK=Math.max(0,Math.min(1,(22-dd)/10)), talk=sayOn>0?1:0;
       if(mer3) mer3.position.y=W.swell(NP.x,NP.z,c.G.t)+Math.sin(tt*1.1)*.031*(1+nearK);   // 在水裡輕輕上下浮動
       if(merRig) merRig.pose({dt,t:tt,tail:.1+.12*nearK,tailF:1.6+.8*nearK,breathe:.012+.01*talk,headPitch:.06+.12*talk*Math.abs(Math.sin(tt*2.2))+.04*Math.sin(tt/2.3),headYaw:.15*Math.sin(tt/3.1)*(1-nearK),headRoll:.1*nearK*Math.sin(tt*.8)}); } glow.material.opacity=.095*act*(0.8+0.2*Math.sin(performance.now()*.002)); }
   updSay(dt,Math.hypot(cam.x-NP.x,cam.z-NP.z),npc.visible&&act>.5&&!(window.__ENDON&&window.__ENDON())&&!(c.G&&c.G.state==='home'));
@@ -12524,7 +12763,272 @@ function fitSleeve(mesh,root,axis,length){
   geometry.computeVertexNormals();geometry.computeBoundingSphere();
   mesh.geometry=geometry;
 }
+// Pose baked from the same CC BY arms.glb, credited above. With the default .85
+// curl, fitSleeve and boneTransform applied, store the left hand in palm space
+// The local Z axis runs along the forearm and Y projects upward. Mirror one
+// geometry and material. No network or Draco dependency before the rig arrives.
+function holdoverGrips(){
+  const packed=atob(
+    'RFOaJAu0QFWGJImjRFOMJCibQFRzJI3MRFKAJOuzQFV9JCy8PliCJOeaP1mvJFDVQ1bHJPDMSVXPJOyrSFGlJCmTSFKZJEV6SFGNJMiKSlRcJGqbSlRcJEmbRlZLJMurRlZLJMurQ1hCJAy0'+
+    'Q1hCJAy0SVoyJKujRVwtJCy0Ql03JG28QFpKJG3EPllqJI3MP1l5JImrPVueJMqzPVqfJMq7PF/dJGmrPl//JKqrQ1wZJWqjSFogJQiTS1kKJWaCTFXMJORpS1KpJORpS1OjJORpS1OZJORp'+
+    'TlR4JKeCTlR4JKd6T1dhJMd6TVhFJCmTUF9aJAmLS2JGJIubR2ugJMybRmNBJCykQGNRJI68PWBzJM7MPFyTJK7UPGDnJK3MPV8QJUzEQl0tJYqrSFs1JUmjTFkdJSmTTVXNJOiCTlTOJKd6'+
+    'UVetJKd6UVetJKiCU1uBJMh6Ume+JMiCTWqiJGqTTXDoJKyTRnLkJA2kQHL8JKubQWu2JMujPGjjJMuzO2UMJa7MPWM4Ja3MQmFbJeu7SF9hJWqjTl1IJciCUl8oJad6Ul8oJah6VGPtJKh6'+
+    'VWk6JSZqUm0IJch6Um4fJSZiTHEAJQmDRnP7JGqTQHMSJSqTPHAmJSmbO25YJU28PmuCJY3MQ2ijJaqrSWarJUmTT2WdJch6VGZyJah6VGZyJah6VGtRJcVZVGxXJaVZUW8kJcVhTHIGJWdy'+
+    'RnQDJYuTQHUcJQmTR3X6JKybQXcZJUqbPXRBJSmbPXN0JY28QHGqJQ/FRW7KJY68S2vVJaubUWm6JQmDVGqKJciCVGqKJcd6Vm5SJeVhUnAaJWdqTXL8JCqDT3XyJKuTSnjvJC2kTo7yJCmb'+
+    'RHoLJayjQHpEJSmTP3p8JY28Q3isJc68SHXKJY60TnLUJUmLVHDAJeh6V2+MJch6V2+MJah6WHFEJUZqVXMOJch6WYfHJOybU4rLJC2kUJLiJOmSS5A3JQmbS5F+Ja7ET5C2JW3EVY3VJauj'+
+    'WorbJeiCYIe+Jah6Y4R/JWdyY4R/JUZqY4MwJeVhX4TuJOl6YYjlJIdyW4q/JEqLVI6/JOyjVZDEJOmKUJPjJMmKTpUmJQmTT5dvJU20U5anJUy8WJPLJeurXpDOJeiKY4yxJYh6ZolwJcVh'+
+    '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'+
+    'cWzgJAAAdWn/JAAAemQDJQAAfF/rJAAAfVq7JAAAeliAJAAAdlhKJAAAdlhKJAAAfl3wIyAAfl3wIyAAfl7kIwAAfl7kIwAAeGDRIwAAcGTHI4IQbWraI2EIQGFZI6NhPWRUI+NpPWRUI+Np'+
+    'QWJZI2aCPmVVI0V6PmVVI0V6O2hkI+uzPmVII0mbPGlOI8uzO2llI2aCO2p7I+uzO2uXI4aKO2mYI6/UPWSYI1HNQWCOIyqbQmBkI2NZQmBkI6RhQGJHI+iKQ2QqI0qTQ2QqI0mTQWgoIwus'+
+    'QWgoI8urP2sxIy28P2sxI0y8RmsoI8ujQ240IwusQXBHI0y0PW5MI2y8O2xfI6qrO2t4I4aKOmyTI4aKPGvzI0mrPGgDJKqzPmP6I+eaQl/qI8iKRF7YI6eCQ1+JI+VxRF+HI+VxQ2BSI+mK'+
+    'RmI+I6d6RmI+I6d6SWQ3I+iCSGcpIymLTmlLI0qTS25OI4ubS3LgI6ubSHJaIwysQ3NuI668PXKDI43EOm6VI8uzO2v9I4qzO2gSJAy8PmMMJCmrQl/7IwiTRF3fI8iCRV6DI8iCSl9uI6d6'+
+    'Sl9uI6h6TmNXI8iCUmjWI8d6T27SI2qTUG4LJEqTS3IZJIqTRXQ1JOyjRXT6IwysP3IZJMurPG0xJAy8PGg8JGzEP2M7JCu0Q18xJCmbSF0fJMiCTV4DJKd6TV4DJKd6UWPoI6d6UmIkJIdy'+
+    'U2gQJMh6UWchJEdqT20aJKh6SnEoJGqTRXNJJKujQHJYJKurPW54JMuzPWiKJAu8QGKLJOuzRF5+JOiKSVxkJOiCT15DJKh6T15DJMh6UmI6JEZqUmFBJGdqUGYnJEdqTWweJGdySXAwJOmC'+
+    'RHNVJKujS3ElJGuTR3RTJO2rQXN9JIujP2+rJKqrP2rIJG28QmTLJAysR1+9JOiCTF2VJCmDUF5rJMh6UF5rJMh6U2JGJIdyUmcfJKh6TmwTJAmDTnMqJG6sWH+aJGubXHxbJOyjSnZeJC2s'+
+    'RHSYJGqjQ3HOJMurRGzsJI68R2fzJAukS2LiJOmCT1+6JOh6Ul+EJMh6Ul+EJKhyVmRNJGdqVWkhJOh6Um4VJA2cYHZFJIuTYnhTJIh6X31nJAqLX35wJKiCW4ClJEqbVX/sJAmbVXw1JS20'+
+    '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'+
+    'JwImACUoJwImJQIkACMmJQIkIwIiACEkAiMmJQIkIwIiIQIgAB8iACEkIwIiIQIgAgEEAx8kAgEEAyMoJwImJQIkACMmJQIkACMmJQIkIwIiACEkIwIiIQIgAB8iACEkIwIiIQIgAB8iIQIg'+
+    'HwIeAB0gHwIeAh0gHwIeHQIcAgEEAxsgHwIeHQIcAgEEAxsgHwIeAB0gAB8iIQIgAB8iIQIgHwIeHQIcABseAB0gHwIeHQIcABseAB0gHwIeHQIcABseAB0gHwIeGwIcGwIaABkcGwIaGQIY'+
+    'ABcaABkcGwIaABkcGwIaABkcGwIaGRwBAAICAAEEAAMGBRsiIQIgAB8iIQIgHwIeAB0gAB8iIQIgHwIeAB0gAB8iIQIgHwIeAB0gHQIeHQIcABseHQIcABseHQIcABseHQIcGwQYAgEEAxcc'+
+    'GwIaAgEEAxkeAB0gHwIeHQIcABseAB0gHwIeHQIcABseAB0gHwIeHQIcABseAB0gHwIeGwIcABseAB0gHwIeHQIcGwIaABkcGwIaABkcGwIaABkcABseHQIcGwIaABkcGwIaABkcGwIaGQIY'+
+    'ABcaGQIYABcaABkcGwIaABkcGwIaAhkcGwIaGQIYABcaGQIYAgEEAxccGwIaABkcGwIaABkcABseAB0gHwIeAB0gHwIeHQIcABseAB0gHwIeHQIcABseAB0gHwIeHQIcABseAh0gHwIeHQIc'+
+    'GwIaABkcABseHQIcABseHQIcGwIaABkeAB0gHwIeHSYHCgcKCQIIBAEEAwcMCSUyMQIwLwIuAC00ADM4NwI2NQI0ADM4ADc8OwI6OQI4ADc+AD1APwI+OwI+PQI8ADtCAEFEQwJCQQJAPwQ8'+
+    'BAEEAz9EQwY+PQg2ADU4ADc6OQI4AgEEAzc8OQI6ADk8ADs+PQI8OwQ4NQQ0ADM2ADU4NwQ0MwQwAC8yADE0MwQwLQYqACksACsuLQQqJwYkIwIiACEmACUoJwImJQIkACMmACUoJwImJQIk'+
+    'AgICAQMGBSMqACksKwIqJwIoACcqACksKwIqJwIoACcqKQIoACcqKQIoACcqKQIoACcqJwIoACcqKQIoJwQkACMmACUoJQImJQIkACMmJQIkIwQgAB8iIQEkBAICBAEEAAMGBwEKAAkMAgEE'+
+    'AwsQDwMUABMWAgICAQMGBRUcAhseHQQaAhkcGwIaBAMGBRkgHwIeHSQFCAUIBwIGAgEEAwUKByMsACsuAC0wLwIuLQIsKwIqACksACsuLQIsACsuAC0wLwIuLQQqACksACsuAC0wLwEyADE0'+
+    'ADM2NQYwLwIuKwIqACksACsuLQQqBAEEAy0yMQYsKwYmAgEEAyUqKQIoAgEEAycsACsuLQIsKwIqACksACsuLQIsKwIqKQIoACcqKQIoJwImACUoJwImACUoJwImACUoJwImACUoJwImJQIk'+
+    'ACMmJQIkIwIiIQIgAB8iAiEkIwIiIQIgHwIeAB0gAB8iIQIgHwIeAgEEAx0iAgEEAyEmJQIkIwIiACEkIwIiACEkIwIiIQIgAB8iIQIgHwIeAB0gAB8iIQIgHwIeAB0gHwIeAB0gHwIeAh0g'+
+    'HwIeHQIcAgEEAxsgHwIeHQIcAgEEAxsgHwIeAB0gAB8iIQIgAB8iIQIgHwIeHQIcABseAB0gHwIeHQIcABseAB0gHwIeHQIcABseAB0gHwIeGwIcGwIaABkcGwIaGQIYABcaABkcGwIaABkc'+
+    'GwIaABkcGwIaGRwBAAICAAEEAAMGBRsiIQIgAB8iIQIgHwIeAB0gAB8iIQIgHwIeAB0gAB8iIQIgHwIeAB0gHQIeHQIcABseHQIcABseHQIcABseHQIcGwQYAgEEAxccGwIaABkcABseHQIc'+
+    'GwIaABkcABseHQIcGwIaABkcABseHQIcGwIaABkcABseHQIcGQIaABkcABseHQIcGwIaGQIYABcaABkcGwIaABkcGwIaABkcGwIaABkcGwIaABkcGwIaABkcGwIaABkcGwIaABkcGwIaABkc'+
+    'GwIaABkcGQIaABkcGwIaGQIYABcaGQIYABcaGQIYABcaGQIYFxoBAAICAAEEAxkeHQIcGwIaABkcABseHQIcGwIaABkcABseHQIcGwIaABkcABseHQIcGQIaABkcGwIaABkcABseAB0gHwIe'+
+    'HQIcABseHQQaABkcGyQHAgIGAAUIAgcKByMuLQIsACsyMQIwLwIuAC0yADE2NQI0MwIyADE2ADU6OQI4NwI2ADU4NQI4NwI2ADU8OwI6ADk+PQI8ADs+PQI8OwI6Ajk8Owg0ADM2ADU4NwI2'+
+    'ADU4Ajc6OQI4NwQ0ADM2MwQyADE0MwQwAC8yMQQuAC0wLwQsACsuLQYoACcqKQQmACUoJQQkACMmJQYgHwIeAB0gHwIeAgEEAx0iIQIgAB8iACEkIwIiAiEkIwIiIQIgAB8iHwIgAB8iIQIg'+
+    'AB8iIQIgAB8iIQIgAB8iIQIgAB8iIQIgAB8iHwIgHwIeHQIcABsgAB8kACMmACUoJwImJQIkACMmAgQCAAEEAwgDBgMGAAUICQQGAAUIAgEEAwcMCwkWABUYFwEaABkcABseAB0gHwYaABkc'+
+    'GwQYFwQUBAMGBRMaGQIYFx4FCAUIBwIGAgEEAwUKBx0mACUoACcqKQIoJwImJQIkACMmACUoJwImACUoACcqKQIoJwImACUoACcqACksKwIqACksKwIqACksKwIqACksKwQoBAEEAyswLwYq'+
+    'KQYkAgEEAyMoJwImAgEEAyUqACksKwIqKQIoACcqACksKwIqKQIoJwImACUoJwImJQIkACMmJQIkACMmJQIkACMmJQIkACMmJQIkIwIiACEkIwIiIQIgAB8iAiEkIwIiIQIgHwIeAB0gAB8i'+
+    'IQIgHwIeAgEEAx0iAgEEAyEmJQIkIwIiACEkIwIiACEkIwIiIQIgAB8iIQIgHwIeAB0gAB8iIQIgHwIeAB0gHwIeAB0gHwIeAh0gHwIeHQIcAgEEAxsgHwIeHQIcAgEEAxsgHwIeAB0gAB8i'+
+    'IQIgAB8iIQIgHwIeHQIcABseAB0gHwIeHQIcABseAB0gHwIeHQIcABseAB0gHwIeGwIcGwIaABkcGwIaGQIYABcaABkcGwIaABkcGwIaABkcGwIaGRwBAAICAAEEAAMGBRsiIQIgAB8iIQIg'+
+    'HwIeAB0gAB8iIQIgHwIeAB0gAB8iIQIgHwIeAB0gHQIeHQIcABseHQIcABseHQIcABseHQIcGwQYABcaGQIYAgICAQMGBRceAB0gHwIeHQIcABseAB0gHwIeHQIcABseAB0gHwIeHQIcABse'+
+    'AB0gHwIeGwIcABseAB0gHwIeHQIcABseHQIcGwQYABcaABkcABseAgEEAx0iIQEkACMmJQQiIQIgAB8iIQIgHwIeAB0gAB8iIQIgAB8iIQIgHwIeAB0gAB8iIQIgHQIeAB0gAB8iIQIgHwIe'+
+    'HQIcGwIaABkcABseAB0gHwIeHQIcABsgAB8kBgUIByMsKwIqACksKwIqACksKwIqKQIoACcqACksKwIqKQIoACcqACksKwIqKQIoACcqAiksKwIqKQIoJwImACUoJwImBgUIByUuLQIsKwQo'+
+    'BAEEAyswLwQsAgEEAyswAC8yMQQuAi0wLQIuLQIsKwIqACkwAC80MwIyMQIwAC80ADM4NwI2NQI0ADM6ADk+PQI8OQI2NQI0MwYuBgEEAzU6NwY0MwIyADE2ADU4NwI2NQI0ADM2AgEEAAMG'+
+    'BTU8OwI6OQI4ADc6Ajk8OwI6ADk8OwQ4NQQ0ADM2ADU4NwQ0MwQwAC8yADE0MwQwLQgoJwImACUqACksKwIqKQQmACUoJQImACUoJwImACUoJwImACUoACcqAgEEAAMGBSkwLwIuAC0wLwIu'+
+    'LQIsBAEEAyswLwIuLQIsACsuKwIsACsuLQIsACsuLQIsACsuLQIsKwQoACcqJwIoACcqKQIoACcqACksKQIqKQIoACcsKwIqKSwBAAICAdcD2gPZAyWABP8DAv4DBAEEA/0DggSBBAKABAD/'+
+    'A4IEgQQCgAQC/wOCBIEEAoAEAP8DggSBBAKABAD/A4IEgQQCgAQA/wOCBIEEAoAEAP8DggSBBAKABP8DAv4D/QME+gP5AwT2AwD1A/gDAPcD+gP3AwL4AwD3A/oD+QMC+AMA9wP6A/kDAvgD'+
+    '9wPYAyAAHyIAISQjK1BPAk5NAkwAS04CAQQDTVJRAlBP7wbAB78HI+QHAOMH5gcA5QfoB+cHBOQHAgICAQQBBAMGBQIEAAMGAAUIBwMMAAsODQEQAA8SAgICAQQBAgcGBREYABccGwQYABca'+
+    'GQQWBAMGBRUcGwIaGSAFCAUIBwIGAgEEAwUKBx8oACcqKQIoACcqACksKwIqKQIoAgEEAycsKwIqACksKwgkACMmJQMqACksACsuLQEwAC8yMQQuLQQqKQIoACcqACksKwQoBAEEAyswLwYq'+
+    'KQYkAgEEAyMoJwImAgEEAyUqACksKwIqKQIoACcqACksKwIqKQIoACcqKQIoJwImACUoJwImJQIkACMmJQIkACMmJQIkACMmJQIkACMmJQIkIwIiIQIgAB8iAiEkIwIiIQIgHwIeAB0gAB8i'+
+    'IQIgHwIeAgEEAx0iAgEEAyEmJQIkIwIiACEkIwIiACEkIwIiIQIgAB8iIQIgHwIeAB0gAB8iIQIgHwIeAB0gHwIeAB0gHwIeAh0gHwIeHQIcAgEEAxsgHwIeHQIcAgEEAxsgHwIeAB0gAgIC'+
+    'AQMGBR8mJQIkACMmJQIkIwIiIQIgAB8iACEkIwIiIQIgAB8iACEkIwIiIQIgAB8iACEkIwIiHwIgHwIeAB0gHwIeHQIcABseAB0gHwIeAB0gHwIeHQQaABkcABseHQEgAB8iACEkIwQgHwIe'+
+    'AB0gHwIeHQIcABseAB0gHwIeHQIcABseAB0gHwIeHQIcABseGwIcGwIaABkcGwIaABkcGwIaGQIYABcaGQIYABcaABkcGwIaGQIYABcaABkcGwIaGQIYABcaABkcGwIaGQIYABcaABkcGwIa'+
+    'GQIYABcaAhkcGwIaGQIYABcaGQIYABcaABkcGwIaABkcGwIaABkcGwIaABkcGwIaABkcGwIaABkcGwIaABkcGwIaABkcGwIaABkcGwIaABkcGQIaABkcGwIaGQIYABcaGQIYABcaABkcGwIa'+
+    'GQIYFxoBBAMGBQIEAAMGBRkgHwIeHQIcABseAB0gHwIeHQIcABseAB0gHwIeHQIcABseAB0gHwIeGwIcABseHQIcABseAB0gHwIeAB0gHwIeHQQaABkeAB0iIQIgAB8mACUqKQIoJwImACUq'+
+    'KQIoACcsACswLwIuLQIsACswAC82NQI0MwIyADE0MQI0MwIyADE4NwI2ADU4NwI2NQQyBAEEAzU6OQQ2NTgBAAICAAEEAAMGBTc+PQQ6NwQ2ADU4ADc6OQQ2NQQyADE0ADM2NQQyMQQuAC0w'+
+    'AC8yMQQuKwYoACcqACksKwQoJQYiIQIgAB8kACMmJQIkIwQgAB8iACEkIwIiACEkACMmJQIkIQIiACEkIwIiACEkIwIiACEkIwIiACEkIwIiACEkIwIiACEkIQIiACEkIwIiIQQeAB0gAB8i'+
+    'HwIgHwIeAB0gHwIeHSABAAICAAEEAgEEAwMIBx8oJwImACUoJwImIwIkACMmJQIkACMmJQIkACMmJQIkACMmJQIkACMmJQIkACMmIwIkIwIiACEkIwIiACEkIQIiACEmJQQiIa8D0gMA0QPU'+
+    'A9MD4we4C7cLArYLArULuAu3CwK2CwC1C7gLtwsCtguzCwK0CwCzC7YLtQsCtAsAswu2C7ULArQLALMLtgu1CwK0CwCzC7YLswsCtAuzCwKyCwCxC7QLswsCsgsAsQu0C7ELArILALELtgu1'+
+    'CwK0C7ML8AbEBADDBMYExQQCxATDBALCBL8EAsAEAL8EwgQAwQTEBMMEAsIEwQQCwAS9BAK+BAC9BMAEAL8EwgTBBALABL8EAr4EAL0EwAS/BAK+BAC9BMAEAL8EwgS/BALABL8EAr4EAL0E'+
+    'wAS/BAK+BL0EBLoEuQQItASzBAKyBACxBLQEswQCsgSxBAKwBK0EAq4EAK0EsAQArwSyBLEEArAErwQCrgQArQSwBACvBLIEsQQCsASvBAKuBK0EAqwEAgEEA6sEsASvBAKuBACtBLAErQQC'+
+    'rgQArQSwBK8EAq4ErQQCrAQAqwSuBK0EAqwEAKsErgStBAKsBACrBK4EAK0EsASvBAKuBACtBLAEAK8EsgSxBAKwBK8EAq4EAK0EsASvBAKuBK0EsAN+fQJ8AgEEA3uAAX8CfgICAgIEAgAB'+
+    'BAIHCgkMAQACAgEEAQQDBgUCBAIBBAADBgUDCgAJDAsDEA8LHAAbHgIdIB8DJAIBBAMjKCcGIiEkAQQDBgUCBAMjKCcqAQACAgABBAMpLi0CLCkCKAAnKgApLCsEKAAnKikEJiUCJCMCIgAh'+
+    'JAAjJiUCJCMCIgAhJAAjJiUCJAAjJiUCJCECIgAhJAAjJiUCJCMCIiEEHgAdIB8CHgAdIB8EHAAbHgAdIAAfIiECIAAfIiECIAAfIiECIB8CHgAdIB8CHgIBBAADBgUdJAAjJgIBBAMlKikC'+
+    'KAAnKikCKAAnKikCKCcCJgAlKAInKikCKCcCJgAlKCcCJgAlKAAnKikCKCcCJgAlKAAnKikCKAIBBAADBgUnLgAtMC8CLi0CLAArLgAtMC8CLi0CLCsCKgApLCsCKgApLCsCKikCKAAnKikC'+
+    'KAAnKikCKCcCJiUCJAAjJiUCJAAjJiMCJAAjJiUCJCMCIgAhJAAjJiUCJCMCIgIBBAMhJiUCJCMCIgAhJAAjJiUCJCMmAQACAgABBAADBgUlLCsCKgApLCsCKikCKAAnKikCKAAnKikCKCcC'+
+    'JgAlKCcCJgAlKCcCJiUCJAAjJiUCJAAjJiMCJCMCIgAhJCMCIiECIAAfIgAhJCMCIiECIAAfIgAhJCMCIiEEHgAdIB8CHgQBBAUdJgAlKikCKAAnKikCKCcCJiUCJAAjJgAlKCcCJiUCJAAj'+
+    'JgAlKCcCJiUCJAAjJiMCJCMCIgAhJCMCIiECIAAfJCMCIgAhJCMCIh8CIAAfIgAhJAAjJgAlKCcCJgAlKCcEJAQDBgUjKicCKgApLi0CLCsCKgApLgAtMjECMC8CLgAtMgAxNDMCMgY1ODcC'+
+    'NjUEMgI1ODcGMjECMAAvMjECMAAvMgIBBAMxNjUCNAAzNgA1ODcCNjUCNAAzNjUEMgAxNAI3OjkGNDMEMC8ELAArLgAtMC8ELCsEKAAnKgApLCsGJiMGIAAfIiECIAAfIiECIAAfIiECIAAf'+
+    'IiECIB8kAwAEAgADBgAFCAAHCgIJDAsjMC8CLi0CLAArLgAtMC8CLi0CLAArLi0CLAArLgItMC8CLi0CLAArLi0CLAArLi0CLAArLi0CLAArLisCLCsCKikCKAAnLCsCKgApLi0GKAAnLCsC'+
+    'KgApLgAtMC8CLi0wAQL9AvwCAPsCgAMA/wKCA4EDAYQDAIMDhgOFAwOKA4kDfYgEAIcEigSJBAKIBIcEAoYEAoUEiASHBAKGBIUEAoQEAIMEhgQAhQSIBIcEAoYEhQQChAQAgwSGBACFBIgE'+
+    'hwQChgSFBAKEBACDBIYEgwQChAQAgwSGBIUEAoQEgwQEgAT/Awb8A/sDAvoDAPkD/AP7AwL6AwL5A/wD+wMC+gP5AwL4AwD3A/oDAPkD/AP7AwL6A/kDAvgDAPcD+gP3AwL4AwD3A/oD+QMC'+
+    '+AP3AwT0A/MDBvAD7wMC7gMA7QPwA+8DAu4D6wMC7AMA6wPuA+0DAuwDAOsD7gPtAwLsA+sDAuoDAgEEA+kD7gPtAwLsAwDrA/AD7QMC6gPnAwLmAwLlA+gD5wMC5gPlAwLkAwDjA+YDAOUD'+
+    '6APnAwLmA+UDAuQD4wMC4gMA4QPkA+MDAuIDAOED5AMA4wPmA+UDAuQD4QMC4gMA4QPkA+MDAuIDAOED5AMA4wPmA+UDAuQD4wMC4gMA4QPkAwDjA+YD5QMC5AMA4wPmA+UDAuQDAOMD5gMA'+
+    '5QPoA+cDAuYDAOUD6APnAwLmA+UDAuQDAOMD5gMA5QPoA+cDAuYD5QME4gPhAwHkAwDjA+YDAOUD6APnAwTkAwDjA+YD5QP+AmhnL5gBAJcBmgGZAQKYAQCXAZoBlwEClgGVAQKUAQIBBAOT'+
+    'AZgBlwEClgGVAQKUAQCTAZYBlQEClAEAkwGWAZMBApQBAJMBlgGVAQKUAQCTAZYBlQEClAEAkwGWAZUBApQBAJMBlgGVAQKUAZMBBJABjwEEjAEAiwGOAQCNAZABjwEEjAEAiwGOAY0BBIoB'+
+    'AgEEA4kBjgGLAQKMAYsBBIgBAIcBjAGLAQKKAYkBAogBAIcBigGJAQKIAQKHAYoBiQECiAGHAQKGAQCFAYgBAIcBigGJAQKIAYcBAoYBAIUBiAEAhwGKAYkBAogBhwEChgEAhQGKAYcBAoQB'+
+    'gQECgAECf4IBgQECgAF/An4AfYABAH+CAYEBAoABfwJ+AH2CAX8CfHkCeAJ3enkCeHcCdnUCdAIBBANzeHcCdgB1eHcEdHMCcgBxdABzdnUCdHMCcnECcABvcnECcABvcnECcABvcm8CcG8C'+
+    'bgBtcgBxdHMCcnECcABvcnECcABvcgBxdHMCcnECcABvcgIBBANxdnUCdHMCcnECcABvcgBxdHMCcnECcABvcgBxdHMCcgBxdHMCcgBxdHMCcnECcG8CbgBtcABvcnECcG8Cbm0CbABrbgJt'+
+    'cG8Cbm0CbABrbgBtcG8CbgIBBANtcnECcG8Cbm0CbABrbm0CbABrbm0CbABrbm0CbGsEaGcGYmECYABfYgBhZGMCYmECYABfYmECYF8CXgBdYABfYmEEXl0CXABbXl0CXFsCWgBZXABbXl0E'+
+    'WlkCWFcCVgBVWABXWlkCWFcCVgBVWFcCVlUCVABTVlUCVFMCUgBRVFMCUlEETgBNUE0CTgBNUE8CTgBNUABPUlECUABPUlECUABPUlECUE8CTgBNUE8CTgBNUE8CTgBNUABPUlECUE8CTgIB'+
+    'BANNUlECUE8CTgIBBANNUlECUE8CTk0CTABLTgBNUE8CTksCTABLTgBNUE8CTk0CTABLTgBNUE8CTgIBBANNUlECUE8CTgBNUABPUlECUE8CTk0CTEsCSgBJTEsCSgBJTEsCSkkCSABHSkkC'+
+    'SABHSkkCSEcCRgBFSEcCRgBFSABHSkkCSABHSkkCSABHSkkCSABHSkkCSABHSkkCSABHSgBJTEkCSkkCSAQDBgVHTk0CTABLTgBNUE8CTk0CTABLTk0CTABLTk0CTABLTk0CTAIBBANLUE8C'+
+    'Tk0CTAIBBANLUE8CTk0CTAIBBANLUE8CTk0CTEsCSgBJTAJLTk0CTEsCSgBJTABLTk0CTEsCSgBJTABLTk0CTABLTk0CTEsCSgBJTEsCSkkCSEcCRgBFSABHSkkCSEcCRgBFSEcCRkUCRABD'+
+    'RkUCRABDRgBFSEcCRkUCRABDRkUCRABDRkUCREMCQgIBBANBRkUCREMEQAIBBAM/REECQgBBRABDRkUCREMCQgBBRABDRkUCRABDRkUCRABDRkUCRABDRkUCREMCQkECQAIBBAM/REMCQkEC'+
+    'QAQDBgU/RkUCREMCQj8CQAA/QgBBREMCQkECQAA/QgBBREMCQkECQAA/QkECQAA/QkECQD8CPgA9QD8CPgA9QAA/QkECQD8CPgA9QAA/QkECQD8CPgA9QD8CPgA9QD8CPj0CPAA7Pj0CPDsC'+
+    'OgA5PDsCOgA5PAI7Pj0CPDsCOgA5PAA7Pj0CPDsCOgA5PAA7Pj0CPAA7Pj0CPDsCOjkCOAA3OjkCODcENAQBBAM3PDsGNjUCNDMCMgAxNAAzNjUCNDMCMgAxNAAzNjUCNAAzNjUCNDMCMjEC'+
+    'MAAvMgAxNDMCMjECMAIBBAMvNDMCMgAxNAAzNjUCNDMCMgAxNDMCMgAxNDMCMgAxNAAzNjUCNDECMgAxNAAzNjUCNDMCMgAxNDMCMgAxNDMCMgAxNDMCMgAxNAAzNjUCNAIzNjUCNAAzNjUC'+
+    'NDMCMjECMAAvMgAxNDMCMjECMAAvMgAxNDMCMgAxNDMCMjECMC8CLgAtMAAvMjECMAAvMjECMAAvMjECMAAvMgAxNDMCMjECMAAvMjECMAAvMjECMAAvMi8CMAAvMjECMAAvMjECMAAvMjEC'+
+    'MAAvMjECMAAvMjECMAAvMjECMAAvMi8CMAAvMjECMAAvMgAxNDMCMjECMAAvMgAxNDMCMgAxNDMCMjECMC8CLgAtMgAxNjUCNAAzODcCNgA1OjkCOAA3OjkCOAQBBAU3QD8CPgA9REMCQgBB'+
+    'RkUCRABDSEcCRgBFSEUCSABHTEsCSgBJTk0CTABLUE8CTgBNUlECUABPVFMCUgBRVlUCVABTVlMCVgBVWlkCWABXXFsCWgBZXl0CXABbYF8CXgBdYF8CXl0EWgJdYABfYmEEXgBdYF8EXABb'+
+    'Xl0EWgBZXFsGVlUCVABTVgBVWABXWlkCWFcEVABTVlMEUgBRVFMEUABPUlEGTABLTk0ESgBJTEsESABHSkkERgBFSEcERABDRkUEQgBBREMEQAA/QkEGPAA7Pj0EOgA5PDsEOAA3OjkENgA1'+
+    'ODcENAAzNjUGMC8CLgAtMAAvMjECMAAvMjECMAAvMjECMAAvMjECMC8CLgAtMAAvMgAxNDMCMgAxNDMCMjECMAAvMi8CMAAvMjECMAAvMjECMAAvMjECMAAvMjECMAAvMjECMAAvMjECMAAv'+
+    'MjECMAAvMjECMAAvMjECMAAvMjECMAAvMjECMAAvMjECMAAvMjECMC8CLgAtMC8CLgAtMAAvMjECMC8CLgAtMC8CLi0CLAArLgAtMAAvMjECMC8CLgAtMAIBBAMvNDMCMjECMAAvMi8CMAAv'+
+    'MgAxNDMCMjECMAAvMgAxNDMCMjECMAAvMjECMAAvMjECMAAvMjECMAAvMjECMAAvMjECMAAvMjECMAAvMjECMAAvMjECMAAvMjECMAAvMgAxNDMCMgAxNDMCMgAxNDMCMjECMAAvMgAxNDMC'+
+    'MgAxNDMCMgAxNDMCMgIBBAMxNjUCNAAzNgA1ODcCNjUCNDECMgAxNDMCMgAxNDMCMgAxNDMCMgAxNDMCMgAxNAAzNjUCNDMCMgAxNDMCMgAxNDMCMgAxNDMCMgAxNDMCMgAxNDMCMgAxNDMC'+
+    'MjECMAAvMgAxNDMCMgAxNDMCMgAxNDMCMjECMAAvMgAxNDMCMgAxNDMCMgAxNDMCMjECMAAvMgAxNDMCMjECMAAvMgAxNDMCMi8CMAAvMjECMAAvMjECMAAvMjECMAAvMjECMAAvMjECMAAv'+
+    'MjECMAAvMjECMAAvMjECMAAvMjECMAAvMjECMAAvMjECMC8CLgAtMAAvMjECMAAvMjECMAAvMjECMC8CLgAtMC8CLgAtMAAvMjECMC8CLgAtMC8CLgAtMAAvMjECMAAvMjECMAAvMjECMC0C'+
+    'LgAtMC8CLgAtMC8CLgAtMC8CLgAtMC8CLgAtMC8CLgAtMC8CLgAtMC8CLgAtMC8CLgAtMC8CLgAtMC8CLi0CLAArLi0CLAArLgAtMC8CLi0CLAArLi0CLAArLi0CLAArLgAtMC8CLi0CLAAr'+
+    'Li0CLAArLgAtMAAvMjECMAAvMjECMAQDBgUvNjUCNAIzNjUCNDMCMgAxNAAzNjUCNDMCMgAxNAAzNjUCNDMCMgAxNAAzNjUCNDMCMgAxNAAzNjUCNDMCMgAxNDMCMgAxNDMCMgAxNAAzNjUC'+
+    'NDMCMgAxNDMCMgAxNAAzNjUCNAAzNjUCNAAzNjUCNDMCMgAxNAAzNgICAgEEAQIHBgU1PDsCOgA5PgIBBAM9QkECQD8CPgA9QD8EPAA7PgJBREMGPj0CPDsCOgA5PAA7Pj0CPDsCOgA5PAA7'+
+    'Pj0CPDsCOgA5PAA7Pj0CPDsCOgA5PAA7Pj0CPDsCOgA5PDsCOgA5PAA7Pj0CPAA7Pj0CPAA7Pj0CPDsCOgIBBAM5Pj0CPAA7PgA9QD8CPj0CPDsCOjkCOAA3OgA5PDsINDMDOAA3OgA5PDs+'+
+    'AQICAwAEAgICAgEEAQACAgEEAQILCgkBDAALEAAPEhEBFBM9UlEBVAIBBANTWFcEVFMEUABPUgBRVFMCUgIBBANRVlUCVFMCUgQDBgVRWFcCVgQBBANVWlkCWFcCVgBVWFcCVgBVWFcCVgBV'+
+    'WFcCVgBVWFcCVgBVWFcCVgBVWFcCVgBVWFcCVgBVWFcCVlUCVABTVlUCVABTVgBVWFcCVlUCVFMCUgIBBANRVlUCVABTVgBVWFcCVlUCVFMCUlECUABPUgBRVFMCUlECUABPUgBRVFMGTgBN'+
+    'UE8MRABDRkUDSgBJTEsDUABPUgBRVFMBVgBVWABXWgBZXFsEWABXWlkEVlUEUgBRVFMCUlECUABPUlECUE8CTgBNUABPUlECUE8CTgQDBgVNVFMCUlEETgQBBANRVlUGUE8CTgIBBANNUlEC'+
+    'UE8CTk0CTABLTgBNUE8CTk0CTABLTgBNUE8CTk0CTABLTgBNUE8CTk0CTABLTk0CTABLTgBNUE8CTgBNUE8CTk0CTABLTk0CTABLTgBNUE8CTk0CTEsCSkkCSEcCRkUCRABDRgBFSEcCRgBF'+
+    'SEcCRgBFSEcCRgBFSEcCRgICAgABBAMGAQICAwAEAgEEAQACAgEEAQITEhFFWFcCVgBVWgBZXFsCWgBZXFsCWgBZXFsCWlkCWFcCVgBVWFcCVgBVWFcCVgBVWFcCVlUEUgQBBANVWlkGVFMC'+
+    'UgIBBANRVlUCVFMCUgIBBANRVlUCVFMCUlECUABPUgBRVFMCUlECUABPUgBRVFMCUlECUAIBBANPVFMCUlECUABPUlECUABPUlECUAIBBANPVFMCUgBRVABTVgBVWFcCVlUCVFMCUgBRVFMC'+
+    'UgBRVFMCUgBRVFMCUgBRVFMCUgBRVFMUQAA/QkEDRkUDSgBJTABLTk0BUABPUlEFWFcBWgBZXABbXl1gAQACAgEEAQACAgEIBQICBAIDBgUHDgANEA8DFBNfdABzdnUEcgBxdABzdnUCdHMG'+
+    'cABvcgBxdHMEcG8EbABrbm0CbABrbm0CbABrbm0CbABrbm0CbABrbm0CbABrbm0CbAJrbm0CbAIBBANrcG8Cbm0CbAIBBANrcG8Cbm0CbAIBBANrcG8Cbm0CbGsCagBpbABrbm0CbGsCamkC'+
+    'aABnamkCaABnagBpbGsCamkCaGcCZgIBBANlamkCaGcCZgBlaAIBBANnbGsCagBpbGsCamkCaGcCZmUCZABjZmUCZABjZmUCZABjZgBlaGcCZgBlaGcCZgBlaGcCZmUCZABjZgBlaGcCZgBl'+
+    'aGcCZgBlaGcEZABjZmUEYgJhZGMGXlsCXABbXgBdYF8CXgBdYF8CXl0CXABbXl0CXABbXgBbXl0CXFsCWlkCWFcCVgBVWABXWlkCWABXWlkCWABXWlkCWABXWlkCWFUCVgBVWFcCVgBVWABX'+
+    'WlkCWFcCVgIBBANVWlkCWFcCVgBVWFcCVlUCVFMCUgBRVFMCUgIBBANRVgBVWFcCVlUCVFMCUgBRVFMCUlECUE8CTgBNUABPUlECUABPUlECUABPUgBRVFMCUgBRVFMCUgBRVFMCUlECUABP'+
+    'UlECUABPUlECUABPUlECUABPUlECUABPUlECUE8CTgBNUABPUlECUAJPUlECUAJPUlECUABPUlECUE8CTk0CTABLTgBNUE8CTgBNUE8CTk0CTABLTk0CTABLTk0CTABLTk0CTABLTk0CTEkC'+
+    'SgBJTEsCSgBJTABLTk0CTEsCSgBJTABLTk0CTEsCSkkCSEcCRgBFSEcCRgBFSEcCRgBFSEcCRkUCRABDRgBFSABHSkkCSAICAgEDBgVHTk0CTEsCSkkCSEcCRgBFSEcCRgBFSEcCRkUCRABD'+
+    'RkUCRABDRgBFSEcCRkUCRABDRkUCRABDRkUCRAJDRkUCREECQgBBREMCQgBBREMCQgBBREMCQgBBRABDRkUCREMCQgBBREMCQkECQAA/QgBBREMCQj8CQAA/QkECQAA/QgBBREMCQkECQAA/'+
+    'QkECQAA/QkECQAA/QkECQAA/QkECQD8CPj0CPAA7PgA9QD8CPj0EOgA5PDsBPgA9QD8EPDsCOjkCOAA3OgA5PDsCOgA5PDsCOgA5PDsCOjkCOAA3OjkCOAI3OjkCOAI3OjkCODcCNgA1ODcC'+
+    'NgA1OAA3OjkCOAA3OjkCODcCNgA1ODcCNgA1ODcCNgI1ODcCNjUCNAAzNgA1ODcCNjUCNAAzNjUCNAAzNjUCNAAzNjUCNDMCMgIBBAMxNjUCNDMCMgIBBAMxNjUCNDMCMjECMAAvMjECMAAv'+
+    'MgAxNDMCMjECMAAvMgIxNDMCMi8CMAAvMjECMAAvMjECMAAvMjECMAAvMgAxNDMCMjECMAAvMjECMC0CLgAtMC8CLi0wAQACAgABBAADBgUvNjUCNDMCMgAxNAAzNjUCNDMCMjECMAIBBAMv'+
+    'NDMCMjECMAAvMjECMC8CLgAtMC8CLi0CLAArLi0CLAArLgItMC8CLisCLAArLi0CLAArLi0CLAArLi0CLCsCKikCKCUCJiUEIgAhJAAjJiUCJCMCIgAhJAAjJiUCJCMCIiECIAIBBAMfJCMC'+
+    'IgAhJCMCIiECIAAfIgAhJCMCIgAhJCMCIgIhJCMCIh8CIgAhJiUCJAAjJiUCJAIjJiUCJCMCIgAhJAAjJiUCJCMCIiECIAAfIgAhJCMCIiECIB8CHh0CHBsCGgAZHAIbHh0CHAIbHh0EGhkG'+
+    'FBMCEgARFBMCEgARFBMCEhECEAQDBgUPFhUCFBMCEgIRFBMCEg8CEA8CDg0CDAsECAMCBw=='
+  );
+  let cursor=0;
+  const byte=()=>packed.charCodeAt(cursor++),word=()=>byte()|(byte()<<8);
+  // Millimetre XY, 0.1 mm Z, RGB565 sampled from the diffuse image, then
+  // zigzag delta-coded triangle indices. 2123 vertices and 3620 faces.
+  const n=2123,positions=new Float32Array(n*3),colors=new Float32Array(n*3);
+  const indices=new Uint16Array(3620*3),tint=new T.Color();
+  for(let i=0;i<n;i++){
+    const j=i*3;
+    positions[j]=byte()*.001-.128;
+    positions[j+1]=byte()*.001-.128;
+    positions[j+2]=word()*.0001-.88;
+    const color=word();
+    tint.setRGB((color>>11)/31,((color>>5)&63)/63,(color&31)/31).convertSRGBToLinear();
+    colors[j]=tint.r+.011; colors[j+1]=tint.g+.015; colors[j+2]=tint.b+.020;
+  }
+  for(let i=0,index=0;i<indices.length;i++){
+    let d=byte();if(d&128)d=(d&127)|(byte()<<7);
+    index+=(d>>>1)^-(d&1);indices[i]=index;
+  }
+  const geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.BufferAttribute(positions,3));
+  geo.setAttribute('color',new T.BufferAttribute(colors,3));
+  geo.setIndex(new T.BufferAttribute(indices,1));geo.computeVertexNormals();
+  const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.96,envMapIntensity:.32});
+  for(const side of ['R','L']){
+    const mesh=new T.Mesh(geo,mat),grp=new T.Group();
+    mesh.scale.x=side==='R'?-1:1;mesh.renderOrder=2;mesh.layers.set(2);mesh.frustumCulled=false;
+    grp.name='HoldoverGrip'+side;grp.userData.viewmodel=true;grp.visible=false;
+    grp.add(mesh);S.add(grp);W.reflHide?.(grp);
+    arms.push({side,grp,pl:new T.Vector3(),ld:new T.Vector3(0,0,1),L0:.5,fing:[],grip:.85});
+  }
+  ready=true;
+}
 function setup(g){
+  const incoming=[];
   for(const side of ['R','L']){
     const o=T.SkeletonUtils?T.SkeletonUtils.clone(g.scene):g.scene.clone(true);
     let wrist=null, root=null, other=null, palm=null; const fing=[];
@@ -12535,26 +13039,37 @@ function setup(g){
       const th=n.match(new RegExp('^'+side+'_thumb([123])')); if(th) fing.push({b,k:[.45,.6,.5][+th[1]-1],x0:b.rotation.x}); });   // 拇指同樣繞 −X 內收扣住竿子（實測）
     if(!wrist||!root) continue;
     if(other) other.scale.setScalar(1e-4);
-    o.traverse(m=>{ m.frustumCulled=false; if(m.isMesh){ m.renderOrder=2; (Array.isArray(m.material)?m.material:[m.material]).forEach(mm=>{ mm.envMapIntensity=.32; mm.roughness=.95; mm.metalness=0; mm.bumpMap=WEAVE; mm.bumpScale=.0016;
+    o.traverse(m=>{ m.frustumCulled=false; if(m.isMesh){ m.layers.set(2);m.renderOrder=2; (Array.isArray(m.material)?m.material:[m.material]).forEach(mm=>{ mm.envMapIntensity=.32; mm.roughness=.95; mm.metalness=0; mm.bumpMap=WEAVE; mm.bumpScale=.0016;
       // Keep the fabric folds readable against backlight, without oily highlights.
       mm.onBeforeCompile=sh=>{
         sh.fragmentShader=sh.fragmentShader.replace('#include <roughnessmap_fragment>',
           '#include <roughnessmap_fragment>\nroughnessFactor=max(.66,roughnessFactor);')
           .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb+=vec3(.012,.016,.020)*(1.-smoothstep(.025,.15,diffuseColor.r));');
       }; mm.needsUpdate=true; }); } });   // 布料不像塑膠：降低環境反光、全霧面，加上細細的布紋凹凸
-    const grp=new T.Group(); grp.add(o); grp.userData.viewmodel=true; S.add(grp); grp.updateMatrixWorld(true);   /* 第一人稱的手：最後才畫、不跟場景比深度（見 b.js 第一人稱圖層） */
+    o.updateMatrixWorld(true);
     const wl=new T.Vector3().setFromMatrixPosition(wrist.matrixWorld), rl=new T.Vector3().setFromMatrixPosition(root.matrixWorld);
     const pl=palm?new T.Vector3().setFromMatrixPosition(palm.matrixWorld):wl.clone();
     const ld=new T.Vector3().subVectors(wl,rl), L0=ld.length(); ld.normalize();
     o.traverse(mesh=>{if(mesh.isSkinnedMesh)fitSleeve(mesh,rl,ld,L0);});
-    arms.push({side,grp,wl,rl,pl,ld,L0,fing,grip:.85});
-    if(W.reflHide) W.reflHide(grp);
+    incoming.push({side,o,wl,rl,pl,ld,L0,fing,grip:.85});
   }
-  ready=arms.length===2; }
+  // Keep the reflection registry stable. Only swap once both hands are ready.
+  if(incoming.length!==2)return;
+  const old=arms[0].grp.children[0];
+  for(let i=0;i<2;i++){
+    const grp=arms[i].grp;
+    grp.remove(grp.children[0]);grp.add(incoming[i].o);
+    grp.name='AnglerGrip'+incoming[i].side;
+    grp.visible=false;
+    arms[i]={...incoming[i],grp};
+  }
+  old.geometry.dispose();old.material.dispose();
+}
 // 布紋：細密的斜紋織布凹凸（外套、袖子），近看有布料質感
 const WEAVE=(()=>{ const c=document.createElement('canvas'); c.width=c.height=64; const x=c.getContext('2d'); const d=x.createImageData(64,64);
   for(let j=0;j<64;j++) for(let i2=0;i2<64;i2++){ const v=128+60*Math.sin((i2+j)*.98)*Math.sin((i2-j)*.98*.5)+(Math.random()-.5)*40, k=(j*64+i2)*4; d.data[k]=d.data[k+1]=d.data[k+2]=v; d.data[k+3]=255; }
   x.putImageData(d,0,0); const t=new T.CanvasTexture(c); t.wrapS=t.wrapT=T.RepeatWrapping; t.repeat.set(14,14); return t; })();
+holdoverGrips();
 if(T.GLTFLoader) new T.GLTFLoader().load('models/arms.glb',setup);
 // 僅照第一人稱圖層，避免船艙和水面隨視角移動一圈亮斑。
 const fill=new T.PointLight(0xfff2e0,0,3.7,1.5), skylight=new T.Color(0x92b6ed), daylight=new T.Color(0xfff2e2);
@@ -16636,7 +17151,7 @@ const PWA=(()=>{ let deferred=null, installed=matchMedia('(display-mode: standal
   window.addEventListener('appinstalled',()=>{ installed=true; deferred=null; });
 /* 自動偵測新版本：網頁內建這次部署的版本號，定時（開啟時、每 10 分鐘、切回畫面時）比對伺服器上的 version.json；
    有新版就在畫面上方跳出「有新版本」，玩家按下後清掉舊快取並重新載入（存檔在 localStorage，不受影響） */
-(()=>{ const APP_VER='20261223134908'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
+(()=>{ const APP_VER='20261223143908'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
   { const tag=document.createElement('div'); tag.id='verTag'; tag.textContent='版本 '+APP_VER.slice(4,8)+'-'+APP_VER.slice(8,12); tag.style.cssText='position:fixed;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 6px);z-index:95;font:11px system-ui;color:rgba(255,255,255,.45);pointer-events:none';
     document.body.appendChild(tag); const sb=document.getElementById('startBtn'); if(sb) sb.addEventListener('click',()=>setTimeout(()=>tag.remove(),400)); }   /* 標題畫面右下角顯示版本號：一眼就能確認手機上跑的是不是最新版 */
   const bar=document.createElement('div');bar.id='updateNotice'; bar.style.cssText='position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translateX(-50%);z-index:90;display:none;align-items:center;gap:10px;padding:9px 14px;border-radius:999px;background:rgba(20,30,48,.92);border:1px solid rgba(255,214,120,.6);color:#ffe3a3;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.45);font-family:sans-serif';
@@ -22065,7 +22580,7 @@ requestAnimationFrame(frame);
     wrap(THREE.FileLoader.prototype); wrap(THREE.ImageLoader.prototype);
     // An updated mesh may reverse the old file's forward axis. Pin the
     // model to its content revision across direct loads and the fish loader.
-    const revisions={"models/arms.glb":"9d7c27944d6f","models/barra.glb":"8b59c2a8ebce","models/bluegill.glb":"8da0b875bd1f","models/canoe.glb":"03acbee07caf","models/channel.glb":"d87f69aed849","models/crappie.glb":"9cdb01f7ce7c","models/crust_lobster.glb":"9de49575bef5","models/crust_prawn.glb":"d8576cfdc836","models/dolphin.glb":"e59618c3fa0c","models/eagle.glb":"91a42fdbbd0c","models/fish_amber.glb":"21c40a8bd04d","models/fish_amberjack.glb":"51d738875f49","models/fish_angelfish.glb":"c91b817e48f6","models/fish_arapaima.glb":"b9c1e626aa09","models/fish_barracuda.glb":"431cc80a2efe","models/fish_bigeye.glb":"42e76d3b1d51","models/fish_blackcarp.glb":"65e2e4372471","models/fish_blenny.glb":"d264a0025a82","models/fish_bluetang.glb":"25b5feeb46a3","models/fish_bowfin.glb":"8e99de34ee1e","models/fish_burbot.glb":"5703e25adba2","models/fish_carp.glb":"f26bd394c73f","models/fish_char.glb":"acb225bb5ef2","models/fish_clarias.glb":"d9a6ffc92d66","models/fish_clownfish.glb":"086c03d21462","models/fish_cobia.glb":"64d37f7599e7","models/fish_copperband.glb":"32263b3ae05e","models/fish_crucian.glb":"79fe6879ab40","models/fish_eel.glb":"0256fe6b8b8d","models/fish_emperor.glb":"2851eb3bc0c6","models/fish_fiddler.glb":"dc33d48703a4","models/fish_ghost.glb":"6c4a7bcf9a7e","models/fish_ghostcrab.glb":"6cffe16edd48","models/fish_golden.glb":"fb4822f431fa","models/fish_gomphina.glb":"30e99326502b","models/fish_grasscarp.glb":"b6d1300421b2","models/fish_grouper2.glb":"f1ca926f1919","models/fish_gt.glb":"907f521d20a9","models/fish_halibut.glb":"4701d7f86f8c","models/fish_hardclam.glb":"fb48b6d4db8b","models/fish_hermit.glb":"4477f9af0897","models/fish_knifejaw.glb":"0da8bb91ca90","models/fish_laketrout.glb":"f213025bbc6d","models/fish_mahi.glb":"868c8ccc3b13","models/fish_mandarin.glb":"ec903d656ba5","models/fish_maori.glb":"3297a4030d7a","models/fish_mekong.glb":"a1091d9085b3","models/fish_moonkoi.glb":"5b8ca6ce5a74","models/fish_mudskip.glb":"071d1e244a5f","models/fish_parrot.glb":"c6eda365fbf1","models/fish_peacock.glb":"2adaee84c426","models/fish_porgy.glb":"9733a97b9ac7","models/fish_puffer.glb":"8c0b265810b4","models/fish_rabbit.glb":"3906d8cbe864","models/fish_ragworm.glb":"223b1d790709","models/fish_razor.glb":"9857f1248039","models/fish_reba.glb":"577e9f895eb9","models/fish_redbream.glb":"c94f5a2eaae4","models/fish_sail.glb":"5ae6e47cb8e5","models/fish_sawara.glb":"774c3afeb9a2","models/fish_scat.glb":"481715ed04c4","models/fish_seabeast.glb":"0e4dfbf131c0","models/fish_seahorse.glb":"ac2e1e6d54d8","models/fish_silvercarp.glb":"49aec30e4032","models/fish_skipjack.glb":"89e7c946e394","models/fish_snakehead.glb":"097cb65abe9a","models/fish_spgar.glb":"c1b0c7c920f5","models/fish_stingray.glb":"f0611ff4a947","models/fish_sunfish.glb":"8465f6f645ab","models/fish_swordfish.glb":"97ab05c9468b","models/fish_taimen.glb":"9894c34f7907","models/fish_tarpon.glb":"8141af2843a2","models/fish_tellin.glb":"53073ae26b39","models/fish_threadfin.glb":"ec9a75350f27","models/fish_tilapia.glb":"de91bf1feff9","models/fish_wahoo.glb":"d2dbd4b35826","models/fish_whitefish.glb":"ac9858347fd7","models/fish_wrasse.glb":"09a898407ce2","models/fish_yellowfin.glb":"23fb2ad7e4e7","models/fish_yperch.glb":"687a419ea42a","models/flathead.glb":"7577825a813f","models/flyfish.glb":"cc1c9cf4964d","models/gar.glb":"2be0e80bd70a","models/gator.glb":"2d70a0a6ea56","models/ghost.glb":"bb263e770071","models/ghost_alive.glb":"7242ed2254b9","models/girl.glb":"38d36b89cdcc","models/girl_v2.glb":"c0d9b2adba02","models/grouper.glb":"39eea11c5110","models/gull.glb":"e0eeb9d685fc","models/gwhite.glb":"313297f816f0","models/king_v2.glb":"279ea81055ad","models/koi.glb":"ec585a2092a3","models/lantern.glb":"9e85f36ef847","models/lin_v1.glb":"29781177ae96","models/lmbass.glb":"8c2e496f80cd","models/lure_crank.glb":"94f23415f3fc","models/lure_minnow.glb":"bcd970a337a2","models/lure_spoon.glb":"1a860a853e65","models/marlin.glb":"4f0d17374588","models/mermaid3d.glb":"dd764d965e43","models/mermaid5.glb":"9727352f803c","models/mermaid_v2.glb":"6e95979096b2","models/old_v2.glb":"3c037b9f75ae","models/oldman.glb":"903a39ee1f5a","models/pike.glb":"c0544c8d1f5b","models/ribbon.glb":"e0daa8ae3b45","models/rod_real2.glb":"9aea3d3ea004","models/seaking.glb":"242ba8fc0260","models/smbass.glb":"ca5cdd649d45","models/tigershark.glb":"f62d6404d34d","models/trout.glb":"e05160c103d4","models/tuna.glb":"33e3142eb74b","models/whale.glb":"1871e039ebcf","models/whale2.glb":"791320df95bf","models/yacht.glb":"b85713eedcbd"};
+    const revisions={"models/arms.glb":"9d7c27944d6f","models/barra.glb":"8b59c2a8ebce","models/bluegill.glb":"8da0b875bd1f","models/canoe.glb":"03acbee07caf","models/channel.glb":"d87f69aed849","models/crappie.glb":"9cdb01f7ce7c","models/crust_lobster.glb":"9de49575bef5","models/crust_prawn.glb":"d8576cfdc836","models/dolphin.glb":"e59618c3fa0c","models/eagle.glb":"91a42fdbbd0c","models/fish_amber.glb":"21c40a8bd04d","models/fish_amberjack.glb":"51d738875f49","models/fish_angelfish.glb":"c91b817e48f6","models/fish_arapaima.glb":"b9c1e626aa09","models/fish_barracuda.glb":"431cc80a2efe","models/fish_bigeye.glb":"42e76d3b1d51","models/fish_blackcarp.glb":"65e2e4372471","models/fish_blenny.glb":"d264a0025a82","models/fish_bluetang.glb":"25b5feeb46a3","models/fish_bowfin.glb":"8e99de34ee1e","models/fish_burbot.glb":"5703e25adba2","models/fish_carp.glb":"f26bd394c73f","models/fish_char.glb":"acb225bb5ef2","models/fish_clarias.glb":"d9a6ffc92d66","models/fish_clownfish.glb":"086c03d21462","models/fish_cobia.glb":"64d37f7599e7","models/fish_copperband.glb":"32263b3ae05e","models/fish_crucian.glb":"79fe6879ab40","models/fish_eel.glb":"0256fe6b8b8d","models/fish_emperor.glb":"2851eb3bc0c6","models/fish_fiddler.glb":"dc33d48703a4","models/fish_ghost.glb":"6c4a7bcf9a7e","models/fish_ghostcrab.glb":"6cffe16edd48","models/fish_golden.glb":"fb4822f431fa","models/fish_gomphina.glb":"30e99326502b","models/fish_grasscarp.glb":"b6d1300421b2","models/fish_grouper2.glb":"f1ca926f1919","models/fish_gt.glb":"907f521d20a9","models/fish_halibut.glb":"4701d7f86f8c","models/fish_hardclam.glb":"fb48b6d4db8b","models/fish_hermit.glb":"4477f9af0897","models/fish_knifejaw.glb":"0da8bb91ca90","models/fish_laketrout.glb":"f213025bbc6d","models/fish_mahi.glb":"868c8ccc3b13","models/fish_mandarin.glb":"ec903d656ba5","models/fish_maori.glb":"3297a4030d7a","models/fish_mekong.glb":"a1091d9085b3","models/fish_moonkoi.glb":"5b8ca6ce5a74","models/fish_mudskip.glb":"071d1e244a5f","models/fish_parrot.glb":"c6eda365fbf1","models/fish_peacock.glb":"2adaee84c426","models/fish_porgy.glb":"9733a97b9ac7","models/fish_puffer.glb":"8c0b265810b4","models/fish_rabbit.glb":"3906d8cbe864","models/fish_ragworm.glb":"223b1d790709","models/fish_razor.glb":"9857f1248039","models/fish_reba.glb":"577e9f895eb9","models/fish_redbream.glb":"c94f5a2eaae4","models/fish_sail.glb":"5ae6e47cb8e5","models/fish_sawara.glb":"774c3afeb9a2","models/fish_scat.glb":"481715ed04c4","models/fish_seabeast.glb":"0e4dfbf131c0","models/fish_seahorse.glb":"ac2e1e6d54d8","models/fish_silvercarp.glb":"49aec30e4032","models/fish_skipjack.glb":"89e7c946e394","models/fish_snakehead.glb":"097cb65abe9a","models/fish_spgar.glb":"c1b0c7c920f5","models/fish_stingray.glb":"f0611ff4a947","models/fish_sunfish.glb":"8465f6f645ab","models/fish_swordfish.glb":"97ab05c9468b","models/fish_taimen.glb":"9894c34f7907","models/fish_tarpon.glb":"8141af2843a2","models/fish_tellin.glb":"53073ae26b39","models/fish_threadfin.glb":"ec9a75350f27","models/fish_tilapia.glb":"de91bf1feff9","models/fish_wahoo.glb":"d2dbd4b35826","models/fish_whitefish.glb":"ac9858347fd7","models/fish_wrasse.glb":"09a898407ce2","models/fish_yellowfin.glb":"23fb2ad7e4e7","models/fish_yperch.glb":"687a419ea42a","models/flathead.glb":"7577825a813f","models/flyfish.glb":"cc1c9cf4964d","models/gar.glb":"2be0e80bd70a","models/gator.glb":"2d70a0a6ea56","models/ghost.glb":"bb263e770071","models/ghost_alive.glb":"7242ed2254b9","models/girl.glb":"38d36b89cdcc","models/girl_v2.glb":"c0d9b2adba02","models/grouper.glb":"39eea11c5110","models/gull.glb":"e0eeb9d685fc","models/gwhite.glb":"313297f816f0","models/king_v2.glb":"279ea81055ad","models/koi.glb":"ec585a2092a3","models/lantern.glb":"9e85f36ef847","models/lin_v1.glb":"29781177ae96","models/lmbass.glb":"8c2e496f80cd","models/lure_crank.glb":"94f23415f3fc","models/lure_minnow.glb":"bcd970a337a2","models/lure_spoon.glb":"1a860a853e65","models/marlin.glb":"4f0d17374588","models/mermaid3d.glb":"dd764d965e43","models/mermaid5.glb":"9727352f803c","models/mermaid_v2.glb":"6e95979096b2","models/moon_rescue.glb":"843158bc5575","models/old_v2.glb":"3c037b9f75ae","models/oldman.glb":"903a39ee1f5a","models/pike.glb":"c0544c8d1f5b","models/ribbon.glb":"e0daa8ae3b45","models/rod_real2.glb":"9aea3d3ea004","models/seaking.glb":"242ba8fc0260","models/smbass.glb":"ca5cdd649d45","models/tigershark.glb":"f62d6404d34d","models/trout.glb":"e05160c103d4","models/tuna.glb":"33e3142eb74b","models/whale.glb":"1871e039ebcf","models/whale2.glb":"791320df95bf","models/yacht.glb":"b85713eedcbd"};
     THREE.DefaultLoadingManager.setURLModifier(url=>{
       const digest=revisions[url];
       return digest?url+'?v='+digest:url;
@@ -22077,6 +22592,7 @@ requestAnimationFrame(frame);
       THREE.GLTFLoader.prototype.parse=function(...args){if(!this.dracoLoader)this.setDRACOLoader(dl);return parse.apply(this,args);};
     }
     if(THREE.ImageBitmapLoader)wrap(THREE.ImageBitmapLoader.prototype);
+    installSceneRecovery(THREE);
     window.__GEOLOD=createGeometryLOD();window.__GEOLOD.install(THREE);
   }catch(e){console.warn('3D 資源初始化',e);}
   try{
@@ -22091,4 +22607,4 @@ requestAnimationFrame(frame);
   catch(e){ console.error(e); showErr('這個瀏覽器無法啟動 WebGL 3D 畫面。<br><small>'+String(e&&e.message||e)+'</small>'); }
 })();
 
-/*ENDAPPV:20261223134908*/
+/*ENDAPPV:20261223143908*/

@@ -1792,6 +1792,7 @@ requestAnimationFrame(frame);
       THREE.GLTFLoader.prototype.parse=function(...args){if(!this.dracoLoader)this.setDRACOLoader(dl);return parse.apply(this,args);};
     }
     if(THREE.ImageBitmapLoader)wrap(THREE.ImageBitmapLoader.prototype);
+    installSceneRecovery(THREE);
     window.__GEOLOD=createGeometryLOD();window.__GEOLOD.install(THREE);
   }catch(e){console.warn('3D 資源初始化',e);}
   try{

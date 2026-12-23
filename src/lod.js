@@ -25,12 +25,27 @@ function createGeometryLOD(){
   if(!T||!T.GLTFLoader||T.GLTFLoader.prototype.__geometryLOD)return;const load=T.GLTFLoader.prototype.load;T.GLTFLoader.prototype.__geometryLOD=true;
   T.GLTFLoader.prototype.load=function(url,onLoad,onProgress,onError){
    const lodURL=lodFileFor(url);if(!lodURL||typeof onLoad!=='function')return load.call(this,url,onLoad,onProgress,onError);
-   const loader=this;let full=null,lod=null,mid=null,left=3;
-   // 簡化檔載入失敗也照常交出原檔，只是沒有遠景簡化
-   const done=()=>{if(--left>0)return;try{if(lod)stats.paired+=pairLODMeshes(full.scene,lod.scene,lodOf,fullOf,'far');if(mid)pairLODMeshes(full.scene,mid.scene,lodOf,fullOf,'mid');}catch(e){console.warn('lod pair',e);}onLoad(full);};
-   load.call(loader,lodURL,g=>{lod=g;done();},undefined,()=>done());
-   load.call(loader,lodFileFor(url,0),g=>{mid=g;done();},undefined,()=>done());
-   return load.call(loader,url,g=>{full=g;done();},onProgress,onError);
+   const loader=this,optional={};
+   let full=null;
+   // The detailed model must not wait for either optional request. If a
+   // variant arrives late, pair by the original meshes, even if a consumer
+   // has since reparented children or the renderer has swapped geometry.
+   function pair(slot,model){
+    if(!full){optional[slot]=model;return;}
+    try{
+     const count=pairLODMeshes(full,model.scene,lodOf,fullOf,slot);
+     if(slot==='far')stats.paired+=count;
+    }catch(e){console.warn('lod pair',e);}
+   }
+   load.call(loader,lodURL,g=>pair('far',g),undefined,()=>{});
+   load.call(loader,lodFileFor(url,0),g=>pair('mid',g),undefined,()=>{});
+   return load.call(loader,url,g=>{
+    const originals=[];
+    g.scene.traverse(o=>{if(o.isMesh)originals.push({name:o.name,isMesh:true,isSkinnedMesh:o.isSkinnedMesh,geometry:o.geometry});});
+    full={traverse:visit=>originals.forEach(visit)};
+    for(const slot in optional){pair(slot,optional[slot]);delete optional[slot];}
+    onLoad(g);
+   },onProgress,onError);
   };
  }
  function update(scene,camera,dt,tier){

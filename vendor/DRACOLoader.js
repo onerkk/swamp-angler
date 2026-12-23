@@ -1,5 +1,13 @@
 ( function () {
 
+	// The same, versioned file serves as an ordinary same-origin worker.
+	// No blob worker or generated script is needed in an embedded browser.
+	if ( typeof document === 'undefined' && typeof importScripts === 'function' && typeof THREE === 'undefined' ) {
+		DRACOWorker();
+		return;
+	}
+
+	const workerSource = typeof document !== 'undefined' && document.currentScript?.src;
 	const _taskCache = new WeakMap();
 
 	class DRACOLoader extends THREE.Loader {
@@ -14,7 +22,7 @@
 			this.workerLimit = 4;
 			this.workerPool = [];
 			this.workerNextTaskID = 1;
-			this.workerSourceURL = '';
+			this.workerSourceURL = workerSource;
 			this.defaultAttributeIDs = {
 				position: 'POSITION',
 				normal: 'NORMAL',
@@ -73,14 +81,14 @@
 		/** @deprecated Kept for backward-compatibility with previous DRACOLoader versions. */
 
 
-		decodeDracoFile( buffer, callback, attributeIDs, attributeTypes ) {
+		decodeDracoFile( buffer, callback, attributeIDs, attributeTypes, onError ) {
 
 			const taskConfig = {
 				attributeIDs: attributeIDs || this.defaultAttributeIDs,
 				attributeTypes: attributeTypes || this.defaultAttributeTypes,
 				useUniqueIDs: !! attributeIDs
 			};
-			this.decodeGeometry( buffer, taskConfig ).then( callback );
+			return this.decodeGeometry( buffer, taskConfig ).then( callback ).catch( onError );
 
 		}
 
@@ -133,6 +141,7 @@
 
 			const geometryPending = this._getWorker( taskID, taskCost ).then( _worker => {
 
+				if ( ! _worker ) return this._localDecode( buffer, taskConfig );
 				worker = _worker;
 				return new Promise( ( resolve, reject ) => {
 
@@ -212,7 +221,7 @@
 
 		preload() {
 
-			this._initDecoder();
+			this._initDecoder().catch( () => {} );
 
 			return this;
 
@@ -221,95 +230,115 @@
 		_initDecoder() {
 
 			if ( this.decoderPending ) return this.decoderPending;
-			const useJS = typeof WebAssembly !== 'object' || this.decoderConfig.type === 'js';
-			const librariesPending = [];
-
-			if ( useJS ) {
-
-				librariesPending.push( this._loadLibrary( 'draco_decoder.js', 'text' ) );
-
-			} else {
-
-				librariesPending.push( this._loadLibrary( 'draco_wasm_wrapper.js', 'text' ) );
-				librariesPending.push( this._loadLibrary( 'draco_decoder.wasm', 'arraybuffer' ) );
-
-			}
-
-			this.decoderPending = Promise.all( librariesPending ).then( libraries => {
-
-				const jsContent = libraries[ 0 ];
-
-				if ( ! useJS ) {
-
-					this.decoderConfig.wasmBinary = libraries[ 1 ];
-
-				}
-
-				const fn = DRACOWorker.toString();
-				const body = [ '/* draco decoder */', jsContent, '', '/* worker */', fn.substring( fn.indexOf( '{' ) + 1, fn.lastIndexOf( '}' ) ) ].join( '\n' );
-				this.workerSourceURL = URL.createObjectURL( new Blob( [ body ] ) );
-
-			} );
+			const decoder = file => new URL( this.decoderPath + file, document.baseURI ).href;
+			const js = { src: decoder( 'draco_decoder.js' ), config: { type: 'js' } };
+			this.decoderPending = ( async () => {
+				if ( typeof WebAssembly !== 'object' || this.decoderConfig.type === 'js' ) return js;
+				try {
+					const binary = await timed( this._loadLibrary( 'draco_decoder.wasm', 'arraybuffer' ), 12000 );
+					if ( WebAssembly.validate( binary ) ) {
+						return { src: decoder( 'draco_wasm_wrapper.js' ), config: { ...this.decoderConfig, wasmBinary: binary } };
+					}
+				} catch ( error ) { /* The JS decoder works without WASM. */ }
+				return js;
+			} )();
 			return this.decoderPending;
 
 		}
 
-		_getWorker( taskID, taskCost ) {
+		// Do not transfer compressed data until the worker acknowledges a working
+		// decoder. A failed worker must also release any jobs already in flight.
+		async _startWorker( spec ) {
 
-			return this._initDecoder().then( () => {
-
-				if ( this.workerPool.length < this.workerLimit ) {
-
-					const worker = new Worker( this.workerSourceURL );
-					worker._callbacks = {};
-					worker._taskCosts = {};
-					worker._taskLoad = 0;
-					worker.postMessage( {
-						type: 'init',
-						decoderConfig: this.decoderConfig
-					} );
-
-					worker.onmessage = function ( e ) {
-
-						const message = e.data;
-
-						switch ( message.type ) {
-
-							case 'decode':
-								worker._callbacks[ message.id ].resolve( message );
-
-								break;
-
-							case 'error':
-								worker._callbacks[ message.id ].reject( message );
-
-								break;
-
-							default:
-								console.error( 'THREE.DRACOLoader: Unexpected message, "' + message.type + '"' );
-
-						}
-
-					};
-
-					this.workerPool.push( worker );
-
-				} else {
-
-					this.workerPool.sort( function ( a, b ) {
-
-						return a._taskLoad > b._taskLoad ? - 1 : 1;
-
-					} );
-
-				}
-
-				const worker = this.workerPool[ this.workerPool.length - 1 ];
-				worker._taskCosts[ taskID ] = taskCost;
-				worker._taskLoad += taskCost;
-				return worker;
-
+			const worker = new Worker( this.workerSourceURL );
+			worker._callbacks = {};
+			worker._taskCosts = {};
+			worker._taskLoad = 0;
+			let watchdog;
+			const ready = new Promise( ( resolve, reject ) => {
+				const fail = error => {
+					clearTimeout( watchdog );
+					worker.terminate();
+					const i = this.workerPool.indexOf( worker );
+					if ( i >= 0 ) this.workerPool.splice( i, 1 );
+					worker.dead = true;
+					reject( error );
+					for ( const job of Object.values( worker._callbacks ) ) job.reject( error );
+				};
+				worker.onmessageerror = () => fail( new Error( 'Draco worker message failed' ) );
+				worker.onerror = e => { e.preventDefault(); fail( new Error( e.message || 'Draco worker failed' ) ); };
+				worker.arm = () => {
+					clearTimeout( watchdog );
+					if ( worker._taskLoad ) watchdog = setTimeout( () => fail( new Error( 'Draco worker stalled' ) ), 25000 );
+				};
+				worker.onmessage = ( { data } ) => {
+					if ( data.type === 'ready' ) return resolve();
+					if ( data.type === 'failed' ) return fail( new Error( data.error ) );
+					const job = worker._callbacks[ data.id ];
+					if ( ! job ) return;
+					if ( data.type === 'decode' ) job.resolve( data );
+					else job.reject( new Error( data.error || 'Draco geometry failed' ) );
+				};
+				worker.postMessage( { type: 'init', ...spec } );
 			} );
+			try {
+				await timed( ready, 15000 );
+				this.workerPool.push( worker );
+			} catch ( error ) {
+				worker.terminate();
+				throw error;
+			}
+
+		}
+
+		async _getWorker( taskID, taskCost ) {
+
+			const spec = await this._initDecoder();
+			if ( this.localOnly ) return null;
+			if ( this.workerPool.length < this.workerLimit && ! this.starting ) {
+				this.starting = this._startWorker( spec ).catch( error => {
+					// A WASM wrapper failure need not move hundreds of jobs onto the UI thread.
+					if ( spec.config.type === 'js' || error.name === 'SecurityError' ) throw error;
+					const src = new URL( 'draco_decoder.js', spec.src ).href;
+					return this._startWorker( { src, config: { type: 'js' } } );
+				} ).catch( () => {
+					if ( ! this.workerPool.length ) this.localOnly = true;
+				} ).finally( () => { this.starting = null; } );
+			}
+			if ( ! this.workerPool.length ) await this.starting;
+			if ( ! this.workerPool.length ) return null;
+			const worker = this.workerPool.reduce( ( a, b ) => a._taskLoad <= b._taskLoad ? a : b );
+			worker._taskCosts[ taskID ] = taskCost;
+			const idle = worker._taskLoad === 0;
+			worker._taskLoad += taskCost;
+			if ( idle ) worker.arm();
+			return worker;
+
+		}
+
+		// Last resort for webviews that disallow Worker altogether. Keep one
+		// decoder and yield between batches to avoid blocking input for a scene.
+		async _localDecode( buffer, taskConfig ) {
+
+			if ( ! localModule ) {
+				const script = document.createElement( 'script' );
+				script.src = this.decoderPath + 'draco_decoder.js';
+				localModule = timed( new Promise( ( resolve, reject ) => {
+					script.onerror = () => reject( new Error( 'Draco JS unavailable' ) );
+					script.onload = () => resolve( openModule( { type: 'js' } ) );
+					document.head.appendChild( script );
+				} ), 20000 ).catch( error => { localModule = null; throw error; } ).finally( () => script.remove() );
+			}
+			const { draco } = await localModule;
+			const job = localQueue.then( async () => {
+				if ( performance.now() - sliceStart > 5 ) {
+					await new Promise( resolve => setTimeout( resolve, 0 ) );
+					sliceStart = performance.now();
+				}
+				return { geometry: localRun( draco, buffer, taskConfig ) };
+			} );
+			localQueue = job.catch( () => {} );
+			return job;
 
 		}
 
@@ -318,6 +347,7 @@
 			worker._taskLoad -= worker._taskCosts[ taskID ];
 			delete worker._callbacks[ taskID ];
 			delete worker._taskCosts[ taskID ];
+			if ( ! worker.dead ) worker.arm();
 
 		}
 
@@ -331,7 +361,12 @@
 
 			for ( let i = 0; i < this.workerPool.length; ++ i ) {
 
-				this.workerPool[ i ].terminate();
+				const worker = this.workerPool[ i ];
+				worker.dead = true;
+				worker.terminate();
+				for ( const job of Object.values( worker._callbacks ) ) job.reject( new Error( 'Draco loader disposed' ) );
+				worker._taskLoad = 0;
+				worker.arm();
 
 			}
 
@@ -341,83 +376,63 @@
 		}
 
 	}
-	/* WEB WORKER */
+	let localModule, localQueue = Promise.resolve(), sliceStart = 0;
+	const localRun = DRACOWorker( true );
 
+	function timed( pending, ms ) {
+		let timer;
+		const limit = new Promise( ( _, reject ) => {
+			timer = setTimeout( () => reject( new Error( 'Draco initialization timeout' ) ), ms );
+		} );
+		return Promise.race( [ pending, limit ] ).finally( () => clearTimeout( timer ) );
+	}
 
-	function DRACOWorker() {
+	function openModule( config ) {
+		return new Promise( ( resolve, reject ) => {
+			// The module is itself thenable. Wrap it before resolving.
+			config.onModuleLoaded = draco => resolve( { draco } );
+			config.onAbort = reason => reject( new Error( String( reason ) ) );
+			const module = self.DracoDecoderModule( config );
+			if ( module && typeof module.catch === 'function' ) module.catch( reject );
+		} );
+	}
 
-		let decoderConfig;
-		let decoderPending;
+	function DRACOWorker( local ) {
 
-		onmessage = function ( e ) {
-
-			const message = e.data;
-
-			switch ( message.type ) {
-
-				case 'init':
-					decoderConfig = message.decoderConfig;
-					decoderPending = new Promise( function ( resolve
-						/*, reject*/
-					) {
-
-						decoderConfig.onModuleLoaded = function ( draco ) {
-
-							// Module is Promise-like. Wrap before resolving to avoid loop.
-							resolve( {
-								draco: draco
-							} );
-
-						};
-
-						DracoDecoderModule( decoderConfig ); // eslint-disable-line no-undef
-
-					} );
-					break;
-
-				case 'decode':
-					const buffer = message.buffer;
-					const taskConfig = message.taskConfig;
-					decoderPending.then( module => {
-
-						const draco = module.draco;
-						const decoder = new draco.Decoder();
-						const decoderBuffer = new draco.DecoderBuffer();
-						decoderBuffer.Init( new Int8Array( buffer ), buffer.byteLength );
-
-						try {
-
-							const geometry = decodeGeometry( draco, decoder, decoderBuffer, taskConfig );
-							const buffers = geometry.attributes.map( attr => attr.array.buffer );
-							if ( geometry.index ) buffers.push( geometry.index.array.buffer );
-							self.postMessage( {
-								type: 'decode',
-								id: message.id,
-								geometry
-							}, buffers );
-
-						} catch ( error ) {
-
-							console.error( error );
-							self.postMessage( {
-								type: 'error',
-								id: message.id,
-								error: error.message
-							} );
-
-						} finally {
-
-							draco.destroy( decoderBuffer );
-							draco.destroy( decoder );
-
-						}
-
-					} );
-					break;
-
+		if ( local ) return run;
+		let draco;
+		self.onmessage = async ( { data } ) => {
+			if ( data.type === 'init' ) {
+				try {
+					importScripts( data.src );
+					draco = ( await openModule( data.config ) ).draco;
+					self.postMessage( { type: 'ready' } );
+				} catch ( error ) {
+					self.postMessage( { type: 'failed', error: String( error ) } );
+				}
+				return;
 			}
-
+			try {
+				const geometry = run( draco, data.buffer, data.taskConfig );
+				const buffers = geometry.attributes.map( attr => attr.array.buffer );
+				if ( geometry.index ) buffers.push( geometry.index.array.buffer );
+				self.postMessage( { type: 'decode', id: data.id, geometry }, buffers );
+			} catch ( error ) {
+				self.postMessage( { type: 'error', id: data.id, error: String( error ) } );
+			}
 		};
+
+		function run( draco, buffer, taskConfig ) {
+			const decoder = new draco.Decoder();
+			const decoderBuffer = new draco.DecoderBuffer();
+			try {
+				decoderBuffer.Init( new Int8Array( buffer ), buffer.byteLength );
+				return decodeGeometry( draco, decoder, decoderBuffer, taskConfig );
+			} finally {
+				draco.destroy( decoderBuffer );
+				draco.destroy( decoder );
+			}
+		}
 
 		function decodeGeometry( draco, decoder, decoderBuffer, taskConfig ) {
 
@@ -445,7 +460,9 @@
 
 			if ( ! decodingStatus.ok() || dracoGeometry.ptr === 0 ) {
 
-				throw new Error( 'THREE.DRACOLoader: Decoding failed: ' + decodingStatus.error_msg() );
+				const message = decodingStatus.error_msg();
+				draco.destroy( dracoGeometry );
+				throw new Error( 'THREE.DRACOLoader: Decoding failed: ' + message );
 
 			}
 

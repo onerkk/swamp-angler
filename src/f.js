@@ -54,7 +54,7 @@ if(T.GLTFLoader) new T.GLTFLoader().load('dead_tree_trunk_02.glb',gl=>{ snagSrc=
 snag(-33,-30,5); snag(-22,-35,3.6); snag(-36,-17,6.5); snag(-18,-29,2.4); snag(-29,-39,4.2); snag(-40,-26,3.2);
 // 原本的圓柱浮木拿掉（像一根黑色水管）；倒木區已有實拍的倒木、樹樁、枯枝
 
-/* ---------- 黃色獨木舟與槳 ---------- */
+/* ---------- 木船與槳 ---------- */
 let padG=null; const paddleTilt={x:0,z:0};
 /* 槳掛在鏡頭上（永遠在胸前、轉頭也跟著）：鏡頭座標下方 .27、前方 .82；padOn＝握槳程度（0 握竿、1 握槳），划船時升起、停下後收回畫面下方 */
 const PAD_Y=-.27, PAD_Z=-.82; let padOn=0;
@@ -140,27 +140,125 @@ function bowPainter(){
   mesh.name='bowPainter';mesh.renderOrder=-2;mesh.castShadow=mesh.receiveShadow=true;
   return mesh;
 }
-/* 木船：「Wooden Boat」by donnichols（Sketchfab，CC BY 4.0），實拍質感的老木划艇（原檔附的兩支槳拿掉了，用遊戲自己的槳）。載入後取代程式做的塑膠艇；船頭朝 −Z */
-if(T.GLTFLoader) new T.GLTFLoader().load('models/canoe.glb',g=>{ const o=g.scene; o.traverse(x=>{ if(x.isMesh){ const source=x.material,mp=source.map; if(mp){ tuneTextureSampling(T,mp,W.renderer.capabilities.getMaxAnisotropy()); } x.material=new T.MeshStandardMaterial({map:mp||null,normalMap:source.normalMap||null,roughnessMap:source.roughnessMap||null,vertexColors:!mp&&!!x.geometry.attributes.color,roughness:.91,metalness:0,side:T.DoubleSide}); x.material.onBeforeCompile=shadeTimber;   /* 木船的船殼、艙底只有一層、法線朝外：坐在船裡看到的都是背面，不雙面畫就會整片被剔除，直接看穿到湖水 */ x.castShadow=x.receiveShadow=true; } });
-  const w=new T.Group(); w.add(o); w.rotation.y=Math.PI; w.updateMatrixWorld(true); let b=new T.Box3().setFromObject(w); const sz=b.getSize(new T.Vector3()); w.scale.setScalar(4.0/Math.max(sz.z,1e-6));   // 依真實比例等比縮放：長 4 公尺（寬約 1.55、深約 0.6 公尺），不再壓扁
-  w.updateMatrixWorld(true); b=new T.Box3().setFromObject(w); const c=b.getCenter(new T.Vector3()); w.position.set(-c.x,-.2-b.min.y,-.35-c.z);
-  o.traverse(x=>{ if(x.isMesh) x.renderOrder=-2; });
-  // 先畫船底，再寫入高於波峰的深度遮罩，最後才畫船外的湖面、漣漪與浮葉。
+// Build from sections measured on the 4 m canoe, before downloads or Draco.
+// One wood draw, a depth mask and a shared painter for both versions.
+function skiffTimber(){
+  const data=new Uint8Array(256*64*4);
+  const wave=Float32Array.from({length:256},(_,i)=>Math.sin(i*Math.PI/128));
+  let seed=701;
+  const grit=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)-.5;
+  for(let x=0;x<256;x++){
+    const warp=4.48*wave[x]+1.52*wave[(3*x+64)&255];
+    for(let y=0;y<64;y++){
+      const b=y*4+warp+1.64*wave[(2*x+y*8)&255];
+      const k=1+.19*wave[(4*b+64)&255]+.14*wave[(13*b+x)&255]+.11*wave[(23*b)&255]+grit()*.26;
+      const i=(y*256+x)*4;
+      data[i]=87*k;data[i+1]=59*k;data[i+2]=42*k;data[i+3]=255;
+    }
+  }
+  const map=new T.DataTexture(data,256,64,T.RGBAFormat);
+  map.encoding=T.sRGBEncoding;map.wrapS=map.wrapT=T.RepeatWrapping;map.generateMipmaps=true;
+  map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter;map.needsUpdate=true;
+  const mat=new T.MeshStandardMaterial({map,bumpMap:map,bumpScale:.004,vertexColors:true,roughness:.87,side:T.DoubleSide});
+  mat.onBeforeCompile=shadeTimber;
+  const pts=[],uv=[],colors=[],idx=[];
+  function panel(a,b,c,d,tone,cross=false){
+    const i=pts.length/3;
+    for(const [x,y,z] of [a,b,c,d]){
+      pts.push(x,y,z);
+      uv.push((cross?x:z)*.63,((cross?z:x)+y)*2+tone*3);
+      colors.push(tone,tone,tone);
+    }
+    idx.push(i,i+1,i+2,i,i+2,i+3);
+  }
+  /* Measured gunwale half-widths (mm), stem to transom. */
+  const widths=[4,84,167,246,320,389,452,510,560,603,640,673,701,723,
+    742,756,767,773,774,772,766,755,739,719,695,670,643,621];
+  const sections=widths.map((mm,i)=>({w:mm*.001,z:i===0?-2.35:i===27?1.65:-2.34+i*.15}));
+  const edge=({w,z},s,y,inset)=>[s*Math.max(.002,w-inset),y,z];
+  const skin=[[-.20,.18],[-.105,.147],[0,.107],[.108,.068],[.214,.032],[.31,0],[.334,0],[.334,.047],[.295,.047]];
+  const tones=[.46,.69,.53,.81,.93,.6,1.31,.77];
+  for(let i=1;i<sections.length;i++){
+    const a=sections[i-1],b=sections[i],at=(v,s)=>skin.map(([y,inset])=>edge(v,s,y,inset));
+    for(const s of [-1,1]){
+      const p=at(a,s),q=at(b,s);
+      for(let j=0;j<tones.length;j++)panel(p[j],p[j+1],q[j+1],q[j],tones[j]);
+      for(const [y,inset] of skin.slice(1,5))
+        panel(edge(a,s,y,inset+.002),edge(a,s,y+.006,inset),edge(b,s,y+.006,inset),edge(b,s,y,inset+.002),.14);
+    }
+    const deck=(y,inset,shade)=>panel(edge(a,-1,y,inset),edge(a,1,y,inset),edge(b,1,y,inset),edge(b,-1,y,inset),shade);
+    deck(-.185,.169,.38);
+    if(i<=5)deck(.319,.008,1.15);
+  }
+  for(const end of [sections[0],sections[sections.length-1]]){
+    for(let i=0;i<=5;i++){
+      const [y,n]=skin[i],[top,m]=skin[i+1];
+      panel(edge(end,-1,y,n),edge(end,1,y,n),edge(end,1,top,m),edge(end,-1,top,m),tones[i],true);
+    }
+  }
+  function board(x,z,w,d,top,base,tone){
+    const plane=y=>[[x-w,y,z-d],[x+w,y,z-d],[x+w,y,z+d],[x-w,y,z+d]];
+    const bottom=plane(base),lid=plane(top);
+    panel(...lid,tone,true);
+    for(let i=0;i<4;i++){
+      const j=(i+1)%4;
+      panel(bottom[i],bottom[j],lid[j],lid[i],tone*.6,true);
+    }
+  }
+  for(const i of [7,10,14,18,21]){
+    const v=sections[i];
+    board(0,v.z,v.w-.169,.023,-.144,-.19,.67);
+    for(const s of [-1,1]){
+      const a={...v,z:v.z-.023},b={...v,z:v.z+.023};
+      panel(edge(a,s,-.18,.188),edge(b,s,-.18,.188),edge(b,s,.296,.045),edge(a,s,.296,.045),.62);
+    }
+  }
+  for(const s of [-1,1])board(s*.293,-.23,.029,.039,.155,-.187,.76);
+  board(0,-.23,.655,.118,.178,.153,1.15);
+  for(let i=0;i<4;i++)board(0,.964+i*.166,.651-i*.018,.081,.178,.153,.94+.1*(i%2));
+  const geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.Float32BufferAttribute(pts,3));
+  geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geo.setIndex(idx);geo.computeVertexNormals();
+  const mesh=new T.Mesh(geo,mat);mesh.name='MoonSkiffTimber';mesh.renderOrder=-2;
+  mesh.castShadow=mesh.receiveShadow=true;
+  /* Slice the same sections at y=.24, between the top two planks. */
+  const inset=.032*(.31-.24)/(.31-.214);
+  const chine=(v,s)=>new T.Vector2(s*.98*Math.max(.002,v.w-inset),v.z);
+  const lip=sections.map(v=>chine(v,1)).concat(sections.reverse().map(v=>chine(v,-1)));
+  const mask=new T.ShapeGeometry(new T.Shape(lip)).rotateX(Math.PI/2);
+  return [mesh,hullMask(mesh,mask)];
+}
+function hullMask(w,capGeo=null){
+  // Draw hull first, then write depth above the wave crests, then draw the lake.
   const capHeight=.24;
-  let capGeo=null;
-  try{capGeo=canoeCap(T,w,capHeight);}catch(e){console.warn('hull cap',e);}
+  if(!capGeo)try{capGeo=canoeCap(T,w,capHeight);}catch(e){console.warn('hull cap',e);}
   const fromHull=!!capGeo; if(!capGeo){ capGeo=new T.CircleGeometry(1,40); capGeo.rotateX(-Math.PI/2); }
   const cap=new T.Mesh(capGeo,new T.MeshBasicMaterial({colorWrite:false,depthWrite:true,side:T.DoubleSide}));
   cap.position.y=capHeight;
   if(!fromHull){cap.scale.set(.62,1,1.72);cap.position.z=-.35;}
-  cap.renderOrder=-1; cap.frustumCulled=false; cap.userData.hullCap=true; boat.add(cap);
-  boat.children.forEach(ch=>{ if(ch!==padG&&ch!==w&&ch!==cap) ch.visible=false; }); boat.add(w,bowPainter()); canoeLighting=createHullLighting(T,boat,w,false); });   // 只藏舊塑膠艇的船身，槳要留著
-{ const yel=new T.MeshStandardMaterial({color:0xf2b705,roughness:.32}), blk=new T.MeshStandardMaterial({color:0x151515,roughness:.6}), gry=new T.MeshStandardMaterial({color:0x33363b,metalness:.5,roughness:.4});
-  const hull=new T.Mesh(new T.SphereGeometry(1,48,20),yel); hull.scale.set(.36,.22,1.95); hull.position.set(0,.02,-.15); boat.add(hull);
-  const ridge=new T.Mesh(new T.SphereGeometry(1,24,10),yel); ridge.scale.set(.06,.05,1.2); ridge.position.set(0,.215,-.9); boat.add(ridge);
-  const hatch=new T.Mesh(new T.CylinderGeometry(.12,.12,.025,24),blk); hatch.scale.z=1.35; hatch.position.set(0,.235,-.75); boat.add(hatch);
-  for(const s of [1,-1]){ const b=new T.Mesh(new T.CylinderGeometry(.004,.004,.62,5),blk); b.rotation.set(Math.PI/2,0,s*.45); b.position.set(0,.232,-1.3); boat.add(b); }
-  const rim=new T.Mesh(new T.TorusGeometry(.3,.025,8,24),blk); rim.scale.set(.85,1.6,1); rim.rotation.x=Math.PI/2; rim.position.set(0,.22,.2); boat.add(rim);
+  cap.renderOrder=-1; cap.frustumCulled=false; cap.userData.hullCap=true;
+  return cap;
+}
+let [boardingHull,boardingMask]=skiffTimber();
+boat.add(boardingHull,boardingMask,bowPainter());
+canoeLighting=createHullLighting(T,boat,boardingHull,false);
+/* 木船：「Wooden Boat」by donnichols（Sketchfab，CC BY 4.0），實拍質感的老木划艇（原檔附的兩支槳拿掉了，用遊戲自己的槳）。載入後取代內建木船；船頭朝 −Z */
+if(T.GLTFLoader) new T.GLTFLoader().load('models/canoe.glb',g=>{ const o=g.scene; o.traverse(x=>{ if(x.isMesh){ const source=x.material,mp=source.map; if(mp){ tuneTextureSampling(T,mp,W.renderer.capabilities.getMaxAnisotropy()); } x.material=new T.MeshStandardMaterial({map:mp||null,normalMap:source.normalMap||null,roughnessMap:source.roughnessMap||null,vertexColors:!mp&&!!x.geometry.attributes.color,roughness:.91,metalness:0,side:T.DoubleSide}); x.material.onBeforeCompile=shadeTimber;   /* 木船的船殼、艙底只有一層、法線朝外：坐在船裡看到的都是背面，不雙面畫就會整片被剔除，直接看穿到湖水 */ x.castShadow=x.receiveShadow=true; } });
+  const w=new T.Group(); w.add(o); w.rotation.y=Math.PI; w.updateMatrixWorld(true); let b=new T.Box3().setFromObject(w); const sz=b.getSize(new T.Vector3()); w.scale.setScalar(4.0/Math.max(sz.z,1e-6));   // 依真實比例等比縮放：長 4 公尺（寬約 1.55、深約 0.6 公尺），不再壓扁
+  w.updateMatrixWorld(true); b=new T.Box3().setFromObject(w); const c=b.getCenter(new T.Vector3()); w.position.set(-c.x,-.2-b.min.y,-.35-c.z);
+  o.traverse(x=>{ if(x.isMesh) x.renderOrder=-2; });
+  const cap=hullMask(w),lighting=createHullLighting(T,boat,w,false);
+  // The paddler may already be sitting here when the scan arrives.
+  // Swap only the two temporary pieces, retaining the crew and painter.
+  boat.remove(boardingHull,boardingMask);
+  boat.add(w,cap);canoeLighting=lighting;
+  boardingHull.material.map.dispose();
+  for(const m of [boardingHull,boardingMask]){m.geometry.dispose();m.material.dispose();}
+  boardingHull=boardingMask=null;
+});
+/* First-person paddle */
+{
   const pad=new T.Group(); pad.position.set(0,PAD_Y-.6,PAD_Z); pad.visible=false; W.camera.add(pad); padG=pad;
   /* 木槳（配原木獨木舟）：木色槳桿、兩端橢圓槳葉 */
   const wood=new T.MeshStandardMaterial({color:0x8a5a32,roughness:.7}), woodD=new T.MeshStandardMaterial({color:0x6e4524,roughness:.75});

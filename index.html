@@ -767,8 +767,8 @@ window.__CDN={base:'https://cdn.jsdelivr.net/gh/onerkk/swamp-angler@main/',on:fa
   fail(u){ if(this.on&&u&&u.indexOf(this.base)===0){ this.on=false; try{ localStorage.setItem('swampAngler.cdn','off'); }catch(e){} console.warn('CDN 下載失敗，改用本站',u); } }};
 </script>
 <script defer src="vendor/three.min.js"></script>
-<script defer src="vendor/GLTFLoader.js"></script>
-<script defer src="vendor/DRACOLoader.js"></script>
+<script defer src="vendor/GLTFLoader.js?v=20261223143908"></script>
+<script defer src="vendor/DRACOLoader.js?v=20261223143908"></script>
 <script defer src="vendor/SkeletonUtils.js"></script>
 <script defer src="vendor/RGBELoader.js"></script>
 </head>
@@ -896,7 +896,7 @@ function showErr(h){var e=document.getElementById('err');e.innerHTML=h;e.classLi
 /* The document and game script can come from separate cache generations.
    Fetch in parallel with the deferred engine, but start only one matching pair. */
 (async function loadGame(){
-  const version='20261223134908';
+  const version='20261223143908';
   const note=document.getElementById('loadNote'),button=document.getElementById('startBtn');
   const current=new URL(location.href);
   const parsed=new Promise(resolve=>document.addEventListener('DOMContentLoaded',resolve,{once:true}));
