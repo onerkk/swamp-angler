@@ -1,4 +1,4 @@
-/*APPV:20261222182019*/
+/*APPV:20261223042559*/
 // A restored species may be known without a measured catch. Keep this state
 // separate from zero, from an undiscovered species and from a measured record.
 const CatchRecords=(()=>{
@@ -482,6 +482,73 @@ function createDrawVisibility(T) {
     if(!k)o.visible=false;
     o.count=k;
   }
+  // The displaced surface is a polar mesh centred under the final lens.
+  // Only references to visible triangles are packed. Never decimate or
+  // reorder the original triangles (the water doesn't write depth).
+  function water(o,uniforms) { items.push({o,uniforms,water:true}); }
+  function prepareGrid(e,g){
+    const {rings,segments}=g.userData.polarGrid, p=g.attributes.position;
+    const blocks=[], span=10, bands=8;
+    for(let start=1;start<rings;start+=bands){
+      const end=Math.min(rings,start+bands), cells=[];
+      for(let col=0;col<segments;col+=span){
+        const stop=Math.min(segments,col+span), b=new T.Box3();
+        // Include the adjoining ring and wraparound seam at 2 pi.
+        for(let r=start;r<=end;r++)for(let i=col;i<=stop;i++)
+          b.expandByPoint(point.fromBufferAttribute(p,1+(r-1)*segments+i%segments));
+        b.expandByScalar(.03);
+        cells.push({b,col,stop,shown:null});
+      }
+      blocks.push({start,end,cells});
+    }
+    const packed=new T.BufferGeometry();
+    packed.setAttribute('position',p);
+    const index=new T.BufferAttribute(new g.index.array.constructor(g.index.count),1);
+    index.setUsage(T.DynamicDrawUsage);
+    packed.setIndex(index);
+    g.addEventListener('dispose',function release(){
+      g.removeEventListener('dispose',release);
+      packed.deleteAttribute("position");
+      packed.dispose();
+      if(e.source===g)e.source=e.packed=e.blocks=null;
+    });
+    e.blocks=blocks;e.source=g;e.packed=packed;
+  }
+  function trimWater(e) {
+    const {o,uniforms}=e,g=o.geometry;
+    if(!g.userData.polarGrid||g.drawRange.start||isFinite(g.drawRange.count))return;
+    if(e.source!==g)prepareGrid(e,g);
+    const {segments,lakeAmplitude,seaAmplitude}=g.userData.polarGrid;
+    const z=uniforms.uWind.value.z;
+    const height=.03+Math.abs(uniforms.uSea.value>.5?
+      seaAmplitude*(.55+1.3*z+1.5*Math.max(0,z-.6)):lakeAmplitude*(.45+1.8*z));
+    let changed=false;
+    for(const block of e.blocks)for(const cell of block.cells){
+      cell.b.min.y=-height;cell.b.max.y=height;
+      const shown=frustum.intersectsBox(cell.b);
+      if(shown!==cell.shown){cell.shown=shown;changed=true;}
+    }
+    if(changed){
+      const index=e.packed.index, out=index.array, src=g.index.array;
+      let n=segments*3;
+      for(let i=0;i<n;i++)out[i]=src[i];
+      for(const {start,end,cells} of e.blocks){
+        for(let r=start;r<end;r++){
+          const base=segments*(3+6*(r-1));
+          for(const cell of cells){
+            if(!cell.shown)continue;
+            const until=base+cell.stop*6;
+            for(let j=base+cell.col*6;j<until;j++)out[n++]=src[j];
+          }
+        }
+      }
+      index.updateRange.count=n;
+      index.needsUpdate=true;
+      e.packed.setDrawRange(0,n);
+    }
+    changes.push(e);
+    o.geometry=e.packed;
+  }
   function draw(camera,render) {
     if(busy || camera.isArrayCamera)return render();
     busy=true;
@@ -494,12 +561,13 @@ function createDrawVisibility(T) {
         if(!o.visible || (e.active&&!e.active()) || o.castShadow || !o.parent || !camera.layers.test(o.layers))continue;
         o.updateWorldMatrix(true,false);
         frustum.setFromProjectionMatrix(clip.multiplyMatrices(view,o.matrixWorld));
-        if(e.shore)trim(e);else pack(e);
+        if(e.water)trimWater(e);else if(e.shore)trim(e);else pack(e);
       }
       return render();
     } finally {
       for(const e of changes){
         const {o}=e;
+        if(e.water){o.geometry=e.source;continue;}
         o.visible=true;
         if(e.shore){e.shore.setDrawRange(0,Infinity);continue;}
         o.count=e.n;
@@ -513,7 +581,7 @@ function createDrawVisibility(T) {
       busy=false;
     }
   }
-  return {add,shore,draw};
+  return {add,shore,water,draw};
 }
 if(typeof module!=='undefined'&&module.exports)module.exports={createDrawVisibility};
 
@@ -1579,7 +1647,10 @@ function makeWaterGrid(T,radius=150,rings=112,segments=192){
   for(let r=1;r<=rings;r++){const distance=radius*Math.pow(r/rings,1.8);for(let i=0;i<segments;i++){const a=2*Math.PI*i/segments;points.push(Math.sin(a)*distance,0,-Math.cos(a)*distance);}}
   for(let i=0;i<segments;i++)indices.push(0,1+(i+1)%segments,1+i);
   for(let r=1;r<rings;r++)for(let i=0;i<segments;i++){const j=(i+1)%segments,a=1+(r-1)*segments+i,b=1+(r-1)*segments+j,c=1+r*segments+i,d=1+r*segments+j;indices.push(a,b,c,b,d,c);}
-  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(points,3));g.setIndex(indices);return g;
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(points,3));g.setIndex(indices);
+  const amplitude=terms=>terms.reduce((sum,w)=>sum+Math.abs(w[1]),0);
+  g.userData.polarGrid={rings,segments,lakeAmplitude:amplitude(WATER_WAVES.lake),seaAmplitude:amplitude(WATER_WAVES.sea)};
+  return g;
 }
 if(typeof module!=='undefined'&&module.exports)module.exports={sampleWaterHeight,sampleWaterInto,WATER_WAVES,sampleWater,waterWaveGLSL,makeWaterGrid};
 
@@ -1687,7 +1758,12 @@ function createWaterOptics(U,{surface=0,bounds=null,flat=false,strength=1}={}){
    s.fragmentShader='varying vec3 vOptWorld,vOptNormal;\nuniform float uOptTime,uOptSea,uOptSurface,uOptFlat,uOptStrength,uOptDetail;uniform vec3 uOptWind,uOptLight,uOptDir,uOptMin,uOptMax;\n'+waterWaveGLSL()+'\n'+s.fragmentShader;
    s.fragmentShader=s.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
      float optInside=step(uOptMin.y,vOptWorld.y)*step(vOptWorld.y,uOptMax.y)*step(uOptMin.x,vOptWorld.x)*step(vOptWorld.x,uOptMax.x)*step(uOptMin.z,vOptWorld.z)*step(vOptWorld.z,uOptMax.z);
-     float optWave=0.0;if(uOptFlat<.5&&uOptDetail>.5)optWave=waterSample(vOptWorld.xz,uOptTime,uOptWind,uOptSea).y;
+     #ifdef SWAMP_SHARE_OPTICS_WAVE
+       float subWave=waterSample(vOptWorld.xz,uSubTime,uSubWind,uSubSea).y;
+       float optWave=uOptFlat<.5&&uOptDetail>.5?subWave:0.0;
+     #else
+       float optWave=0.0;if(uOptFlat<.5&&uOptDetail>.5)optWave=waterSample(vOptWorld.xz,uOptTime,uOptWind,uOptSea).y;
+     #endif
      float optDepth=uOptSurface+optWave-vOptWorld.y;
      float optWet=(1.0-smoothstep(-.03,.15,-optDepth))*optInside;
      roughnessFactor=mix(roughnessFactor,min(roughnessFactor,max(.08,roughnessFactor*.55)),optWet);
@@ -1718,11 +1794,133 @@ function marineSurfaceY(bounds,water,exposure=.22){return water-bounds.max.y+(bo
 if(typeof module!=='undefined'&&module.exports)module.exports={createWaterOptics,marineBodyBounds,marineSurfaceY};
 /* Above-water fragments and underwater radiance are rendered separately. The water
    shader transmits the underwater target, then applies its reflection on top. */
+function createSubmergedVisibility(T){
+  const banks=new Map(),fish=new Set(),changed=[],hidden=[];
+  const frustum=new T.Frustum(),matrix=new T.Matrix4(),bounds=new T.Box3(),part=new T.Box3();
+  // waterSample's maximum lake strength is .45 + 1.8 * 1. Allow another
+  // 2.5 cm for transform / interpolation roundoff. No sea meshes opt in.
+  const crest=typeof WATER_WAVES==='undefined'?Infinity:
+    WATER_WAVES.lake.reduce((sum,w)=>sum+Math.abs(w[1])*(.45+1.8),.025);
+  let wet=new Uint8Array(0),indices=new Uint32Array(0);
+  function add(o,staticLake){
+    if(staticLake&&!o.isSkinnedMesh&&!o.isInstancedMesh&&!banks.has(o))
+      banks.set(o,{o,material:o.material,variants:new Map()});
+    if(o.isSkinnedMesh&&o.parent?.userData.rig?.grp===o.parent)fish.add(o);
+  }
+  function remove(o){
+    fish.delete(o);
+    const entry=banks.get(o);
+    if(entry)for(const item of entry.variants.values())item.release();
+    banks.delete(o);
+  }
+  // Only rigid scans opt in. Each LOD keeps its exact vertex attributes,
+  // winding and triangle order. Drop a face only if all three vertices are
+  // permanently above the highest possible fragment clipping plane.
+  function prepare(o,g,variants){
+    const p=g.attributes.position,idx=g.index.array,e=o.matrixWorld.elements;
+    if(wet.length<p.count)wet=new Uint8Array(p.count);
+    if(indices.length<idx.length)indices=new Uint32Array(idx.length);
+    for(let i=0;i<p.count;i++)
+      wet[i]=e[1]*p.getX(i)+e[5]*p.getY(i)+e[9]*p.getZ(i)+e[13]<=crest;
+    let n=0;
+    for(let i=0;i<idx.length;i+=3){
+      const a=idx[i],b=idx[i+1],c=idx[i+2];
+      if(wet[a]||wet[b]||wet[c]){indices[n++]=a;indices[n++]=b;indices[n++]=c;}
+    }
+    let view=g;
+    if(n===0)view=null;
+    else if(n<idx.length){
+      view=new T.BufferGeometry();view.attributes=g.attributes;
+      view.boundingBox=g.boundingBox;view.boundingSphere=g.boundingSphere;
+      const Index=p.count<65535?Uint16Array:Uint32Array;
+      view.setIndex(new T.BufferAttribute(new Index(indices.subarray(0,n)),1));
+    }
+    function release(){
+      g.removeEventListener('dispose',release);
+      variants.delete(g);
+      // r128 deletes all attribute buffers on geometry disposal. The view
+      // owns just the index, so detach the shared attributes first.
+      if(view&&view!==g){view.attributes={};view.dispose();}
+    }
+    g.addEventListener('dispose',release);
+    const item={view,release,world:o.matrixWorld.clone(),p,version:p.version,index:g.index,iv:g.index.version};
+    variants.set(g,item);
+    return item;
+  }
+  // rigFish uses nonnegative normalised weights. Its skinned vertices lie
+  // inside the union's enclosing box, even when the tail crosses the frustum.
+  // Attached binding cancels matrixWorld against bindMatrixInverse.
+  function outside(o){
+    const g=o.geometry,s=o.skeleton;
+    if(!s?.bones.length||o.bindMode!=='attached'||o.morphTargetInfluences?.length||
+       !o.material.skinning||o.material.displacementMap||o.parent?.userData.rig?.grp!==o.parent)return false;
+    if(!g.boundingBox)g.computeBoundingBox();
+    bounds.makeEmpty();
+    for(let i=0;i<s.bones.length;i++){
+      matrix.multiplyMatrices(s.bones[i].matrixWorld,s.boneInverses[i]).multiply(o.bindMatrix);
+      bounds.union(part.copy(g.boundingBox).applyMatrix4(matrix));
+    }
+    return !frustum.intersectsBox(bounds.expandByScalar(.05));
+  }
+  function active(o,mask){
+    if(!(o.layers.mask&mask))return false;
+    for(let p=o;p;p=p.parent)if(!p.visible)return false;
+    return true;
+  }
+  function hide(o,mask){hidden.push(o,o.layers.mask);o.layers.mask&=~mask;}
+  function restore(start){
+    for(let i=start;i<hidden.length;i+=2)hidden[i].layers.mask=hidden[i+1];
+    hidden.length=start;
+  }
+  function cullFish(cam,shadows){
+    const mask=cam.layers.mask;
+    frustum.setFromProjectionMatrix(matrix.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
+    for(const o of fish){
+      // The shadow camera may still see a fish behind the viewing camera.
+      if(shadows&&o.castShadow)continue;
+      if(active(o,mask)&&outside(o))hide(o,mask);
+    }
+  }
+  function drawFish(cam,shadows,draw){
+    const start=hidden.length;
+    try{cullFish(cam,shadows);return draw();}finally{restore(start);}
+  }
+  function begin(cam,U){
+    cullFish(cam,false);
+    if(U.uSea.value!==0||!(U.uWind.value.z>=0&&U.uWind.value.z<=1)||!isFinite(crest))return;
+    // Amortise first use and LOD changes. Unprepared scans draw in full.
+    let built=false;
+    for(const entry of banks.values()){
+      const o=entry.o;
+      const g=o.geometry,m=o.material;
+      if(!active(o,2)||m!==entry.material||Array.isArray(m)||m.displacementMap||
+        !g.index||g.groups.length||g.drawRange.start||isFinite(g.drawRange.count)||
+        g.attributes.position.normalized||o.morphTargetInfluences?.length)continue;
+      let item=entry.variants.get(g);
+      if(!item){
+        if(built||(o.frustumCulled&&!frustum.intersectsObject(o)))continue;
+        item=prepare(o,g,entry.variants);built=true;
+      }
+      if(item.p!==g.attributes.position||item.version!==item.p.version||
+         item.index!==g.index||item.iv!==g.index.version||!item.world.equals(o.matrixWorld))continue;
+      if(!item.view)hide(o,2);
+      else if(item.view!==g){changed.push(o,g);o.geometry=item.view;}
+    }
+  }
+  function end(){
+    for(let i=0;i<changed.length;i+=2)changed[i].geometry=changed[i+1];
+    changed.length=0;restore(0);
+  }
+  return {add,remove,begin,end,drawFish};
+}
+
 function createSubmergedRenderer({renderer:R,scene,camera,U,WU}){
   const T=THREE,roots=new Set(),patched=new WeakSet(),pass={value:0},solidMats=new Map();
+  const visibility=createSubmergedVisibility(T);
   // 跟螢幕一樣用 sRGB 編碼：倒影、水下、主畫面三個階段的輸出編碼一致，每個材質就不會每幀在兩種著色器設定之間來回切換（那會讓 three.js 每幀重算程式鍵值、製造大量垃圾）
   const rt=new T.WebGLRenderTarget(4,4,{minFilter:T.LinearFilter,magFilter:T.LinearFilter,format:T.RGBAFormat,depthBuffer:true,encoding:T.sRGBEncoding});
-  let lightScanAt=-Infinity,lastPass=-Infinity,lastSize='';const cam=new T.PerspectiveCamera(),size=new T.Vector2();cam.layers.set(1);cam.matrixAutoUpdate=false;
+  let lightScanAt=-Infinity,lastPass=-Infinity,lastWidth=0,lastHeight=0;
+  const clearColor=new T.Color(),cam=new T.PerspectiveCamera(),size=new T.Vector2();cam.layers.set(1);cam.matrixAutoUpdate=false;
   WU.uSubmerged={value:rt.texture};WU.uSubmergedSize={value:new T.Vector2(1,1)};WU.uSubmergedOn={value:0};
   // solid：人形角色這類不透明的模型保留深度寫入，否則頭髮、手臂、身體前後次序會錯亂；水下那一層改把顏色預先乘上透明度（不透明材質不做混色，直接寫進去）
   function patch(mat,solid){
@@ -1738,14 +1936,21 @@ function createSubmergedRenderer({renderer:R,scene,camera,U,WU}){
     mat.onBeforeCompile=(s,r)=>{
       if(prev)prev(s,r);
       Object.assign(s.uniforms,{uSubSolid:solidU,uSubPass:pass,uSubTime:U.uTime,uSubWind:U.uWind,uSubSea:U.uSea});
-      s.vertexShader='varying vec3 vSubWorld;\n'+s.vertexShader.replace('#include <project_vertex>',`#include <project_vertex>
+      // Both layers use the same animated world point. When optics is present
+      // sample once, even on flat/low-detail settings where only immersion needs it.
+      const shared=s.vertexShader.includes('#define SWAMP_WATER_OPTICS')&&
+        s.fragmentShader.includes('#ifdef SWAMP_SHARE_OPTICS_WAVE')&&
+        s.uniforms.uOptTime===U.uTime&&s.uniforms.uOptWind===U.uWind&&s.uniforms.uOptSea===U.uSea;
+      if(!shared)s.vertexShader='varying vec3 vSubWorld;\n'+s.vertexShader.replace('#include <project_vertex>',`#include <project_vertex>
         vec4 subVertex=vec4(transformed,1.0);
         #ifdef USE_INSTANCING
         subVertex=instanceMatrix*subVertex;
         #endif
         vSubWorld=(modelMatrix*subVertex).xyz;`);
-      s.fragmentShader='varying vec3 vSubWorld;\nuniform float uSubPass,uSubTime,uSubSea,uSubSolid;\nuniform vec3 uSubWind;\n'+waterWaveGLSL()+'\n'+s.fragmentShader.replace(/}\s*$/,`
-        float subDepth=waterSample(vSubWorld.xz,uSubTime,uSubWind,uSubSea).y-vSubWorld.y;
+      const header=shared?'#define SWAMP_SHARE_OPTICS_WAVE\n':'varying vec3 vSubWorld;\n'+waterWaveGLSL();
+      const depth=shared?'subWave-vOptWorld.y':'waterSample(vSubWorld.xz,uSubTime,uSubWind,uSubSea).y-vSubWorld.y';
+      s.fragmentShader=header+'\nuniform float uSubPass,uSubTime,uSubSea,uSubSolid;\nuniform vec3 uSubWind;\n'+s.fragmentShader.replace(/}\s*$/,`
+        float subDepth=${depth};
         if(uSubPass==0.0){if(subDepth>0.0)discard;}
         else if(uSubPass>.5){
           if(subDepth<=0.0)discard;
@@ -1756,33 +1961,48 @@ function createSubmergedRenderer({renderer:R,scene,camera,U,WU}){
         }
       }`);
     };
-    mat.customProgramCacheKey=()=>key()+(solid?'|submerged-v1s':'|submerged-v1');mat.needsUpdate=true;
+    mat.customProgramCacheKey=()=>key()+(solid?'|submerged-v2s':'|submerged-v2');mat.needsUpdate=true;
   }
   function add(root,opt){
     if(!root)return;roots.add(root);const solid=!!(opt&&opt.solid);root.traverse(o=>{
-      if(!o.isMesh)return;o.layers.enable(1);
+      if(!o.isMesh)return;o.layers.enable(1);visibility.add(o,opt?.staticLake);
       for(const mat of(Array.isArray(o.material)?o.material:[o.material]))if(mat)patch(mat,solid);
     });
   }
-  function remove(root){roots.delete(root);}
+  function remove(root){if(roots.delete(root))root.traverse(visibility.remove);}
   function render(){
     if(!roots.size){WU.uSubmergedOn.value=0;return;}
-    camera.updateWorldMatrix(true,false);camera.matrixWorldInverse.copy(camera.matrixWorld).invert();cam.matrix.copy(camera.matrixWorld);cam.matrixWorld.copy(camera.matrixWorld);cam.matrixWorldInverse.copy(camera.matrixWorldInverse);cam.projectionMatrix.copy(camera.projectionMatrix);cam.projectionMatrixInverse.copy(camera.projectionMatrixInverse);cam.near=camera.near;cam.far=camera.far;
     R.getDrawingBufferSize(size);// 手機上水下那一層最長邊 ≤1024：透過水面看到的東西本來就被折射模糊，全解析度只是多畫一倍像素
 const mobile=!!window.__resourcePolicy?.mobile,cap=mobile?(window.__gfxStatus&&window.__gfxStatus.level>=6?1024:window.__GFX==='low'?640:768):(window.__gfxStatus&&window.__gfxStatus.level===7?1536:window.__GFX==='low'?768:1024),scale=Math.min(window.__waterQuality??(window.__GFX==='low'?.5:.85),cap/Math.max(size.x,size.y)),w=Math.max(64,Math.round(size.x*scale)),h=Math.max(64,Math.round(size.y*scale));
-    const key=w+'x'+h;if(rt.width===w&&rt.height===h&&lastSize===key&&U.uTime.value-lastPass+1e-6<1/(window.__effectBudget?.transmissionHz||120)){WU.uSubmergedOn.value=1;return;}WU.uSubmergedOn.value=0;if(rt.width!==w||rt.height!==h)rt.setSize(w,h);WU.uSubmergedSize.value.copy(size);
+    const resized=rt.width!==w||rt.height!==h;
+    if(!resized&&lastWidth===w&&lastHeight===h&&U.uTime.value-lastPass+1e-6<1/(window.__effectBudget?.transmissionHz||120)){WU.uSubmergedOn.value=1;return;}
+    WU.uSubmergedOn.value=0;if(resized)rt.setSize(w,h);WU.uSubmergedSize.value.copy(size);
+    camera.updateWorldMatrix(true,false);
+    cam.matrix.copy(camera.matrixWorld);cam.matrixWorld.copy(camera.matrixWorld);cam.matrixWorldInverse.copy(camera.matrixWorldInverse);
+    cam.projectionMatrix.copy(camera.projectionMatrix);cam.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
+    cam.near=camera.near;cam.far=camera.far;
     if(U.uTime.value>=lightScanAt){scene.traverse(o=>{if(o.isLight)o.layers.enable(1);});lightScanAt=U.uTime.value+1;}
-    const target=R.getRenderTarget(),color=R.getClearColor(new T.Color()),alpha=R.getClearAlpha(),background=scene.background,tone=R.toneMapping,encoding=R.outputEncoding,shadows=R.shadowMap.autoUpdate,shadowRequest=R.shadowMap.needsUpdate;
+    const target=R.getRenderTarget(),color=R.getClearColor(clearColor),alpha=R.getClearAlpha(),background=scene.background,exposure=R.toneMappingExposure,shadows=R.shadowMap.autoUpdate,shadowRequest=R.shadowMap.needsUpdate;
     try{
-      R.shadowMap.needsUpdate=false;pass.value=1;scene.background=null;R.toneMapping=T.NoToneMapping;R.outputEncoding=T.LinearEncoding;R.shadowMap.autoUpdate=false;
+      R.shadowMap.needsUpdate=false;pass.value=1;scene.background=null;R.toneMappingExposure=-1;R.shadowMap.autoUpdate=false;
       // 實心模式的材質：當下不透明（不混色）才需要自己把顏色乘上透明度；正在淡入淡出的透明狀態交給混色處理
       for(const [m,u] of solidMats)u.value=m.transparent?0:1;
-      R.setRenderTarget(rt);R.setClearColor(0,0);R.clear();R.render(scene,cam);lastSize=key;lastPass=U.uTime.value;WU.uSubmergedOn.value=1;
+      // b.js freezes the freshly updated world transforms for ordinary frames.
+      // Skip culling during staged scenes that move actors between renders.
+      if(scene.autoUpdate===false&&!R.xr?.isPresenting)visibility.begin(cam,U);
+      R.setRenderTarget(rt);R.setClearColor(0,0);
+      if(!R.autoClear||!R.autoClearColor||!R.autoClearDepth)R.clear();
+      R.render(scene,cam);lastWidth=w;lastHeight=h;lastPass=U.uTime.value;WU.uSubmergedOn.value=1;
     }finally{
-      pass.value=0;R.setRenderTarget(target);R.setClearColor(color,alpha);scene.background=background;R.toneMapping=tone;R.outputEncoding=encoding;R.shadowMap.autoUpdate=shadows;R.shadowMap.needsUpdate=shadowRequest;
+      visibility.end();
+      pass.value=0;R.setRenderTarget(target);R.setClearColor(color,alpha);scene.background=background;R.toneMappingExposure=exposure;R.shadowMap.autoUpdate=shadows;R.shadowMap.needsUpdate=shadowRequest;
     }
   }
-  return{add,remove,render,pass,target:rt};
+  function drawFish(view,draw){
+    if(scene.autoUpdate!==false||R.xr?.isPresenting||view.isArrayCamera)return draw();
+    return visibility.drawFish(view,R.shadowMap.needsUpdate||R.shadowMap.autoUpdate,draw);
+  }
+  return{add,remove,render,drawFish,pass,target:rt};
 }
 if(typeof module!=='undefined'&&module.exports)module.exports={createSubmergedRenderer};
 /* ===== 光束（god rays）：參考 VictorZakharov/threejs-nanites 的 src/godrays.ts，改寫成 WebGL 版 =====
@@ -3352,6 +3572,23 @@ function moveBoatHull(physics,base,headBefore,headAfter,nx,nz,yacht,hull){
   return {x,z,head,speedScale};
 }
 if(typeof module!=='undefined'&&module.exports)module.exports={stepBoatMotion,moveBoatHull};
+// In the bundled r128, setProgram does not re-check toneMapping when a
+// material moves between two sRGB targets. Switching the renderer flag can
+// silently leave a mesh using the shader from its last reflection. Keep one
+// program, and use the existing per-draw exposure uniform. Negative exposure
+// is reserved for untonemapped capture. This preserves the sRGB transfer
+// function in all three targets without duplicating materials or shaders.
+function installCaptureExposure(T){
+ const chunk=T.ShaderChunk.tonemapping_fragment;
+ if(chunk.includes('toneMappingExposure >= 0.0'))return;
+ T.ShaderChunk.tonemapping_fragment=[
+   '#if defined( TONE_MAPPING )',
+   'if (toneMappingExposure >= 0.0) {',
+   chunk,
+   '}',
+   '#endif'
+ ].join('\n');
+}
 /* Single beauty pass. Expensive screen-space ray marching has been removed. */
 function radianceReflector(m){return !!(m&&(m.isMeshStandardMaterial||m.isMeshPhysicalMaterial)&&(!m.transparent||m.opacity>.85)&&(m.roughness<.32||m.metalness>.45||m.clearcoat>.6||(m.userData&&m.userData.screenReflection)));}
 function createSceneRadiance(T,R,prepare=()=>{}){
@@ -3362,7 +3599,7 @@ function createSceneRadiance(T,R,prepare=()=>{}){
  }
  return{render,status,release(){},dispose(){}};
 }
-if(typeof module!=='undefined'&&module.exports)module.exports={createSceneRadiance,radianceReflector};
+if(typeof module!=='undefined'&&module.exports)module.exports={createSceneRadiance,radianceReflector,installCaptureExposure};
 /* ===== 第 1 段 · 渲染核心：天空、樹林遠景、水面、光照、時間 ===== */
 const SH = {};
 SH.common = `
@@ -3572,13 +3809,20 @@ vec3 ridgeRay(vec3 d){
   float height=.92+.13*sin(6.*a+.8)+.046*sin(17.*a)+.017*sin(53.*a);
   return normalize(vec3(sin(bearing),d.y*height/max(.001,length(d.xz)),-cos(bearing)));
 }
+// Long day and night intervals use the very same panorama for A and B.
+// Zero interpolation needs one sample, including the high-resolution band.
+vec3 photoPlate(vec3 d){
+  vec3 a=photoS(uBandA,uFullA,d,uPanoOffset.x);
+  if(uPMix==0.)return a;
+  return mix(a,photoS(uBandB,uFullB,d,uPanoOffset.y),uPMix);
+}
 vec3 photoEnv(vec3 dir){
   vec3 d=normalize(dir);
   float bank=woodedBank(d);
   vec3 sampleDir=bank>.001?ridgeRay(d):d;
-  vec3 c=mix(photoS(uBandA,uFullA,sampleDir,uPanoOffset.x),photoS(uBandB,uFullB,sampleDir,uPanoOffset.y),uPMix);
+  vec3 c=photoPlate(sampleDir);
   if(bank>.001&&bank<.999){
-    vec3 openLake=mix(photoS(uBandA,uFullA,d,uPanoOffset.x),photoS(uBandB,uFullB,d,uPanoOffset.y),uPMix);
+    vec3 openLake=photoPlate(d);
     c=mix(openLake,c,bank);
   }
   float veil=bank*(1.-smoothstep(.09,.24,d.y))*uPhotoPhase.y;
@@ -3595,7 +3839,8 @@ vec3 photoHaze(vec3 dir){
     float ridge=ridgeAzimuth(atan(d.x,d.z))*.15915494+uYaw;
     u=mix(u,ridge,bank);
   }
-  vec3 c = mix(texture2D(uHzA, vec2(u+uPanoOffset.x, 0.5)).rgb, texture2D(uHzB, vec2(u+uPanoOffset.y, 0.5)).rgb, uPMix);
+  vec3 c = texture2D(uHzA, vec2(u+uPanoOffset.x, 0.5)).rgb;
+  if(uPMix!=0.)c=mix(c,texture2D(uHzB, vec2(u+uPanoOffset.y, 0.5)).rgb,uPMix);
   return photoPost(photoRelight(pow(c, vec3(2.2)),d), d);
 }
 vec3 photoRelight(vec3 c, vec3 d){
@@ -3604,6 +3849,8 @@ vec3 photoRelight(vec3 c, vec3 d){
   // for scattered light, retaining silhouettes and texture from the panorama.
   if(uPhotoPhase.x>.5){
     float day=uPhotoPhase.y, night=uPhotoPhase.z;
+    // No flare recovery, replacement sky or daytime tint contributes here.
+    if(day==0. && night==1.)return c*vec3(.68,.69,.73);
     // The brightest patch in the day photo is yellow light scattered across
     // the mountain, just below the white sky. Separate those in the green channel.
     float baked=day*smoothstep(.83,.993,dot(d,uPhotoDayDir))*(1.0-smoothstep(.080,.145,d.y));
@@ -3908,6 +4155,7 @@ void main(){
     // 細波紋層數依材質等級：高 4 層、中 3 層、低 2 層（最細的層在手機解析度下本來就看不太出來）
     if(float(i) > 3.5 - uWaterLOD) break;
     float fade = 1.0 - smoothstep(50.0*(1.0 + 2.0*uSea)/nf, 180.0*(1.0 + 2.0*uSea)/nf, dist);
+    if(fade<=0.0 || nf*footprint>=.8) break;
     gd += noised(p*nf + drift).yz*nf*na*fade*(1.0-smoothstep(.24,.8,nf*footprint));
     nf *= 2.2; na *= 0.5; drift = vec2(-drift.y, drift.x)*1.3;
   }
@@ -3986,7 +4234,8 @@ void main(){
   body += uScatter*(amb*0.5 + uLightCol*0.3*uSunVis)*smoothstep(-0.2, 0.8, vH)*0.9;
   #endif
   vec3 bodyD = TM(body);
-  if(uSea < .5&&uDetail>.5){
+  // The bed contribution fades to exactly zero at 30 m. Leave a guard band for derivatives.
+  if(uSea < .5&&uDetail>.5&&dist<31.){
     vec3 underRay=refract(-V,N,.75);
     float bankDepth=mix(1.15,3.8,smoothstep(2.0,22.0,Rs-rp));
     // A shallow shelf by the dock, not across the entire southern half of the lake.
@@ -4001,7 +4250,7 @@ void main(){
     gravel=pow(max(gravel,vec3(.001)),vec3(2.2));
     float silt=noise2(bedPoint*.37)*.62+noise2(bedPoint*1.9)*.38;
     gravel=mix(gravel,vec3(.085,.105,.046),smoothstep(.46,.7,silt)*.55);
-    float caustic=0.0;if(uDetail>.5)caustic=causF(bedPoint,uTime)*.28+causF(bedPoint*1.73+4.1,uTime*.79)*.12;
+    float caustic=0.0;if(uSunVis>0.0)caustic=causF(bedPoint,uTime)*.28+causF(bedPoint*1.73+4.1,uTime*.79)*.12;
     vec3 transmittance=exp(-vec3(.58,.27,.38)*travel);
     vec3 bedLight=gravel*(.38+uLightK*.65+caustic*uSunVis*csh)*(1.0-.65*uRain);
     vec3 transmitted=TM(bedLight*transmittance+body*(1.0-transmittance));
@@ -4201,6 +4450,7 @@ const LAKE_SCALE=2.8;   /* 湖的半徑倍率：原本以碼頭為圓心只有�
 function shoreR0(az){ const d=(az-0.12)/0.30; return LAKE_SCALE*(54+9*Math.sin(az*2.3+1.1)+6*Math.sin(az*5.1+0.3)+3*Math.sin(az*11.7+2.0)+45*Math.exp(-d*d)); }
 
 const renderer = new T.WebGLRenderer({canvas:opts.canvas, antialias:!window.__resourcePolicy?.mobile, powerPreference:'high-performance'});
+installCaptureExposure(T);
 renderer.outputEncoding = T.sRGBEncoding;
 renderer.toneMapping = T.ACESFilmicToneMapping;
 
@@ -4338,7 +4588,9 @@ function setTime(hour, force){
   info.day = U.uDay.value; info.light = Math.min(1.2, 0.08 + (lc.x+lc.y+lc.z)/3*0.35 + (hz.x+hz.y+hz.z)/3*0.5);
   if(photoHook){ const o=photoHook(h,wx); if(o){
     U.uSunDir.value.copy(o.dir); U.uSunDisk.value.copy(o.dir); U.uLightCol.value.set(o.lc[0],o.lc[1],o.lc[2]); U.uSunVis.value=(o.sunVisibility??1)*(1-wx.cloud*.85);
-    renderer.toneMappingExposure=o.exp; U.uExpo.value=o.exp; sunLight.color.setRGB(o.lc[0],o.lc[1],o.lc[2]); sunLight.intensity=.7*(1-wx.cloud*.5);
+    // Keep the adapted night exposure local to the lake models. Sky and
+    // water already have their own photographic curves.
+    renderer.toneMappingExposure=o.exp*(1+1.65*U.uNight.value*U.uPhotoPhase.value.x); U.uExpo.value=o.exp; sunLight.color.setRGB(o.lc[0],o.lc[1],o.lc[2]); sunLight.intensity=.7*(1-wx.cloud*.5);
     sunLight.position.copy(o.dir).multiplyScalar(60);hemi.color.setRGB(.18+.35*U.uDay.value,.23+.35*U.uDay.value,.32+.35*U.uDay.value);// Preserve detail on the shadow side of bark, gloves and the reel on non-IBL profiles.
     const bounce=.06+o.light*.23;
     hemi.groundColor.setRGB(bounce*.90,bounce,bounce*.97);
@@ -4380,6 +4632,7 @@ function setPR(v){if(Math.abs(v-pr)<.001)return; pr = v; renderer.setPixelRatio(
 /* 水面倒影：鏡像相機只拍物體（不含天空、水面），水面依波紋扭曲取樣 */
 const reflRT=new T.WebGLRenderTarget(4,4,{minFilter:T.LinearFilter,magFilter:T.LinearFilter,format:T.RGBAFormat,depthBuffer:true,encoding:T.sRGBEncoding});
 const drawVisibility=createDrawVisibility(T);
+drawVisibility.water(seaGrid,U);
 const reflCam=new T.PerspectiveCamera(), reflTM=new T.Matrix4();
 WU.uRefl={value:reflRT.texture}; WU.uReflMat={value:reflTM}; WU.uReflOn={value:0};
 const _rp=new T.Vector3(), _cp=new T.Vector3(), _rm=new T.Matrix4(), _la=new T.Vector3(), _tg=new T.Vector3(), _n=new T.Vector3(0,1,0), _vw=new T.Vector3();
@@ -4414,16 +4667,16 @@ function renderRefl(){
   _cpl.multiplyScalar(2/_cpl.dot(_q)); pm.elements[2]=_cpl.x; pm.elements[6]=_cpl.y; pm.elements[10]=_cpl.z+1-.003; pm.elements[14]=_cpl.w;
   const hid=[water,seaGrid,sky,...reflHide,...lowReflObjects()].filter(o=>o&&o.visible); hid.forEach(o=>o.visible=false);
   const requestedShadow=renderer.shadowMap.needsUpdate;renderer.shadowMap.needsUpdate=false;
-  const oc=renderer.getClearColor(new T.Color()), oa=renderer.getClearAlpha(), ort=renderer.getRenderTarget(), bg=scene.background, sh=renderer.shadowMap.autoUpdate, tone=renderer.toneMapping, encoding=renderer.outputEncoding;
+  const oc=renderer.getClearColor(new T.Color()), oa=renderer.getClearAlpha(), ort=renderer.getRenderTarget(), bg=scene.background, sh=renderer.shadowMap.autoUpdate, exposure=renderer.toneMappingExposure;
   scene.background=null; renderer.shadowMap.autoUpdate=false;
   try{
-    // Reflection target stores linear radiance, so the water shader applies exposure once.
-    renderer.toneMapping=T.NoToneMapping; renderer.outputEncoding=T.LinearEncoding;
-    renderer.setRenderTarget(reflRT);renderer.setClearColor(0x000000,0);renderer.clear();{const restore=window.__GEOLOD&&window.__GEOLOD.swapFar?window.__GEOLOD.swapFar():null;try{drawVisibility.draw(reflCam,()=>renderer.render(scene,reflCam));}finally{if(restore)restore();}}
+    // Capture radiance in an sRGB target, before exposure and the film curve.
+    renderer.toneMappingExposure=-1;
+    renderer.setRenderTarget(reflRT);renderer.setClearColor(0x000000,0);renderer.clear();{const restore=window.__GEOLOD&&window.__GEOLOD.swapFar?window.__GEOLOD.swapFar():null;try{drawVisibility.draw(reflCam,()=>submerged.drawFish(reflCam,()=>renderer.render(scene,reflCam)));}finally{if(restore)restore();}}
     WU.uReflOn.value=1;
   }finally{
     renderer.setRenderTarget(ort);renderer.setClearColor(oc,oa);scene.background=bg;renderer.shadowMap.autoUpdate=sh;
-    renderer.shadowMap.needsUpdate=requestedShadow;renderer.toneMapping=tone;renderer.outputEncoding=encoding;hid.forEach(o=>o.visible=true);
+    renderer.shadowMap.needsUpdate=requestedShadow;renderer.toneMappingExposure=exposure;hid.forEach(o=>o.visible=true);
   }
 }
 
@@ -4494,11 +4747,13 @@ function render(){prepareScene(scene);const updateWorld=scene.autoUpdate;const o
   if(stage)pass('main',()=>stage.render(()=>radiance.render(scene,camera)));
   else{
   { const on=taaOn(); try{ taa.begin(camera,on); }catch(e){ window.__noTAA=true; } }
-  pass('main',()=>drawVisibility.draw(camera,()=>radiance.render(scene,camera)));
+  pass('main',()=>drawVisibility.draw(camera,()=>submerged.drawFish(camera,()=>radiance.render(scene,camera))));
   { const on=taaOn(); try{ taa.resolve(camera,on); }catch(e){ window.__noTAA=true; console.warn('taa off',e); } }
   { const rp=raysParams(); if(rp){ try{ godRays.render(rp); }catch(e){ window.__noRays=true; console.warn('rays off',e); } } }
   }
-  renderViewModel();
+  // In exterior navigation the game has hidden both hands and tackle.
+  // Don't clear depth or traverse the whole lake for an empty overlay.
+  if(stage||heldCatch||!window.__G?.boatExterior||window.__G.state!=='idle')renderViewModel();
   passStats.main.shadow=shadowNow;passStats.main.shadowSize=renderer.shadowMap.enabled?sunLight.shadow.mapSize.x:0;passStats.refl.w=reflRT.width;passStats.refl.h=reflRT.height;passStats.sub.w=submerged.target.width;passStats.sub.h=submerged.target.height;passStats.sub.on=WU.uSubmergedOn.value>0;passStats.refl.on=WU.uReflOn.value>0;
  }finally{scene.autoUpdate=updateWorld;for(const [o,mask] of catchLayers)o.layers.mask=mask;catchLayers.clear();scene.environment=oldEnv;renderer.shadowMap.autoUpdate=auto;renderer.shadowMap.needsUpdate=request;}
 }
@@ -7770,7 +8025,7 @@ function placeSnag(x,z,h){ const o=snagSrc.clone(true), g=new T.Group(); g.add(o
       k.onBeforeCompile=sh=>{ sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying float vWY;').replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvWY=(modelMatrix*vec4(transformed,1.0)).y;');
         sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying float vWY;').replace('#include <dithering_fragment>','#include <dithering_fragment>\ngl_FragColor.rgb*=mix(0.45,1.0,smoothstep(0.0,0.55,vWY));'); };
       return k; }; m.material=Array.isArray(m.material)?m.material.map(conv):conv(m.material); } });
-  g.userData.lake=true; g.visible=!(W.isSea&&W.isSea()); S.add(g);W.optics.add(g);W.submerged.add(g,{solid:true}); W.fishingPhysics.addObject(g,()=>g.visible,"倒木"); SNAG_RIP.push([x,z]); }
+  g.userData.lake=true; g.visible=!(W.isSea&&W.isSea()); S.add(g);W.optics.add(g);W.submerged.add(g,{solid:true,staticLake:true}); W.fishingPhysics.addObject(g,()=>g.visible,"倒木"); SNAG_RIP.push([x,z]); }
 const SNAG_RIP=[];
 if(T.GLTFLoader) new T.GLTFLoader().load('dead_tree_trunk_02.glb',gl=>{ snagSrc=gl.scene; SNAGQ.forEach(a=>placeSnag(...a)); });
 snag(-33,-30,5); snag(-22,-35,3.6); snag(-36,-17,6.5); snag(-18,-29,2.4); snag(-29,-39,4.2); snag(-40,-26,3.2);
@@ -8995,7 +9250,7 @@ if(T.GLTFLoader){
             sh.fragmentShader='varying float vWetY;\n'+sh.fragmentShader.replace('#include <dithering_fragment>','gl_FragColor.rgb*=mix(.58,1.0,smoothstep(-.08,.24,vWetY));\n#include <dithering_fragment>');};k.customProgramCacheKey=()=> 'shore-wet';return k;};
           m.material=Array.isArray(m.material)?m.material.map(wet):wet(m.material);});
       }
-      W.scene.add(c);if(/trunk|stump|branches|rock/.test(file)){W.optics.add(c);W.submerged.add(c);} if(/trunk|stump|branches|rock/.test(file)) W.fishingPhysics.addObject(c,()=>c.visible,file.includes("rock")?"岸邊岩石":"倒木樹枝"); } });
+      W.scene.add(c);if(/trunk|stump|branches|rock/.test(file)){W.optics.add(c);W.submerged.add(c,{staticLake:true});} if(/trunk|stump|branches|rock/.test(file)) W.fishingPhysics.addObject(c,()=>c.visible,file.includes("rock")?"岸邊岩石":"倒木樹枝"); } });
   place('dead_tree_trunk_02.glb',[[-5.8,-.2,-9.5,.6,0,.05,1.1],[7.5,-.25,-16,-1.1,0,0,1.0],[-13,-.15,-22,2.2,0,0,1.2],[2,-.3,-26,.2,0,0,1.3]]);
   place('tree_stump_01.glb',[[3.9,-.14,-7.6,1,0,0,1.0],[-8.2,-.12,-14,2,0,0,1.3],[10,-.18,-24,0,0,0,1.4],[-3,-.2,-30,1.2,0,0,1.5]]);
   place('tree_stump_02.glb',[[-3.4,-.12,-5.2,.4,0,0,.8],[12.5,-.12,-11,1.7,0,0,1.1],[5.5,-.15,-34,2.5,0,0,1.6]]);
@@ -10100,12 +10355,12 @@ const RSETS={lake:['mermaid_v2','fish_bowfin','fish_reba','fish_mandarin','blueg
   ice:['trout','pike','bluegill','crappie'],
   tide:['fish_hardclam','fish_gomphina','fish_tellin','fish_razor','fish_ghostcrab','fish_fiddler','fish_mudskip','fish_ragworm','fish_hermit'],
   sea:['mermaid_v2','crust_lobster','fish_wahoo','fish_maori','fish_puffer','fish_amber','fish_barracuda','fish_grouper2','fish_bigeye','fish_stingray','fish_amberjack','fish_knifejaw','fish_halibut','fish_sunfish','fish_mahi','fish_sail','yacht','gwhite','dolphin','whale','gull','grouper','tuna','marlin','ribbon','tigershark','flyfish','king_v2']};
-const RCREDIT=[['大白鯊','Great White Shark','SealifeFan3'],['虎鯊','Tiger Shark','ra_in_coat'],['海豚','Bottlenose Dolphin','popcornbag'],['座頭鯨','Humpback Whale','ostapblendercg'],
+const RCREDIT=[['淡水神仙魚','Pterophyllum scalare','濕地垂釣（程序建模）'],['大白鯊','Great White Shark','SealifeFan3'],['虎鯊','Tiger Shark','ra_in_coat'],['海豚','Bottlenose Dolphin','popcornbag'],['座頭鯨','Humpback Whale','ostapblendercg'],
   ['鱷魚','American Alligator','JeremyGrayson'],['白頭海鵰','Bald Eagle','ucdavisterc'],['海鷗','Seagull','Dayvable'],['釣魚艇',"2004 17' Scout - Center Console",'BoatUS Foundation'],
   ['藍鰓太陽魚','Low-Poly Bluegill Fish','TepidGames'],['黑斑刺蓋太陽魚','Black Crappie','dgeraci'],['大口黑鱸','Largemouth bass','faerbogdan99'],['小口黑鱸','Smallmouth bass','faerbogdan99'],
   ['斑點叉尾鮰','Channel catfish','faerbogdan99'],['扁頭鯰','Flathead Catfish','faerbogdan99'],['鱷雀鱔','Alligator Gar','Jay_Tano'],['錦鯉','Koi Fish','7plus'],
   ['石斑','lowpoly freshwater grouper','Arrangemonk9'],['黑鮪魚','Bluefin Tuna','voltairevill'],['旗魚','Blue Marlin','Gotta_go_evi'],['飛魚','Exocoetidae','victorberdug'],
-  ['金目鱸','Barramundi fish','ryan_saputra'],['白帶魚','hairtail fish','lingsound'],['第一人稱雙手','First Person arms','bumstrum'],['虹鱒','Rainbow Trout','ucdavisterc'],['白斑狗魚','Northern Pike','Nullifiedit'],['曲柄硬餌','Fishing lure Chubby 38','Zverev'],['亮片・米諾','Fishing Lures / Fishing Lures #2','xeofox'],['印度鯪・鬼頭刀・雨傘旗魚・吳郭魚・孔雀鱸・海鱺・曲紋唇魚・湄公河巨鯰・黃金鱸・湖紅點鮭・哲羅鮭・劍旗魚・公子小丑魚・擬刺尾鯛・長吻蝴蝶魚・神話海馬獸・變身苦・星點臭肚','依玩家設定圖以 Hunyuan3D-2mv 生成（Apache 2.0）','Tencent'],['霜汐（美人魚）','依玩家設定圖以 Hunyuan3D-2mv 生成（Apache 2.0）','Tencent'],['滄淵','依玩家設定圖以 Hunyuan3D-2mv 生成（Apache 2.0）','Tencent'],['真鯛・黑鯛・鸚哥魚・青嘴龍占・正鰹・土魠・黃鰭鮪・鱸鰻・鬚鳚・紅甘（紅甘鰺）・鯽魚・線鱧（以同屬的烏鱧掃描）・鯉魚・神仙魚（藍帶荷包魚）・龍蝦（日本龍蝦）・泰國蝦（以同屬的日本沼蝦掃描）・北極紅點鮭（以同屬的白斑紅點鮭掃描）・河豚（以同科的黑點多紀魨掃描）・飛扁（以同族的日本馬加鰆掃描）・鱖魚（以同科的日本少鱗鱖掃描）・塘蝨（以鯰魚掃描）・海雞母（以同屬的黃足笛鯛掃描）・絲鰺（以同科的平線若鰺掃描）・江鱈（以同目的太平洋鱈掃描）','實物掃描 CC0','ffishAsia-and-floraZia'],['巨骨舌魚（沉鐘）','Pirarucu','jriver1'],['海馬','Seahorse（標本掃描）','RISDNaturelab'],['斑點雀鱔・弓鰭魚','Spotted Gar / Bowfin（標本掃描，程式拉直）','MTSUichthyology'],['白鮭','Siika - Whitefish','NikoNappu'],['鰱魚・草魚','Silver Carp / Grass carp','faerbogdan99'],['浪人鰺（斷線者）・大眼海鰱（月下銀王）・石斑（礁洞之主）・青魚（老青）','實物掃描 CC0（CC0 ロウニンアジ／イセゴイ／マハタ／コイ）','ffishAsia-and-floraZia']];
+  ['金目鱸','Barramundi fish','ryan_saputra'],['白帶魚','hairtail fish','lingsound'],['第一人稱雙手','First Person arms','bumstrum'],['虹鱒','Rainbow Trout','ucdavisterc'],['白斑狗魚','Northern Pike','Nullifiedit'],['曲柄硬餌','Fishing lure Chubby 38','Zverev'],['亮片・米諾','Fishing Lures / Fishing Lures #2','xeofox'],['印度鯪・鬼頭刀・雨傘旗魚・吳郭魚・孔雀鱸・海鱺・曲紋唇魚・湄公河巨鯰・黃金鱸・湖紅點鮭・哲羅鮭・劍旗魚・公子小丑魚・擬刺尾鯛・長吻蝴蝶魚・神話海馬獸・變身苦・星點臭肚','依玩家設定圖以 Hunyuan3D-2mv 生成（Apache 2.0）','Tencent'],['霜汐（美人魚）','依玩家設定圖以 Hunyuan3D-2mv 生成（Apache 2.0）','Tencent'],['滄淵','依玩家設定圖以 Hunyuan3D-2mv 生成（Apache 2.0）','Tencent'],['真鯛・黑鯛・鸚哥魚・青嘴龍占・正鰹・土魠（日本馬加鰆基底）・黃鰭鮪・鱸鰻・鬚鳚・紅甘（紅甘鰺）・鯽魚・線鱧（以同屬的烏鱧掃描）・鯉魚・龍蝦（日本龍蝦）・泰國蝦（以同屬的日本沼蝦掃描）・北極紅點鮭（以同屬的白斑紅點鮭掃描）・河豚（以同科的黑點多紀魨掃描）・飛扁（以同族的日本馬加鰆掃描）・鱖魚（以同科的日本少鱗鱖掃描）・塘蝨（以鯰魚掃描）・海雞母（以同屬的黃足笛鯛掃描）・絲鰺（以同科的平線若鰺掃描）・江鱈（以同目的太平洋鱈掃描）','實物掃描 CC0','ffishAsia-and-floraZia'],['巨骨舌魚（沉鐘）','Pirarucu','jriver1'],['海馬','Seahorse（標本掃描）','RISDNaturelab'],['斑點雀鱔・弓鰭魚','Spotted Gar / Bowfin（標本掃描，程式拉直）','MTSUichthyology'],['白鮭','Siika - Whitefish','NikoNappu'],['鰱魚・草魚','Silver Carp / Grass carp','faerbogdan99'],['浪人鰺（斷線者）・大眼海鰱（月下銀王）・石斑（礁洞之主）・青魚（老青）','實物掃描 CC0（CC0 ロウニンアジ／イセゴイ／マハタ／コイ）','ffishAsia-and-floraZia']];
 
 const GLOW=[];
 const BAKED=new Set(['fish_clownfish','fish_bluetang','fish_copperband','fish_seabeast','fish_mekong','fish_yperch','fish_laketrout','fish_taimen','fish_swordfish','fish_cobia','fish_wrasse','fish_tilapia','fish_peacock','fish_reba','fish_mahi','fish_sail','mermaid_v2','seaking','king_v2']);   // 依設定圖烘焙貼圖的模型
@@ -10179,7 +10434,10 @@ function rigFish(grp,uni,K,mode,id=''){
   if(mode==='stiff'){ extra.H=addB(bones[0],0,0,0); }
   // Only rig projecting pectorals. A flush fin painted on the flank should not pull the belly out.
   if(mode==='fish'&&shoulder>.018&&tips>1.17*shoulder&&id!=='ribbon'){
-    extra.P=[1,-1].map(side=>addB(bones[2],.06,-hy*.16,side*shoulder*.9));
+    // The 12-joint spine has its third bone at .30 instead of .10. Attach the
+    // shoulder to the nearest section so it follows the trunk during a turn.
+    const pivot=joints===BX?2:4;
+    extra.P=[1,-1].map(side=>addB(bones[pivot],.16-joints[pivot],-hy*.16,side*shoulder*.9));
   }
   // Restrict breathing to the sides behind the head, away from mouth, eyes and fin tips.
   if(mode==='fish'&&shoulder>.018&&!/^(gwhite|shark|ragworm|ribbon|swordfish|marlin|sail)$/.test(id)){
@@ -10244,11 +10502,22 @@ function rigFish(grp,uni,K,mode,id=''){
     const mats=(Array.isArray(m.material)?m.material:[m.material]); mats.forEach(mm=>{ mm.onBeforeCompile=grp.userData.cutWhite?cutWhite:()=>{}; if(grp.userData.cutWhite){ mm.side=T.DoubleSide; mm.customProgramCacheKey=()=>'cutw'; mm.metalness=0; mm.roughness=.62; mm.envMapIntensity=.4; }   /* 甲殼與貝殼：霧面，不像金屬反光 */ if(mm.userData.fishScales)scaleFinish(mm);mm.skinning=true; mm.needsUpdate=true; });
     const sm=new T.SkinnedMesh(g,m.material); sm.frustumCulled=false; grp.remove(m); grp.add(sm); grp.updateMatrixWorld(true); sm.bind(skel,new T.Matrix4()); });
   const crustK=mode==='lobster'||mode==='prawn';
-  // Precompute shape coefficients once per rig instead of re-evaluating powers for every frame.
-  const wave=joints.concat(-.5).map(x=>{
-    const d=.5-x,a=Math.pow(d,profile.power);
-    return {s:a*Math.sin(d*profile.travel),c:a*Math.cos(d*profile.travel)};
-  });
+  // Precompute the two coefficients of the slope on each segment. The largest
+  // difference between successive slopes bounds the bend at ANY phase.
+  const wave=[];
+  let peak=0,lastS=0,lastC=0;
+  for(let i=0;i<=joints.length;i++){
+    const x=joints[i]??-.5,d=.5-x,a=Math.pow(d,profile.power);
+    const s=a*Math.sin(d*profile.travel),c=a*Math.cos(d*profile.travel);
+    if(i){
+      const length=joints[i-1]-x,ds=(s-lastS)/length,dc=(c-lastC)/length;
+      const prev=wave[i-2];
+      peak=Math.max(peak,Math.hypot(ds-(prev?.s||0),dc-(prev?.c||0)));
+      wave.push({s:ds,c:dc});
+    }
+    lastS=s;lastC=c;
+  }
+  profile.bendLimit=1.12/Math.max(.001,peak);
   const r={BX:joints,dragon,grp,uni,profile,wave,K:crustK?0:mode==='mola'?K*.25:mode==='ray'?K*.35:mode==='crab'?K*.06:mode==='stiff'?K*.02:K,flat:mode==='flat'||mode==='ray',mode,bones,all,extra,idle:0}; if(crustK) r.crust=buildCrust(T,r,mode); grp.userData.rig=r; trackRig(r); return r; }
 function trackRig(r){
   // Cached fish can return long after the idle timeout, including those preloaded in the logbook.
@@ -10261,7 +10530,8 @@ function scaleFinish(m){
   const id=m.userData.speciesFinish||'',sunfish=id==='bluegill';
   const koi=/^(golden|moonkoi|ghost)$/.test(id);
   const rows=koi?'31.,49.':/^(yellowfin|tuna|wahoo|skipjack|mahi|sail|marlin|trout)$/.test(id)?'76.,103.':'44.,65.';
-  const special=koi||sunfish||id==='seabeast'||id==='stingray'||id==='sunfish'||id==='ribbon';
+  const mackerel=id==='wahoo'||id==='sawara';
+  const special=mackerel||koi||sunfish||id==='seabeast'||id==='stingray'||id==='sunfish'||id==='ribbon';
   m.customProgramCacheKey=()=>'fish-skin-v3-'+(special?id:rows);
   m.onBeforeCompile=sh=>{
     const decl='#ifdef PHYSICAL\nvarying vec3 vScaleBand;\n#endif\n';
@@ -10294,6 +10564,25 @@ function scaleFinish(m){
     if(id==='ribbon')sh.fragmentShader=sh.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
       diffuseColor.rgb=pow(max(vec3(0.),diffuseColor.rgb),vec3(.63))*vec3(.87,1.,1.07);`);
     if(id==='ribbon'||id==='stingray'||id==='sunfish')return;
+    if(mackerel){
+      // Both use the same Japanese Spanish mackerel scan. Keep the bars on the
+      // body as it bends, and fade them out before they alias in distant views.
+      const wahoo=id==='wahoo';
+      sh.vertexShader='varying vec3 vMackerel;\n'+sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vMackerel=position;');
+      sh.fragmentShader='varying vec3 vMackerel;\n'+sh.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+        vec3 mp=vMackerel;
+        float bodyMask=smoothstep(-.336,-.26,mp.x)*(1.-smoothstep(.215,.285,mp.x))*smoothstep(.003,.016,abs(mp.z));
+        bodyMask*=1.-smoothstep(.036,.052,abs(mp.z));
+        float phase=(mp.x+.32)*${wahoo?'43.':'89.'}+.19*sin(mp.x*32.+mp.y*57.)+.065*sin(mp.y*118.-mp.x*74.);
+        float stripe=1.-smoothstep(${wahoo?'.085,.275':'.028,.16'},abs(fract(phase)-.5)*(.97+.18*sin(phase*2.7)));
+        #if __VERSION__ >= 300 || defined(GL_OES_standard_derivatives)
+          stripe*=1.-smoothstep(.26,.61,fwidth(phase));
+        #endif
+        float flankMask=bodyMask*smoothstep(-.032,.009,mp.y+.008*sin(phase*2.2));
+        ${wahoo?'diffuseColor.rgb*=mix(vec3(1.),vec3(.53,1.14,1.52),smoothstep(-.026,.04,mp.y));':''}
+        diffuseColor.rgb*=mix(vec3(1.),${wahoo?'vec3(.42,.55,.77)':'vec3(.68,.73,.75)'},stripe*flankMask);
+      `);
+    }
     // The bluegill GLB has a smooth, high-chroma paint layer. Restore its dark
     // opercular flap and cool cheek, keeping the original eyes, fins and bars.
     if(sunfish){
@@ -10350,6 +10639,7 @@ function swimProfile(id){
   if(id==='seabeast')return {travel:7.4,rate:.72,power:1.95,gain:1.14,fin:.27};
   if(id==='ghost')return {travel:7,rate:.74,power:1.71,gain:.91,fin:.29};
   if(id==='moonkoi')return {travel:5.7,rate:.88,power:2.3,gain:1.12,fin:.19};
+  if(id==='golden')return {travel:5.45,rate:.81,power:2.04,gain:1.07,fin:.32};
   if(/^(eel|ribbon|ragworm|burbot|clarias)$/.test(id))return {travel:9.2,rate:.83,power:1.24,gain:1.19,fin:.08};
   if(/^(tuna|yellowfin|skipjack|wahoo|sawara|swordfish|marlin|sail|mahi)$/.test(id))return {travel:4.3,rate:1.28,power:3.6,gain:1.04,fin:.11};
   if(/^(shark|gwhite|gar|spgar|barracuda|pike)$/.test(id))return {travel:5,rate:.84,power:2.6,gain:1.1,fin:.07};
@@ -10357,15 +10647,23 @@ function swimProfile(id){
   return {travel:5.9,rate:1,power:2.1,gain:1,fin:.27};
 }
 function poseFish(r,dt){ if(!r.grp.parent){ r.idle+=dt; if(r.idle>12) FRIGS.delete(r); return; } r.idle=0;
-  const BX=r.BX,p=r.profile,u=r.uni.uSwim.value*p.rate,A=r.uni.uAmp.value*r.K*p.gain;
+  const BX=r.BX,p=r.profile,u=r.uni.uSwim.value*p.rate;
+  // Keep normal cruising untouched. During a violent strike or landing, ease
+  // towards a per-shape limit instead of folding a long tail over one joint.
+  let A=r.uni.uAmp.value*r.K*p.gain;
+  const half=p.bendLimit*.5;
+  if(A>half) A=half+half*(A-half)/A;
+  const target=r.turn||0;
+  if(target||r.bend)r.bend=(r.bend||0)+(target-(r.bend||0))*(1-Math.exp(-dt*12));
+  const bend=r.bend||0;
   // Head points along +X. Each segment follows the one ahead of it. Keep length by rotating
   // the bones instead of displacing vertices, and let the tail trail behind during turns.
   const sn=Math.sin(u)*A,cs=Math.cos(u)*A;
-  let prev=0,from=sn*r.wave[0].c-cs*r.wave[0].s;
+  let prev=0;
   for(let i=0;i<r.bones.length;i++){
-    const x0=BX[i],x1=i<BX.length-1?BX[i+1]:-.5,sample=r.wave[i+1],to=sn*sample.c-cs*sample.s;
-    const sl=Math.atan2(to-from,x0-x1),a=sl-prev;prev=sl;from=to;
-    const turn=(r.turn||0)*(.5-x0)*.065;
+    const sample=r.wave[i],sl=Math.atan(sn*sample.c-cs*sample.s),a=sl-prev;
+    prev=sl;
+    const turn=bend*(.5-BX[i])*.065;
     if(r.mode==='horse'){
       const beat=Math.sin(u*.54-i*.74);
       r.bones[i].rotation.set(A*.18*beat,turn,(i<3?.023:.085)*beat*(.3+6*A));
@@ -10377,16 +10675,20 @@ function poseFish(r,dt){ if(!r.grp.parent){ r.idle+=dt; if(r.idle>12) FRIGS.dele
   const amp=Math.min(1,.25+r.uni.uAmp.value*6), ph=u*.55, e=r.extra;
   if(e.dorsal!==undefined)r.all[e.dorsal].rotation.y=Math.sin(u*5.6)*(.22+.19*amp);
   if(e.gill!==undefined){
-    r.breath=((r.breath||0)+dt*(3.6+amp*3.2))%(2*Math.PI);
+    r.breath=((r.breath??r.grp.id*2.39996)+dt*(3.6+amp*3.2))%(2*Math.PI);
     // Lower jaw opens before the operculum expands.
     if(e.jaw!==undefined)r.all[e.jaw].rotation.z=-Math.min(1,Math.max(0,r.uni.uAmp.value)*42)*(.06+.08*amp)*(.5-.5*Math.cos(r.breath+1.42));
     const lift=.5-.5*Math.cos(r.breath);
     r.all[e.gill].scale.z=1+(.036+.033*amp)*lift*lift;
   }
   if(e.P){
-    const sweep=u*1.48, effort=p.fin*(1-.45*amp), turn=(r.turn||0)*.14;
+    // Scull at low speed even between tail beats. The inside and outside
+    // pectoral fins change their reach and sweep independently on a turn.
+    r.scull=((r.scull??r.grp.id*1.618)+dt*2.2)%(2*Math.PI);
+    const sweep=u*1.12+r.scull, turn=bend*.14;
     for(let i=0;i<2;i++){
       const side=i?-1:1,phase=sweep+side*turn;
+      const effort=p.fin*(1-.45*amp)*(1+side*bend*.34);
       r.all[e.P[i]].rotation.set(side*effort*Math.sin(phase),side*effort*(.6*Math.cos(phase)-.25)+turn,0);
     }
   }
@@ -10427,7 +10729,7 @@ function swimmer(source){
     const mesh=new T.SkinnedMesh(o.geometry,Array.isArray(o.material)?o.material.map(copy):copy(o.material));
     mesh.frustumCulled=false;group.add(mesh);mesh.bind(skeleton,new T.Matrix4());
   }
-  const uni={uSwim:{value:0},uAmp:{value:0}},rig={...base,grp:group,uni,all,bones:all.slice(0,base.BX.length),idle:0};
+  const uni={uSwim:{value:0},uAmp:{value:0}},rig={...base,grp:group,uni,all,bones:all.slice(0,base.BX.length),idle:0,bend:0,breath:null,scull:null};
   const pose=(dt,phase,amp,turn=0)=>{
     uni.uSwim.value=phase;uni.uAmp.value=amp;
     rig.turn=Math.min(1,Math.max(-1,turn));poseFish(rig,dt);
@@ -10450,6 +10752,20 @@ function trimRayBridge(geo){
     keep.push(a,b,c);
   }
   if(keep.length<n)geo.setIndex(keep);
+}
+// Work on the normalized clone only. The scan's eyes are near the normalized coordinate .416.
+// Move them back with the skull, extend the jaws in front of the eyes and
+// ease the caudal fork back. Both tips stay fixed at +/- half a body length.
+function shapeWahoo(geo){
+  const p=geo.attributes.position,step=T.MathUtils.smoothstep;
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i),jaw=step(x,.432,.5),head=step(x,-.34,.32)*(1-jaw);
+    const trunk=step(x,-.365,-.20)*(1-step(x,.275,.404));
+    const fork=step(x,-.5,-.38)*(1-step(x,-.365,-.22));
+    const sy=1-.18*trunk-.06*head-.22*jaw,sz=1-.13*trunk-.045*head-.22*jaw;
+    p.setXYZ(i,x-.024*head-.017*fork,p.getY(i)*sy,p.getZ(i)*sz);
+  }
+  geo.computeVertexNormals();geo.computeBoundingBox();geo.computeBoundingSphere();
 }
 const fishUnavailable=id=>!RFISH[id]||!!files[RFISH[id][0]]?.retryAt;
 function fish(sp,staticExhibit=false){ const c=RFISH[sp.id]; if(!c) return null; const g=ready(c[0]); if(!g) return null; const opt=c[2]||{};
@@ -10494,6 +10810,7 @@ function fish(sp,staticExhibit=false){ const c=RFISH[sp.id]; if(!c) return null;
       }
       geo.computeVertexNormals();geo.computeBoundingBox();geo.computeBoundingSphere();
     }
+    if(sp.id==='wahoo')shapeWahoo(geo);
     if(sp.id==='stingray')trimRayBridge(geo);
     if(sp.id==='sunfish'&&geo.attributes.uv){
       // The scan's side views face opposite ways to the model. Keep the frontal projection intact.
@@ -10511,7 +10828,7 @@ function fish(sp,staticExhibit=false){ const c=RFISH[sp.id]; if(!c) return null;
       if(opt.king){ n.roughness=.42; n.metalness=.35; n.emissive=new T.Color(0x0a3a5a); n.emissiveIntensity=.35; }
       /* 實物掃描（不在 BAKED 的 fish_／crust_ 模型）：照片本身已經帶著拍攝時的光影，再給它光滑表面，太陽一照整條反白、滿身亮點（龍膽石斑在夕陽下像破圖）。
          改成濕魚皮的半霧面、環境反光減半 */
-      if(/^(fish|crust)_/.test(c[0])&&!BAKED.has(c[0])&&!opt.gold&&!opt.ghost&&!opt.moon){ n.roughness=Math.max(n.roughness,.72); n.metalness=0; n.envMapIntensity=.7; }
+      if(sp.id!=='angelfish'&&/^(fish|crust)_/.test(c[0])&&!BAKED.has(c[0])&&!opt.gold&&!opt.ghost&&!opt.moon){ n.roughness=Math.max(n.roughness,.72); n.metalness=0; n.envMapIntensity=.7; }
       if(mm.normalScale) n.normalScale.copy(mm.normalScale);
       if(wet){
         n.clearcoat=scales?.27:.36;n.clearcoatRoughness=scales?.29:.23;
@@ -15112,7 +15429,7 @@ const PWA=(()=>{ let deferred=null, installed=matchMedia('(display-mode: standal
   window.addEventListener('appinstalled',()=>{ installed=true; deferred=null; });
 /* 自動偵測新版本：網頁內建這次部署的版本號，定時（開啟時、每 10 分鐘、切回畫面時）比對伺服器上的 version.json；
    有新版就在畫面上方跳出「有新版本」，玩家按下後清掉舊快取並重新載入（存檔在 localStorage，不受影響） */
-(()=>{ const APP_VER='20261222182019'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
+(()=>{ const APP_VER='20261223042559'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
   { const tag=document.createElement('div'); tag.id='verTag'; tag.textContent='版本 '+APP_VER.slice(4,8)+'-'+APP_VER.slice(8,12); tag.style.cssText='position:fixed;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 6px);z-index:95;font:11px system-ui;color:rgba(255,255,255,.45);pointer-events:none';
     document.body.appendChild(tag); const sb=document.getElementById('startBtn'); if(sb) sb.addEventListener('click',()=>setTimeout(()=>tag.remove(),400)); }   /* 標題畫面右下角顯示版本號：一眼就能確認手機上跑的是不是最新版 */
   const bar=document.createElement('div');bar.id='updateNotice'; bar.style.cssText='position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translateX(-50%);z-index:90;display:none;align-items:center;gap:10px;padding:9px 14px;border-radius:999px;background:rgba(20,30,48,.92);border:1px solid rgba(255,214,120,.6);color:#ffe3a3;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.45);font-family:sans-serif';
@@ -17085,85 +17402,213 @@ function startTutorial(force){ try{
   ov.querySelector('.nx').addEventListener('click',()=>{ if(i<TUT_STEPS.length-1){ i++; show(); } else done(); });
   ov.querySelector('.sk').addEventListener('click',done);
   show(); }catch(e){ console.warn('tutorial',e); } }
-/* ===== 水面魚群：湖與海偶爾會有一群小魚貼著水面游，背鰭與水紋露出水面、偶爾有一尾跳起；船靠太近會受驚散開往下鑽 ===== */
+/* ===== 水面魚群：湖與海的小魚貼著水面游，船靠近就受驚散開往下鑽 ===== */
 function createSchools(W,P,c){
 'use strict';
 const T=THREE, S=W.scene, rand=(a,b)=>a+Math.random()*(b-a);
-// 小魚外型：細長紡錘身體＋叉狀尾鰭，頭朝 +x；用 InstancedMesh 一次畫整群
-function fishGeo(){ const body=new T.SphereGeometry(.5,10,6); body.scale(1,.24,.13);
-  const tail=new T.BufferGeometry(); tail.setAttribute('position',new T.Float32BufferAttribute([-.45,0,0,-.72,.16,0,-.62,0,0,-.45,0,0,-.62,0,0,-.72,-.16,0],3)); tail.computeVertexNormals();
-  // 自己把身體和尾鰭的頂點接在一起（不依賴額外的合併工具）
-  const b=body.toNonIndexed(), pa=b.attributes.position.array, ta=tail.attributes.position.array, all=new Float32Array(pa.length+ta.length); all.set(pa); all.set(ta,pa.length);
-  const g=new T.BufferGeometry(); g.setAttribute('position',new T.BufferAttribute(all,3)); g.computeVertexNormals(); return g; }
+// 頭朝 +X。六個橫切面共用頂點，背暗腹亮，窄尾柄連上叉尾。魚鰭也在同一次繪製內。
+function fishGeo(){
+  const xyz=[],rgb=[],indices=[];
+  function vertex(x,y,z,v){xyz.push(x,y,z); rgb.push(v,v,v); return xyz.length/3-1;}
+  const nose=vertex(.5,-.013,0,.81);
+  const rings=[[.4,.056,.041],[.265,.096,.069],[.085,.11,.075],[-.14,.092,.057],[-.34,.052,.031],[-.465,.027,.014]];
+  for(const [x,h,w] of rings)for(let i=0;i<8;i++){
+    const a=i*Math.PI*.25,up=Math.cos(a);
+    vertex(x,h*up,w*Math.sin(a),.96-.42*up-.19*up*up);
+  }
+  const end=vertex(-.51,0,0,.69);
+  for(let i=0;i<8;i++){
+    const j=(i+1)%8;
+    indices.push(nose,1+i,1+j);
+    for(let k=1;k<end-8;k+=8)indices.push(k+i,k+i+8,k+j,k+j,k+i+8,k+j+8);
+    indices.push(end-8+i,end,end-8+j);
+  }
+  function fin(a,b,d,v=.63){indices.push(vertex(...a,v),vertex(...b,v),vertex(...d,v));}
+  for(const s of [-1,1]){
+    fin([-.42,.015*s,0],[-.72,.155*s,0],[-.605,0,0]);
+    fin([-.42,.015*s,0],[-.605,0,0],[-.42,0,0]);
+    fin([.22,-.01,.063*s],[.11,-.028,.06*s],[.017,-.064,.125*s]);
+    const eye=vertex(.36,.014,.056*s,.006);
+    for(let i=0;i<6;i++){
+      const a=i*Math.PI/3,dx=.019*Math.cos(a),dy=.019*Math.sin(a);
+      vertex(.36+dx,.014+dy,(.051-.2*dx-.16*dy)*s,.07);
+      indices.push(eye,eye+1+i,eye+1+(i+1)%6);
+    }
+  }
+  fin([.09,.09,0],[-.013,.19,0],[-.155,.078,0],.46);
+  fin([-.195,-.067,0],[-.328,-.106,0],[-.305,-.049,0]);
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute(xyz,3));
+  g.setAttribute('color',new T.Float32BufferAttribute(rgb,3));
+  g.setIndex(indices); g.computeVertexNormals(); return g;
+}
 const GEO=fishGeo();
-const MATS={lake:new T.MeshStandardMaterial({color:0x6d7a64,roughness:.35,metalness:.55,side:T.DoubleSide}),
-  sea:new T.MeshStandardMaterial({color:0x5f88a8,roughness:.3,metalness:.65,side:T.DoubleSide})};
+const MATS={lake:new T.MeshStandardMaterial({color:0x899785,roughness:.35,metalness:.55,side:T.DoubleSide,vertexColors:true}),
+  sea:new T.MeshStandardMaterial({color:0x779bb7,roughness:.3,metalness:.65,side:T.DoubleSide,vertexColors:true})};
+// 每尾只傳兩個擺幅。身體先動、尾鰭滯後，沿弧長縮短 X，法線依同一曲線調整。
+// 不在頂點著色器求三角函數，也不為個別魚建立骨架或繪製呼叫。
+for(const mat of Object.values(MATS)){
+  mat.customProgramCacheKey=()=>'school-body-wave-v1';
+  mat.onBeforeCompile=sh=>{
+    sh.vertexShader='attribute vec2 schoolBeat;\n'+sh.vertexShader
+      .replace('#include <beginnormal_vertex>',`#include <beginnormal_vertex>
+        float reach=clamp(.28-position.x,0.,1.);
+        float mid=schoolBeat.x, lag=reach*(schoolBeat.y-mid);
+        objectNormal.x+=objectNormal.z*reach*(2.*mid+3.*lag);`)
+      .replace('#include <begin_vertex>',`#include <begin_vertex>
+        transformed.z+=reach*reach*(mid+lag);
+        transformed.x+=reach*reach*reach*(.666667*mid*mid+1.5*mid*lag+.9*lag*lag);`);
+  };
+}
+function schoolMesh(count,mat){
+  const g=new T.BufferGeometry();
+  for(const name of Object.keys(GEO.attributes))g.setAttribute(name,GEO.attributes[name]);
+  g.setIndex(GEO.index);
+  g.setAttribute('schoolBeat',new T.InstancedBufferAttribute(new Float32Array(count*2),2).setUsage(T.DynamicDrawUsage));
+  const im=new T.InstancedMesh(g,mat,count);
+  im.instanceMatrix.setUsage(T.DynamicDrawUsage);im.frustumCulled=false; im.visible=false;
+  S.add(im);W.submerged.add(im,{solid:true});return im;
+}
+function stroke(im,i,ph,strength){
+  im.geometry.attributes.schoolBeat.setXY(i,.17*strength*Math.sin(ph),.126*strength*Math.sin(ph-1.76));
+}
+function upload(im){ im.geometry.attributes.schoolBeat.needsUpdate=true; im.instanceMatrix.needsUpdate=true; }
 // 水面上的閃光：魚轉身時鱗片反光
 const glintTex=(()=>{ const cv=document.createElement('canvas'); cv.width=cv.height=32; const g=cv.getContext('2d'), rg=g.createRadialGradient(16,16,0,16,16,16); rg.addColorStop(0,'rgba(255,255,255,1)'); rg.addColorStop(.3,'rgba(230,245,255,.5)'); rg.addColorStop(1,'rgba(230,245,255,0)'); g.fillStyle=rg; g.fillRect(0,0,32,32); return new T.CanvasTexture(cv); })();
-const N=36, schools=[], M=new T.Matrix4(), Q=new T.Quaternion(), V=new T.Vector3(), SC=new T.Vector3(), E=new T.Euler(0,0,0,'YXZ'), cam=new T.Vector3();
-for(let s=0;s<3;s++){ const im=new T.InstancedMesh(GEO,MATS.lake,N); im.frustumCulled=false; im.visible=false; S.add(im); W.submerged.add(im);
+const N=36, schools=[], M=new T.Matrix4(), Q=new T.Quaternion(), V=new T.Vector3(), SC=new T.Vector3(), E=new T.Euler(0,0,0,'YZX'), cam=new T.Vector3();
+for(let s=0;s<3;s++){
+  const im=schoolMesh(N,MATS.lake);
   const gl=new T.Points(new T.BufferGeometry(),new T.PointsMaterial({map:glintTex,size:.35,transparent:true,depthWrite:false,blending:T.AdditiveBlending,opacity:.9}));
   gl.geometry.setAttribute('position',new T.BufferAttribute(new Float32Array(6*3),3)); gl.frustumCulled=false; gl.visible=false; S.add(gl);
-  const off=[]; for(let i=0;i<N;i++) off.push({x:rand(-1.6,1.6),z:rand(-.9,.9),d:rand(0,.12),ph:rand(0,6.28),sz:rand(.75,1.25)});
+  const off=[]; for(let i=0;i<N;i++) off.push({x:rand(-1.6,1.6),z:rand(-.9,.9),d:rand(0,.12),ph:rand(0,6.28),sz:rand(.75,1.25),prev:new T.Vector3()});
   schools.push({im,gl,off,on:false,t:0,life:0,x:0,z:0,h:0,sp:0,turn:0,fear:0,depth:0,next:rand(4,14)+s*6,jump:null,gt:0}); }
 function waterY(x,z,t){ return W.swell?W.swell(x,z,t):0; }
-function spawn(s){ s.off.forEach(o=>{o.prev=null;}); W.camera.getWorldPosition(cam); const a=rand(0,6.28), d=rand(16,42), x=cam.x+Math.sin(a)*d, z=cam.z+Math.cos(a)*d;
+function spawn(s){
+  W.camera.getWorldPosition(cam); const a=rand(0,6.28), d=rand(16,42), x=cam.x+Math.sin(a)*d, z=cam.z+Math.cos(a)*d;
   if(c.loc()!=='sea'&&W.shoreR&&Math.hypot(x,z)>W.shoreR(Math.atan2(x,-z))-6) return false;
   const sea=c.loc()==='sea'; s.im.material=sea?MATS.sea:MATS.lake; s.scale=sea?rand(.28,.42):rand(.16,.26);
-  Object.assign(s,{on:true,t:0,life:rand(35,70),x,z,h:rand(0,6.28),sp:rand(.6,1.2),turn:0,fear:0,depth:0,jump:null,gt:rand(.5,2)}); s.im.visible=true; s.gl.visible=true; return true; }
+  Object.assign(s,{on:true,placed:false,t:0,life:rand(35,70),x,z,h:rand(0,6.28),sp:rand(.6,1.2),turn:0,fear:0,depth:0,jump:null,gt:0});
+  // 第一幀先寫好位置，避免在世界原點短暫出現一團魚或閃光。
+  s.im.visible=false;s.gl.visible=false;return true;
+}
+function flee(s,h,seconds,speed){
+  s.fear=seconds;s.sp=speed;s.turn=seconds;
+  s.ht=h;if(!s.placed)s.h=h;
+}
+function angle(a){return Math.atan2(Math.sin(a),Math.cos(a));}
+// All targets lie within 2.45 m of the centre, including the escape spread.
+// Reject distant colliders once per school. A straggler outside the 3 m circle
+// still uses its own swept test, as does any school close to a rotated hull.
+function nearObstacle(x,z){
+  const physics=W.fishingPhysics,boxes=physics.boxes;
+  if(!boxes)return true;
+  V.set(x,0,z);
+  for(let i=0;i<boxes.length;i++){
+    const b=boxes[i];
+    if(b.frame&&!physics.constructor.local)return true;
+    const center=b.frame?physics.constructor.local(V,b,SC):V;
+    if(center.x>=b.min.x-3.15&&center.x<=b.max.x+3.15&&
+       center.z>=b.min.z-3.15&&center.z<=b.max.z+3.15)return true;
+  }
+  return false;
+}
 function update(dt,t){ const ok=c.ok(); W.camera.getWorldPosition(cam);
-  const p=c.period(), want=ok?(p==='dawn'||p==='dusk'?3:p==='day'?2:1):0;   // 清晨黃昏魚群最活躍，夜裡少
+  const p=c.period(), want=ok?(p==='dawn'||p==='dusk'?3:p==='day'?2:1):0;
   let active=0; schools.forEach(s=>{ if(s.on) active++; });
   schools.forEach((s,si)=>{
     if(!s.on){ s.next-=dt; if(ok&&active<want&&s.next<=0){ if(spawn(s)) active++; s.next=rand(20,50); } return; }
     s.t+=dt; const dCam=Math.hypot(s.x-cam.x,s.z-cam.z);
-    if(dCam<7&&s.fear<=0){ s.fear=4; s.h=Math.atan2(s.x-cam.x,s.z-cam.z); s.sp=3.2; if(P&&P.splash) P.splash(s.x,0,s.z,14,.6); }   // 船靠太近：受驚散開
-    if(s.fear>0){ s.fear-=dt; s.depth=Math.min(1,s.depth+dt*.6); } else { s.sp+=(1-s.sp)*dt*.5; s.depth=Math.max(0,s.depth-dt*.2); }
-    s.turn-=dt; if(s.turn<=0){ s.turn=rand(3,7); s.ht=s.h+rand(-1.2,1.2); } if(s.ht!==undefined) s.h+=(s.ht-s.h)*Math.min(1,dt*.6);
-    const old={x:s.x,y:-.3-s.depth*.9,z:s.z}, next={x:s.x+Math.sin(s.h)*s.sp*dt,y:old.y,z:s.z+Math.cos(s.h)*s.sp*dt};
-    const q=W.fishingPhysics.move(old,next,.4); s.x=q.pos.x; s.z=q.pos.z; if(q.contact){s.h+=Math.PI*.5;s.ht=s.h;}
-    const fade=Math.min(1,s.t/2)*Math.min(1,(s.life-s.t)/3)*(1-s.depth*.9);
     if(s.t>s.life||dCam>70||!ok){ s.on=false; s.im.visible=false; s.gl.visible=false; return; }
-    const sc=s.scale, wy=waterY(s.x,s.z,t);
-    for(let i=0;i<N;i++){ const o=s.off[i], wob=Math.sin(t*3.1+o.ph)*.22, lx=o.x+Math.sin(t*.7+o.ph)*.25, lz=o.z+Math.cos(t*.9+o.ph)*.2;
-      const ch=Math.cos(s.h), sh=Math.sin(s.h), px=s.x+sh*lx+ch*lz, pz=s.z+ch*lx-sh*lz;
-      V.set(px,wy-.04-o.d-s.depth*.9-(1-fade)*.4,pz);
-      { const q=W.fishingPhysics.move(o.prev||V,V,.12); V.set(q.pos.x,q.pos.y,q.pos.z); o.prev={x:V.x,y:V.y,z:V.z}; } E.set(0,s.h-Math.PI/2+wob*.35,Math.sin(t*9+o.ph)*.12); Q.setFromEuler(E); SC.setScalar(sc*o.sz);
-      M.compose(V,Q,SC); s.im.setMatrixAt(i,M); }
-    s.im.instanceMatrix.needsUpdate=true;
-    // 水面騷動：魚群上方不時冒出小水紋，偶爾一尾跳出水面
+    if(dCam<7&&s.fear<=0){ flee(s,Math.atan2(s.x-cam.x,s.z-cam.z),4,3.2); P?.splash?.(s.x,waterY(s.x,s.z,t),s.z,14,.6); }
+    const lastDepth=s.depth;
+    if(s.fear>0){ s.fear-=dt; s.depth=Math.min(1,s.depth+dt*.6); } else { s.sp+=(1-s.sp)*dt*.5; s.depth=Math.max(0,s.depth-dt*.2); }
+    s.turn-=dt;
+    if(s.turn<=0){ s.turn=rand(3,7); s.ht=s.h+rand(-1.2,1.2); }
+    s.h+=angle(s.ht-s.h)*(1-Math.exp(-dt*(s.fear>0?12:.6)));
+    const old={x:s.x,y:-.3-s.depth*.9,z:s.z}, next={x:s.x+Math.sin(s.h)*s.sp*dt,y:old.y,z:s.z+Math.cos(s.h)*s.sp*dt};
+    const q=W.fishingPhysics.move(old,next,.4); s.x=q.pos.x; s.z=q.pos.z;
+    if(q.contact){s.h+=Math.PI*.5;s.ht=s.h;}
+    const fade=Math.min(1,s.t/2)*Math.min(1,(s.life-s.t)/3)*(1-s.depth*.9);
+    // 魚群中心先轉，隊形再跟上。急轉也不會讓外側的魚一幀跳到另一頭。
+    if(!s.placed)s.formation=s.h;
+    else s.formation+=angle(s.h-s.formation)*(1-Math.exp(-dt*.79));
+    const ch=Math.cos(s.formation),sh=Math.sin(s.formation),steer=1-Math.exp(-dt*(s.fear>0?14:8));
+    const nearby=nearObstacle(s.x,s.z),dive=Math.atan2((lastDepth-s.depth)*1.26,s.sp*dt);
+    if(!s.jump&&s.fear<=0&&fade>.65&&Math.random()<dt*.18*fade) s.jump={t:0,i:Math.floor(rand(0,N))};
+    for(let i=0;i<N;i++){
+      const o=s.off[i],lx=o.x+Math.sin(t*.7+o.ph)*.25,lz=o.z*(1+s.depth*.55)+Math.cos(t*.9+o.ph)*.2;
+      const px=s.x+sh*lx+ch*lz,pz=s.z+ch*lx-sh*lz;
+      const surface=waterY(px,pz,t),depth=.04+o.d+s.depth*.9+(1-fade)*.4;
+      // 沿著原本的泳道躍出，拋物線起落都銜接這尾魚的深度與大小。
+      const jump=s.jump?.i===i?s.jump:null;
+      const u=jump?Math.min(1,(jump.t+=dt)/.55):0, lift=4*u*(1-u);
+      V.set(px,surface-depth+lift*(.45+o.d),pz);
+      const prev=o.prev,rx=prev.x-s.x,rz=prev.z-s.z;
+      if(nearby||(s.placed&&rx*rx+rz*rz>9)){
+        const hit=W.fishingPhysics.move(s.placed?prev:V,V,.12).pos;
+        V.set(hit.x,hit.y,hit.z);
+      }
+      if(!s.placed){ o.yaw=s.h-Math.PI/2;o.pitch=0;o.beat=o.ph; }
+      const dx=V.x-prev.x,dz=V.z-prev.z,travel=s.placed?Math.sqrt(dx*dx+dz*dz):0;
+      if(travel>.00001)o.yaw+=angle(Math.atan2(-dz,dx)-o.yaw)*steer;
+      const pitch=jump?Math.atan2(4*(.45+o.d)*(1-2*u)/.55,s.sp):dive;
+      o.pitch+=(pitch-o.pitch)*(jump?1-Math.exp(-dt*26):steer);
+      const speed=travel/Math.max(.001,dt),effort=Math.min(1,.35+.31*speed);
+      o.beat+=dt*(6+13*effort)/o.sz;
+      stroke(s.im,i,o.beat,effort*(1-.56*lift));
+      E.set(Math.sin(o.beat)*.084,o.yaw,o.pitch); Q.setFromEuler(E); SC.setScalar(s.scale*o.sz);
+      M.compose(V,Q,SC); s.im.setMatrixAt(i,M);prev.copy(V);
+      if(jump&&V.y>surface)jump.airborne=true;
+      if(jump?.airborne&&V.y<=surface){P?.splash?.(V.x,surface,V.z,6,.25);W.addRipple?.(V.x,V.z,.3);jump.airborne=false;}
+      if(jump&&u>=1)s.jump=null;
+    }
+    upload(s.im);s.placed=true;s.im.visible=true;
     if(Math.random()<dt*1.4*fade&&W.addRipple) W.addRipple(s.x+rand(-1.2,1.2),s.z+rand(-1.2,1.2),.25);
-    if(!s.jump&&s.fear<=0&&Math.random()<dt*.18*fade) s.jump={t:0,i:Math.floor(rand(0,N))};
-    if(s.jump){ const j=s.jump; j.t+=dt; const u=j.t/.55, o=s.off[j.i], px=s.x+Math.sin(s.h)*o.x, pz=s.z+Math.cos(s.h)*o.x;
-      V.set(px,wy+Math.sin(Math.min(1,u)*Math.PI)*.45,pz); {const q=W.fishingPhysics.move(o.prev||V,V,.12);V.set(q.pos.x,q.pos.y,q.pos.z);o.prev={x:V.x,y:V.y,z:V.z};} E.set(-.9+1.8*Math.min(1,u),s.h-Math.PI/2,0); Q.setFromEuler(E); SC.setScalar(sc*1.1); M.compose(V,Q,SC); s.im.setMatrixAt(j.i,M);
-      if(u>=1){ if(P&&P.splash) P.splash(px,0,pz,6,.25); if(W.addRipple) W.addRipple(px,pz,.3); s.jump=null; } }
-    // 鱗片反光
-    s.gt-=dt; const ga=s.gl.geometry.attributes.position; if(s.gt<=0){ s.gt=rand(.3,1.2); for(let k=0;k<6;k++){ const o=s.off[Math.floor(rand(0,N))]; ga.setXYZ(k,s.x+Math.sin(s.h)*o.x+rand(-.3,.3),wy+.02,s.z+Math.cos(s.h)*o.x+rand(-.3,.3)); } ga.needsUpdate=true; }
-    s.gl.material.opacity=.75*fade*(c.period()==='night'?.2:1)*(.6+.4*Math.sin(t*7+si));
+    s.gt-=dt;
+    if(s.gt<=0){
+      const ga=s.gl.geometry.attributes.position;
+      s.gt=rand(.3,1.2);
+      for(let k=0;k<6;k++){const v=s.off[Math.floor(rand(0,N))].prev;ga.setXYZ(k,v.x,waterY(v.x,v.z,t)+.02,v.z);}
+      ga.needsUpdate=true;s.gl.visible=true;
+    }
+    s.gl.material.opacity=.75*fade*(p==='night'?.2:1)*(.6+.4*Math.sin(t*7+si));
   }); }
-// 受驚：落水點附近的魚群往外逃、往下鑽；如果附近沒有魚群，就在落水點炸出一群逃竄的小魚（讓玩家看得到魚被嚇跑）
-function scare(x,z,r){ let hit=0; schools.forEach(s=>{ if(!s.on) return; const d=Math.hypot(s.x-x,s.z-z); if(d<r){ s.fear=5; s.h=Math.atan2(s.x-x,s.z-z); s.sp=3.4; hit++; } });
-  if(!hit){ const s=schools.find(q=>!q.on); if(s&&spawn(s)){ s.x=x; s.z=z; s.t=2.5; s.life=12; s.fear=5; s.h=Math.random()*6.28; s.sp=3.6; if(P&&P.splash) P.splash(x,0,z,18,.7); } } }
+// 受驚：落水點附近的魚群往外逃、往下鑽
+function scare(x,z,r){ let hit=0; schools.forEach(s=>{ if(!s.on) return; const d=Math.hypot(s.x-x,s.z-z); if(d<r){flee(s,Math.atan2(s.x-x,s.z-z),5,3.4);hit++;} });
+  if(!hit){ const s=schools.find(q=>!q.on); if(s&&spawn(s)){ s.x=x; s.z=z; s.t=2.5; s.life=12; flee(s,Math.random()*6.28,5,3.6); if(P&&P.splash) P.splash(x,0,z,18,.7); } } }
 // 回來：警戒退了以後，一群魚從外側慢慢游回落水點附近
 function comeBack(x,z){ const s=schools.find(q=>!q.on)||schools[0]; if(!spawn(s)) return false; const a=Math.random()*6.28, d=rand(9,13);
   s.x=x+Math.sin(a)*d; s.z=z+Math.cos(a)*d; s.h=Math.atan2(x-s.x,z-s.z); s.ht=s.h; s.turn=8; s.sp=.9; s.t=0; s.life=60; return true; }
-// 測試用：在鏡頭正前方放一群
 function force(d){ const s=schools.find(q=>!q.on)||schools[0]; W.camera.getWorldPosition(cam); const dir=new T.Vector3(); W.camera.getWorldDirection(dir); dir.y=0; dir.normalize();
-  spawn(s); s.x=cam.x+dir.x*(d||12); s.z=cam.z+dir.z*(d||12); s.h=Math.atan2(dir.z,dir.x); s.t=3; }
-// 受驚炸水：一群小魚從落點往外跳出水面逃開（每尾一道弧線＋入水水花）
-const BN=14, burstIM=new T.InstancedMesh(GEO,MATS.lake,BN); burstIM.frustumCulled=false; burstIM.visible=false; S.add(burstIM); W.submerged.add(burstIM); const BU=[];
+  if(!spawn(s))return; s.x=cam.x+dir.x*(d||12); s.z=cam.z+dir.z*(d||12); s.h=Math.atan2(dir.z,dir.x); s.t=3; }
+// 先替海水材質註冊水面遮罩；湖、海兩種材質都要在換場前完成設定。
+const BN=14, burstIM=schoolMesh(BN,MATS.sea), BU=[];
 function burst(x,z,n){ BU.length=0; burstIM.material=c.loc()==='sea'?MATS.sea:MATS.lake; n=Math.min(BN,n||10);
-  for(let i=0;i<n;i++){ const a=rand(0,6.28), sp=rand(1.4,3.2); BU.push({x:x+Math.cos(a)*rand(0,.6),z:z+Math.sin(a)*rand(0,.6),vx:Math.cos(a)*sp,vz:Math.sin(a)*sp,vy:rand(1.6,2.8),y:-.05,t:-rand(0,.45),sz:rand(.13,.22),done:false}); }
-  burstIM.visible=true; }
-function burstTick(dt){ if(!BU.length) return; let live=0;
-  BU.forEach((b,i)=>{ b.t+=dt; if(b.t<0||b.done){ M.compose(V.set(0,-50,0),Q.identity(),SC.setScalar(.001)); burstIM.setMatrixAt(i,M); if(!b.done) live++; return; }
-    if(b.y===-.05&&b.t<dt*1.5&&P&&P.splash) P.splash(b.x,0,b.z,5,.25);
-    b.vy-=9.8*dt; b.x+=b.vx*dt; b.z+=b.vz*dt; b.y+=b.vy*dt;
-    if(b.y<0&&b.vy<0){ b.done=true; if(P&&P.splash) P.splash(b.x,0,b.z,6,.3); if(W.addRipple) W.addRipple(b.x,b.z,.28); }
-    const h=Math.atan2(b.vz,b.vx); E.set(Math.atan2(b.vy,Math.hypot(b.vx,b.vz))*.8,-h,Math.sin(b.t*30)*.3,'YXZ'); Q.setFromEuler(E); M.compose(V.set(b.x,b.y,b.z),Q,SC.setScalar(b.sz)); burstIM.setMatrixAt(i,M); if(!b.done) live++; });
-  for(let i=BU.length;i<BN;i++){ M.compose(V.set(0,-50,0),Q.identity(),SC.setScalar(.001)); burstIM.setMatrixAt(i,M); }
-  burstIM.instanceMatrix.needsUpdate=true; if(!live){ BU.length=0; burstIM.visible=false; } }
-return {update:(dt,t)=>{ update(dt,t); burstTick(dt); },force,scare,comeBack,burst};
+  for(let i=0;i<n;i++){
+    const a=rand(0,6.28), sp=rand(1.4,3.2);
+    BU.push({x:x+Math.cos(a)*rand(0,.6),z:z+Math.sin(a)*rand(0,.6),vx:Math.cos(a)*sp,vz:Math.sin(a)*sp,sp,yaw:-a,vy:rand(1.6,2.8),t:-rand(0,.45),sz:rand(.13,.22),done:false});
+  }
+  burstIM.count=n;burstIM.visible=false;
+}
+function burstTick(dt,t){ if(!BU.length) return; let live=0;
+  BU.forEach((b,i)=>{
+    const waiting=b.t<=0;b.t+=dt;
+    if(b.t<=0||b.done){ M.compose(V.set(0,-50,0),Q.identity(),SC.setScalar(.001)); burstIM.setMatrixAt(i,M); if(!b.done) live++; return; }
+    if(waiting){
+      b.launch=waterY(b.x,b.z,t-b.t);
+      P?.splash?.(b.x,b.launch,b.z,5,.25);
+    }
+    // 以離水後的時間直接求位置與切線，低幀率時也不會比高幀率的魚提早落水。
+    const x=b.x+b.vx*b.t,z=b.z+b.vz*b.t,top=waterY(x,z,t);
+    const y=b.launch-.05+b.vy*b.t-4.9*b.t*b.t,vy=b.vy-9.8*b.t;
+    if(y<top&&vy<0){ b.done=true;P?.splash?.(x,top,z,6,.3);W.addRipple?.(x,z,.28); }
+    const beat=b.t*30+i*2.4;
+    stroke(burstIM,i,beat,.54);E.set(Math.sin(beat)*.28,b.yaw,Math.atan2(vy,b.sp));
+    Q.setFromEuler(E); M.compose(V.set(x,y,z),Q,SC.setScalar(b.sz)); burstIM.setMatrixAt(i,M); if(!b.done) live++;
+  });
+  upload(burstIM);burstIM.visible=live>0;if(!live)BU.length=0;
+}
+return {update:(dt,t)=>{ update(dt,t); burstTick(dt,t); },force,scare,comeBack,burst};
 }
 /* ===== 潮間帶（蚵仔寮泥灘）：退潮時才能下灘；看泥面痕跡判斷底下是什麼，用手指刮開沙泥把牠挖出來
    ・潮汐：每天兩次退潮（03:00～08:00、15:00～20:00），漲潮前 40／20 分鐘警告並亮出撤離路線，時間到強制撤離

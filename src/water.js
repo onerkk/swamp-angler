@@ -35,7 +35,10 @@ function makeWaterGrid(T,radius=150,rings=112,segments=192){
   for(let r=1;r<=rings;r++){const distance=radius*Math.pow(r/rings,1.8);for(let i=0;i<segments;i++){const a=2*Math.PI*i/segments;points.push(Math.sin(a)*distance,0,-Math.cos(a)*distance);}}
   for(let i=0;i<segments;i++)indices.push(0,1+(i+1)%segments,1+i);
   for(let r=1;r<rings;r++)for(let i=0;i<segments;i++){const j=(i+1)%segments,a=1+(r-1)*segments+i,b=1+(r-1)*segments+j,c=1+r*segments+i,d=1+r*segments+j;indices.push(a,b,c,b,d,c);}
-  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(points,3));g.setIndex(indices);return g;
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(points,3));g.setIndex(indices);
+  const amplitude=terms=>terms.reduce((sum,w)=>sum+Math.abs(w[1]),0);
+  g.userData.polarGrid={rings,segments,lakeAmplitude:amplitude(WATER_WAVES.lake),seaAmplitude:amplitude(WATER_WAVES.sea)};
+  return g;
 }
 if(typeof module!=='undefined'&&module.exports)module.exports={sampleWaterHeight,sampleWaterInto,WATER_WAVES,sampleWater,waterWaveGLSL,makeWaterGrid};
 

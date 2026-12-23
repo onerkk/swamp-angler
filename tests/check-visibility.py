@@ -1,4 +1,5 @@
 """Run python tests/check-visibility.py [dock reeds ...] after building.
+Use "boat" to compare fresh and cached captures in third person.
 No game files are changed. Each back-to-back comparison wraps one synchronous
 render callback at the original camera/projection, before TAA or the viewmodel.
 """
@@ -18,6 +19,8 @@ atexit.register(server.server_close)
 shots=sys.argv[1:] or ['dock','reeds','bank','reverse','turn','left']
 seed=dict(lv=64,total=592,coins=306271,spot=0,sound=False,hour=10.25,wxMode='clear',wxCur='clear',kayak=1,yacht=1,intro=1,gfx='high',
           story=dict(done=['c1','c2','c3'],seen=['c1','c2','c3'],read=['c1','c2','c3'],backfill=1,intro=1))
+boat=shots==["boat"]
+if boat: seed.update(spot=1,hour=23.25)
 setup="""(()=>{
 window.__slowCalls=[];  // preserve the frame callback name for manual stepping
 let seed=7932491;
@@ -109,6 +112,55 @@ with sync_playwright() as pw:
  print(ev("[__G.state,__G.hour,__gfxStatus.level,__W.renderer.domElement.width]"))
  for _ in range(7):
   ev("stepGame(11)");p.wait_for_timeout(620)
+ if boat:
+  ev("document.getElementById('boatView').click();stepGame(48)")
+  p.wait_for_timeout(750)
+  assert ev("__G.boatExterior && __G.spot===1 && __gfxStatus.level===7")
+  # The first render refreshes the textures. The second reuses them. No
+  # simulation, input, sun movement or projection change between captures.
+  ev("""window.compareBoat=()=>{
+   const W=__W,R=W.renderer,gl=R.getContext(),w=gl.drawingBufferWidth,h=gl.drawingBufferHeight;
+   const previous=performance.now(),exposure=R.toneMappingExposure;
+   const capture=()=>{
+    W.render();
+    if(R.toneMappingExposure!==exposure||R.toneMapping!==THREE.ACESFilmicToneMapping)throw Error('capture state leaked');
+    const data=new Uint8Array(w*h*4);
+    gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,data);
+    if(gl.getError()!==gl.NO_ERROR)throw Error('WebGL failure');
+    return {data,stats:JSON.parse(JSON.stringify(__passStats))};
+   };
+   W.U.uTime.value+=.05;
+   // Two consecutive captures must not advance temporal history.
+   const taa=window.__noTAA;
+   try{
+    window.__noTAA=true;
+    Object.defineProperty(performance,'now',{configurable:true,value:()=>previous});
+    const a=capture(),b=capture();
+    let changed=0,max=0,sum=0,lit=0;
+    for(let i=0;i<a.data.length;i+=4){
+     const diff=Math.max(...[0,1,2].map(j=>Math.abs(a.data[i+j]-b.data[i+j])));
+     if(a.data[i+1])lit++;
+     if(diff)changed++;
+     max=Math.max(max,diff);sum+=diff;
+    }
+    return {w,h,changed,max,lit,mean:sum/(w*h),fresh:a.stats,cached:b.stats};
+   }finally{delete performance.now;window.__noTAA=taa;}
+  }""")
+  bad=[]
+  for name,heading,hour in [('out',.25,23.25),('bank',2.90,23.25),('day',.25,10.25)]:
+   ev(f"__G.head={heading};__G.hour={hour};stepGame(65)")
+   p.wait_for_timeout(610)
+   ev("stepGame(21)")
+   result=ev("compareBoat()")
+   print(name,json.dumps(result),flush=True)
+   assert result['lit']>50000
+   for ps in ('sub','refl'):
+    assert result['fresh'][ps]['calls']>0 and not result['cached'][ps]['calls']
+   if result['max']>1 or result['mean']>.01:bad.append(name)
+  assert not errors,errors
+  b.close()
+  assert not bad,('capture-dependent brightness',bad)
+  sys.exit()
  ev("stepGame(2,true)")
  print("warmup",ev("[__passStats,__G.yaw,__G.pitch]"),flush=True)
  poses={'dock':None,'reeds':1.6,'bank':-1.45,'reverse':3.10,'turn':.67,'left':-.72}

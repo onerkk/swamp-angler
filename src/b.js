@@ -207,13 +207,20 @@ vec3 ridgeRay(vec3 d){
   float height=.92+.13*sin(6.*a+.8)+.046*sin(17.*a)+.017*sin(53.*a);
   return normalize(vec3(sin(bearing),d.y*height/max(.001,length(d.xz)),-cos(bearing)));
 }
+// Long day and night intervals use the very same panorama for A and B.
+// Zero interpolation needs one sample, including the high-resolution band.
+vec3 photoPlate(vec3 d){
+  vec3 a=photoS(uBandA,uFullA,d,uPanoOffset.x);
+  if(uPMix==0.)return a;
+  return mix(a,photoS(uBandB,uFullB,d,uPanoOffset.y),uPMix);
+}
 vec3 photoEnv(vec3 dir){
   vec3 d=normalize(dir);
   float bank=woodedBank(d);
   vec3 sampleDir=bank>.001?ridgeRay(d):d;
-  vec3 c=mix(photoS(uBandA,uFullA,sampleDir,uPanoOffset.x),photoS(uBandB,uFullB,sampleDir,uPanoOffset.y),uPMix);
+  vec3 c=photoPlate(sampleDir);
   if(bank>.001&&bank<.999){
-    vec3 openLake=mix(photoS(uBandA,uFullA,d,uPanoOffset.x),photoS(uBandB,uFullB,d,uPanoOffset.y),uPMix);
+    vec3 openLake=photoPlate(d);
     c=mix(openLake,c,bank);
   }
   float veil=bank*(1.-smoothstep(.09,.24,d.y))*uPhotoPhase.y;
@@ -230,7 +237,8 @@ vec3 photoHaze(vec3 dir){
     float ridge=ridgeAzimuth(atan(d.x,d.z))*.15915494+uYaw;
     u=mix(u,ridge,bank);
   }
-  vec3 c = mix(texture2D(uHzA, vec2(u+uPanoOffset.x, 0.5)).rgb, texture2D(uHzB, vec2(u+uPanoOffset.y, 0.5)).rgb, uPMix);
+  vec3 c = texture2D(uHzA, vec2(u+uPanoOffset.x, 0.5)).rgb;
+  if(uPMix!=0.)c=mix(c,texture2D(uHzB, vec2(u+uPanoOffset.y, 0.5)).rgb,uPMix);
   return photoPost(photoRelight(pow(c, vec3(2.2)),d), d);
 }
 vec3 photoRelight(vec3 c, vec3 d){
@@ -239,6 +247,8 @@ vec3 photoRelight(vec3 c, vec3 d){
   // for scattered light, retaining silhouettes and texture from the panorama.
   if(uPhotoPhase.x>.5){
     float day=uPhotoPhase.y, night=uPhotoPhase.z;
+    // No flare recovery, replacement sky or daytime tint contributes here.
+    if(day==0. && night==1.)return c*vec3(.68,.69,.73);
     // The brightest patch in the day photo is yellow light scattered across
     // the mountain, just below the white sky. Separate those in the green channel.
     float baked=day*smoothstep(.83,.993,dot(d,uPhotoDayDir))*(1.0-smoothstep(.080,.145,d.y));
@@ -543,6 +553,7 @@ void main(){
     // 細波紋層數依材質等級：高 4 層、中 3 層、低 2 層（最細的層在手機解析度下本來就看不太出來）
     if(float(i) > 3.5 - uWaterLOD) break;
     float fade = 1.0 - smoothstep(50.0*(1.0 + 2.0*uSea)/nf, 180.0*(1.0 + 2.0*uSea)/nf, dist);
+    if(fade<=0.0 || nf*footprint>=.8) break;
     gd += noised(p*nf + drift).yz*nf*na*fade*(1.0-smoothstep(.24,.8,nf*footprint));
     nf *= 2.2; na *= 0.5; drift = vec2(-drift.y, drift.x)*1.3;
   }
@@ -621,7 +632,8 @@ void main(){
   body += uScatter*(amb*0.5 + uLightCol*0.3*uSunVis)*smoothstep(-0.2, 0.8, vH)*0.9;
   #endif
   vec3 bodyD = TM(body);
-  if(uSea < .5&&uDetail>.5){
+  // The bed contribution fades to exactly zero at 30 m. Leave a guard band for derivatives.
+  if(uSea < .5&&uDetail>.5&&dist<31.){
     vec3 underRay=refract(-V,N,.75);
     float bankDepth=mix(1.15,3.8,smoothstep(2.0,22.0,Rs-rp));
     // A shallow shelf by the dock, not across the entire southern half of the lake.
@@ -636,7 +648,7 @@ void main(){
     gravel=pow(max(gravel,vec3(.001)),vec3(2.2));
     float silt=noise2(bedPoint*.37)*.62+noise2(bedPoint*1.9)*.38;
     gravel=mix(gravel,vec3(.085,.105,.046),smoothstep(.46,.7,silt)*.55);
-    float caustic=0.0;if(uDetail>.5)caustic=causF(bedPoint,uTime)*.28+causF(bedPoint*1.73+4.1,uTime*.79)*.12;
+    float caustic=0.0;if(uSunVis>0.0)caustic=causF(bedPoint,uTime)*.28+causF(bedPoint*1.73+4.1,uTime*.79)*.12;
     vec3 transmittance=exp(-vec3(.58,.27,.38)*travel);
     vec3 bedLight=gravel*(.38+uLightK*.65+caustic*uSunVis*csh)*(1.0-.65*uRain);
     vec3 transmitted=TM(bedLight*transmittance+body*(1.0-transmittance));
@@ -836,6 +848,7 @@ const LAKE_SCALE=2.8;   /* 湖的半徑倍率：原本以碼頭為圓心只有�
 function shoreR0(az){ const d=(az-0.12)/0.30; return LAKE_SCALE*(54+9*Math.sin(az*2.3+1.1)+6*Math.sin(az*5.1+0.3)+3*Math.sin(az*11.7+2.0)+45*Math.exp(-d*d)); }
 
 const renderer = new T.WebGLRenderer({canvas:opts.canvas, antialias:!window.__resourcePolicy?.mobile, powerPreference:'high-performance'});
+installCaptureExposure(T);
 renderer.outputEncoding = T.sRGBEncoding;
 renderer.toneMapping = T.ACESFilmicToneMapping;
 
@@ -973,7 +986,9 @@ function setTime(hour, force){
   info.day = U.uDay.value; info.light = Math.min(1.2, 0.08 + (lc.x+lc.y+lc.z)/3*0.35 + (hz.x+hz.y+hz.z)/3*0.5);
   if(photoHook){ const o=photoHook(h,wx); if(o){
     U.uSunDir.value.copy(o.dir); U.uSunDisk.value.copy(o.dir); U.uLightCol.value.set(o.lc[0],o.lc[1],o.lc[2]); U.uSunVis.value=(o.sunVisibility??1)*(1-wx.cloud*.85);
-    renderer.toneMappingExposure=o.exp; U.uExpo.value=o.exp; sunLight.color.setRGB(o.lc[0],o.lc[1],o.lc[2]); sunLight.intensity=.7*(1-wx.cloud*.5);
+    // Keep the adapted night exposure local to the lake models. Sky and
+    // water already have their own photographic curves.
+    renderer.toneMappingExposure=o.exp*(1+1.65*U.uNight.value*U.uPhotoPhase.value.x); U.uExpo.value=o.exp; sunLight.color.setRGB(o.lc[0],o.lc[1],o.lc[2]); sunLight.intensity=.7*(1-wx.cloud*.5);
     sunLight.position.copy(o.dir).multiplyScalar(60);hemi.color.setRGB(.18+.35*U.uDay.value,.23+.35*U.uDay.value,.32+.35*U.uDay.value);// Preserve detail on the shadow side of bark, gloves and the reel on non-IBL profiles.
     const bounce=.06+o.light*.23;
     hemi.groundColor.setRGB(bounce*.90,bounce,bounce*.97);
@@ -1015,6 +1030,7 @@ function setPR(v){if(Math.abs(v-pr)<.001)return; pr = v; renderer.setPixelRatio(
 /* 水面倒影：鏡像相機只拍物體（不含天空、水面），水面依波紋扭曲取樣 */
 const reflRT=new T.WebGLRenderTarget(4,4,{minFilter:T.LinearFilter,magFilter:T.LinearFilter,format:T.RGBAFormat,depthBuffer:true,encoding:T.sRGBEncoding});
 const drawVisibility=createDrawVisibility(T);
+drawVisibility.water(seaGrid,U);
 const reflCam=new T.PerspectiveCamera(), reflTM=new T.Matrix4();
 WU.uRefl={value:reflRT.texture}; WU.uReflMat={value:reflTM}; WU.uReflOn={value:0};
 const _rp=new T.Vector3(), _cp=new T.Vector3(), _rm=new T.Matrix4(), _la=new T.Vector3(), _tg=new T.Vector3(), _n=new T.Vector3(0,1,0), _vw=new T.Vector3();
@@ -1049,16 +1065,16 @@ function renderRefl(){
   _cpl.multiplyScalar(2/_cpl.dot(_q)); pm.elements[2]=_cpl.x; pm.elements[6]=_cpl.y; pm.elements[10]=_cpl.z+1-.003; pm.elements[14]=_cpl.w;
   const hid=[water,seaGrid,sky,...reflHide,...lowReflObjects()].filter(o=>o&&o.visible); hid.forEach(o=>o.visible=false);
   const requestedShadow=renderer.shadowMap.needsUpdate;renderer.shadowMap.needsUpdate=false;
-  const oc=renderer.getClearColor(new T.Color()), oa=renderer.getClearAlpha(), ort=renderer.getRenderTarget(), bg=scene.background, sh=renderer.shadowMap.autoUpdate, tone=renderer.toneMapping, encoding=renderer.outputEncoding;
+  const oc=renderer.getClearColor(new T.Color()), oa=renderer.getClearAlpha(), ort=renderer.getRenderTarget(), bg=scene.background, sh=renderer.shadowMap.autoUpdate, exposure=renderer.toneMappingExposure;
   scene.background=null; renderer.shadowMap.autoUpdate=false;
   try{
-    // Reflection target stores linear radiance, so the water shader applies exposure once.
-    renderer.toneMapping=T.NoToneMapping; renderer.outputEncoding=T.LinearEncoding;
-    renderer.setRenderTarget(reflRT);renderer.setClearColor(0x000000,0);renderer.clear();{const restore=window.__GEOLOD&&window.__GEOLOD.swapFar?window.__GEOLOD.swapFar():null;try{drawVisibility.draw(reflCam,()=>renderer.render(scene,reflCam));}finally{if(restore)restore();}}
+    // Capture radiance in an sRGB target, before exposure and the film curve.
+    renderer.toneMappingExposure=-1;
+    renderer.setRenderTarget(reflRT);renderer.setClearColor(0x000000,0);renderer.clear();{const restore=window.__GEOLOD&&window.__GEOLOD.swapFar?window.__GEOLOD.swapFar():null;try{drawVisibility.draw(reflCam,()=>submerged.drawFish(reflCam,()=>renderer.render(scene,reflCam)));}finally{if(restore)restore();}}
     WU.uReflOn.value=1;
   }finally{
     renderer.setRenderTarget(ort);renderer.setClearColor(oc,oa);scene.background=bg;renderer.shadowMap.autoUpdate=sh;
-    renderer.shadowMap.needsUpdate=requestedShadow;renderer.toneMapping=tone;renderer.outputEncoding=encoding;hid.forEach(o=>o.visible=true);
+    renderer.shadowMap.needsUpdate=requestedShadow;renderer.toneMappingExposure=exposure;hid.forEach(o=>o.visible=true);
   }
 }
 
@@ -1129,11 +1145,13 @@ function render(){prepareScene(scene);const updateWorld=scene.autoUpdate;const o
   if(stage)pass('main',()=>stage.render(()=>radiance.render(scene,camera)));
   else{
   { const on=taaOn(); try{ taa.begin(camera,on); }catch(e){ window.__noTAA=true; } }
-  pass('main',()=>drawVisibility.draw(camera,()=>radiance.render(scene,camera)));
+  pass('main',()=>drawVisibility.draw(camera,()=>submerged.drawFish(camera,()=>radiance.render(scene,camera))));
   { const on=taaOn(); try{ taa.resolve(camera,on); }catch(e){ window.__noTAA=true; console.warn('taa off',e); } }
   { const rp=raysParams(); if(rp){ try{ godRays.render(rp); }catch(e){ window.__noRays=true; console.warn('rays off',e); } } }
   }
-  renderViewModel();
+  // In exterior navigation the game has hidden both hands and tackle.
+  // Don't clear depth or traverse the whole lake for an empty overlay.
+  if(stage||heldCatch||!window.__G?.boatExterior||window.__G.state!=='idle')renderViewModel();
   passStats.main.shadow=shadowNow;passStats.main.shadowSize=renderer.shadowMap.enabled?sunLight.shadow.mapSize.x:0;passStats.refl.w=reflRT.width;passStats.refl.h=reflRT.height;passStats.sub.w=submerged.target.width;passStats.sub.h=submerged.target.height;passStats.sub.on=WU.uSubmergedOn.value>0;passStats.refl.on=WU.uReflOn.value>0;
  }finally{scene.autoUpdate=updateWorld;for(const [o,mask] of catchLayers)o.layers.mask=mask;catchLayers.clear();scene.environment=oldEnv;renderer.shadowMap.autoUpdate=auto;renderer.shadowMap.needsUpdate=request;}
 }

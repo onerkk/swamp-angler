@@ -71,6 +71,73 @@ function createDrawVisibility(T) {
     if(!k)o.visible=false;
     o.count=k;
   }
+  // The displaced surface is a polar mesh centred under the final lens.
+  // Only references to visible triangles are packed. Never decimate or
+  // reorder the original triangles (the water doesn't write depth).
+  function water(o,uniforms) { items.push({o,uniforms,water:true}); }
+  function prepareGrid(e,g){
+    const {rings,segments}=g.userData.polarGrid, p=g.attributes.position;
+    const blocks=[], span=10, bands=8;
+    for(let start=1;start<rings;start+=bands){
+      const end=Math.min(rings,start+bands), cells=[];
+      for(let col=0;col<segments;col+=span){
+        const stop=Math.min(segments,col+span), b=new T.Box3();
+        // Include the adjoining ring and wraparound seam at 2 pi.
+        for(let r=start;r<=end;r++)for(let i=col;i<=stop;i++)
+          b.expandByPoint(point.fromBufferAttribute(p,1+(r-1)*segments+i%segments));
+        b.expandByScalar(.03);
+        cells.push({b,col,stop,shown:null});
+      }
+      blocks.push({start,end,cells});
+    }
+    const packed=new T.BufferGeometry();
+    packed.setAttribute('position',p);
+    const index=new T.BufferAttribute(new g.index.array.constructor(g.index.count),1);
+    index.setUsage(T.DynamicDrawUsage);
+    packed.setIndex(index);
+    g.addEventListener('dispose',function release(){
+      g.removeEventListener('dispose',release);
+      packed.deleteAttribute("position");
+      packed.dispose();
+      if(e.source===g)e.source=e.packed=e.blocks=null;
+    });
+    e.blocks=blocks;e.source=g;e.packed=packed;
+  }
+  function trimWater(e) {
+    const {o,uniforms}=e,g=o.geometry;
+    if(!g.userData.polarGrid||g.drawRange.start||isFinite(g.drawRange.count))return;
+    if(e.source!==g)prepareGrid(e,g);
+    const {segments,lakeAmplitude,seaAmplitude}=g.userData.polarGrid;
+    const z=uniforms.uWind.value.z;
+    const height=.03+Math.abs(uniforms.uSea.value>.5?
+      seaAmplitude*(.55+1.3*z+1.5*Math.max(0,z-.6)):lakeAmplitude*(.45+1.8*z));
+    let changed=false;
+    for(const block of e.blocks)for(const cell of block.cells){
+      cell.b.min.y=-height;cell.b.max.y=height;
+      const shown=frustum.intersectsBox(cell.b);
+      if(shown!==cell.shown){cell.shown=shown;changed=true;}
+    }
+    if(changed){
+      const index=e.packed.index, out=index.array, src=g.index.array;
+      let n=segments*3;
+      for(let i=0;i<n;i++)out[i]=src[i];
+      for(const {start,end,cells} of e.blocks){
+        for(let r=start;r<end;r++){
+          const base=segments*(3+6*(r-1));
+          for(const cell of cells){
+            if(!cell.shown)continue;
+            const until=base+cell.stop*6;
+            for(let j=base+cell.col*6;j<until;j++)out[n++]=src[j];
+          }
+        }
+      }
+      index.updateRange.count=n;
+      index.needsUpdate=true;
+      e.packed.setDrawRange(0,n);
+    }
+    changes.push(e);
+    o.geometry=e.packed;
+  }
   function draw(camera,render) {
     if(busy || camera.isArrayCamera)return render();
     busy=true;
@@ -83,12 +150,13 @@ function createDrawVisibility(T) {
         if(!o.visible || (e.active&&!e.active()) || o.castShadow || !o.parent || !camera.layers.test(o.layers))continue;
         o.updateWorldMatrix(true,false);
         frustum.setFromProjectionMatrix(clip.multiplyMatrices(view,o.matrixWorld));
-        if(e.shore)trim(e);else pack(e);
+        if(e.water)trimWater(e);else if(e.shore)trim(e);else pack(e);
       }
       return render();
     } finally {
       for(const e of changes){
         const {o}=e;
+        if(e.water){o.geometry=e.source;continue;}
         o.visible=true;
         if(e.shore){e.shore.setDrawRange(0,Infinity);continue;}
         o.count=e.n;
@@ -102,7 +170,7 @@ function createDrawVisibility(T) {
       busy=false;
     }
   }
-  return {add,shore,draw};
+  return {add,shore,water,draw};
 }
 if(typeof module!=='undefined'&&module.exports)module.exports={createDrawVisibility};
 

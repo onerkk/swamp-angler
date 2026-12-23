@@ -19,7 +19,12 @@ function createWaterOptics(U,{surface=0,bounds=null,flat=false,strength=1}={}){
    s.fragmentShader='varying vec3 vOptWorld,vOptNormal;\nuniform float uOptTime,uOptSea,uOptSurface,uOptFlat,uOptStrength,uOptDetail;uniform vec3 uOptWind,uOptLight,uOptDir,uOptMin,uOptMax;\n'+waterWaveGLSL()+'\n'+s.fragmentShader;
    s.fragmentShader=s.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
      float optInside=step(uOptMin.y,vOptWorld.y)*step(vOptWorld.y,uOptMax.y)*step(uOptMin.x,vOptWorld.x)*step(vOptWorld.x,uOptMax.x)*step(uOptMin.z,vOptWorld.z)*step(vOptWorld.z,uOptMax.z);
-     float optWave=0.0;if(uOptFlat<.5&&uOptDetail>.5)optWave=waterSample(vOptWorld.xz,uOptTime,uOptWind,uOptSea).y;
+     #ifdef SWAMP_SHARE_OPTICS_WAVE
+       float subWave=waterSample(vOptWorld.xz,uSubTime,uSubWind,uSubSea).y;
+       float optWave=uOptFlat<.5&&uOptDetail>.5?subWave:0.0;
+     #else
+       float optWave=0.0;if(uOptFlat<.5&&uOptDetail>.5)optWave=waterSample(vOptWorld.xz,uOptTime,uOptWind,uOptSea).y;
+     #endif
      float optDepth=uOptSurface+optWave-vOptWorld.y;
      float optWet=(1.0-smoothstep(-.03,.15,-optDepth))*optInside;
      roughnessFactor=mix(roughnessFactor,min(roughnessFactor,max(.08,roughnessFactor*.55)),optWet);

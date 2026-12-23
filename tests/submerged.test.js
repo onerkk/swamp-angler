@@ -3,7 +3,7 @@ const {waterWaveGLSL}=require('../src/water.js'),{createSubmergedRenderer}=requi
 global.THREE=T;global.waterWaveGLSL=waterWaveGLSL;global.window={__GFX:'high'};
 function fixture(){
  const scene=new T.Scene(),camera=new T.PerspectiveCamera(62,390/844,.04,2000),parent=new T.Group();scene.add(parent);parent.add(camera);parent.position.set(2,1.4,3);parent.rotation.y=.3;camera.rotation.x=-.34;
- let target=null,color=new T.Color(.1,.2,.3),alpha=.7;const R={toneMapping:T.ACESFilmicToneMapping,outputEncoding:T.sRGBEncoding,shadowMap:{autoUpdate:true},getDrawingBufferSize:v=>v.set(390,844),getRenderTarget:()=>target,setRenderTarget:t=>target=t,getClearColor:c=>c.copy(color),getClearAlpha:()=>alpha,setClearColor:(c,a)=>{color=new T.Color(c);alpha=a;},clear:()=>{},render:()=>{}};
+ let target=null,color=new T.Color(.1,.2,.3),alpha=.7;const R={toneMapping:T.ACESFilmicToneMapping,toneMappingExposure:.8,outputEncoding:T.sRGBEncoding,shadowMap:{autoUpdate:true},getDrawingBufferSize:v=>v.set(390,844),getRenderTarget:()=>target,setRenderTarget:t=>target=t,getClearColor:c=>c.copy(color),getClearAlpha:()=>alpha,setClearColor:(c,a)=>{color=new T.Color(c);alpha=a;},clear:()=>{},render:()=>{}};
  const W={scene,camera,U:{uTime:{value:2},uWind:{value:new T.Vector3(1,0,.2)},uSea:{value:0}},WU:{},renderer:R};W.submerged=createSubmergedRenderer(W);return{W,R,state:()=>({target,color,alpha})};
 }
 test('submerged meshes participate in both passes and preserve prior shader animation',()=>{
@@ -15,9 +15,9 @@ test('underwater render matches the main camera and restores renderer state, inc
  for(const fail of [false,true]){
   const {W,R,state}=fixture(),mat=new T.MeshStandardMaterial(),mesh=new T.Mesh(new T.BoxGeometry(),mat);W.scene.add(mesh);W.submerged.add(mesh);
   const bg=new T.Color(.4,.5,.6);W.scene.background=bg;
-  R.render=(s,c)=>{assert.equal(W.submerged.pass.value,1);assert(((c.layers.mask&(1<<1))!==0)&&!((c.layers.mask&(1<<0))!==0));assert.deepEqual(c.matrixWorld.elements,W.camera.matrixWorld.elements);assert.equal(R.outputEncoding,T.LinearEncoding);if(fail)throw new Error('GPU failure');};
+  R.render=(s,c)=>{assert.equal(W.submerged.pass.value,1);assert(((c.layers.mask&(1<<1))!==0)&&!((c.layers.mask&(1<<0))!==0));assert.deepEqual(c.matrixWorld.elements,W.camera.matrixWorld.elements);assert.equal(R.outputEncoding,T.sRGBEncoding);assert.equal(R.toneMapping,T.ACESFilmicToneMapping);assert.equal(R.toneMappingExposure,-1);if(fail)throw new Error('GPU failure');};
   if(fail)assert.throws(()=>W.submerged.render(),/GPU failure/);else W.submerged.render();
-  assert.equal(W.submerged.pass.value,0);assert.equal(R.toneMapping,T.ACESFilmicToneMapping);assert.equal(R.outputEncoding,T.sRGBEncoding);assert.equal(R.shadowMap.autoUpdate,true);assert.equal(W.scene.background,bg);assert.equal(state().target,null);assert.equal(state().alpha,.7);
+  assert.equal(W.submerged.pass.value,0);assert.equal(R.toneMappingExposure,.8);assert.equal(R.toneMapping,T.ACESFilmicToneMapping);assert.equal(R.outputEncoding,T.sRGBEncoding);assert.equal(R.shadowMap.autoUpdate,true);assert.equal(W.scene.background,bg);assert.equal(state().target,null);assert.equal(state().alpha,.7);
  }
 });
 test('normal idle fishing has visible resident fish below the moving water, even before casting',()=>{

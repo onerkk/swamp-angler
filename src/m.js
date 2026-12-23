@@ -15,12 +15,12 @@ const RSETS={lake:['mermaid_v2','fish_bowfin','fish_reba','fish_mandarin','blueg
   ice:['trout','pike','bluegill','crappie'],
   tide:['fish_hardclam','fish_gomphina','fish_tellin','fish_razor','fish_ghostcrab','fish_fiddler','fish_mudskip','fish_ragworm','fish_hermit'],
   sea:['mermaid_v2','crust_lobster','fish_wahoo','fish_maori','fish_puffer','fish_amber','fish_barracuda','fish_grouper2','fish_bigeye','fish_stingray','fish_amberjack','fish_knifejaw','fish_halibut','fish_sunfish','fish_mahi','fish_sail','yacht','gwhite','dolphin','whale','gull','grouper','tuna','marlin','ribbon','tigershark','flyfish','king_v2']};
-const RCREDIT=[['大白鯊','Great White Shark','SealifeFan3'],['虎鯊','Tiger Shark','ra_in_coat'],['海豚','Bottlenose Dolphin','popcornbag'],['座頭鯨','Humpback Whale','ostapblendercg'],
+const RCREDIT=[['淡水神仙魚','Pterophyllum scalare','濕地垂釣（程序建模）'],['大白鯊','Great White Shark','SealifeFan3'],['虎鯊','Tiger Shark','ra_in_coat'],['海豚','Bottlenose Dolphin','popcornbag'],['座頭鯨','Humpback Whale','ostapblendercg'],
   ['鱷魚','American Alligator','JeremyGrayson'],['白頭海鵰','Bald Eagle','ucdavisterc'],['海鷗','Seagull','Dayvable'],['釣魚艇',"2004 17' Scout - Center Console",'BoatUS Foundation'],
   ['藍鰓太陽魚','Low-Poly Bluegill Fish','TepidGames'],['黑斑刺蓋太陽魚','Black Crappie','dgeraci'],['大口黑鱸','Largemouth bass','faerbogdan99'],['小口黑鱸','Smallmouth bass','faerbogdan99'],
   ['斑點叉尾鮰','Channel catfish','faerbogdan99'],['扁頭鯰','Flathead Catfish','faerbogdan99'],['鱷雀鱔','Alligator Gar','Jay_Tano'],['錦鯉','Koi Fish','7plus'],
   ['石斑','lowpoly freshwater grouper','Arrangemonk9'],['黑鮪魚','Bluefin Tuna','voltairevill'],['旗魚','Blue Marlin','Gotta_go_evi'],['飛魚','Exocoetidae','victorberdug'],
-  ['金目鱸','Barramundi fish','ryan_saputra'],['白帶魚','hairtail fish','lingsound'],['第一人稱雙手','First Person arms','bumstrum'],['虹鱒','Rainbow Trout','ucdavisterc'],['白斑狗魚','Northern Pike','Nullifiedit'],['曲柄硬餌','Fishing lure Chubby 38','Zverev'],['亮片・米諾','Fishing Lures / Fishing Lures #2','xeofox'],['印度鯪・鬼頭刀・雨傘旗魚・吳郭魚・孔雀鱸・海鱺・曲紋唇魚・湄公河巨鯰・黃金鱸・湖紅點鮭・哲羅鮭・劍旗魚・公子小丑魚・擬刺尾鯛・長吻蝴蝶魚・神話海馬獸・變身苦・星點臭肚','依玩家設定圖以 Hunyuan3D-2mv 生成（Apache 2.0）','Tencent'],['霜汐（美人魚）','依玩家設定圖以 Hunyuan3D-2mv 生成（Apache 2.0）','Tencent'],['滄淵','依玩家設定圖以 Hunyuan3D-2mv 生成（Apache 2.0）','Tencent'],['真鯛・黑鯛・鸚哥魚・青嘴龍占・正鰹・土魠・黃鰭鮪・鱸鰻・鬚鳚・紅甘（紅甘鰺）・鯽魚・線鱧（以同屬的烏鱧掃描）・鯉魚・神仙魚（藍帶荷包魚）・龍蝦（日本龍蝦）・泰國蝦（以同屬的日本沼蝦掃描）・北極紅點鮭（以同屬的白斑紅點鮭掃描）・河豚（以同科的黑點多紀魨掃描）・飛扁（以同族的日本馬加鰆掃描）・鱖魚（以同科的日本少鱗鱖掃描）・塘蝨（以鯰魚掃描）・海雞母（以同屬的黃足笛鯛掃描）・絲鰺（以同科的平線若鰺掃描）・江鱈（以同目的太平洋鱈掃描）','實物掃描 CC0','ffishAsia-and-floraZia'],['巨骨舌魚（沉鐘）','Pirarucu','jriver1'],['海馬','Seahorse（標本掃描）','RISDNaturelab'],['斑點雀鱔・弓鰭魚','Spotted Gar / Bowfin（標本掃描，程式拉直）','MTSUichthyology'],['白鮭','Siika - Whitefish','NikoNappu'],['鰱魚・草魚','Silver Carp / Grass carp','faerbogdan99'],['浪人鰺（斷線者）・大眼海鰱（月下銀王）・石斑（礁洞之主）・青魚（老青）','實物掃描 CC0（CC0 ロウニンアジ／イセゴイ／マハタ／コイ）','ffishAsia-and-floraZia']];
+  ['金目鱸','Barramundi fish','ryan_saputra'],['白帶魚','hairtail fish','lingsound'],['第一人稱雙手','First Person arms','bumstrum'],['虹鱒','Rainbow Trout','ucdavisterc'],['白斑狗魚','Northern Pike','Nullifiedit'],['曲柄硬餌','Fishing lure Chubby 38','Zverev'],['亮片・米諾','Fishing Lures / Fishing Lures #2','xeofox'],['印度鯪・鬼頭刀・雨傘旗魚・吳郭魚・孔雀鱸・海鱺・曲紋唇魚・湄公河巨鯰・黃金鱸・湖紅點鮭・哲羅鮭・劍旗魚・公子小丑魚・擬刺尾鯛・長吻蝴蝶魚・神話海馬獸・變身苦・星點臭肚','依玩家設定圖以 Hunyuan3D-2mv 生成（Apache 2.0）','Tencent'],['霜汐（美人魚）','依玩家設定圖以 Hunyuan3D-2mv 生成（Apache 2.0）','Tencent'],['滄淵','依玩家設定圖以 Hunyuan3D-2mv 生成（Apache 2.0）','Tencent'],['真鯛・黑鯛・鸚哥魚・青嘴龍占・正鰹・土魠（日本馬加鰆基底）・黃鰭鮪・鱸鰻・鬚鳚・紅甘（紅甘鰺）・鯽魚・線鱧（以同屬的烏鱧掃描）・鯉魚・龍蝦（日本龍蝦）・泰國蝦（以同屬的日本沼蝦掃描）・北極紅點鮭（以同屬的白斑紅點鮭掃描）・河豚（以同科的黑點多紀魨掃描）・飛扁（以同族的日本馬加鰆掃描）・鱖魚（以同科的日本少鱗鱖掃描）・塘蝨（以鯰魚掃描）・海雞母（以同屬的黃足笛鯛掃描）・絲鰺（以同科的平線若鰺掃描）・江鱈（以同目的太平洋鱈掃描）','實物掃描 CC0','ffishAsia-and-floraZia'],['巨骨舌魚（沉鐘）','Pirarucu','jriver1'],['海馬','Seahorse（標本掃描）','RISDNaturelab'],['斑點雀鱔・弓鰭魚','Spotted Gar / Bowfin（標本掃描，程式拉直）','MTSUichthyology'],['白鮭','Siika - Whitefish','NikoNappu'],['鰱魚・草魚','Silver Carp / Grass carp','faerbogdan99'],['浪人鰺（斷線者）・大眼海鰱（月下銀王）・石斑（礁洞之主）・青魚（老青）','實物掃描 CC0（CC0 ロウニンアジ／イセゴイ／マハタ／コイ）','ffishAsia-and-floraZia']];
 
 const GLOW=[];
 const BAKED=new Set(['fish_clownfish','fish_bluetang','fish_copperband','fish_seabeast','fish_mekong','fish_yperch','fish_laketrout','fish_taimen','fish_swordfish','fish_cobia','fish_wrasse','fish_tilapia','fish_peacock','fish_reba','fish_mahi','fish_sail','mermaid_v2','seaking','king_v2']);   // 依設定圖烘焙貼圖的模型
@@ -94,7 +94,10 @@ function rigFish(grp,uni,K,mode,id=''){
   if(mode==='stiff'){ extra.H=addB(bones[0],0,0,0); }
   // Only rig projecting pectorals. A flush fin painted on the flank should not pull the belly out.
   if(mode==='fish'&&shoulder>.018&&tips>1.17*shoulder&&id!=='ribbon'){
-    extra.P=[1,-1].map(side=>addB(bones[2],.06,-hy*.16,side*shoulder*.9));
+    // The 12-joint spine has its third bone at .30 instead of .10. Attach the
+    // shoulder to the nearest section so it follows the trunk during a turn.
+    const pivot=joints===BX?2:4;
+    extra.P=[1,-1].map(side=>addB(bones[pivot],.16-joints[pivot],-hy*.16,side*shoulder*.9));
   }
   // Restrict breathing to the sides behind the head, away from mouth, eyes and fin tips.
   if(mode==='fish'&&shoulder>.018&&!/^(gwhite|shark|ragworm|ribbon|swordfish|marlin|sail)$/.test(id)){
@@ -159,11 +162,22 @@ function rigFish(grp,uni,K,mode,id=''){
     const mats=(Array.isArray(m.material)?m.material:[m.material]); mats.forEach(mm=>{ mm.onBeforeCompile=grp.userData.cutWhite?cutWhite:()=>{}; if(grp.userData.cutWhite){ mm.side=T.DoubleSide; mm.customProgramCacheKey=()=>'cutw'; mm.metalness=0; mm.roughness=.62; mm.envMapIntensity=.4; }   /* 甲殼與貝殼：霧面，不像金屬反光 */ if(mm.userData.fishScales)scaleFinish(mm);mm.skinning=true; mm.needsUpdate=true; });
     const sm=new T.SkinnedMesh(g,m.material); sm.frustumCulled=false; grp.remove(m); grp.add(sm); grp.updateMatrixWorld(true); sm.bind(skel,new T.Matrix4()); });
   const crustK=mode==='lobster'||mode==='prawn';
-  // Precompute shape coefficients once per rig instead of re-evaluating powers for every frame.
-  const wave=joints.concat(-.5).map(x=>{
-    const d=.5-x,a=Math.pow(d,profile.power);
-    return {s:a*Math.sin(d*profile.travel),c:a*Math.cos(d*profile.travel)};
-  });
+  // Precompute the two coefficients of the slope on each segment. The largest
+  // difference between successive slopes bounds the bend at ANY phase.
+  const wave=[];
+  let peak=0,lastS=0,lastC=0;
+  for(let i=0;i<=joints.length;i++){
+    const x=joints[i]??-.5,d=.5-x,a=Math.pow(d,profile.power);
+    const s=a*Math.sin(d*profile.travel),c=a*Math.cos(d*profile.travel);
+    if(i){
+      const length=joints[i-1]-x,ds=(s-lastS)/length,dc=(c-lastC)/length;
+      const prev=wave[i-2];
+      peak=Math.max(peak,Math.hypot(ds-(prev?.s||0),dc-(prev?.c||0)));
+      wave.push({s:ds,c:dc});
+    }
+    lastS=s;lastC=c;
+  }
+  profile.bendLimit=1.12/Math.max(.001,peak);
   const r={BX:joints,dragon,grp,uni,profile,wave,K:crustK?0:mode==='mola'?K*.25:mode==='ray'?K*.35:mode==='crab'?K*.06:mode==='stiff'?K*.02:K,flat:mode==='flat'||mode==='ray',mode,bones,all,extra,idle:0}; if(crustK) r.crust=buildCrust(T,r,mode); grp.userData.rig=r; trackRig(r); return r; }
 function trackRig(r){
   // Cached fish can return long after the idle timeout, including those preloaded in the logbook.
@@ -176,7 +190,8 @@ function scaleFinish(m){
   const id=m.userData.speciesFinish||'',sunfish=id==='bluegill';
   const koi=/^(golden|moonkoi|ghost)$/.test(id);
   const rows=koi?'31.,49.':/^(yellowfin|tuna|wahoo|skipjack|mahi|sail|marlin|trout)$/.test(id)?'76.,103.':'44.,65.';
-  const special=koi||sunfish||id==='seabeast'||id==='stingray'||id==='sunfish'||id==='ribbon';
+  const mackerel=id==='wahoo'||id==='sawara';
+  const special=mackerel||koi||sunfish||id==='seabeast'||id==='stingray'||id==='sunfish'||id==='ribbon';
   m.customProgramCacheKey=()=>'fish-skin-v3-'+(special?id:rows);
   m.onBeforeCompile=sh=>{
     const decl='#ifdef PHYSICAL\nvarying vec3 vScaleBand;\n#endif\n';
@@ -209,6 +224,25 @@ function scaleFinish(m){
     if(id==='ribbon')sh.fragmentShader=sh.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
       diffuseColor.rgb=pow(max(vec3(0.),diffuseColor.rgb),vec3(.63))*vec3(.87,1.,1.07);`);
     if(id==='ribbon'||id==='stingray'||id==='sunfish')return;
+    if(mackerel){
+      // Both use the same Japanese Spanish mackerel scan. Keep the bars on the
+      // body as it bends, and fade them out before they alias in distant views.
+      const wahoo=id==='wahoo';
+      sh.vertexShader='varying vec3 vMackerel;\n'+sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vMackerel=position;');
+      sh.fragmentShader='varying vec3 vMackerel;\n'+sh.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+        vec3 mp=vMackerel;
+        float bodyMask=smoothstep(-.336,-.26,mp.x)*(1.-smoothstep(.215,.285,mp.x))*smoothstep(.003,.016,abs(mp.z));
+        bodyMask*=1.-smoothstep(.036,.052,abs(mp.z));
+        float phase=(mp.x+.32)*${wahoo?'43.':'89.'}+.19*sin(mp.x*32.+mp.y*57.)+.065*sin(mp.y*118.-mp.x*74.);
+        float stripe=1.-smoothstep(${wahoo?'.085,.275':'.028,.16'},abs(fract(phase)-.5)*(.97+.18*sin(phase*2.7)));
+        #if __VERSION__ >= 300 || defined(GL_OES_standard_derivatives)
+          stripe*=1.-smoothstep(.26,.61,fwidth(phase));
+        #endif
+        float flankMask=bodyMask*smoothstep(-.032,.009,mp.y+.008*sin(phase*2.2));
+        ${wahoo?'diffuseColor.rgb*=mix(vec3(1.),vec3(.53,1.14,1.52),smoothstep(-.026,.04,mp.y));':''}
+        diffuseColor.rgb*=mix(vec3(1.),${wahoo?'vec3(.42,.55,.77)':'vec3(.68,.73,.75)'},stripe*flankMask);
+      `);
+    }
     // The bluegill GLB has a smooth, high-chroma paint layer. Restore its dark
     // opercular flap and cool cheek, keeping the original eyes, fins and bars.
     if(sunfish){
@@ -265,6 +299,7 @@ function swimProfile(id){
   if(id==='seabeast')return {travel:7.4,rate:.72,power:1.95,gain:1.14,fin:.27};
   if(id==='ghost')return {travel:7,rate:.74,power:1.71,gain:.91,fin:.29};
   if(id==='moonkoi')return {travel:5.7,rate:.88,power:2.3,gain:1.12,fin:.19};
+  if(id==='golden')return {travel:5.45,rate:.81,power:2.04,gain:1.07,fin:.32};
   if(/^(eel|ribbon|ragworm|burbot|clarias)$/.test(id))return {travel:9.2,rate:.83,power:1.24,gain:1.19,fin:.08};
   if(/^(tuna|yellowfin|skipjack|wahoo|sawara|swordfish|marlin|sail|mahi)$/.test(id))return {travel:4.3,rate:1.28,power:3.6,gain:1.04,fin:.11};
   if(/^(shark|gwhite|gar|spgar|barracuda|pike)$/.test(id))return {travel:5,rate:.84,power:2.6,gain:1.1,fin:.07};
@@ -272,15 +307,23 @@ function swimProfile(id){
   return {travel:5.9,rate:1,power:2.1,gain:1,fin:.27};
 }
 function poseFish(r,dt){ if(!r.grp.parent){ r.idle+=dt; if(r.idle>12) FRIGS.delete(r); return; } r.idle=0;
-  const BX=r.BX,p=r.profile,u=r.uni.uSwim.value*p.rate,A=r.uni.uAmp.value*r.K*p.gain;
+  const BX=r.BX,p=r.profile,u=r.uni.uSwim.value*p.rate;
+  // Keep normal cruising untouched. During a violent strike or landing, ease
+  // towards a per-shape limit instead of folding a long tail over one joint.
+  let A=r.uni.uAmp.value*r.K*p.gain;
+  const half=p.bendLimit*.5;
+  if(A>half) A=half+half*(A-half)/A;
+  const target=r.turn||0;
+  if(target||r.bend)r.bend=(r.bend||0)+(target-(r.bend||0))*(1-Math.exp(-dt*12));
+  const bend=r.bend||0;
   // Head points along +X. Each segment follows the one ahead of it. Keep length by rotating
   // the bones instead of displacing vertices, and let the tail trail behind during turns.
   const sn=Math.sin(u)*A,cs=Math.cos(u)*A;
-  let prev=0,from=sn*r.wave[0].c-cs*r.wave[0].s;
+  let prev=0;
   for(let i=0;i<r.bones.length;i++){
-    const x0=BX[i],x1=i<BX.length-1?BX[i+1]:-.5,sample=r.wave[i+1],to=sn*sample.c-cs*sample.s;
-    const sl=Math.atan2(to-from,x0-x1),a=sl-prev;prev=sl;from=to;
-    const turn=(r.turn||0)*(.5-x0)*.065;
+    const sample=r.wave[i],sl=Math.atan(sn*sample.c-cs*sample.s),a=sl-prev;
+    prev=sl;
+    const turn=bend*(.5-BX[i])*.065;
     if(r.mode==='horse'){
       const beat=Math.sin(u*.54-i*.74);
       r.bones[i].rotation.set(A*.18*beat,turn,(i<3?.023:.085)*beat*(.3+6*A));
@@ -292,16 +335,20 @@ function poseFish(r,dt){ if(!r.grp.parent){ r.idle+=dt; if(r.idle>12) FRIGS.dele
   const amp=Math.min(1,.25+r.uni.uAmp.value*6), ph=u*.55, e=r.extra;
   if(e.dorsal!==undefined)r.all[e.dorsal].rotation.y=Math.sin(u*5.6)*(.22+.19*amp);
   if(e.gill!==undefined){
-    r.breath=((r.breath||0)+dt*(3.6+amp*3.2))%(2*Math.PI);
+    r.breath=((r.breath??r.grp.id*2.39996)+dt*(3.6+amp*3.2))%(2*Math.PI);
     // Lower jaw opens before the operculum expands.
     if(e.jaw!==undefined)r.all[e.jaw].rotation.z=-Math.min(1,Math.max(0,r.uni.uAmp.value)*42)*(.06+.08*amp)*(.5-.5*Math.cos(r.breath+1.42));
     const lift=.5-.5*Math.cos(r.breath);
     r.all[e.gill].scale.z=1+(.036+.033*amp)*lift*lift;
   }
   if(e.P){
-    const sweep=u*1.48, effort=p.fin*(1-.45*amp), turn=(r.turn||0)*.14;
+    // Scull at low speed even between tail beats. The inside and outside
+    // pectoral fins change their reach and sweep independently on a turn.
+    r.scull=((r.scull??r.grp.id*1.618)+dt*2.2)%(2*Math.PI);
+    const sweep=u*1.12+r.scull, turn=bend*.14;
     for(let i=0;i<2;i++){
       const side=i?-1:1,phase=sweep+side*turn;
+      const effort=p.fin*(1-.45*amp)*(1+side*bend*.34);
       r.all[e.P[i]].rotation.set(side*effort*Math.sin(phase),side*effort*(.6*Math.cos(phase)-.25)+turn,0);
     }
   }
@@ -342,7 +389,7 @@ function swimmer(source){
     const mesh=new T.SkinnedMesh(o.geometry,Array.isArray(o.material)?o.material.map(copy):copy(o.material));
     mesh.frustumCulled=false;group.add(mesh);mesh.bind(skeleton,new T.Matrix4());
   }
-  const uni={uSwim:{value:0},uAmp:{value:0}},rig={...base,grp:group,uni,all,bones:all.slice(0,base.BX.length),idle:0};
+  const uni={uSwim:{value:0},uAmp:{value:0}},rig={...base,grp:group,uni,all,bones:all.slice(0,base.BX.length),idle:0,bend:0,breath:null,scull:null};
   const pose=(dt,phase,amp,turn=0)=>{
     uni.uSwim.value=phase;uni.uAmp.value=amp;
     rig.turn=Math.min(1,Math.max(-1,turn));poseFish(rig,dt);
@@ -365,6 +412,20 @@ function trimRayBridge(geo){
     keep.push(a,b,c);
   }
   if(keep.length<n)geo.setIndex(keep);
+}
+// Work on the normalized clone only. The scan's eyes are near the normalized coordinate .416.
+// Move them back with the skull, extend the jaws in front of the eyes and
+// ease the caudal fork back. Both tips stay fixed at +/- half a body length.
+function shapeWahoo(geo){
+  const p=geo.attributes.position,step=T.MathUtils.smoothstep;
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i),jaw=step(x,.432,.5),head=step(x,-.34,.32)*(1-jaw);
+    const trunk=step(x,-.365,-.20)*(1-step(x,.275,.404));
+    const fork=step(x,-.5,-.38)*(1-step(x,-.365,-.22));
+    const sy=1-.18*trunk-.06*head-.22*jaw,sz=1-.13*trunk-.045*head-.22*jaw;
+    p.setXYZ(i,x-.024*head-.017*fork,p.getY(i)*sy,p.getZ(i)*sz);
+  }
+  geo.computeVertexNormals();geo.computeBoundingBox();geo.computeBoundingSphere();
 }
 const fishUnavailable=id=>!RFISH[id]||!!files[RFISH[id][0]]?.retryAt;
 function fish(sp,staticExhibit=false){ const c=RFISH[sp.id]; if(!c) return null; const g=ready(c[0]); if(!g) return null; const opt=c[2]||{};
@@ -409,6 +470,7 @@ function fish(sp,staticExhibit=false){ const c=RFISH[sp.id]; if(!c) return null;
       }
       geo.computeVertexNormals();geo.computeBoundingBox();geo.computeBoundingSphere();
     }
+    if(sp.id==='wahoo')shapeWahoo(geo);
     if(sp.id==='stingray')trimRayBridge(geo);
     if(sp.id==='sunfish'&&geo.attributes.uv){
       // The scan's side views face opposite ways to the model. Keep the frontal projection intact.
@@ -426,7 +488,7 @@ function fish(sp,staticExhibit=false){ const c=RFISH[sp.id]; if(!c) return null;
       if(opt.king){ n.roughness=.42; n.metalness=.35; n.emissive=new T.Color(0x0a3a5a); n.emissiveIntensity=.35; }
       /* 實物掃描（不在 BAKED 的 fish_／crust_ 模型）：照片本身已經帶著拍攝時的光影，再給它光滑表面，太陽一照整條反白、滿身亮點（龍膽石斑在夕陽下像破圖）。
          改成濕魚皮的半霧面、環境反光減半 */
-      if(/^(fish|crust)_/.test(c[0])&&!BAKED.has(c[0])&&!opt.gold&&!opt.ghost&&!opt.moon){ n.roughness=Math.max(n.roughness,.72); n.metalness=0; n.envMapIntensity=.7; }
+      if(sp.id!=='angelfish'&&/^(fish|crust)_/.test(c[0])&&!BAKED.has(c[0])&&!opt.gold&&!opt.ghost&&!opt.moon){ n.roughness=Math.max(n.roughness,.72); n.metalness=0; n.envMapIntensity=.7; }
       if(mm.normalScale) n.normalScale.copy(mm.normalScale);
       if(wet){
         n.clearcoat=scales?.27:.36;n.clearcoatRoughness=scales?.29:.23;
