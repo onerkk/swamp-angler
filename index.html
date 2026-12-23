@@ -893,42 +893,132 @@ window.addEventListener('unhandledrejection',e=>{ try{ const r=e.reason, m=(r&&(
 function showErr(h){var e=document.getElementById('err');e.innerHTML=h;e.classList.remove('hidden');}
 </script>
 <script>
-(async function(){
-  const version='20261223122218', note=document.getElementById('loadNote');
-  for(let attempt=0;attempt<4;attempt++){
+/* The document and game script can come from separate cache generations.
+   Fetch in parallel with the deferred engine, but start only one matching pair. */
+(async function loadGame(){
+  const version='20261223134908';
+  const note=document.getElementById('loadNote'),button=document.getElementById('startBtn');
+  const current=new URL(location.href);
+  const parsed=new Promise(resolve=>document.addEventListener('DOMContentLoaded',resolve,{once:true}));
+  function restart(target,automatic){
+    const url=new URL(location.href);
+    url.searchParams.set('v',target);
+    url.searchParams.delete('bootSync');
+    url.searchParams.delete('bootRetry');
+    url.searchParams.set(automatic?'bootSync':'bootRetry',String(Date.now()));
+    location.replace(url.href);
+  }
+  function offerRetry(message,target=version){
+    note.textContent=message;
+    button.textContent='重新載入';
+    button.disabled=false;
+    button.addEventListener('click',e=>{
+      e.preventDefault();e.stopImmediatePropagation();
+      button.disabled=true;
+      restart(target,false);
+    },{capture:true,once:true});
+  }
+  async function download(attempt){
     const controller=new AbortController();
-    const timeout=setTimeout(()=>controller.abort(),18000);
-    let scriptURL;
+    let timer;
+    function arm(ms=20000){
+      clearTimeout(timer);
+      timer=setTimeout(()=>controller.abort(),ms);
+    }
+    arm();
     try{
       const retry=attempt?'&r='+Date.now():'';
-      const response=await fetch('app_main.js?v='+version+retry,{signal:controller.signal});
-      if(!response.ok)throw new Error('HTTP '+response.status);
-      const code=await response.text();
-      if(!code.startsWith('/*APPV:'+version+'*/'))throw new Error('遊戲版本不符');
-      scriptURL=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
-      await new Promise((resolve,reject)=>{
-        const script=document.createElement('script');
-        script.src=scriptURL;
-        script.onload=()=>{script.remove();resolve();};
-        script.onerror=()=>{script.remove();reject(new Error('主程式無法執行'));};
-        document.body.appendChild(script);
+      const response=await fetch('app_main.js?v='+version+retry,{
+        signal:controller.signal,cache:attempt?'reload':'default',mode:'same-origin'
       });
-      return;
-    }catch(error){
-      if(attempt===3){
-        note.textContent='遊戲主程式載入失敗，請檢查網路後重試。';
-        const button=document.getElementById('startBtn');
-        button.textContent='重新載入';
-        button.disabled=false;
-        button.addEventListener('click',()=>location.reload(),{once:true});
+      if(!response.ok)throw new Error('下載失敗（HTTP '+response.status+'）');
+      if(!response.body?.getReader||typeof TextDecoder==='undefined'){
+        arm(90000);
+        return await response.text();
+      }
+      // Reset the idle timer on each chunk. Content-Length can be the gzip
+      // size, while the stream exposes uncompressed bytes.
+      const reader=response.body.getReader(),decoder=new TextDecoder();
+      let received=0,next=65536,code='';
+      arm();
+      for(;;){
+        const {done,value}=await reader.read();
+        if(done)return code+decoder.decode();
+        arm();
+        code+=decoder.decode(value,{stream:true});
+        received+=value.byteLength;
+        if(received>=next){
+          note.textContent='正在載入遊戲主程式… 已讀取 '+Math.floor(received/1024)+' KB';
+          next=received+65536;
+        }
+      }
+    }catch(e){
+      if(controller.signal.aborted)throw new Error('下載逾時');
+      if(e instanceof TypeError)throw new Error('網路連線中斷');
+      throw e;
+    }finally{clearTimeout(timer);}
+  }
+  let code;
+  for(let attempt=0;attempt<3;attempt++){
+    try{
+      code=await download(attempt);
+      const stamp=/^\/\*APPV:(\d{14})\*\//.exec(code)?.[1];
+      if(!stamp)throw new Error('主程式格式異常');
+      if(stamp>version){
+        // Retry the document, not the same obsolete script URL. Keep all
+        // player links and fragment state. Never redirect an active session.
+        if(!current.searchParams.has('bootSync')&&!window.__GAME_READY){
+          note.textContent='發現新版遊戲，正在同步首頁…';
+          restart(stamp,true);
+        }else offerRetry('網站更新尚未同步，請稍後再試。',stamp);
         return;
       }
-      note.textContent='正在重新下載遊戲主程式…（第 '+(attempt+1)+' 次）';
-      await new Promise(resolve=>setTimeout(resolve,[700,1600,3200][attempt]));
-    }finally{
-      clearTimeout(timeout);
-      if(scriptURL)URL.revokeObjectURL(scriptURL);
+      if(stamp<version)throw new Error('主程式仍是舊版');
+      if(!code.trimEnd().endsWith('/*ENDAPPV:'+version+'*/'))throw new Error('主程式下載不完整');
+      break;
+    }catch(e){
+      const offline=navigator.onLine===false;
+      if(offline||attempt===2){
+        offerRetry(offline?'目前沒有網路，連線後請重試。':e.message+'，請重新載入。');
+        return;
+      }
+      note.textContent=e.message+'，正在重試（'+(attempt+1)+'/2）…';
+      await new Promise(resolve=>setTimeout(resolve,attempt?1250:350));
     }
+  }
+  note.textContent='正在準備 3D 引擎…';
+  let slow=false;
+  const refresh=()=>restart(version,false);
+  const engineTimer=setTimeout(()=>{
+    slow=true;
+    note.textContent='3D 引擎仍在載入，可以繼續等待或重試。';
+    button.textContent='重新載入';button.disabled=false;
+    button.addEventListener('click',refresh);
+  },20000);
+  await parsed;
+  clearTimeout(engineTimer);
+  if(slow){button.removeEventListener('click',refresh);button.disabled=true;button.textContent='正在載入遊戲…';}
+  if(!window.THREE?.GLTFLoader||!window.THREE?.DRACOLoader){
+    offerRetry('3D 引擎未下載完整，請重新載入。');
+    return;
+  }
+  // Only run once, after validation. Avoid a second download and blob: script
+  // restrictions in embedded browsers. Do not retry a partially executed game.
+  note.textContent='正在建立釣場…';
+  const script=document.createElement('script');
+  script.textContent=code;
+  document.body.appendChild(script);
+  script.remove();
+  if(!window.__GAME_READY){
+    const err=document.getElementById('err');
+    if(err&&!err.classList.contains('hidden')){
+      const detail=err.textContent;err.classList.add('hidden');offerRetry(detail);
+    }else offerRetry('遊戲初始化失敗，請重新載入。');
+    return;
+  }
+  if(current.searchParams.has('bootSync')||current.searchParams.has('bootRetry')){
+    current.searchParams.delete('bootSync');current.searchParams.delete('bootRetry');
+    try{history.replaceState(history.state,'',current.href);}catch(_){}
   }
 })();
 </script>

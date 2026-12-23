@@ -58,6 +58,7 @@ def bundle(page, url, opts):
         version = json.loads((ROOT / "version.json").read_text())["v"]
         js = "".join((src / f).read_text() for f in scripts)
         js = f"/*APPV:{version}*/\n" + js.replace("__APP_BUILD__", version).replace("__SCAN_BUILD__", version)
+        js += f"\n/*ENDAPPV:{version}*/\n"
         html = (src / "a.html").read_text().replace("__APP_BUILD__", version)
         page.route(url+"app_main.js*", lambda r: r.fulfill(body=js, content_type="application/javascript"))
         page.route(url+"index.html", lambda r: r.fulfill(body=html, content_type="text/html; charset=utf-8"))

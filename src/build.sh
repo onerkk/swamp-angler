@@ -27,12 +27,12 @@ if ! tail -n +2 ../app_scan.js 2>/dev/null | cmp -s scan.js -; then
   { echo "/*APPV:$STAMP*/"; cat scan.js; } > ../app_scan.js
 fi
 SCAN_VERSION=$(sha256sum scan.js | cut -c1-12)
-{ echo "/*APPV:$STAMP*/"; cat "$bundle"; } > ../app_main.js
+{ echo "/*APPV:$STAMP*/"; cat "$bundle"; printf "\n/*ENDAPPV:%s*/\n" "$STAMP"; } > ../app_main.js
 sed -i -e "s/__APP_BUILD__/$STAMP/" -e "s/__SCAN_BUILD__/$SCAN_VERSION/" ../app_main.js
 sed "s/__APP_BUILD__/$STAMP/g" a.html > ../index.html
 
 
-# 資產指紋：Service Worker 用來判斷哪些模型／貼圖換過、需要重新下載（沒換過的保留在手機裡）
+# 資產指紋與模型版本網址。主程式的首尾版本標記供首頁確認下載完整。
 ( cd .. && python3 - <<'PY'
 import os,hashlib,json
 out={}

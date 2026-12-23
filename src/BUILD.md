@@ -1,16 +1,19 @@
 # 濕地垂釣 原始碼與組裝
 
-## 組裝（在放有 src 內容的目錄執行）
-JS="b.js c.js e.js f.js g.js h.js i.js j.js k.js l.js m.js stars.js n.js o.js p.js q.js r.js s.js t.js u.js v.js w.js x.js y.js z.js d.js"
-cat scan.js $JS > all.js && node --check all.js && python3 tools/lintc.py && \
-{ cat a.html; echo "<script>"; cat scan.js; echo "</script>"; echo "<script>"; cat $JS; echo "</script>"; echo "</body></html>"; } > ../index.html && sed -i "s/const VER='[^']*'/const VER='swamp-$(date +%Y%m%d%H%M%S)'/" ../sw.js
+## 組裝與驗收
 
-## 推送前必做
-1. node --check all.js
-2. python3 tools/lintc.py（行尾註解吃掉程式碼的檢查；發現問題會回傳錯誤，組裝自動停止）
-3. 回歸測試 tools/gtest43l.py（Playwright + swiftshader，chdir 到含 index.html 與模型的目錄，每次換 port）
-4. 確認 index.html 不含測試變數（window.__T=、__LURE）
-5. git add -A（新模型檔要一起進 models/）→ commit → push → 輪詢 Pages builds API 等 built
+從專案根目錄執行。組裝腳本會依清單串接程式並執行語法檢查和 tools/lintc.py。
+
+```sh
+bash src/build.sh
+node --check app_main.js
+node --check sw.js
+node --test tests/*.test.js
+python3 tests/check-boot.py
+python3 tests/check-shop.py
+```
+
+瀏覽器測試使用 Python Playwright 和 Chromium，可用 CHROMIUM_PATH 指定執行檔。只有淺層 Git 歷史的環境，可加 --skip-historical 略過舊版對照。推送前檢查產物沒有額外的測試程式碼，並執行相關的玩法回歸測試。
 
 ## 模組
 b 渲染核心 | c 場景、SPECIES（65 種）、釣竿 | d 主邏輯狀態機 | e 面板、META、圖鑑、任務 | f 野生動物、SPOTS、獨木舟、划槳 |
@@ -39,20 +42,11 @@ y 雲端存檔（Firebase Google 登入）與 PWA 安裝
 - 霜汐 mermaid3d.glb、林秋月 ghost_alive.glb、女鬼 ghost.glb、滄淵 seaking.glb：用使用者設定圖（src/fish6/chars）經 Hunyuan3D-2mv 生成、bake_planar 正背面投影烘焙
 - 骨架：z.js autoRig(root,kind) 載入時自動綁骨（tail＝人魚/滄淵，human＝人形），rig.pose({t,headYaw,headPitch,headRoll,bow,tail,tailF,skirt,breathe})；p.js、x.js、結局都使用
 
-## 快取
-- sw.js 的 VER 每次組裝自動蓋上時間戳（見組裝指令）；模型與貼圖是快取優先，不換 VER 的話手機會一直用舊模型
+## 快取與部署
 
-## 組裝（新）
-- 一律用 `bash src/build.sh`：組 index.html，並把同一個版本號蓋進網頁（APP_VER）、version.json、sw.js 快取版本
-- 玩家端：網頁定時比對 version.json，有新版跳出「有新版本・立即更新」，按下清快取重載
-
-## 部署到 CDN（2026-10-28 起）
-主程式（app_scan.js、app_main.js）由 jsDelivr 送出。每次部署請照這個順序：
-1. `bash src/build.sh` → commit → push（這次提交包含新的 app_*.js）
-2. 把 index.html 裡載入器的 `CDN='https://cdn.jsdelivr.net/gh/onerkk/swamp-angler@main/'` 換成 `@<剛剛那次提交的 SHA>/`，再 commit → push
-   （固定到提交 SHA，jsDelivr 一定拿到新版；用 @main 會有分支快取延遲，載入器會退回本站、變慢）
-3. 換過模型／貼圖時，對換過的檔案呼叫 `https://purge.jsdelivr.net/gh/onerkk/swamp-angler@main/<檔案路徑>`
-4. 上線前一定要跑完整啟動測試（載入到「✅ 真實場景已載入」且 G.state 為 idle、沒有錯誤）
+- 由同一個 commit 發布 index.html、app_main.js、version.json 和 sw.js。另檢查有變更的 app_scan.js、模型與貼圖是否一起提交。
+- 主程式走同站網址，首頁會核對主程式首尾的版本。網址帶版本參數仍可能收到其他版本的檔案。
+- Pages 部署後核對首頁、桌面捷徑與主程式實際內容。啟動測試需進入釣場並確認 G.state 為 idle。詳見[載入修正紀錄](../docs/boot-recovery-2026-12-23.md)。
 
 ## 效能與畫質（2026-11-02）
 - 畫質分兩層：材質等級 tier（高／中／低，effect-budget.js effectTier）整段遊戲固定，決定貼圖與光澤，不隨自動調整切換（避免著色器重新編譯卡頓）；等級 level 0～7 只調解析度、數量、更新頻率（effectBudget 的 rainLines、reflectionHz、shadowHz、probeHz、particleScale）
