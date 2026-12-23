@@ -290,27 +290,7 @@ function makeTag(text){ const cv=document.createElement('canvas'); cv.width=512;
 // 換標籤文字（有東西可以領、可以採時改成金色醒目的樣式）；文字沒變就不重畫
 function setTag(sp,text,hot){ const k=text+(hot?'*':''); if(sp.userData.txt===k) return; sp.userData.txt=k; drawTag(sp.userData.g,text,hot); sp.material.map.needsUpdate=true; }
 const tags=[];
-// A shallow framed shop window, with real product photos and one legible entry action.
-const shopParts=[],sparkles=[];let shopBase=null;
-{
-  const cab=new T.Group();cab.userData.homeAction='shop';cab.position.set(0,1.64,ROOM.zf-.105);cab.rotation.y=Math.PI;scene.add(cab);
-  const walnut=wood(.5,1.4,0,0x69452f),metal=new T.MeshStandardMaterial({color:0xa88b52,metalness:.65,roughness:.48});
-  const backing=new T.Mesh(new T.BoxGeometry(2.94,2.22,.065),walnut);cab.add(backing);
-  for(const [w,h,x,y] of [[2.96,.055,0,1.09],[2.96,.055,0,-1.09],[.055,2.16,-1.45,0],[.055,2.16,1.45,0]]){
-    const f=new T.Mesh(new T.BoxGeometry(w,h,.09),metal);f.position.set(x,y,.01);cab.add(f);
-  }
-  const artwork=new T.Mesh(new T.PlaneGeometry(2.8,2.08),new T.MeshStandardMaterial({map:createShopWallTexture(T),roughness:.88,emissive:0xffffff,emissiveMap:null,emissiveIntensity:.035}));
-  artwork.position.z=.046;cab.add(artwork);shopParts.push(artwork,backing);
-  // A grounded sideboard makes the wall read as a furnished nook, not a floating box.
-  shopBase=new T.Group();shopBase.userData.homeAction='shop';shopBase.position.set(0,0,ROOM.zf-.28);scene.add(shopBase);
-  for(const [w,h,d,x,y,z] of [[2.48,.055,.52,0,.53,-.03],[2.4,.38,.045,0,.31,-.255],[.055,.48,.47,-1.19,.26,-.03],[.055,.48,.47,1.19,.26,-.03],[2.4,.045,.47,0,.075,-.03]]){
-    const m=new T.Mesh(new T.BoxGeometry(w,h,d),walnut);m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;shopBase.add(m);shopParts.push(m);
-  }
-  for(const x of [-.6,.6]){const knob=new T.Mesh(new T.SphereGeometry(.018,12,8),metal);knob.position.set(x,.32,-.29);shopBase.add(knob);}
-  const led=new T.Mesh(new T.BoxGeometry(2.62,.018,.025),new T.MeshBasicMaterial({color:0xffe7bc}));led.position.set(0,1.13,.1);cab.add(led);
-  const glow=new T.PointLight(0xffe6bd,.45,3.2,2);glow.position.set(0,2.6,ROOM.zf-.55);scene.add(glow);
-  const tg=makeTag('靜月之光｜點我逛蝦皮');tg.scale.set(1.08,.19,1);tg.position.set(0,2.84,ROOM.zf-.25);scene.add(tg);tags.push({s:tg,y:2.84,k:'shop'});
-}
+const shopBase=createJingYueCabinet(T,scene,ROOM,wood,joinStatic);
 for(const side of [-1,1]){
  fireBox(.55,1.3,.32,stoneM,FX,.65,FP.z+side*.66);
  fireBox(.52,.74,.016,sootM,FX,.43,FP.z+side*.493);
@@ -952,13 +932,12 @@ function tapRoom(){
  scene.updateMatrixWorld(true);
  const hits=ray.intersectObjects(scene.children,true).filter(h=>homeObjectVisible(h.object,scene)&&!(h.object.material&&(Array.isArray(h.object.material)?h.object.material[h.face?h.face.materialIndex:0]:h.object.material)?.visible===false));
  const meshHit=hits.find(h=>h.object.isMesh),tagHit=hits.find(h=>h.object.isSprite&&tags.some(t=>t.s===h.object));
- if(tagHit&&(!meshHit||tagHit.distance<meshHit.distance+.5)){const tag=tags.find(t=>t.s===tagHit.object);if(tag.f){tapFurn(tag.f,currentFurnRoot(tag.f));return;}if(tag.k==='grill'){pickFish();return;}if(tag.k==='shop'&&c.openShop){c.openShop();return;}if(tag.k&&tag.k.startsWith('tank_')){enterView(tag.k.slice(5));return;}}
- if(!meshHit)return;const object=meshHit.object,root=furnRoot(object);ui.card.classList.add('hidden');let action=object;while(action&&!action.userData.homeAction)action=action.parent;if(action){if(action.userData.homeAction==='grill')pickFish();else if(action.userData.homeAction==='shop'&&c.openShop)c.openShop();return;}
+ if(tagHit&&(!meshHit||tagHit.distance<meshHit.distance+.5)){const tag=tags.find(t=>t.s===tagHit.object);if(tag.f){tapFurn(tag.f,currentFurnRoot(tag.f));return;}if(tag.k==='grill'){pickFish();return;}if(tag.k&&tag.k.startsWith('tank_')){enterView(tag.k.slice(5));return;}}
+ if(!meshHit)return;const object=meshHit.object,root=furnRoot(object);ui.card.classList.add('hidden');let action=object;while(action&&!action.userData.homeAction)action=action.parent;if(action){if(action.userData.homeAction==='grill')pickFish();else if(action.userData.homeAction==='shop'&&c.openShop)c.openShop(jingYuePhotoAt(action,meshHit.point));return;}
  if(root){tapFurn(root.userData.furn,root);return;}
  let ancestor=object;while(ancestor&&!ancestor.userData.rec)ancestor=ancestor.parent;if(ancestor){c.showFish(ancestor.userData.rec,ui.card);return;}
  const tank=Object.keys(tanks).filter(k=>k!=='_tier').find(k=>tanks[k].glass===object);if(tank){enterView(tank);return;}
  if(fpParts.some(p=>p===object||p.getObjectById(object.id))){pickFish();return;}
- if(shopParts.includes(object)&&c.openShop)c.openShop();
 }
 function tapView(){ const tk=tanks[viewTank]; if(!tk) return; const h=ray.intersectObjects(tk.fish.map(f=>f.o),true)[0];
   if(!h){ ui.card.classList.add('hidden'); return; } let o=h.object; while(o&&!o.userData.rec) o=o.parent; if(o) c.showFish(o.userData.rec,ui.card); }
@@ -1082,7 +1061,7 @@ function tagTxt(f,H){ if(f==='light') return [lightsOff()?'💡 點吊燈開燈'
 function updFurnTags(){ const H=c.home&&c.home(); if(!H) return; const mounts=(c.data().mounts||[]).length;
   furnTags.forEach(t=>{ const [txt,hot]=tagTxt(t.f,H); setTag(t.s,txt,hot); t.ready=t.f==='mount'?mounts>0:true;
     const root=currentFurnRoot(t.f),box=homeVisibleBounds(T,root,scene);if(box.isEmpty()){t.ready=false;return;}const center=box.getCenter(new T.Vector3());t.y=t.f==='light'?box.min.y-.15:Math.min(ROOM.h-.16,box.max.y+.16);t.s.position.set(center.x,t.y,center.z); });
-  for(const tag of tags.filter(t=>t.k==='shop'||t.k==='grill')){const b=homeVisibleBounds(T,tag.k==='grill'?fpParts:shopParts,scene);if(b.isEmpty())continue;const p=b.getCenter(new T.Vector3()),dir=new T.Vector3(-p.x,0,(ROOM.zb+ROOM.zf)/2-p.z).normalize();tag.y=tag.k==='grill'?Math.min(ROOM.h-.16,p.y+.2):Math.min(ROOM.h-.16,b.max.y+.16);tag.s.position.set(p.x+dir.x*.18,tag.y,p.z+dir.z*.18);}
+  for(const tag of tags.filter(t=>t.k==='grill')){const b=homeVisibleBounds(T,fpParts,scene);if(b.isEmpty())continue;const p=b.getCenter(new T.Vector3()),dir=new T.Vector3(-p.x,0,(ROOM.zb+ROOM.zf)/2-p.z).normalize();tag.y=Math.min(ROOM.h-.16,p.y+.2);tag.s.position.set(p.x+dir.x*.18,tag.y,p.z+dir.z*.18);}
 }
 let furnTick=0;
 // 家具只載入目前使用的等級，避免整批預解碼佔用記憶體。
@@ -1224,7 +1203,6 @@ function render(dt){t+=dt;if(W.prepareScene)W.prepareScene(scene);if(window.__ef
   furnTick-=dt; if(furnTick<=0){ furnTick=3; updFurnTags(); syncTime(); }
   updGrill(dt);   // 爐火劈啪聲，隨機間隔
   { const rk=c.rain?Math.min(1,c.rain()*1.6):0; rainGlass.tick(dt,window.__effectBudget?.rainOverlay===false?0:rk); viewM.color.setScalar((.35+.65*daylight())*(1-.35*rk)); }   // 下雨：窗上有水珠、水痕往下滑，外面變暗變霧
-  sparkles.forEach(q=>{ const k=Math.max(0,Math.sin(t*1.7+q.ph)); q.sp.material.opacity=Math.pow(k,8); q.sp.scale.setScalar(.03+.05*Math.pow(k,4)); if(k<.02&&Math.random()<.02) q.sp.position.set((Math.random()-.5)*1.5,(Math.random()-.5)*1.2,.0); });   // 水晶閃光
   updTanks(dt);for(const k of ['fresh','sea'])if(tanks[k]&&tanks[k].optics)tanks[k].optics.update();
   const useShadows=window.__gfxStatus?.shadow!=='off';
   const shadowSize=window.__gfxStatus?.shadow==='ultra'?(window.__resourcePolicy?.mobile?2048:4096):window.__GFX==='low'?256:window.__GFX==='mid'?512:2048;

@@ -858,22 +858,9 @@ window.__playEnding=done=>{ if(END.busy())return; if(G.state==='home'){ leaveHom
 // 後日談終幕〈霜汐的邀請〉：同一套結局演出系統，在真實的月光灣演出後接真人美人魚影片
 window.__playMermaidInvite=done=>{ if(END.busy())return; if(G.state==='home'){ leaveHome(()=>window.__playMermaidInvite(done)); return; } END.play(endingShots(END,{save,W,P,G,Snd,mode:'mermaid'}),done); };
 // 靜月之光：作者的水晶小店（遊戲免費，喜歡的話可以支持作者）
-const SHOP_URL=SHOP_BRAND.url;
-let shopReturnFocus=null;
-function closeShop(){ $('shopUI').classList.add('hidden');if(shopReturnFocus&&shopReturnFocus.focus)shopReturnFocus.focus(); }
-function openShop(){ const ui=$('shopUI');shopReturnFocus=document.activeElement;
-  ui.innerHTML=`<div class="box" role="dialog" aria-modal="true" aria-labelledby="shopTitle">
-    <div class="shop-head"><span>JING YUE · NATURAL STONES</span><button class="shop-close" type="button" data-x="1" aria-label="關閉商品展示">×</button></div>
-    <div class="shop-scroll"><div class="shop-intro"><p class="shop-kicker">漁人小屋裡的一間水晶小店</p><h3 id="shopTitle">靜月之光</h3><p class="shop-line">把喜歡的光，戴進日常。</p><p class="sub">從晶透光澤到個性礦石，看看哪一款適合今天的你。<br>以下皆為商品實拍，喜歡就到蝦皮看更多細節。</p></div>
-    <div class="shop-featured">${SHOP_BRAND.features.map(f=>`<a class="shop-card" href="${SHOP_URL}" target="_blank" rel="noopener noreferrer" aria-label="到蝦皮挑選${f.label}款式"><img src="${f.image}" alt="${f.label}飾品實拍"><span>${f.label}<b>到賣場挑選 ↗</b></span></a>`).join('')}</div>
-    <div class="shop-details"><span>商品實拍</span><span>款式自由挑選</span><span>蝦皮下單</span></div>
-    <div class="shop-more"><h4>再看看其他搭配</h4><div class="grid">${[2,3,5,6,7,8].map(i=>`<a href="${SHOP_URL}" target="_blank" rel="noopener noreferrer" aria-label="前往靜月之光蝦皮賣場"><img src="shop${i}.jpg" alt="靜月之光飾品實拍 ${i}" loading="lazy"></a>`).join('')}</div><p class="shop-small">款式、價格與庫存，以蝦皮賣場資訊為準。逛逛小店，也是在支持《濕地垂釣》的製作。</p></div></div>
-    <div class="shop-footer"><a class="go" href="${SHOP_URL}" target="_blank" rel="noopener noreferrer">開啟蝦皮・看價格與現貨 <span>↗</span></a><button class="x" type="button" data-x="1">繼續遊戲</button></div></div>`;
-  ui.classList.remove('hidden');ui.onclick=e=>{if(e.target===ui||e.target.closest('[data-x]'))closeShop();};ui.querySelector('.shop-close').focus();
-}
-document.addEventListener('keydown',e=>{const ui=$('shopUI');if(ui.classList.contains('hidden'))return;if(e.key==='Escape')closeShop();if(e.key==='Tab'){const items=ui.querySelectorAll('button,a[href]'),first=items[0],last=items[items.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}}});
+const openShop=createJingYueShop($('shopUI'));
 window.__SHOP=openShop;
-$('bHomeShop').addEventListener('click',openShop);
+$('bHomeShop').addEventListener('click',()=>openShop());
 window.__CLOUD=createCloud({save:()=>save,toast,test:TESTACC,
   grant:()=>{ if((save.coins||0)<999999){ save.coins=999999; setCoins(); META.syncHUD(); persist(); } toast('🧪 測試帳號：金幣 999,999','good',2600); },refresh:()=>{ if(window.__SHEET&&window.__SHEET.refresh) window.__SHEET.refresh('set'); },
   assistGrant:()=>{ if(window.__ASSIST&&window.__ASSIST.grant(save)){ setCoins(); META.syncHUD(); persist(); toast("輕鬆模式已啟用・全地圖開放・金幣 9,999,999","good",2800); } },
@@ -962,7 +949,7 @@ function tideDone(bag0,forced){ Snd.setBeach(false); const handled=bag0.filter(b
   const fin=keep=>{ let earn=0; save.cooler=save.cooler||[]; bag.forEach(b=>{ if(keep&&grill.includes(b.id)&&!b.broken&&save.cooler.length<5) save.cooler.push({id:b.id,L:b.L,w:+(b.L*b.L*b.L*600).toFixed(3),d:Date.now()}); else earn+=b.v; });
     save.coins+=earn; setCoins(); persist(); Snd.coin&&Snd.coin(); el.remove(); toast(earn?'賣了 🪙'+earn.toLocaleString():'放進保冷箱了，回小屋就能烤','good',2200); };
   el.querySelector('#tdSell').onclick=()=>fin(false); const k=el.querySelector('#tdKeep'); if(k) k.onclick=()=>fin(true); }
-const HOME3D=createLazyHomeScene(()=>createHomeScene(W,{openShop:()=>openShop(),save,home:()=>HOME,grillHeat:()=>HOME.grillHeat(),coin:()=>{ Snd.coin&&Snd.coin(); },toast:(...a)=>toastHome(...a),persist:()=>persist(),onGrilled,buy:(id,p)=>{ if(save.coins<p){ toast('金幣不夠','warn',1400); return false; } save.coins-=p; setCoins(); persist(); return true; },sizzle:k=>{ Snd.sizzle&&Snd.sizzle(k); },joy:()=>({thr:KY.thr,turn:KY.turn}),hour:()=>G.hour,data:()=>HOME.data(),species:id=>SPECIES.find(s=>s.id===id),getFish:sp=>P.getFish(sp),
+const HOME3D=createLazyHomeScene(()=>createHomeScene(W,{openShop,save,home:()=>HOME,grillHeat:()=>HOME.grillHeat(),coin:()=>{ Snd.coin&&Snd.coin(); },toast:(...a)=>toastHome(...a),persist:()=>persist(),onGrilled,buy:(id,p)=>{ if(save.coins<p){ toast('金幣不夠','warn',1400); return false; } save.coins-=p; setCoins(); persist(); return true; },sizzle:k=>{ Snd.sizzle&&Snd.sizzle(k); },joy:()=>({thr:KY.thr,turn:KY.turn}),hour:()=>G.hour,data:()=>HOME.data(),species:id=>SPECIES.find(s=>s.id===id),getFish:sp=>P.getFish(sp),
   isReal:id=>!!(window.__MDL&&window.__MDL.fishReady(id)),want:id=>{ if(window.__MDL&&window.__MDL.want) window.__MDL.want(id); },
   crackle:()=>Snd.crackle(), onEnter:()=>homeEnter(), rain:()=>{ if(window.__rainTest!=null) return window.__rainTest; const wx=WL.wx?WL.wx():{}; return wx.r||0; },
   showFish:(rec,card)=>{ const sp=SPECIES.find(s=>s.id===rec.id)||{name:rec.id,rar:0}, r=RAR[sp.rar]; card.style.setProperty('--rc',r.col);

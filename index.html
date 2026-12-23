@@ -356,31 +356,125 @@ body.athome #homeUI .hb{display:flex;width:auto;max-width:calc(100vw - 16px);ove
  body.athome #homeUI .hb .btn{flex:1 1 0!important;min-width:0!important;padding:4px 2px!important;font-size:11px!important;white-space:nowrap}
  body.athome #joy{bottom:calc(env(safe-area-inset-bottom,0px) + 100px)} body.athome #joy span{display:none}
  body.athome #fpsDisplay{left:auto!important;right:10px!important;bottom:calc(env(safe-area-inset-bottom,0px) + 100px)!important} }
-#shopUI{position:fixed;inset:0;z-index:70;background:rgba(5,16,15,.88);display:flex;align-items:center;justify-content:center;padding:12px;backdrop-filter:blur(8px);touch-action:auto}
-#shopUI.hidden{display:none}
-#shopUI .box{width:100%;max-width:560px;max-height:94vh;max-height:94dvh;display:flex;flex-direction:column;overflow:hidden;border:1px solid #9c8453;border-radius:20px;background:#f3eee3;color:#213832;box-shadow:0 24px 80px #0009}
-#shopUI .shop-head{display:flex;align-items:center;justify-content:space-between;padding:12px 18px;background:#102c29;color:#d8c496;font-size:10px;letter-spacing:1.6px;flex-shrink:0}
-#shopUI .shop-close{width:34px;height:34px;border:1px solid #ffffff36;border-radius:50%;background:transparent;color:#fff;font-size:25px;line-height:1;cursor:pointer}
-#shopUI .shop-scroll{overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;min-height:0}
-#shopUI .shop-intro{padding:22px 22px 16px}
-#shopUI .shop-kicker{margin:0 0 8px;color:#6a7667;font-size:11px;letter-spacing:1px}
-#shopUI h3{margin:0;font-family:"Noto Serif TC","Songti TC",serif;font-size:38px;letter-spacing:5px;color:#173b32;font-weight:700}
-#shopUI .shop-line{font-size:18px;margin:10px 0;color:#886734}
-#shopUI .sub{font-size:12px;line-height:1.9;color:#58665b;margin:0}
-#shopUI .shop-featured{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;padding:0 18px 18px}
-#shopUI .shop-card{text-decoration:none;color:#23392f;border:1px solid #d9d0bd;background:#fffcf6;overflow:hidden;border-radius:8px}
-#shopUI .shop-card img{display:block;width:100%;aspect-ratio:1;object-fit:cover}
-#shopUI .shop-card span{display:block;padding:9px 7px;font-size:12px;font-weight:700}
-#shopUI .shop-card b{display:block;font-size:9px;margin-top:5px;color:#967247;font-weight:400}
-#shopUI .shop-details{display:flex;justify-content:center;gap:14px;padding:12px 8px;border-block:1px solid #dbd2c0;font-size:11px;color:#6c705d}
-#shopUI .shop-more{padding:16px 20px 10px}#shopUI h4{font-size:13px;font-weight:500;margin:0 0 12px;color:#536555}
-#shopUI .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}#shopUI .grid img{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px}
-#shopUI .shop-small{font-size:10px;line-height:1.8;color:#7a7d70;margin:12px 0}
-#shopUI .shop-footer{padding:14px 18px calc(8px + env(safe-area-inset-bottom,0px));background:#fffaf1;border-top:1px solid #dfd7c8;flex-shrink:0}
-#shopUI .go{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:49px;padding:12px 15px;border-radius:10px;background:#ee4d2d;color:#fff;font-weight:700;text-decoration:none;font-size:15px;box-shadow:0 4px 14px #e055242b}
-#shopUI .x{display:block;margin:8px auto 0;min-height:32px;padding:4px 18px;border:0;background:none;color:#687467;font-size:12px;cursor:pointer}
-#shopUI a:focus-visible,#shopUI button:focus-visible{outline:3px solid #b48940;outline-offset:2px}
-@media(max-width:360px){#shopUI .shop-featured{gap:5px;padding-inline:10px}#shopUI .shop-intro{padding:17px}#shopUI .go{font-size:13px}#shopUI h3{font-size:33px}}
+#homeUI .hb #bHomeShop{background:linear-gradient(150deg,#21484b,#0a252ae6);box-shadow:inset 0 0 0 1px #efcf8b70;color:#ffe3a6!important}
+#bHomeShop svg{width:24px;height:23px;filter:drop-shadow(0 0 4px #ffe7a452)}
+#shopUI{position:fixed;inset:0;z-index:175;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);place-items:center;overflow:hidden;overscroll-behavior:contain;
+  padding:max(8px,env(safe-area-inset-top,0px)) max(10px,env(safe-area-inset-right,0px)) max(8px,env(safe-area-inset-bottom,0px)) max(10px,env(safe-area-inset-left,0px));
+  background:rgba(4,12,15,.87);color:#fff5dc;--serif:"Noto Serif TC","Noto Serif CJK TC","Songti TC",serif;
+  --gold:#f3d396;--pad:16px;--dim:#b9cbc7;--gap:13px;--vh:100vh;--head:66px;--foot:99px;--rail:62px;--caption:100px;
+  --limit:calc(var(--vh) - var(--head) - var(--foot) - var(--rail) - var(--caption) - max(8px,env(safe-area-inset-top,0px)) - max(8px,env(safe-area-inset-bottom,0px)) - 4px)}
+@supports(height:100dvh){#shopUI{--vh:100dvh}}
+#shopUI [hidden]{display:none!important}
+#shopUI button,#shopUI a{appearance:none;background:none;cursor:pointer;touch-action:manipulation;padding:0;border:none;color:inherit;text-decoration:none;font:inherit}
+#shopUI button:focus-visible,#shopUI a:focus-visible{outline:2px solid #fff0b7;outline-offset:-3px}
+#shopUI .box{width:min(100%,460px);min-width:0;max-height:100%;display:grid;
+  grid-template-columns:minmax(0,1fr);grid-template-rows:var(--head) auto var(--caption) var(--rail) var(--foot);
+  grid-template-areas:"head" "stage" "caption" "rail" "foot";overflow:hidden;position:relative;
+  background:radial-gradient(ellipse at 0% 0%,#214443,transparent 50%),linear-gradient(150deg,#102527,#091b20 70%);
+  border:1px solid #d9b77c78;border-radius:23px;box-shadow:0 16px 54px #020b0fcc}
+#shopUI .shop-head{grid-area:head;display:flex;align-items:center;padding-inline:var(--pad) 9px;gap:10px}
+#shopUI .jy-logo{width:37px;color:var(--gold);filter:drop-shadow(0 2px 8px #ffdf9255)}
+#shopUI h2,#shopUI h3,#shopUI p{margin:0}
+#shopUI h2{font:700 21px/1.2 var(--serif);letter-spacing:.16em}
+#shopUI .shop-head span{display:block;font:11px/1.2 Georgia,serif;letter-spacing:.35em;color:var(--gold);margin-top:3px}
+#shopUI :is(.shop-close,.shop-next,.shop-prev){width:44px;height:44px;display:grid;place-items:center;border:1px solid #fff3d24a;border-radius:50%;background:#06191eb8;color:#fff}
+#shopUI .shop-maker{font-size:12px;font-weight:500;color:#ddccad;border-left:1px solid #ebcf9250;padding-left:12px}
+#shopUI .shop-close{margin-left:auto;background:#ffffff08;flex:none}
+#shopUI .shop-stock{display:none}
+#shopUI .shop-stage{grid-area:stage;position:relative;align-self:center;justify-self:center;width:min(calc(100% - 2 * var(--pad)),var(--limit));aspect-ratio:1;border-radius:14px;isolation:isolate;background:#081516;overflow:hidden;box-shadow:0 5px 14px #0002}
+#shopUI .shop-hero{touch-action:none;position:absolute;inset:0;width:100%;height:100%;display:grid;place-items:center;cursor:zoom-in}
+#shopUI .shop-hero[aria-pressed=true]{cursor:zoom-out}
+#shopUI .shop-hero img{display:block;width:100%;height:100%;pointer-events:none;object-fit:contain;position:absolute;inset:0}
+#shopUI .shop-error{max-width:70%;color:var(--dim);font-size:14px}
+#shopUI :is(.shop-prev,.shop-next){position:absolute;top:50%;margin-top:-22px;background:#0914179c;box-shadow:0 1px 4px #0002}
+#shopUI .shop-prev{left:9px}#shopUI .shop-next{right:9px}
+#shopUI :is(.shop-index,.shop-zoom){position:absolute;bottom:10px;padding:6px 10px;display:flex;gap:5px;align-items:center;background:#081417c9;line-height:16px;font-size:12px;font-weight:500;color:#fffaed;border-radius:15px;pointer-events:none}
+#shopUI .shop-index{left:10px;letter-spacing:.06em;white-space:pre;font-variant-numeric:tabular-nums}
+#shopUI .shop-zoom{right:10px}
+#shopUI .shop-caption{grid-area:caption;padding:var(--gap) var(--pad) 7px;min-width:0;align-self:center}
+#shopUI .shop-caption>div{display:flex;align-items:center;gap:12px}
+#shopUI h3{font:700 22px/1.35 var(--serif);letter-spacing:.12em}
+#shopUI .shop-type{font-size:13px;color:var(--gold);letter-spacing:.14em;padding-left:12px;border-left:1px solid #f3d39669}
+#shopUI .shop-detail{font-size:14px;line-height:1.55;color:var(--dim);margin-top:5px;min-height:3.1em;text-wrap:pretty}
+#shopUI .shop-rail{grid-area:rail;display:flex;align-items:center;gap:8px;padding-inline:var(--pad);min-width:0;touch-action:pan-x;overflow-x:auto;overscroll-behavior:contain;scrollbar-width:none}
+#shopUI .shop-rail::-webkit-scrollbar{display:none}
+#shopUI .shop-thumb{width:calc(var(--rail) - 4px);height:calc(var(--rail) - 4px);flex:none;border-radius:12px;padding:3px;border:2px solid transparent;touch-action:pan-x;font-size:12px}
+#shopUI .shop-thumb img{width:100%;height:100%;display:block;border-radius:7px;pointer-events:none}
+#shopUI .shop-thumb[aria-pressed=true]{border-color:var(--gold);background:#e9c78d18}
+#shopUI .shop-footer{grid-area:foot;padding:var(--gap) var(--pad) 0;align-self:stretch;display:grid;grid-template-rows:1fr 38px;min-width:0}
+#shopUI .go,#shopUI .shop-copy,#shopUI .shop-link{display:flex;align-items:center;justify-content:center;gap:7px}
+#shopUI .go{color:#fff;background:linear-gradient(165deg,#ea4e2a,#c23418);border:1px solid #ff9866bb;font-size:17px;letter-spacing:.04em;font-weight:700;border-radius:14px;box-shadow:0 4px 18px #ff55221c}
+#shopUI .go svg:last-child{margin-left:6px}
+#shopUI .shop-copy,#shopUI .shop-link{color:#e0cfad;font-size:13px}
+#shopUI .shop-link{user-select:text;-webkit-user-select:text;text-decoration:underline}
+#shopUI :is(.go,button:not(.shop-hero)):active{filter:brightness(1.23)}
+@media (max-height:740px),(max-width:345px){
+  #shopUI{--head:56px;--rail:54px;--foot:90px;--pad:12px;--gap:8px;--caption:85px}
+  #shopUI .shop-detail{font-size:13px}
+  #shopUI .shop-maker{font-size:11px;padding-left:9px}
+  #shopUI h3,#shopUI h2{font-size:19px}
+  #shopUI .jy-logo{width:33px}
+  #shopUI .shop-caption{padding-bottom:4px}
+}
+@media (max-height:585px) and (orientation:portrait){
+  #shopUI{--head:52px;--foot:86px;--rail:48px;--caption:42px;--gap:4px;--pad:9px}
+  #shopUI .shop-detail{display:none}
+  #shopUI .go{font-size:15px}
+  #shopUI .shop-caption>div{justify-content:center}
+}
+@media (orientation:landscape) and (min-width:460px),(min-width:820px){
+  #shopUI{--size:min(49vw,488px,calc(var(--vh) - 2 * var(--pad) - max(8px,env(safe-area-inset-top,0px)) - max(8px,env(safe-area-inset-bottom,0px)) - 4px));--caption:auto}
+  #shopUI .box{grid-template-columns:calc(var(--size) + var(--pad)) minmax(0,1fr);grid-template-areas:"stage head" "stage caption" "stage rail" "stage foot";grid-template-rows:var(--head) minmax(0,1fr) var(--rail) var(--foot);width:min(100%,calc(var(--size) + 450px));min-height:min(310px,100%)}
+  #shopUI .shop-stage{width:var(--size);margin:var(--pad) 0 var(--pad) var(--pad)}
+  #shopUI .shop-head{align-self:end;height:calc(var(--head) - 8px)}
+  #shopUI .shop-caption{padding-block:0}
+  #shopUI .shop-detail{min-height:0}
+  #shopUI .shop-rail{gap:5px}
+  #shopUI .shop-footer{grid-template-rows:1fr 38px}
+}
+@media (orientation:landscape) and (max-height:380px),(orientation:landscape) and (max-width:620px){
+  #shopUI{--head:50px;--rail:49px;--foot:86px;--gap:4px;--pad:9px;--size:min(46vw,calc(var(--vh) - 2 * var(--pad) - max(8px,env(safe-area-inset-top,0px)) - max(8px,env(safe-area-inset-bottom,0px)) - 4px))}
+  #shopUI .go{font-size:15px;letter-spacing:0;gap:4px}
+  #shopUI .shop-head{height:var(--head)}
+  #shopUI .shop-detail{font-size:12px}
+  #shopUI .shop-caption{padding-block:3px}
+}
+@media (max-height:290px),(orientation:landscape) and (max-width:549px){
+  #shopUI .shop-detail{display:none}
+  #shopUI .go svg:last-child{display:none}
+}
+@media (min-height:710px) and (orientation:portrait) and (max-width:819px){
+  #shopUI{--caption:124px}
+  #shopUI .shop-stock{display:block;color:#c8b592;font-size:12px;line-height:1.5;margin-top:5px}
+}
+@media (orientation:landscape) and (min-width:700px) and (min-height:350px),(min-width:820px) and (min-height:440px){
+  #shopUI .shop-stock{display:block;color:#c8b592;font-size:12px;line-height:1.5;margin-top:9px}
+  #shopUI .shop-detail{font-size:14px}
+  #shopUI h3{font-size:23px}
+}
+@media (min-width:800px) and (min-height:580px){
+  #shopUI{--head:87px;--foot:115px;--rail:68px;--pad:22px;--gap:18px}
+  #shopUI h2{font-size:26px}
+  #shopUI h3{font-size:32px}
+  #shopUI .shop-detail{font-size:17px;margin-top:14px;max-width:21em}
+  #shopUI .shop-stock{margin-top:17px;font-size:14px}
+  #shopUI .shop-rail{gap:10px}
+  #shopUI .shop-footer{grid-template-rows:1fr 43px}
+  #shopUI .jy-logo{width:46px}
+  #shopUI .shop-maker{font-size:14px}
+}
+@media (orientation:landscape) and (max-width:676px),(max-width:330px){
+  #shopUI .shop-maker{display:none}
+}
+@media (max-height:415px) and (max-width:459px){
+  #shopUI .shop-zoom{display:none}
+  #shopUI .shop-index{left:50%;transform:translateX(-50%);bottom:2px;font-size:10px;padding:2px 5px;letter-spacing:0}
+  #shopUI .shop-prev{left:1px}#shopUI .shop-next{right:1px}
+}
+@media (prefers-reduced-motion:no-preference){
+  #shopUI .box{animation:jyEnter .22s ease-out}
+  @keyframes jyEnter{from{opacity:.1;transform:translateY(8px)}}
+}
 @keyframes rubBlink{50%{box-shadow:0 0 0 3px #ff9a3c}}.rub{animation:rubBlink .4s infinite}
 @keyframes slackBlink{50%{box-shadow:0 0 0 3px #6ab8ff}}.slack{animation:slackBlink .5s infinite}
 body.fighting #top,body.fighting #top2,body.fighting #magWin,body.fighting .hotChip,body.fighting #hotChip{opacity:0;visibility:hidden;pointer-events:none}
@@ -710,7 +804,7 @@ window.__CDN={base:'https://cdn.jsdelivr.net/gh/onerkk/swamp-angler@main/',on:fa
 <div id="grillPick" class="hidden"></div>
 <div id="shopUI" class="hidden"></div>
 <div id="homeView" class="hidden"><button class="btn" id="bViewBack">← 返回客廳</button><button class="btn" id="bDive">🤿 潛入缸內</button></div><div id="fishCard" class="hidden"></div>
-<div id="homeUI"><div class="hh">點水族箱可以靠近觀賞・拖曳畫面轉頭</div><div class="hb"><button class="btn" id="bOut"><i>🚪</i>出門</button><button class="btn" id="bGrillH"><i>🔥</i>烤魚</button><button class="btn pri" id="bTankM"><i>🏠</i>管理</button><button class="btn" id="bHall"><i>🏛</i>標本館</button><button class="btn home-shop" id="bHomeShop"><i>💎</i>水晶小店</button></div></div>
+<div id="homeUI"><div class="hh">點水族箱可以靠近觀賞・拖曳畫面轉頭</div><div class="hb"><button class="btn" id="bOut"><i>🚪</i>出門</button><button class="btn" id="bGrillH"><i>🔥</i>烤魚</button><button class="btn pri" id="bTankM"><i>🏠</i>管理</button><button class="btn" id="bHall"><i>🏛</i>標本館</button><button class="btn home-shop" id="bHomeShop" aria-label="水晶小店・靜月之光" aria-haspopup="dialog"><svg viewBox="0 0 28 28" aria-hidden="true"><path fill="currentColor" d="M15 2A12 12 0 1 0 26 16A10 10 0 0 1 15 2Z"/><path fill="#92efff" d="M15 7h7l3 4-6.5 7-6.5-7Z"/><path fill="none" stroke="#166779" d="M12 11h13m-9-4 2.5 11L21 7"/><path fill="#ffe6a5" d="m24 0 1 3 3 1-3 1-1 3-1-3-3-1 3-1Z"/></svg>水晶小店</button></div></div>
 <div id="dragDock"><span class="dk">洩力</span></div>
 <div id="toast"></div>
 <div id="fight" class="hidden">
@@ -800,7 +894,7 @@ function showErr(h){var e=document.getElementById('err');e.innerHTML=h;e.classLi
 </script>
 <script>
 (async function(){
-  const version='20261223113553', note=document.getElementById('loadNote');
+  const version='20261223122218', note=document.getElementById('loadNote');
   for(let attempt=0;attempt<4;attempt++){
     const controller=new AbortController();
     const timeout=setTimeout(()=>controller.abort(),18000);
