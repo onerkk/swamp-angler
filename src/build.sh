@@ -46,6 +46,13 @@ try:
     with open('assets.json') as f: unchanged=json.load(f)==out
 except (OSError,ValueError):
     unchanged=False
+# URL-version direct GLB loads too. Only changed files need downloading again.
+with open('app_main.js') as f: bundle=f.read()
+marker='/*FISH_REVISIONS*/{}'
+assert bundle.count(marker)==1
+with open('app_main.js','w') as f:
+    stamps={name:digest for name,digest in out.items() if name.startswith('models/') and name.count('/')==1 and name.endswith('.glb')}
+    f.write(bundle.replace(marker,json.dumps(stamps,sort_keys=True,separators=(',',':'))))
 if not unchanged:
     with open('assets.json','w') as f: json.dump(out,f,separators=(',',':'))
 PY

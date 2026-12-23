@@ -456,7 +456,7 @@ function render(){
     h+=tg('scare','驚嚇效果','夜裡偶爾會有嚇人的事……心臟不好或小朋友玩請關閉',!save.noScare);
     h+=tg('imm','沉浸模式','隱藏上方大部分介面，只留設定和動作按鈕',!!save.imm);
     h+='<div class="note">真實魚模型：Barramundi Fish © Microsoft 2017，CC0 授權（Khronos glTF Sample Assets）</div>';
-    h+='<div class="note">真實動物與魚類 3D 模型（Sketchfab，CC-BY 4.0）：<br>'+(window.__MDL?window.__MDL.credits():'')+'</div>';
+    h+='<div class="note">動物與魚類 3D 模型（原創及外部素材，Sketchfab 來源依原 CC BY 4.0 或所列授權）<br>'+(window.__MDL?window.__MDL.credits():'')+'</div>';
     h+='<div class="note">木船「Wooden Boat」by donnichols（Sketchfab，CC BY 4.0）</div>';
     h+='<div class="note">泥灘消波塊「Tetrapod」by Akihiko Tarutani、擱淺小船「FishingBoat」by Godot2000、「Old Boat」by donnichols（Sketchfab，CC BY 4.0）</div>';
     h+='<div class="note">釣竿與捲線器模型：「Canna Da Pesca」by topfrank2013（Sketchfab，CC BY 4.0）</div>';

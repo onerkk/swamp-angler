@@ -1,0 +1,521 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#062435">
+<title>水下圖鑑 · 濕地垂釣</title>
+<style>
+:root{color-scheme:dark;--ice:#daf2f2;--gold:#ffdd9e;--edge:#b9e7eb43;--gap:clamp(18px,5vw,72px);--sans:"PingFang TC","Noto Sans CJK TC","Microsoft JhengHei",sans-serif;--serif:"Songti TC","Noto Serif CJK TC",serif}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:#062435;color:#f3f9f7;overflow:hidden;font-family:var(--sans);-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit}button{border:0;background:none;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;padding:0;min-height:44px;min-width:44px;touch-action:manipulation}
+button:active{background:#9bd4db24}button:hover{color:var(--gold)}button:disabled{opacity:.46;cursor:default}
+:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+svg{display:block;width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+[hidden]{display:none!important}
+main{position:relative;height:100vh;height:100dvh;isolation:isolate;overflow:hidden;user-select:none}
+#water,#tank,#shade{position:absolute;width:100%;height:100%;top:0;left:0;display:block}
+#tank{touch-action:none;cursor:grab}#tank:active{cursor:grabbing}
+#shade{pointer-events:none;background:linear-gradient(180deg,#011a2cad,transparent 19%,transparent 62%,#00151f91 78%,#01101ceb 100%)}
+header{position:absolute;top:max(env(safe-area-inset-top),clamp(14px,3vh,34px));left:max(var(--gap),env(safe-area-inset-left));right:max(var(--gap),env(safe-area-inset-right));display:flex;align-items:center;justify-content:space-between;pointer-events:none}
+.brand{display:flex;align-items:center;gap:12px;text-shadow:0 1px 9px #011324}
+.brand svg{width:41px;height:41px;stroke-width:1.5;color:var(--gold)}
+.brand b{font:600 18px/1.2 var(--serif);letter-spacing:.17em}
+.brand small{display:block;color:#d0f0f1;font-size:10px;letter-spacing:.39em;font-family:Georgia,serif;margin-top:5px}
+#finder{pointer-events:auto;letter-spacing:.07em;font-size:14px;border-radius:100px;padding:0 17px;background:#07243796;border:1px solid var(--edge)}
+#status{position:absolute;inset:0 0 22%;display:flex;flex-direction:column;gap:16px;align-items:center;justify-content:center;pointer-events:none;color:#d3f9fa;letter-spacing:.15em;font-size:14px}
+#status.loading:before{content:"";width:28px;height:28px;border:1px solid #a8dddd4a;border-top-color:var(--gold);border-radius:50%;animation:spin 1.15s linear infinite}
+#retry{border:1px solid var(--edge);border-radius:50px;padding:0 26px;pointer-events:auto}
+@keyframes spin{to{transform:rotate(360deg)}}
+#stage{position:absolute;top:max(79px,calc(env(safe-area-inset-top) + 60px));left:0;right:0;bottom:calc(252px + env(safe-area-inset-bottom));pointer-events:none}
+#console{position:absolute;bottom:max(20px,calc(env(safe-area-inset-bottom) + 10px));left:max(var(--gap),env(safe-area-inset-left));right:max(var(--gap),env(safe-area-inset-right));pointer-events:none}
+#console button{pointer-events:auto}
+#tools{display:flex;gap:0;align-items:center;justify-content:center;margin:0 auto 19px;width:fit-content;border-radius:32px;background:#02192561;border:1px solid #c3e7f733;overflow:hidden;pointer-events:auto}
+#tools button{width:47px;height:43px;min-height:42px}
+#tools svg{width:19px;height:19px}
+#tools i{height:17px;width:1px;background:var(--edge)}
+#meta{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#identity{min-width:0}
+#tag{font-size:12px;color:var(--gold);letter-spacing:.15em;display:flex;align-items:center;gap:11px}
+#tag:before{content:"";width:25px;height:1px;background:var(--gold)}
+h1{font:600 clamp(26px,7.45vw,42px)/1.25 var(--serif);letter-spacing:.11em;margin:8px 0 4px;text-shadow:0 2px 13px #081928}
+#latin{font:italic clamp(14px,3.9vw,19px)/1.35 Georgia,serif;color:#bed6df}
+#info{border:1px solid var(--edge);border-radius:50%;width:44px;height:44px;color:#d1edf0}
+#paging{margin-top:18px;border-top:1px solid #c4f3fc38;padding-top:13px;display:flex;align-items:center;justify-content:space-between}
+#paging button{font-size:14px;letter-spacing:.12em}
+#paging svg{width:22px;height:22px;color:var(--gold)}
+#count{font:16px/1.1 Georgia,serif;letter-spacing:.12em;color:#afcbcf;display:flex;align-items:baseline;gap:9px;font-variant-numeric:tabular-nums}
+#count strong{font-size:23px;color:white;font-weight:400}
+#count:before{content:"";order:1;width:1px;height:15px;background:#b1c8d1a6;transform:skew(-20deg);align-self:center}
+#total{order:2}
+#hint{position:absolute;bottom:5px;font-size:11px;letter-spacing:.12em;left:50%;transform:translateX(-50%);color:#daf1f2d1;white-space:nowrap;text-shadow:0 2px 3px #00344b}
+dialog{padding:0;width:min(96vw,510px);max-width:none;max-height:90dvh;color:inherit;border:1px solid #abe6ed44;background:linear-gradient(160deg,#0a3744,#061e2c 70%);border-radius:24px;box-shadow:0 20px 97px #00111fbd;overflow:hidden}
+dialog::backdrop{background:#010b18b0;backdrop-filter:blur(8px)}
+#drawer[open]{display:flex;flex-direction:column;height:min(78dvh,770px)}
+.dhead{display:flex;align-items:center;justify-content:space-between;padding:17px 15px 13px 23px;flex:none}
+.dhead h2{font:600 21px var(--serif);letter-spacing:.11em;margin:0}
+.dhead button{border:1px solid var(--edge);border-radius:50%}
+.search{display:flex;align-items:center;margin:0 20px 8px;border-radius:12px;border:1px solid var(--edge);background:#03152378;padding:0 13px;gap:12px}
+.search:focus-within{border-color:var(--gold)}
+input{border:none;outline:none!important;background:none;width:100%;min-width:0;font-size:16px;padding:12px 0}
+input::placeholder{color:#a2c1c9}
+#filters{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;flex:none;padding:7px 19px 14px}
+#filters button{font-size:14px;white-space:nowrap;padding:0 14px;min-height:36px;min-width:max-content;letter-spacing:.04em;border-radius:28px;border:1px solid var(--edge)}
+#filters [aria-pressed=true]{color:#062230;border-color:var(--gold);background:var(--gold)}
+#results{overflow-y:auto;overscroll-behavior:contain;scrollbar-color:#82c7ca60 transparent;scrollbar-width:thin;padding:0 20px 20px}
+#results button{width:100%;justify-content:flex-start;font-size:16px;gap:15px;text-align:left;padding:12px 1px;border-top:1px solid #a5d8ea27}
+#results small{display:block;font:italic 15px Georgia,serif;color:#adcad4;margin-top:3px}
+#results b{font:15px Georgia,serif;color:#8bb2c1;width:22px;text-align:center}
+#results em{margin-left:auto;padding:3px 7px;color:#cce2e6;font-size:12px;white-space:nowrap;font-style:normal}
+#results [aria-current=true],#results [aria-current=true] b,#results [aria-current=true] em{color:var(--gold)}
+#results p{font-size:15px;color:#c7dce1;line-height:1.8;text-align:center;padding:20px 5px}
+#details{overflow-y:auto}
+#details article{padding:0 25px 24px;line-height:1.82}
+#desc{font-size:16px;margin:0 auto 18px}
+dl{margin:0}dl div{display:flex;border-top:1px solid #a5d8ea26;padding:9px 0;gap:16px;font-size:14px}
+dt{color:#a4c6d2;flex:none}dd{text-align:right;margin:0 0 0 auto}
+@media(min-width:750px){
+ #stage{bottom:208px}
+ #console{max-width:1000px;margin:auto;bottom:max(30px,env(safe-area-inset-bottom))}
+ #meta{justify-content:flex-start;gap:25px}
+ #tools{position:absolute;right:0;bottom:93px;margin:0}
+ #tools button{width:53px;height:49px}
+ #paging{padding-top:15px}
+ #hint{bottom:10px}
+ #tag{font-size:13px}
+}
+@media(max-width:749px) and (max-height:690px){
+ #stage{top:66px;bottom:calc(214px + env(safe-area-inset-bottom))}
+ #console{bottom:max(7px,env(safe-area-inset-bottom))}
+ #hint{display:none}
+ #tools{margin-bottom:10px}
+ #paging{padding-top:4px;margin-top:10px}
+ h1{font-size:25px;margin:5px 0}
+ #finder{padding:0 13px}
+}
+@media(max-width:400px){
+ #tag{font-size:11px;letter-spacing:.065em;gap:8px}
+ #tag:before{width:16px}
+ #meta{gap:6px}
+ #identity{overflow-wrap:anywhere}
+}
+@media(max-width:340px){
+ #tag{letter-spacing:.01em}
+ #tag:before{display:none}
+ .brand{gap:8px}
+}
+@media(max-height:420px){
+ #drawer[open]{height:94dvh;max-height:94dvh}
+ .dhead{padding:4px 13px}
+ #filters{padding:0 13px 7px}
+ input{padding:7px 0}
+}
+@media(orientation:landscape) and (max-height:540px){
+ header{top:max(10px,env(safe-area-inset-top))}
+ .brand b{font-size:15px}
+ #console{bottom:max(6px,env(safe-area-inset-bottom))}
+ #stage{top:44px;bottom:79px}
+ #hint,#tag,#latin,#paging span{display:none}
+ #paging{position:absolute;bottom:0;right:0;width:145px;border:none;margin:0;padding:0}
+ #paging strong{font-size:17px}
+ #meta{justify-content:flex-start;gap:6px}
+ h1{font-size:20px;letter-spacing:.05em;margin:0}
+ #info{border:none}
+ #tools{position:absolute;left:50%;right:auto;transform:translateX(-50%);bottom:0;margin:0}
+ #tools button{width:41px;min-width:39px;height:42px}
+ #drawer[open]{height:94dvh;max-height:94dvh}
+ .dhead{padding:4px 13px}
+ #filters{padding:0 13px 7px}
+ input{padding:7px 0}
+}
+@media(max-width:560px) and (orientation:landscape){
+ #paging{width:91px}#count{display:none}
+ #tools{left:55%}h1{font-size:16px}
+}
+</style>
+</head>
+<body>
+<main>
+<canvas id="water" aria-hidden="true"></canvas>
+<canvas id="tank" role="img" aria-label="可旋轉、縮放的 3D 模型" tabindex="0"></canvas>
+<div id="shade"></div>
+<header>
+<div class="brand"><svg viewBox="0 0 46 46" aria-hidden="true"><path d="M3 21Q16 5 36 21L43 14 42 29 35 24Q15 36 3 21ZM12 15Q23 6 28 9L27 14M4 31Q11 28 19 33T38 33M11 38Q17 36 23 39T35 39"/><circle cx="11" cy="20" r=".85" fill="currentColor"/><path d="M16 15Q21 21 15 27M21 22Q27 22 28 25"/></svg>
+<div><b>水下圖鑑</b><small>SWAMP ANGLER</small></div></div>
+<button id="finder" aria-haspopup="dialog" disabled><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.6"/><path d="m16 16 5 5"/></svg>找魚</button>
+</header>
+<section id="stage"><span id="hint">拖曳旋轉　·　雙指或滾輪縮放</span></section>
+<div id="status" class="loading" role="status"><span id="message">準備圖鑑中</span><button hidden id="retry">重新載入</button></div>
+<section id="console" hidden>
+<div id="tools">
+<button id="motion" aria-label="暫停動作" title="暫停動作"><svg viewBox="0 0 24 24"><path id="playIcon" d="M8 5v14M16 5v14" stroke-width="3"/></svg></button><i></i>
+<button id="minus" aria-label="縮小" title="縮小"><svg viewBox="0 0 24 24"><path d="M5 12H19"/></svg></button>
+<button id="reset" aria-label="回正" title="回正"><svg viewBox="0 0 24 24"><path d="M4 9a8.6 8.6 0 1 1 0 6M4 3v6h6"/></svg></button>
+<button id="plus" aria-label="放大" title="放大"><svg viewBox="0 0 24 24"><path d="M5 12H19M12 5v14"/></svg></button>
+</div>
+<div id="meta">
+<div id="identity" aria-live="polite"><div id="tag"></div><h1></h1><div id="latin"></div></div>
+<button id="info" aria-label="查看物種資料" title="查看物種資料" aria-haspopup="dialog"><svg viewBox="0 0 24 24"><circle cx="12" cy="6" r="1" fill="currentColor"/><path d="M10 11h2v7m-2 0h4"/></svg></button>
+</div>
+<div id="paging">
+<button id="prev" aria-label="上一種"><svg viewBox="0 0 24 24"><path d="m10 5-7 7 7 7M3 12h18"/></svg><span>上一種</span></button>
+<div id="count"><strong>01</strong><span id="total">90</span></div>
+<button id="next" aria-label="下一種"><span>下一種</span><svg viewBox="0 0 24 24"><path d="m14 5 7 7-7 7m7-7H3"/></svg></button>
+</div>
+</section>
+</main>
+<dialog id="drawer" aria-labelledby="lookup"><div class="dhead"><h2 id="lookup">物種索引</h2><button data-close aria-label="關閉"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div>
+<label class="search"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.6"/><path d="m16 16 5 5"/></svg><input id="query" type="search" placeholder="搜尋中文名或學名" autocomplete="off" aria-label="搜尋中文名或學名"></label>
+<div id="filters" aria-label="篩選"></div>
+<div id="results"></div></dialog>
+<dialog id="details" aria-labelledby="species"><div class="dhead"><h2 id="species">物種資料</h2><button data-close aria-label="關閉"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div>
+<article><p id="desc"></p><dl><div><dt>圖鑑名稱</dt><dd id="scientific"></dd></div><div><dt>遊戲體長</dt><dd id="length"></dd></div><div><dt>出沒水域</dt><dd id="location"></dd></div><div id="mission"><dt>指定目標</dt><dd></dd></div></dl></article></dialog>
+<script>
+'use strict';
+const $=q=>document.querySelector(q);
+const clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
+const canvas=$('#tank'), hint=$('#hint'), drawer=$('#drawer'), details=$('#details');
+const params=new URLSearchParams(location.search);
+// Fixed chapter and master-challenge targets from docs/fish-audit.md.
+const assignments={"bluegill": "第一章", "crappie": "第二章", "channel": "第三章", "gar": "第四章、挑戰「巨型鱷雀鱔」", "trout": "第五章", "char": "第五章、後日談二", "moonkoi": "第六章月鱗", "amber": "第七章", "grouper": "第七章", "marlin": "終章、挑戰「旗魚王」", "sail": "終章", "seaking": "終章、挑戰「滄淵」", "hardclam": "後日談一", "razor": "後日談一", "hermit": "後日談一", "burbot": "後日談二", "taimen": "後日談二、挑戰「冰湖之狼」", "gomphina": "後日談三", "mudskip": "後日談三", "fiddler": "後日談三", "laketrout": "後日談四", "whitefish": "後日談四", "flathead": "挑戰「鯰魚之王」", "gwhite": "挑戰「大白鯊女王」", "arapaima": "挑戰「沉鐘」", "mekong": "挑戰「石佛」", "grouper2": "挑戰「礁洞之主」", "gt": "挑戰「斷線者」", "tuna": "挑戰「黑潮之王」", "swordfish": "挑戰「夜行劍客」", "tarpon": "挑戰「月下銀王」", "blackcarp": "挑戰「老青」"};
+const habitats={sea:'海洋',lake:'淡水',ice:'冰湖',tide:'潮間帶',both:'淡水與海洋'};
+let items=[], selected, filter='全部', renderer, scene, camera, draco, active, frame=0;
+let zoom=1, yaw=0, pitch=0, offsetX=0, offsetY=0, clock=0, lastTime=0;
+let playing=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+const pointers=new Map();
+
+// Build the water screen on resize only. Light shafts converge towards a
+// rippled opening. The fish itself is always drawn by the game's renderer.
+function water(){
+ const plane=$('#water'),d=Math.min(devicePixelRatio||1,2);
+ const w=plane.width=Math.round(plane.clientWidth*d),h=plane.height=Math.round(plane.clientHeight*d);
+ const ctx=plane.getContext('2d');let seq=20261223;
+ const rand=()=>((seq=Math.imul(seq,1664525)+1013904223>>>0)/4294967296);
+ const base=ctx.createLinearGradient(0,0,0,h);
+ [[0,'#156a7e'],[.23,'#0d4e60'],[.51,'#093444'],[1,'#031825']].forEach(([s,c])=>base.addColorStop(s,c));
+ ctx.fillStyle=base;ctx.fillRect(0,0,w,h);
+ const lamp=w*.364;
+ const glow=ctx.createRadialGradient(lamp,-h*.03,3,lamp,0,Math.max(w*.54,h*.66));
+ glow.addColorStop(0,'#b6f5eaad');glow.addColorStop(.35,'#57d2c637');glow.addColorStop(1,'#11a6c100');
+ ctx.fillStyle=glow;ctx.fillRect(0,0,w,h);
+ ctx.globalCompositeOperation='screen';
+ for(let i=0;i<135;i++){
+   const x=rand()*w,y=h*(.26+.56*rand()),span=d+rand()**3*w*.04;
+   const beam=ctx.createLinearGradient(x,0,x,y);
+   beam.addColorStop(0,'rgba(150,242,241,'+(.012+.066*rand())+')');beam.addColorStop(1,'#47849000');
+   const reach=x+(x-lamp)*y/h*2;
+   ctx.fillStyle=beam;ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x+span,0);ctx.lineTo(reach+span*2.5,y);ctx.lineTo(reach,y);ctx.fill();
+ }
+ // Soften the distant shafts before layering nearby ripples and suspended particles.
+ if('filter' in ctx){
+   ctx.save();ctx.filter='blur('+Math.ceil(d*1.7)+'px)';ctx.globalCompositeOperation='source-over';
+   ctx.drawImage(plane,0,0);ctx.restore();
+ }
+ for(let i=0;i<1720;i++){
+   const x=w*rand(),v=rand()**2,y=v*h*.15;
+   const a=.016+.59*(1-v)**3*rand()*(1-Math.abs(x-lamp)/w);
+   ctx.strokeStyle='rgba(185,252,243,'+a+')';ctx.lineWidth=(.7+rand()**2*4)*d;
+   const l=w*.056*rand();ctx.beginPath();ctx.moveTo(x,y);
+   ctx.quadraticCurveTo(x+l*.48,y+5*d*(rand()-.5),x+l,y+2*d*(rand()-.5));ctx.stroke();
+ }
+ for(let i=0;i<w*h/2400;i++){
+   const r=d*(.25+rand()**6*1.8),x=w*rand(),y=h*rand();
+   ctx.fillStyle='rgba(189,240,233,'+(.04+rand()**3*.32)+')';
+   ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();
+ }
+ ctx.globalCompositeOperation='source-over';
+ const vignette=ctx.createRadialGradient(w*.48,h*.36,0,w*.48,h*.36,Math.max(w*.6,h*.78));
+ vignette.addColorStop(0,'#01132100');vignette.addColorStop(.68,'#02172a37');vignette.addColorStop(1,'#000814b8');
+ ctx.fillStyle=vignette;ctx.fillRect(0,0,w,h);
+}
+
+function label(el,str){el.textContent=str}
+const counter=n=>String(n).padStart(2,'0');
+function listing(source){
+ // Only read the literal graph for the species. Never execute c.js or start a game.
+ const rows=source.split('const SPECIES=')[1].split(/\n\];/)[0].split(/\{id:'/).slice(1);
+ return rows.flatMap(row=>{
+   const id=row.split("'")[0];
+   if(!Object.hasOwn(RFISH,id))return [];
+   const pick=key=>row.match(new RegExp(key+":'([^']+)'"))?.[1]||'';
+   const name=pick('name'),sci=pick('sci'),legend=/（傳說|（幻想/.test(sci);
+   const water=pick('loc')||pick('water')||'lake';
+   const length=row.match(/len:\[([\d.]+),\s*([\d.]+)/);
+   return [{id,name,sci:sci.split('（')[0],legend,water,habitat:habitats[water],
+     mission:assignments[id],desc:pick('desc'),length:length?length[1]+'–'+length[2]+' cm':'—'}];
+ });
+}
+function status(str,error=false){
+ const panel=$('#status');
+ panel.hidden=!str;panel.classList.toggle('loading',!!str&&!error);
+ label($('#message'),str);$('#retry').hidden=!error;
+ hint.hidden=!!str||zoom>1.06;
+}
+function drawList(){
+ const query=$('#query').value.trim().toLowerCase(),host=$('#results');
+ host.replaceChildren();
+ const hits=items.filter(sp=>{
+   if(![sp.name,sp.sci,sp.id].join(' ').toLowerCase().includes(query))return false;
+   if(filter==='全部')return true;
+   if(filter==='傳說與幻想')return sp.legend;
+   if(filter==='任務與挑戰')return !!sp.mission;
+   return sp.habitat.includes(filter);
+ });
+ label($('#lookup'),'物種索引 · '+hits.length);
+ for(const sp of hits){
+   const item=document.createElement('button'),index=document.createElement('b'),name=document.createElement('div');
+   item.dataset.id=sp.id;
+   const latin=document.createElement('small'),kind=document.createElement('em');
+   label(index,counter(items.indexOf(sp)+1));label(name,sp.name);label(latin,sp.sci);name.append(latin);
+   label(kind,sp.legend?'傳說':sp.habitat);item.append(index,name,kind);
+   if(sp===selected)item.setAttribute('aria-current','true');
+   item.onclick=()=>{drawer.close();choose(sp)};
+   host.append(item);
+ }
+ if(!hits.length){const note=document.createElement('p');label(note,'沒有符合的物種，請換個關鍵字或分類。');host.append(note)}
+ host.scrollTop=0;
+}
+function setupSearch(){
+ for(const name of ['全部','傳說與幻想','任務與挑戰','淡水','海洋','冰湖','潮間帶']){
+  const b=document.createElement('button');label(b,name);b.setAttribute('aria-pressed',name===filter);
+  b.onclick=()=>{filter=name;for(const el of $('#filters').children)el.setAttribute('aria-pressed',el===b);
+    b.scrollIntoView({inline:'center',block:'nearest'});drawList()};
+  $('#filters').append(b);
+ }
+ $('#query').oninput=drawList;
+ $('#query').onkeydown=e=>{if(e.key==='Enter')$('#results button')?.click()};
+ $('#finder').disabled=false;
+ $('#finder').onclick=()=>{drawList();drawer.showModal();$('#results [aria-current]')?.scrollIntoView({block:'center'})};
+ $('#info').onclick=()=>details.showModal();
+ document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
+ for(const dlg of [details,drawer]){
+  dlg.addEventListener('click',e=>{if(e.target!==dlg)return;const b=dlg.getBoundingClientRect();
+   if(e.clientX<b.left||e.clientY<b.top||e.clientX>b.right||e.clientY>b.bottom)dlg.close()});
+  dlg.onclose=()=>{lastTime=0;requestRender()};
+ }
+}
+
+function rendererSetup(version){
+ const T=THREE;
+ renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true,powerPreference:'high-performance'});
+ renderer.outputEncoding=T.sRGBEncoding;renderer.toneMapping=T.ACESFilmicToneMapping;
+ scene=new T.Scene();camera=new T.OrthographicCamera(-1,1,1,-1,.01,20);camera.position.z=5;
+ scene.add(new T.HemisphereLight(0xcde9ff,0x91b8bf,.81));
+ const light=(color,power,x,y,z)=>{
+   const source=new T.DirectionalLight(color,power);source.position.set(x,y,z);scene.add(source);return source;
+ };
+ light(0xfff3dd,1.54,-2,3,2.4);
+ light(0xb3dee8,.45,3,-1,1);
+ light(0xa4f6ff,1.35,1,2,-3);
+ draco=new T.DRACOLoader();draco.setDecoderPath('vendor/draco/');
+ // Keep the vendor parser, sharing its decoder pool. Only this standalone page
+ // uses the cancellable transport. Do not retain gameplay's per-lake cache.
+ const Base=T.GLTFLoader;
+ T.GLTFLoader=class extends Base{
+  load(path,success,progress,failure){
+   const job=active;
+   this.setDRACOLoader(draco);
+   fetch(path+'?v='+encodeURIComponent(version),{signal:job.controller.signal})
+    .then(res=>{if(!res.ok)throw Error('HTTP '+res.status);return res.arrayBuffer()})
+    .then(bytes=>{
+      if(job!==active)return;
+      this.parse(bytes,'models/',result=>{
+        if(job!==active){release(result.scene);return}
+        success(result);ready(job);
+      },failure);
+    }).catch(failure);
+  }
+ };
+ canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();retire();status('顯示資源已中斷',true);$('#retry').onclick=()=>location.reload()});
+ resize();
+}
+function release(group){
+ if(!group)return;
+ group.removeFromParent?.();
+ const garbage=new Set();
+ group.traverse(obj=>{
+  if(obj.geometry)garbage.add(obj.geometry);
+  if(obj.skeleton?.boneTexture)garbage.add(obj.skeleton.boneTexture);
+  for(const mat of [obj.material].flat()){
+   if(!mat)continue;
+   garbage.add(mat);
+   for(const x of Object.values(mat))if(x?.isTexture)garbage.add(x);
+  }
+ });
+ for(const x of garbage)x.dispose();
+}
+function retire(){
+ if(!active)return;
+ clearTimeout(active.timeout);active.controller.abort();
+ if(active.center)scene.remove(active.center);
+ release(active.model?.group);
+ renderer.renderLists.dispose();active=null;
+ pointers.clear();
+}
+function showMeta(sp){
+ const index=items.indexOf(sp);
+ $('#console').hidden=false;label($('#count strong'),counter(index+1));label($('#total'),counter(items.length));
+ label($('h1'),sp.name);label($('#latin'),sp.sci);
+ label($('#tag'),[sp.legend?'傳說與幻想':sp.habitat,sp.mission?'任務目標':'',sp.length].filter(Boolean).join(' · '));
+ label($('#species'),sp.name);label($('#scientific'),sp.sci);label($('#length'),sp.length);
+ label($('#desc'),sp.desc);label($('#location'),sp.habitat);label($('#mission dd'),sp.mission||'');
+ $('#mission').hidden=!sp.mission;
+ document.title=sp.name+' · 水下圖鑑 · 濕地垂釣';
+ canvas.setAttribute('aria-label',sp.name+'，拖曳轉動，雙指縮放。鍵盤方向鍵轉動，空白鍵暫停。');
+}
+function choose(sp){
+ if(!sp)return;
+ retire();selected=sp;showMeta(sp);
+ const url=new URL(location.href);url.searchParams.set('id',sp.id);history.replaceState(null,'',url);
+ status('載入'+sp.name+'中');renderer.clear();clock=0;
+ const job=active={sp,controller:new AbortController()};
+ job.timeout=setTimeout(()=>fail(job),45000);
+ job.api=createModels({});
+ job.api.want(sp.id);
+ // Loading failures are contained by createModels; surface its retry state.
+ function check(){
+  if(job!==active||job.model)return;
+  if(job.api.fishUnavailable(sp.id))fail(job);
+  else setTimeout(check,120);
+ }
+ check();
+}
+function fail(job){
+ if(active!==job)return;
+ retire();status('暫時無法載入'+selected.name,true);
+ $('#retry').onclick=()=>choose(selected);
+}
+function ready(job){
+ if(active!==job)return;
+ try{
+   clearTimeout(job.timeout);
+   const sp=job.sp,m=job.model=job.api.fish(sp),g=m.group;
+   const center=job.center=new THREE.Group();
+   const bounds=new THREE.Box3().setFromObject(g);
+   job.size=bounds.getSize(new THREE.Vector3());
+   g.position.sub(bounds.getCenter(new THREE.Vector3()));center.add(g);
+   scene.add(center);
+   status('');motionUI();home();lastTime=0;
+ }catch(ex){console.error(ex);fail(job)}
+}
+function home(){
+ const id=selected.id,person=['mermaid','seaking'].includes(id);
+ yaw=person?.10:Math.PI-.24;
+ pitch=person?0:['halibut','stingray','hermit','fiddler','ghostcrab','hardclam','razor','tellin','gomphina'].includes(id)?.82:.115;
+ offsetX=offsetY=0;zoom=1;project();
+}
+function project(){
+ if(!active?.model)return;
+ const w=canvas.clientWidth,h=canvas.clientHeight,r=$('#stage').getBoundingClientRect();
+ const cx=w*.5+offsetX,cy=(r.top+r.bottom)/2+offsetY;
+ const size=active.size;
+ const scale=zoom*Math.min(w*.88/Math.max(size.x,size.z),Math.max(40,r.height-12)*.86/Math.max(size.y,size.z*.91,.32),w*1.55);
+ camera.left=-cx/scale;camera.right=(w-cx)/scale;
+ camera.top=cy/scale;camera.bottom=(cy-h)/scale;camera.updateProjectionMatrix();
+ $('#minus').disabled=zoom<=.61;$('#plus').disabled=zoom>=4.49;hint.hidden=zoom>1.06;
+ requestRender();
+}
+let resizeTick;
+function resize(){
+ if(resizeTick)cancelAnimationFrame(resizeTick);
+ resizeTick=requestAnimationFrame(()=>{
+   water();
+   if(!renderer)return;
+   renderer.setPixelRatio(devicePixelRatio||1);
+   renderer.setSize(canvas.clientWidth,canvas.clientHeight,false);
+   offsetX=offsetY=0;
+   project();
+ });
+}
+function requestRender(){if(!frame&&active?.model&&!document.hidden)frame=requestAnimationFrame(draw)}
+function draw(now){
+ frame=0;
+ if(!active?.model||drawer.open||details.open||document.hidden)return;
+ const {sp,model,api,center}=active;
+ const dt=playing&&lastTime?clamp((now-lastTime)/1000,0,.069):0;lastTime=now;clock+=dt;
+ const resting=['hardclam','razor','tellin','gomphina','hermit','ghostcrab','fiddler','ragworm'].includes(sp.id);
+ model.uni.uSwim.value=clock*(resting?1.8:3.4);
+ model.uni.uAmp.value=resting?.017:.048+.016*Math.sin(clock*1.31);
+ if(dt>0||!clock){api.update(dt);model.group.userData.merCtl?.advance?.(dt)}
+ center.position.y=resting?0:.009*Math.sin(clock*1.2);
+ center.rotation.set(pitch,yaw,resting?0:.017*Math.sin(clock*.82));
+ renderer.render(scene,camera);
+ if(playing)requestRender();
+}
+function motionUI(){
+ $('#motion').setAttribute('aria-label',playing?'暫停動作':'繼續動作');
+ $('#motion').title=$('#motion').getAttribute('aria-label');
+ $('#playIcon').setAttribute('d',playing?'M8 5v14M16 5v14':'M7 5v14l11-7Z');
+}
+function toggle(){playing=!playing;lastTime=0;motionUI();requestRender()}
+function relative(n){choose(items[(items.indexOf(selected)+n+items.length)%items.length])}
+function scaleBy(amount,x=canvas.clientWidth*.5,y=null){
+ const box=$('#stage').getBoundingClientRect(),h=(box.top+box.bottom)*.5,w=canvas.clientWidth*.5;
+ const next=clamp(zoom*amount,.6,4.5);
+ const f=next/zoom;
+ offsetX=clamp((offsetX+w-x)*f+x-w,-w*next*.54,w*next*.54);
+ offsetY=clamp((offsetY+h-(y??h))*f+(y??h)-h,-h*next*.37,h*next*.37);
+ zoom=next;if(zoom<=1)offsetX=offsetY=0;
+ project();
+}
+$('#motion').onclick=toggle;$('#reset').onclick=home;
+$('#plus').onclick=()=>scaleBy(1.26);$('#minus').onclick=()=>scaleBy(.79);
+$('#next').onclick=()=>relative(1);$('#prev').onclick=()=>relative(-1);
+canvas.onwheel=e=>{e.preventDefault();scaleBy(Math.exp(-.0015*e.deltaY),e.clientX,e.clientY)};
+canvas.ondblclick=()=>zoom>1.05?home():scaleBy(2);
+canvas.onpointerdown=e=>{
+ if(!active?.model)return;
+ canvas.setPointerCapture(e.pointerId);
+ pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+};
+canvas.onlostpointercapture=canvas.onpointercancel=canvas.onpointerup=e=>pointers.delete(e.pointerId);
+canvas.onpointermove=e=>{
+ const p=pointers.get(e.pointerId);if(!p||!active?.model)return;
+ const x=e.clientX,y=e.clientY;
+ if(pointers.size===1){
+   if(e.shiftKey&&zoom>1){offsetX+=x-p.x;offsetY+=y-p.y;project()}
+   else {yaw+=(x-p.x)*.011;pitch=clamp(pitch+(y-p.y)*.009,-1.52,1.52);requestRender()}
+ }else if(pointers.size===2){
+   const other=[...pointers.values()].find(q=>q!==p);
+   const len=Math.hypot(x-other.x,y-other.y),old=Math.hypot(p.x-other.x,p.y-other.y);
+   if(zoom>1){offsetX+=.5*(x-p.x);offsetY+=.5*(y-p.y)}
+   if(old>5&&len>5)scaleBy(len/old,(x+other.x)/2,(y+other.y)/2);
+ }
+ p.x=x;p.y=y;
+};
+document.onkeydown=e=>{
+ if(!active?.model||drawer.open||details.open||e.metaKey||e.ctrlKey||e.altKey||e.target.closest('button,input'))return;
+ switch(e.key){
+  case 'ArrowLeft':yaw-=.2;break;case 'ArrowRight':yaw+=.2;break;
+  case 'ArrowDown':pitch=clamp(pitch+.15,-1.52,1.52);break;case 'ArrowUp':pitch=clamp(pitch-.15,-1.52,1.52);break;
+  case '=':case '+':scaleBy(1.2);break;case '-':scaleBy(.8);break;
+  case 'Home':home();break;case ' ':toggle();break;case 'PageUp':relative(-1);break;case 'PageDown':relative(1);break;
+  default:return;
+ }
+ e.preventDefault();requestRender();
+};
+document.addEventListener('visibilitychange',()=>{lastTime=0;if(!document.hidden)requestRender()});
+window.addEventListener('resize',resize);
+function script(src){
+ return new Promise((ok,fail)=>{
+   const el=document.createElement('script');el.src=src;el.async=false;el.onload=ok;el.onerror=fail;document.head.append(el)
+ });
+}
+async function start(){
+ water();
+ const version=await fetch('version.json',{cache:'no-store'}).then(r=>r.json()).then(o=>o.v).catch(()=>Date.now());
+ const stamp='?v='+encodeURIComponent(version);
+ const [source]=await Promise.all([
+  fetch('src/c.js'+stamp).then(r=>r.text()),
+  ...['vendor/three.min','vendor/GLTFLoader','vendor/DRACOLoader','src/crust','src/mer','src/m'].map(f=>script(f+'.js'+stamp))
+ ]);
+ items=listing(source);
+ if(items.length!==Object.keys(RFISH).length||new Set(items.map(x=>x.id)).size!==items.length)throw Error('Species index mismatch');
+ rendererSetup(version);
+ setupSearch();choose(items.find(x=>x.id===params.get('id'))||items.find(x=>x.id==='moonkoi'));
+}
+start().catch(ex=>{console.error(ex);status('請確認網路與 WebGL 是否可用',true);$('#retry').onclick=()=>location.reload()});
+</script>
+</body>
+</html>

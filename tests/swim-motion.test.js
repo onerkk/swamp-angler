@@ -10,7 +10,7 @@ async function models(files){
 }
 
 test('at landing amplitude the real long-bodied, mission and tuna rigs bend without folding at a single vertebra',async()=>{
-  const M=await models(['fish_eel','fish_seabeast','tuna','koi']);
+  const M=await models(['fish_eel','fish_seabeast','tuna','fish_golden','fish_moonkoi','fish_ghost']);
   const scene=new T.Scene(),fish=[];
   for(const id of ['eel','seabeast','tuna','golden','moonkoi','ghost']){
     M.want(id);const f=M.fish({id});scene.add(f.group);fish.push(f);
@@ -42,7 +42,7 @@ test('at landing amplitude the real long-bodied, mission and tuna rigs bend with
 });
 
 test('mission koi have distinct strokes, independent breathing and sculling on a glide',async()=>{
-  const M=await models(['koi']),scene=new T.Scene(),rates=new Set();
+  const M=await models(['fish_golden','fish_moonkoi','fish_ghost']),scene=new T.Scene(),rates=new Set();
   for(const id of ['golden','moonkoi','ghost']){
     M.want(id);const f=M.fish({id}),base=f.group.userData.rig;
     rates.add(base.profile.rate);

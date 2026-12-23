@@ -1291,18 +1291,8 @@ function buildMermaid(sp){
 const fishCache={};
 /* ---------- 真實掃描魚模型（Barramundi Fish, Microsoft 2017, CC0） ---------- */
 const SCAN={ready:false,loading:false,retryAt:0};
-const SCANMAP={
- barra:{tk:0},
- lmbass:{back:'#5d7a3a',belly:'#e6e2c6',tk:.75},
- smbass:{back:'#7a5226',belly:'#ecd2a0',tk:.8,barN:9,barK:.35},
- perch:{back:'#6e5428',belly:'#e8d6a4',tk:.75,barN:6,barK:.3},
- reba:{back:'#5d7088',belly:'#eef2f4',tk:.5,sy:.85},
- crappie:{back:'#56684e',belly:'#e4e8dc',tk:.6,sy:1.2,barN:12,barK:.18},
- bluegill:{back:'#3d5240',belly:'#e09a40',tk:.75,sy:1.45,barN:7,barK:.25},
- golden:{back:'#e8a820',belly:'#ffe9a0',tk:1,metal:.85,emis:0xffa010},
- ghost:{back:'#6fb0e0',belly:'#e8f8ff',tk:.9,ghost:true},
- amber:{back:'#6a6a4a',belly:'#f0eee6',tk:.55,sy:.85},
- grouper:{back:'#5a4a30',belly:'#d8c8a8',tk:.8,sy:1.1,barN:5,barK:.35}};
+// This backup is a barramundi. Never pass it off as another species.
+const SCANMAP={barra:{tk:0}};
 function loadScanData(){
   if(typeof SCAN_DATA==='undefined')throw new Error('掃描魚資料未載入');
   const dec=(s,Ty)=>{ const b=atob(s), u=new Uint8Array(b.length); for(let i=0;i<b.length;i++) u[i]=b.charCodeAt(i); return new Ty(u.buffer); };
@@ -1352,9 +1342,9 @@ function buildScan(sp,cfg){
 }
 function getFish(sp){
   const models=window.__MDL;
-  if(SCANMAP[sp.id]&&!models?.fishReady(sp.id)){
-    if(!models||models.fishUnavailable(sp.id))initScan();
-    models?.want(sp.id);
+  if(!models?.fishReady?.(sp.id)){
+    if(SCANMAP[sp.id]&&(!models||models.fishUnavailable?.(sp.id)))initScan();
+    models?.want?.(sp.id);
   }
   const fc=fishCache[sp.id];
   if(fc&&(fc.real||!(window.__MDL&&window.__MDL.fishReady(sp.id)))) return fc;

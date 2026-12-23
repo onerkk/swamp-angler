@@ -1,6 +1,6 @@
 /* ===== 標本館：大型標本照真實大小展示的獨立大廳 =====
    小屋天花板只有 2.9 公尺，大白鯊、旗魚這類掛不下。這裡是一座 9 公尺高、長廊式的木造大廳：
-   一公尺以上的標本全部照真實長度，用雙鋼索從屋頂桁架吊起來，左右兩排沿著中央走道排開，下面立一塊名牌。
+   一公尺以上的標本照真實長度，橫向用雙鋼索、直立用展座，左右兩排沿著中央走道排開，下面立一塊名牌。
    廳內明暗與接觸陰影於佈展時計算，靜態模型沿用原始細節，重複擺設依視錐決定繪製數量。
    操作：拖曳轉頭；「◀ ▶」在標本之間移動，鏡頭會滑到那一隻前面 */
 function createTrophyHall(W){
@@ -265,6 +265,39 @@ function layout(){ const S=window.__SAVE||{}, list=((S.home&&S.home.mounts)||[])
     owned(pl.material);maps.add(pl.material.map);owned(back.material);
     if(i<10)deco('hanging_industrial_lamp',x-side*1.2,HH-1.78,z,0,.55);
     it.ready=false;it.x=x;pending.push(it);M?.want?.(sp.id); }); built=true; }
+// Upright specimens use the recorded total height. Support them from
+// below at actual vertices on their tails instead of hanging from the head.
+function uprightExhibit(it){return /^(mermaid|seaking|seahorse)$/.test(it.sp.id);}
+function pedestal(it,g,b,parts){
+  const horse=it.sp.id==='seahorse',v=new T.Vector3(),feet=horse?[null]:[null,null];
+  g.traverse(m=>{
+    if(!m.isMesh)return;
+    const p=m.geometry.attributes.position;
+    for(let j=0;j<p.count;j++){
+      v.fromBufferAttribute(p,j).applyMatrix4(m.matrixWorld);
+      const k=horse||v.z<it.z?0:1;
+      if(!feet[k]||v.y<feet[k].y)feet[k]=v.clone();
+    }
+  });
+  const h=b.min.y-.115,rx=Math.max(.35,.5*(b.max.x-b.min.x)+.15),
+    rz=Math.max(.40,.5*(b.max.z-b.min.z)+.12);
+  function ring(y,h,a,b,mat){
+    const o=new T.Mesh(new T.CylinderGeometry(a,b,h,40),mat);
+    o.scale.set(rx,1,rz);o.position.set(it.x,y,it.z);parts.push(o);
+  }
+  ring(.046,.092,.98,1,cable);
+  ring(.10,.016,.97,.97,ferrule);
+  ring((h+.03)*.5,h-.18,.84,.95,cable);
+  ring(h-.064,.03,.935,.89,ferrule);
+  ring(h-.025,.05,1,1,cable);
+  for(const pt of feet){
+    if(!pt)continue;
+    const stem=new T.Mesh(new T.CylinderGeometry(.014,.021,pt.y-h+.02,12),ferrule);
+    stem.position.set(pt.x,(h+pt.y)*.5,pt.z);parts.push(stem);
+    const socket=new T.Mesh(new T.CylinderGeometry(.04,.053,.025,18),ferrule);
+    socket.position.set(pt.x,h+.012,pt.z);parts.push(socket);
+  }
+}
 function place(it){
   const M=window.__MDL;
   if(it.ready||!M)return;
@@ -275,7 +308,9 @@ function place(it){
   g.position.set(0,0,0);g.rotation.set(0,0,0);g.scale.setScalar(1);g.updateMatrixWorld(true);
   let b=new T.Box3().setFromObject(g);
   const sz=b.getSize(new T.Vector3()),longX=sz.x>=sz.z;
-  g.scale.setScalar(it.rec.L/Math.max(.01,longX?sz.x:sz.z));g.rotation.y=longX?Math.PI/2:0;
+  const upright=uprightExhibit(it);
+  g.scale.setScalar(it.rec.L/Math.max(.01,upright?sz.y:longX?sz.x:sz.z));
+  g.rotation.y=upright?-it.side*Math.PI/2:longX?Math.PI/2:0;
   g.updateMatrixWorld(true);b.setFromObject(g);
   const c=b.getCenter(new T.Vector3()),h=b.max.y-b.min.y;
   const y=Math.max(1.25+h/2,Math.min(HH-1.2-h/2,1.95+h*.3));
@@ -300,7 +335,9 @@ function place(it){
   // Double suspension with a bronze ferrule at each end. Locate each
   // attachment on the curved back, below the continuous overhead timber.
   const rc=new T.Raycaster(),parts=[];
-  for(const s of [-.21,.21]){
+  if(upright){
+    b.setFromObject(g);it.breadth=b.max.z-b.min.z;pedestal(it,g,b,parts);
+  }else for(const s of [-.21,.21]){
     const top=HH-.89;
     let rz=it.z+s*it.rec.L,hit=null;
     for(const factor of [1,.73,.4,0]){
@@ -354,10 +391,12 @@ joyEl.addEventListener('pointermove',e=>{ if(joy.id===e.pointerId) joyAt(e); });
 const joyEnd=e=>{ if(joy.id!==e.pointerId) return; joy.id=null; joy.x=joy.y=0; knob.style.transform=''; }; joyEl.addEventListener('pointerup',joyEnd); joyEl.addEventListener('pointercancel',joyEnd);
 function aimCamera(it){
   const sz=R.getSize(viewSize), asp=sz.x/Math.max(1,sz.y), vf=(asp<1?72:58)*Math.PI/360;
-  const d=Math.max(3,Math.min(HW-.6,it.rec.L*.62/(Math.tan(vf)*asp)+1.2));
+  const upright=uprightExhibit(it);
+  const reach=upright?Math.max(it.rec.L,(it.breadth||.4*it.rec.L)/asp):it.rec.L/asp;
+  const d=Math.max(upright?2.4:3,Math.min(HW-.6,reach*.62/Math.tan(vf)+(upright?.54:1.2)));
   camXT=it.x-it.side*d;camZT=it.z;yawT=it.side<0?Math.PI/2:-Math.PI/2;
   pitchT=Math.max(-.1,Math.min(.35,Math.atan2((it.y||2.2)-1.65,d)));
-  distanceFov=Math.min(108,Math.max(0,360/Math.PI*Math.atan(it.rec.L*.576/(d*asp))));
+  distanceFov=Math.min(108,Math.max(0,360/Math.PI*Math.atan(reach*.576/d)));
 }
 function manual(){aim=-1;distanceFov=0;clearTimeout(focusTimer);}
 const viewSize=new T.Vector2();

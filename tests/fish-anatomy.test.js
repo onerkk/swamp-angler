@@ -51,9 +51,9 @@ test('upright seahorse, ray and sea beast use distinct moving regions and copy e
   }
 });
 test('mission koi carry independent colours and silhouettes through static and animated copies',async()=>{
-  const load=await model('koi'),keys=new Set(),heights=new Set();
+  const keys=new Set(),heights=new Set();
   for(const id of ['moonkoi','golden','ghost']){
-    const {group,mesh,M}=load(id);
+    const {group,mesh,M}=(await model('fish_'+id))(id);
     const key=mesh.material.customProgramCacheKey();
     keys.add(key);heights.add(mesh.geometry.boundingBox.max.y);
     const live=M.swimmer(group);

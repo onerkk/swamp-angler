@@ -86,6 +86,13 @@ test('all species and named quests have a documented textured GLB',t=>{
     const row=byId.get(sp.id),asset=files.get(mapping[sp.id][0]);
     assert.deepEqual(row?.slice(0,6),rowFor(sp),sp.id);
     assert.ok(row[6],sp.id);
+    for(const angle of ['side','turn']){
+      const image='tests/evidence/fish/'+sp.id+'-'+angle+'.webp';
+      assert.ok(row[6].includes('../'+image),image);
+      const bytes=fs.readFileSync(root(image));
+      assert.equal(bytes.toString('ascii',8,12),'WEBP',image);
+      assert.equal(bytes.readUInt32LE(4)+8,bytes.length,image);
+    }
     if(asset.title)assert.ok(row[6].includes(asset.title),sp.id+' source '+asset.title);
   }
   const shared=new Map();
@@ -95,7 +102,8 @@ test('all species and named quests have a documented textured GLB',t=>{
     shared.get(key).push(id);
   }
   const groups=[...shared.values()].filter(a=>a.length>1).map(a=>a.sort().join(',')).sort();
-  assert.deepEqual(groups,['ghost,golden,moonkoi','sawara,wahoo']);
+  assert.deepEqual(groups,[]);
+  assert.equal(files.size,catalogue.size);
   t.diagnostic(catalogue.size+' entries, '+files.size+' GLB paths, '+shared.size+' distinct files, '+
     targets.size+' named targets including '+bosses.length+' challenges');
 });
@@ -127,7 +135,7 @@ function checkWeights(mesh,id){
 
 test('decode every GLB, build each live rig and move the weighted vertices',async t=>{
   // native-glb normally initialises a decoder per fixture. Share one for this
-  // test so Emscripten does not install new process listeners for each of 88 files.
+  // test so Emscripten does not install new process listeners for each of 90 files.
   const mod=require.resolve('../vendor/draco/draco_decoder.js');
   const {decoder}=await new Promise(resolve=>require(mod)({onModuleLoaded:decoder=>resolve({decoder})}));
   t.mock.method(require.cache[mod],'exports',({onModuleLoaded})=>onModuleLoaded(decoder));

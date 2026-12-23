@@ -41,10 +41,21 @@ function actorClock(sk,pose){
    用法：window.__MER.rig(載入的模型根節點) → 回傳控制器（自己跟著畫面更新；可呼叫 talk(秒)、wave()、smile(秒)、look(秒)、swim(0~1)） */
 window.__MER=(()=>{ let T=null, FACE_RECT=null;   /* 3D 引擎（THREE）可能比這段程式晚載好：用到時才取用，不能在載入時就碰 THREE */
   const init=()=>{ if(!T){ T=window.THREE; FACE_RECT=new T.Vector4(.16929,.05296,.20686,.10781); } };   // 臉在模型貼圖上的位置（u0,v0,u1,v1；v 由上往下）
-  const faceTexs={}; const faceT=(u)=>{ init(); u=u||'mer_face2.jpg'; if(!faceTexs[u]){ const t=new T.TextureLoader().load(u); t.encoding=T.sRGBEncoding; t.anisotropy=8; faceTexs[u]=t; } return faceTexs[u]; };
+  // The portrait may not be ready when the GLB appears. Share one
+  // readiness uniform across actors and hall materials, even after compile.
+  const faceTexs={},faceFlags={};
+  function faceT(url='mer_face2.jpg'){
+    init();
+    if(!faceTexs[url]){
+      const flag=faceFlags[url]={value:0};
+      const t=new T.TextureLoader().load(url,()=>{flag.value=1;},undefined,()=>{flag.value=0;});
+      t.encoding=T.sRGBEncoding;t.anisotropy=8;faceTexs[url]=t;
+    }
+    return faceTexs[url];
+  }
   function faceMat(mat,W){
     mat.onBeforeCompile=sh=>{
-      Object.assign(sh.uniforms,{tFace:{value:faceT(W.face)},uRect:{value:W.rect||FACE_RECT},uFW:W.a,uFW2:W.b,uFigure:{value:W.figure},uBack:{value:W.cz}});
+      Object.assign(sh.uniforms,{tFace:{value:faceT(W.face)},uFaceLoaded:faceFlags[W.face||'mer_face2.jpg'],uRect:{value:W.rect||FACE_RECT},uFW:W.a,uFW2:W.b,uFigure:{value:W.figure},uBack:{value:W.cz}});
       sh.vertexShader='attribute vec4 castDetail; varying vec4 vCast; uniform float uBack; uniform vec4 uFigure,uFW; varying vec2 vBodyUV;\n'+sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
         vCast=castDetail;vBodyUV=vec2((position.x-uFigure.z)*uFigure.w,(uFigure.x-position.y)*uFigure.y);
         // Mouth and chin follow the syllable envelope in bind space. Use
@@ -56,6 +67,7 @@ window.__MER=(()=>{ let T=null, FACE_RECT=null;   /* 3D 引擎（THREE）可能�
         transformed.y-=(uFW.y+uFW.z)*.00265*jaw/uFigure.y;`);
       sh.fragmentShader='varying vec4 vCast; varying vec2 vBodyUV;\n'+sh.fragmentShader.replace('#include <map_pars_fragment>',`#include <map_pars_fragment>
         uniform sampler2D tFace;
+        uniform float uFaceLoaded;
         uniform vec4 uRect,uFW,uFW2;
         vec3 cellC(int i,vec2 f){
           vec2 tile=vec2(float(i-3*(i/3)),float(i/3));
@@ -65,7 +77,7 @@ window.__MER=(()=>{ let T=null, FACE_RECT=null;   /* 3D 引擎（THREE）可能�
         vec2 fMer=(vUv-uRect.xy)/(uRect.zw-uRect.xy);
         float faceMix=0.;
         vec3 portrait=diffuseColor.rgb;
-        if(all(greaterThan(fMer,vec2(0.)))&&all(lessThan(fMer,vec2(1.)))){
+        if(uFaceLoaded>.5&&all(greaterThan(fMer,vec2(0.)))&&all(lessThan(fMer,vec2(1.)))){
           vec2 edge=smoothstep(vec2(0.),vec2(.18,.15),min(fMer,1.-fMer));
           faceMix=edge.x*edge.y;
           float lips=smoothstep(.45,.61,fMer.y);
@@ -82,12 +94,20 @@ window.__MER=(()=>{ let T=null, FACE_RECT=null;   /* 3D 引擎（THREE）可能�
         }
         float tailSkin=smoothstep(.34,.42,vBodyUV.y)*(1.-smoothstep(.85,.94,vBodyUV.y));
         tailSkin*=max(smoothstep(.43,.48,vBodyUV.y),1.-smoothstep(.25,.45,abs(vBodyUV.x)));
+        // The lower unused strip of the original portrait atlas now stores
+        // fitted armour, folded stabilizers and separately ribbed caudal fans.
+        float inlay = 0., membrane = 0.;
+        #ifdef USE_MAP
+          float remesh=step(.744,vUv.y);
+          inlay=remesh*(1.-step(.39,vBodyUV.y));
+          membrane=remesh*step(.39,vBodyUV.y)*(1.-step(.445,vUv.x));
+        #endif
         vec2 row=vBodyUV*vec2(19.,104.);
         float detail=1.-smoothstep(.24,.94,max(fwidth(row.x),fwidth(row.y)));
         row.x+=mod(floor(row.y),2.)*.5;
         vec2 arc=vec2(fract(row.x)-.5,fract(row.y));
         float rim=1.-smoothstep(.02,.16,abs(length(arc*vec2(1.3,.92))-.78));
-        float scaleEdge=tailSkin*detail*rim;
+        float scaleEdge=tailSkin*detail*rim*(1.-membrane);
         diffuseColor.rgb*=1.+scaleEdge*vec3(.09,.17,.21);
         ${W.face?'':`
         // Neutralize the silver cast the hair left on the forearm albedo.
@@ -95,6 +115,8 @@ window.__MER=(()=>{ let T=null, FACE_RECT=null;   /* 3D 引擎（THREE）可能�
         float chalk=1.-smoothstep(.01,.17,diffuseColor.r-diffuseColor.b);
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.794,.574,.494),forearm*(.26+.52*chalk));`}
         float metalCast=0.;
+        // Suppress the old arm colour correction on the side of the cuirass.
+        if(inlay>.5)diffuseColor.rgb=portrait;
         if(vCast.w>.5){
           tailSkin=0.; scaleEdge=0.;
           diffuseColor.rgb=vCast.rgb;
@@ -107,13 +129,18 @@ window.__MER=(()=>{ let T=null, FACE_RECT=null;   /* 3D 引擎（THREE）可能�
         totalEmissiveRadiance*=1.-tailSkin*.68;
         if(vCast.w>.5)totalEmissiveRadiance=emissive*diffuseColor.rgb+secondaryCast;`)
       .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-        roughnessFactor=mix(mix(max(roughnessFactor,.49),.38-.115*scaleEdge,tailSkin),.265,metalCast);`)
+        roughnessFactor=mix(mix(max(roughnessFactor,.49),.38-.115*scaleEdge,tailSkin),.265,metalCast);
+        roughnessFactor=mix(roughnessFactor,.399,inlay);
+        roughnessFactor=mix(roughnessFactor,.335,membrane);`)
       .replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
-        metalnessFactor=mix(mix(min(metalnessFactor,.035),.24+scaleEdge*.16,tailSkin),.61,metalCast);`)
+        metalnessFactor=mix(mix(min(metalnessFactor,.035),.24+scaleEdge*.16,tailSkin),.61,metalCast);
+        metalnessFactor=mix(metalnessFactor,.22,inlay);
+        metalnessFactor=mix(metalnessFactor,.083,membrane);`)
       .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
         vec3 secondaryCast=vec3(0.);
         float fresnelMer=1.-abs(dot(normal,normalize(vViewPosition)));
         diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.81,1.04,1.09),vec3(1.11,.94,1.15),fresnelMer),tailSkin);
+        diffuseColor.rgb*=1.+vec3(.29,.17,.23)*membrane*fresnelMer*fresnelMer;
         if(vCast.w>.5&&vCast.w<1.5){
           // Warm backscatter at the thinner edges of the fingers. Scale it
           // with ambient illumination so the hands do not glow in darkness.
@@ -131,7 +158,7 @@ window.__MER=(()=>{ let T=null, FACE_RECT=null;   /* 3D 引擎（THREE）可能�
         }
         normal=normalize(normal+vec3(arc.x,-.45,0.)*scaleEdge*.09);`);
     };
-    mat.customProgramCacheKey=()=>'tidePortrait4'+(W.face||'');
+    mat.customProgramCacheKey=()=>'tidePortrait5'+(W.face||'');
     mat.needsUpdate=true;
   }
   // castDetail.xyz is linear albedo. The final component selects scan (0),
@@ -376,6 +403,12 @@ window.__MER=(()=>{ let T=null, FACE_RECT=null;   /* 3D 引擎（THREE）可能�
     }
     let pr='hips'; ['t1','t2','t3','t4','t5','t6'].forEach((n,i)=>{ mk(n,pr,0,.44+i*.085); pr=n; }); mk('fin','t6',0,.94);
     mk('hr1','head',0,.14,-.07); mk('hr2','hr1',0,.24,-.08); mk('hr3','hr2',0,.33,-.07); mk('hr4','hr3',0,.42,-.06);
+    // Pelvic fins and the two fork tips feather independently. Use bones
+    // here so shadow, reflection and colour passes see the same moving edges.
+    for(const [side,k] of [['L',-1],['R',1]]){
+      mk('fan'+side,'t1',k*.045*H/Wd,.467,.008*H);
+      mk('fluke'+side,'fin',k*.071*H/Wd,.869,-.022*H);
+    }
     const list=Object.values(B);
     // Weight only the original mesh first, then append the reconstructed hands.
     // Every duplicate on a UV seam receives exactly the same blend.
@@ -383,6 +416,7 @@ window.__MER=(()=>{ let T=null, FACE_RECT=null;   /* 3D 引擎（THREE）可能�
     const ramp=(l,h,v)=>{const r=Math.max(0,Math.min(1,(v-l)/(h-l)));return r*r*(3-2*r);};
     const chain=['head','neck','chest','spine','hips','t1','t2','t3','t4','t5','t6','fin'];
     const ys=chain.map(b=>B[b].userData.w.y),indices=chain.map(idx);
+    const uv=geo.attributes.uv;
     for(let i=0;i<n;i++){
       const vy=P.getY(i),dx=(P.getX(i)-cx)/H,ax=Math.abs(dx),z=(P.getZ(i)-cz)/H,f=(top-vy)/H;
       let c=0;
@@ -390,6 +424,21 @@ window.__MER=(()=>{ let T=null, FACE_RECT=null;   /* 3D 引擎（THREE）可能�
       const w=Math.max(0,Math.min(1,(ys[c]-vy)/(ys[c]-ys[c+1])));
       let a=indices[c],b=indices[c+1],t=w;
       const side=dx<0?'L':'R';
+      if(uv&&uv.getY(i)>.744){
+        if(f<.39){
+          // The armour stays with the chest, not with hair or upper arms.
+          si[4*i]=c===0?b:a;si[4*i+1]=b;sw[4*i]=1-t;sw[4*i+1]=t;
+          continue;
+        }
+        if(uv.getX(i)<.445){
+          const pelvic=f<.69;
+          const bend=pelvic ? ramp(.80,.96,uv.getY(i))*.88 :
+            ramp(.846,.988,f)*ramp(.024,.098,ax);
+          si[4*i]=a;si[4*i+1]=b;si[4*i+2]=idx((pelvic?'fan':'fluke')+side);
+          sw[4*i]=(1-bend)*(1-t);sw[4*i+1]=(1-bend)*t;sw[4*i+2]=bend;
+          continue;
+        }
+      }
       const cut=king?.069+.046*ramp(.197,.29,f):.051+.039*ramp(.19,.272,f);
       const arm=ramp(cut,cut+.030,ax)*ramp(.131,.19,f)*(1-ramp(.365,.44,f))*
         ramp(king?-.048:-.046,king?-.023:-.027,z);
@@ -512,6 +561,14 @@ window.__MER=(()=>{ let T=null, FACE_RECT=null;   /* 3D 引擎（THREE）可能�
       // 推進波由骨盆傳向尾柄，尾鰭在換向時被水阻拖住。
       const A=.066+sw2*.19, breath=Math.sin(t*1.68+.22*Math.sin(t*.73));
       tail.forEach((nm,i)=>rot(nm,Math.sin(ph-i*.74)*A*(.32+i*.16)-(i===6?.09*sw2*Math.cos(ph-4.44):0),0,.022*Math.sin(t*.82-i*.46)));
+      for(const side of ['L','R']){
+        const k=side==='L'?-1:1;
+        // Drag peaks at a reversal, with a small asymmetry when steering.
+        const yawBias=.27*k*st.yaw;
+        const fan=Math.sin(ph-1.36+k*.23);
+        rot('fan'+side,.048*fan,k*(.081+.14*fan+yawBias),k*(.035+.052*fan-.088*sw2));
+        rot('fluke'+side,-.45*A*Math.cos(ph-4.57),k*(.87*A*Math.sin(ph-5.49)+yawBias),k*.055*Math.sin(ph-5.18));
+      }
       rot('hips',Math.sin(ph+1.2)*A*.24,.039*Math.cos(ph*.5),.016*Math.sin(ph));
       rot('spine',Math.sin(ph+1.6)*A*.16-.11*st.hz,st.yaw*.14+.04*Math.sin(t*.4),-.018*Math.cos(ph*.5));
       rot('chest',breath*.024-.13*st.hz-.055*rr,.045*Math.sin(ph*.5+.7),0);
@@ -528,5 +585,71 @@ window.__MER=(()=>{ let T=null, FACE_RECT=null;   /* 3D 引擎（THREE）可能�
       voice.start(s||2.5,line);
     },smile:s=>{ st.smile=Math.max(st.smile,s||3); },wave:()=>{ st.wave=2.4; },look:()=>{ st.look=1.6; },roar:s=>{ st.roar=s||1.5; },sad:s=>{ st.sad=s||3; },swim:k=>{ st.swim=k; }}; }
   const KING={face:'king_face.jpg',rect:[.1656,.0633,.1999,.1164],relax:-.25,bend:.25,king:1};   /* 滄淵的表情貼圖與臉的位置 */
-  return {rig,king:(root,o)=>rig(root,Object.assign({},KING,o||{}))};
+  // The hall asks for an ordinary Mesh. Pose the repaired fingers, hair
+  // and tail once and bake the drawn vertices only. Do not start a clock
+  // on the exhibit or leave a skeleton registered on the game scene.
+  const displays=new WeakMap();
+  function exhibit(root,king){
+    init();
+    const source=root.children.find(o=>o.isMesh);
+    if(!source)return;
+    const map=source.material.map;
+    let ready=map&&displays.get(map);
+    if(!ready){
+      const dummy=new T.Group();
+      dummy.add(new T.Mesh(source.geometry,source.material));
+      const ctl=rig(dummy,king?KING:{});
+      ctl.swim(.12);ctl.advance(.38);
+      const sk=ctl.mesh,g=sk.geometry;
+      const {position:p,normal:n,skinIndex:si,skinWeight:sw,uv,castDetail}=g.attributes;
+      const mats=sk.skeleton.boneMatrices;
+      // Rig is bound in normalised display coordinates. Interpolate its
+      // rigid transforms for normals too, keeping the smooth UV seam.
+      const remap=new Int32Array(p.count).fill(-1);
+      const indices=g.index.array.slice();
+      let size=0;
+      for(let i=0;i<indices.length;i++){
+        const k=indices[i];
+        if(remap[k]<0)remap[k]=size++;
+        indices[i]=remap[k];
+      }
+      const baked=new T.BufferGeometry();
+      baked.setIndex(new T.BufferAttribute(indices,1));
+      const pos=new Float32Array(size*3),norm=new Float32Array(size*3);
+      const st=new Float32Array(size*2),detail=new Float32Array(size*4);
+      for(let i=0;i<remap.length;i++){
+        const j=remap[i];
+        if(j<0)continue;
+        const x=p.getX(i),y=p.getY(i),z=p.getZ(i),a=n.getX(i),b=n.getY(i),c=n.getZ(i);
+        st[j*2]=uv.getX(i);st[j*2+1]=uv.getY(i);
+        for(let l=0;l<4;l++){
+          const k=i*4+l,w=sw.array[k];
+          detail[j*4+l]=castDetail.array[k];
+          if(!w)continue;
+          const m=16*si.array[k];
+          for(let row=0;row<3;row++){
+            const q=m+row,xx=mats[q],yy=mats[q+4],zz=mats[q+8];
+            pos[j*3+row]+=w*(xx*x+yy*y+zz*z+mats[q+12]);
+            norm[j*3+row]+=w*(xx*a+yy*b+zz*c);
+          }
+        }
+      }
+      baked.setAttribute('position',new T.BufferAttribute(pos,3));
+      baked.setAttribute('normal',new T.BufferAttribute(norm,3));
+      baked.setAttribute('uv',new T.BufferAttribute(st,2));
+      baked.setAttribute('castDetail',new T.BufferAttribute(detail,4));
+      baked.normalizeNormals();baked.computeBoundingBox();baked.computeBoundingSphere();
+      ready={geometry:baked,compile:sk.material.onBeforeCompile,key:sk.material.customProgramCacheKey};
+      if(map)displays.set(map,ready);
+      sk.skeleton.dispose?.();
+      g.dispose();sk.material.dispose();
+    }
+    source.geometry.dispose();
+    source.geometry=ready.geometry.clone();
+    source.material.skinning=false;
+    source.material.onBeforeCompile=ready.compile;
+    source.material.customProgramCacheKey=ready.key;
+    source.material.needsUpdate=true;
+  }
+  return {rig,exhibit,faceReady:king=>faceFlags[king?KING.face:'mer_face2.jpg']?.value===1,king:(root,o)=>rig(root,Object.assign({},KING,o||{}))};
 })();

@@ -146,7 +146,7 @@ function attr(array,w){
  const a=w===1?new Uint16Array(array):new Float32Array(array);
  return accessors.push({bufferView:store(Buffer.from(a.buffer)),componentType:w===1?5123:5126,count:a.length/w,type:w===1?'SCALAR':'VEC'+w})-1;
 }
-const attributes={POSITION:attr(pos,3),NORMAL:attr(geo.attributes.normal.array,3),TEXCOORD_0:attr(uv,2),COLOR_0:attr(rgb,3)};
+const attributes={POSITION:attr(pos,3),NORMAL:attr(geo.attributes.normal.array,3),TEXCOORD_0:attr(uv,2),COLOR_0:attr(rgb.map(clamp),3)};
 accessors[0].min=geo.boundingBox.min.toArray();accessors[0].max=geo.boundingBox.max.toArray();
 const doc={asset:{version:'2.0',generator:'Swamp Angler / scalare.cjs'},scene:0,scenes:[{nodes:[0]}],
  nodes:[{mesh:0,name:'Pterophyllum scalare'}],meshes:[{primitives:[{attributes,indices:attr(ix,1),material:0}]}],

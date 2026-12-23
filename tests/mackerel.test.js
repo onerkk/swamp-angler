@@ -20,60 +20,62 @@ async function pair(){
   return {fish,model};
 }
 const mesh=group=>group.children.find(o=>o.isMesh);
-test('wahoo retains length and UVs, narrows the trunk, extends jaws and flattens the fork',async()=>{
+// Different species have their markings and shape baked into independent meshes.
+test('mackerels have independent body sections, tail forks, jaw lengths and finlet counts',async()=>{
   const {fish}=await pair();
   const a=mesh(fish('sawara')).geometry,b=mesh(fish('wahoo')).geometry;
-  assert.deepEqual(b.index.array,a.index.array);
-  assert.deepEqual(b.attributes.uv.array,a.attributes.uv.array);
-  const p=a.attributes.position,q=b.attributes.position;
-  assert.ok(Math.abs(b.boundingBox.min.x+.5)<1e-6&&Math.abs(b.boundingBox.max.x-.5)<1e-6);
-  const counts=[0,0,0];
-  for(let i=0;i<p.count;i++){
-    const x=p.getX(i);
-    if(x>.04&&x<.20){
-      assert.ok(Math.abs(q.getY(i))<=.85*Math.abs(p.getY(i)));
-      assert.ok(Math.abs(q.getZ(i))<=.90*Math.abs(p.getZ(i)));
-      counts[0]++;
+  assert.notDeepEqual(b.index.count,a.index.count);
+  function dimensions(g){
+    const pts=g.attributes.position,uv=g.attributes.uv;
+    const p=new T.Vector3(),q=new T.Vector3(),r=new T.Vector3();
+    const range=new T.Box3(),eye=new T.Box3(),tail=new T.Box3();
+    let forkX=0;
+    for(let i=0;i<pts.count;i++){
+      p.fromBufferAttribute(pts,i);
+      const u=uv.getX(i),v=uv.getY(i);
+      if(v<.61&&p.x>.05&&p.x<.15)range.expandByPoint(p);
+      if(u>.843&&v>.615&&v<.844)eye.expandByPoint(p);
+      if(v>.61&&u>.4&&u<.658){
+        tail.expandByPoint(p);
+        if(Math.abs(p.y)<.01)forkX=Math.min(forkX,p.x);
+      }
     }
-    // The source eye centres lie just behind x=.42. Neither iris is stretched.
-    if(x>.405&&x<.43){assert.ok(Math.abs(q.getX(i)-x+.024)<1e-6);counts[1]++;}
-    if(x>-.397&&x<-.373){assert.ok(q.getX(i)<x-.014);counts[2]++;}
+    assert.ok(forkX<-.35);
+    let min=Infinity;
+    for(let i=0;i<g.index.count;i+=3){
+      p.fromBufferAttribute(pts,g.index.getX(i));q.fromBufferAttribute(pts,g.index.getX(i+1));r.fromBufferAttribute(pts,g.index.getX(i+2));
+      min=Math.min(min,q.sub(p).cross(r.sub(p)).length());
+    }
+    assert.ok(min>0);
+    assert.ok(Math.abs(g.boundingBox.min.x+.5)<1e-6&&Math.abs(g.boundingBox.max.x-.5)<1e-6);
+    return {depth:range.max.y-range.min.y,breadth:range.max.z-range.min.z,eye:eye.getCenter(p).x,
+            tailHeight:tail.max.y-tail.min.y,forkX};
   }
-  assert.ok(counts.every(n=>n>30));
-  const v=new T.Vector3(),u=new T.Vector3(),w=new T.Vector3(),n0=new T.Vector3(),n1=new T.Vector3();
-  const ix=a.index.array;
-  function normal(attr,i,n){
-    v.fromBufferAttribute(attr,ix[i]);
-    u.fromBufferAttribute(attr,ix[i+1]).sub(v);w.fromBufferAttribute(attr,ix[i+2]).sub(v);
-    return n.crossVectors(u,w).length();
-  }
-  for(let i=0;i<ix.length;i+=3){
-    const area=normal(p,i,n0);
-    if(area<1e-9)continue; // One existing degenerate face in the donor scan.
-    const ratio=normal(q,i,n1)/area;
-    assert.ok(n0.dot(n1)>0&&ratio>.5&&ratio<1.6,'distorted or reversed face '+i/3);
+  const saw=dimensions(a),wah=dimensions(b);
+  assert.ok(wah.depth<.87*saw.depth&&wah.breadth<.95*saw.breadth);
+  assert.ok(wah.eye<saw.eye-.015);
+  assert.ok(wah.tailHeight<saw.tailHeight&&wah.forkX<saw.forkX);
+  for(const id of ['wahoo','sawara']){
+    const buf=fs.readFileSync(require.resolve('../models/fish_'+id+'.glb'));
+    const doc=JSON.parse(buf.subarray(20,20+buf.readUInt32LE(12)));
+    assert.equal(doc.asset.extras.features.finlets,(id==='wahoo'?9:8)*2*6*4*2);
   }
 });
-test('mackerel markings and rest shape persist on animated and mounted copies',async()=>{
-  const {fish,model}=await pair(),keys=new Set(),world=new T.Scene();
+test('the baked profiles and UV markings persist on animated and mounted fish',async()=>{
+  const {fish,model}=await pair(),world=new T.Scene();
   for(const id of ['wahoo','sawara']){
     const group=fish(id),copy=model.swimmer(group),base=mesh(group);
-    const key=base.material.customProgramCacheKey();
-    keys.add(key);
     world.add(copy.group);copy.pose(1/30,2,.10,.4);copy.group.updateMatrixWorld(true);
     const live=mesh(copy.group);
     live.skeleton.update();
     assert.ok(live.skeleton.boneMatrices.every(Number.isFinite));
     for(const m of [base,live,mesh(group.clone()),mesh(fish(id,true))]){
       assert.deepEqual(m.geometry.attributes.position.array,base.geometry.attributes.position.array);
-      assert.equal(m.material.customProgramCacheKey(),key);
+      assert.deepEqual(m.geometry.attributes.uv.array,base.geometry.attributes.uv.array);
       const sh={vertexShader:T.ShaderLib.physical.vertexShader,fragmentShader:T.ShaderLib.physical.fragmentShader};
       m.material.onBeforeCompile(sh);
-      assert.match(sh.vertexShader,/vMackerel=position/);
-      assert.match(sh.fragmentShader,/fwidth\(phase\)/);
-      assert.equal(sh.fragmentShader.includes('mp.x+.32)*43.'),id==='wahoo');
+      assert.doesNotMatch(sh.vertexShader,/vMackerel|vScaleBand/);
     }
     copy.dispose();
   }
-  assert.equal(keys.size,2);
 });

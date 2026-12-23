@@ -588,10 +588,10 @@ function endingShots(E,c){
   const ffM=new T.PointsMaterial({map:ffTex,size:.084,transparent:true,opacity:0,depthWrite:false,blending:T.AdditiveBlending,color:0xe8ffb0,fog:false}), ff=new T.Points(ffG,ffM); ff.frustumCulled=false;
   function ffTick(t){ for(let i=0;i<FN;i++){ const b=ffB[i]; ffP[i*3]=b[0]+Math.sin(t*.3+b[3])*.8; ffP[i*3+1]=b[1]+Math.sin(t*.7+b[3]*2)*.25*(Math.sin(t*2.3+b[3])>.2?1:.2); ffP[i*3+2]=b[2]+Math.cos(t*.25+b[3])*.8; } ffG.attributes.position.needsUpdate=true; }
   // 魚群躍出水面：用遊戲裡的真實魚模型，拋物線跳起、落水濺起水花
-  const JF=['models/bluegill.glb','models/lmbass.glb','models/koi.glb','models/crappie.glb'], jumps=[];
+  const JF=['models/bluegill.glb','models/lmbass.glb','models/fish_golden.glb','models/crappie.glb'], jumps=[];
   JF.forEach(u=>load(u,()=>{}));
   function jump(x,z){ const u=JF[Math.floor(Math.random()*JF.length)], g=cache[u]; if(!g) return; const o=g.scene.clone(true); o.traverse(m=>{ m.frustumCulled=false; });
-    const b=new T.Box3().setFromObject(o), sz=b.getSize(new T.Vector3()); o.scale.setScalar(.45/Math.max(sz.x,sz.y,sz.z)); const w=new T.Group(); w.add(o); keep(w);
+    const b=new T.Box3().setFromObject(o), sz=b.getSize(new T.Vector3()); if(u==='models/lmbass.glb')o.rotation.y=Math.PI/2; o.scale.setScalar(.45/Math.max(sz.x,sz.y,sz.z)); const w=new T.Group(); w.add(o); keep(w);
     const dir=Math.random()*6.283; jumps.push({w,x,z,dx:Math.cos(dir),dz:Math.sin(dir),t:0,h:.8+Math.random()*.7}); spl(x,z,8,1); W.addRipple&&W.addRipple(x,z,2); }
   function updJumps(dt){ for(let i=jumps.length-1;i>=0;i--){ const j=jumps[i]; j.t+=dt; const u=j.t/1.1;
     j.w.position.set(j.x+j.dx*u*1.6,.2+j.h*4*u*(1-u),j.z+j.dz*u*1.6); j.w.rotation.set(0,-Math.atan2(j.dz,j.dx),(.5-u)*2.2);
