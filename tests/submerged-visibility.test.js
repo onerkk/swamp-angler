@@ -77,6 +77,62 @@ test('fully dry meshes lose only the transmission layer and only while drawing',
   frame(()=>assert.equal(mesh.layers.mask,7));
 });
 
+test('wet and dry views overlap at the waterline and leave the shadow and picking mesh intact',()=>{
+  const {scene,layer,camera,renderer,frame,U}=setup(),g=scan();
+  g.attributes.position.setY(0,-.9);g.attributes.position.setY(1,-.9);
+  // The first face is below the worst trough. Two faces cross the waterline.
+  g.setIndex([0,1,6,3,4,5,2,1,6]);
+  const o=new T.Mesh(g,new T.MeshStandardMaterial());
+  o.position.z=-4;scene.add(o);layer.add(o,{staticLake:true});o.castShadow=true;
+  frame(()=>assert.equal(o.geometry,g));
+  const complete=()=>assert.equal(o.geometry,g);
+  layer.drawFish(camera,complete); // unknown shadow renderers use original geometry
+  renderer.shadowMap.autoUpdate=false;
+  let above,disposed=false;
+  layer.drawFish(camera,()=>{
+    above=o.geometry;assert.notEqual(above,g);
+    assert.equal(above.attributes,g.attributes);assert.deepEqual([...above.index.array],[3,4,5,2,1,6]);
+    above.addEventListener('dispose',()=>{disposed=true;});
+  });
+  complete();
+  renderer.renderLists={};
+  const shadow=()=>{complete();throw Error('depth failed');};
+  renderer.shadowMap.render=shadow;renderer.shadowMap.needsUpdate=true;
+  assert.throws(()=>layer.drawFish(camera,()=>{
+    assert.equal(o.geometry,above);
+    renderer.shadowMap.render([],scene,camera);
+  }),/depth failed/);
+  complete();assert.equal(renderer.shadowMap.render,shadow);
+  U.uSea.value=1;layer.drawFish(camera,complete);U.uSea.value=0;
+  o.position.y=1;scene.updateMatrixWorld(true);layer.drawFish(camera,complete);
+  layer.remove(o);assert(disposed);assert(g.attributes.position);
+});
+
+test('only a fish fully beneath the trough skips the eye pass, with the current pose retained for shadows',()=>{
+  const {scene,layer,camera,renderer,frame,U}=setup(),group=new T.Group(),bone=new T.Bone();
+  const fish=new T.SkinnedMesh(new T.BoxGeometry(1,.1,.1),new T.MeshStandardMaterial({skinning:true}));
+  group.add(bone,fish);group.userData.rig={grp:group};scene.add(group);
+  fish.bind(new T.Skeleton([bone]),new T.Matrix4());
+  fish.castShadow=true;layer.add(group);
+  group.position.set(0,-.5,-3);
+  frame(()=>assert.equal(fish.layers.mask,3));
+  renderer.renderLists={};let depth=0;
+  renderer.shadowMap.render=()=>{
+    depth++;assert.equal(fish.layers.mask,3);
+    assert.equal(fish.skeleton.boneMatrices[13],-.5);
+  };
+  layer.drawFish(camera,()=>{
+    assert.equal(fish.layers.mask,2);
+    renderer.shadowMap.render([],scene,camera);
+  });
+  assert.equal(depth,1);assert.equal(fish.layers.mask,3);
+  const visible=()=>assert.equal(fish.layers.mask,3);
+  U.uSea.value=1;layer.drawFish(camera,visible);U.uSea.value=0;
+  U.uWind.value.z=2;layer.drawFish(camera,visible);U.uWind.value.z=1;
+  bone.position.y=.28;scene.updateMatrixWorld(true);
+  layer.drawFish(camera,visible);
+});
+
 test('real fish rig remains visible at a frustum edge despite bone motion and nonuniform scaling',()=>{
   const {scene,layer,frame,camera}=setup(),group=new T.Group();
   const geometry=new T.BoxGeometry(1,.25,.15,14,3,3);

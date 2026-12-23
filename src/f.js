@@ -397,6 +397,9 @@ let padPh=0; const bladeW=new T.Vector3();
 function wantSpot(i){ const id=SPOTS[i]&&SPOTS[i].id; if(!id||!window.__MDL||!window.__MDL.want) return;
   P.SPECIES.forEach(sp=>{ if(sp.spots&&sp.spots.includes(id)) window.__MDL.want(sp.id); }); }
 const paddler=createBoatAngler(T);
+// Feed the lake wake the exact pose drawn this frame, including the
+// paddler's shift in weight. The sea module owns the shared wake renderer.
+const skiffWake=W.skiffWake={on:true,canoe:true,bow:-2.35,stern:1.65,beam:.67};
 let paddleRing=null,wetBlade=0;
 function paddle(dt,k,ringFn){
   paddleRing=ringFn;
@@ -404,17 +407,22 @@ function paddle(dt,k,ringFn){
   padOn+=((k>.05?1:0)-padOn)*Math.min(1,dt*(k>.05?5:2.2)); padG.visible=padOn>.01&&!window.__G?.boatExterior;
   const low=(1-padOn)*.6;   // 還沒完全握好時槳在畫面下方
   if(k>.05){ const prev=Math.sin(padPh); padPh+=dt*(3.4+k*1.55); const sn=Math.sin(padPh);
-    padG.rotation.z=sn*.4; padG.rotation.y=Math.cos(padPh)*.3; padG.position.y=PAD_Y-low+.04-Math.abs(sn)*.05; paddleTilt.z=sn*.025*k; paddleTilt.x=-.01*k;
+    padG.rotation.z=sn*.4; padG.rotation.y=Math.cos(padPh)*.3; padG.position.y=PAD_Y-low+.04-Math.abs(sn)*.05;
+    // The hull lags the weight transfer. Keep roll continuous when the
+    // joystick is released or the stroke reverses.
+    const settle=1-Math.exp(-dt*8);
+    paddleTilt.z+=(sn*.035*k-paddleTilt.z)*settle;
+    paddleTilt.x+=((.004-.011*sn*sn)*k-paddleTilt.x)*settle;
     if(padG.visible&&padOn>.6&&((prev<.85&&sn>=.85)||(prev>-.85&&sn<=-.85))){ bladeW.set(sn>0?-1.25:1.25,-.25,0); padG.localToWorld(bladeW);
-      P.splash(bladeW.x,0,bladeW.z,6,.45); if(ringFn) ringFn(bladeW.x,bladeW.z,.2); Snd.paddle(sn>0?-.45:.45); } }
-  else { padG.rotation.z*=.9; padG.rotation.y*=.9; padG.position.y+=(PAD_Y-low-padG.position.y)*.15; paddleTilt.z*=.9; paddleTilt.x*=.9; }
+      P.splash(bladeW.x,W.swell(bladeW.x,bladeW.z,W.U.uTime.value),bladeW.z,6,.45); if(ringFn) ringFn(bladeW.x,bladeW.z,.35); Snd.paddle(sn>0?-.45:.45); } }
+  else { padG.rotation.z*=.9; padG.rotation.y*=.9; padG.position.y+=(PAD_Y-low-padG.position.y)*.15; const damp=Math.exp(-dt*6); paddleTilt.z*=damp; paddleTilt.x*=damp; }
 }
 const padGrip=(side,out)=>padG?padG.localToWorld(out.set(side==='L'?-.28:.28,0,0)):out;   // 兩手握在槳桿中段左右
 let snagRipT=0;const canoe={};
 function update(dt,t){
   snagRipT-=dt; if(snagRipT<=0&&SNAG_RIP.length&&!(W.isSea&&W.isSea())){ snagRipT=.7+Math.random()*.9; const r=SNAG_RIP[Math.floor(Math.random()*SNAG_RIP.length)]; W.addRipple(r[0]+(Math.random()-.5)*.4,r[1]+(Math.random()-.5)*.4,.22); }   // 樹幹入水處的小漣漪
   const s=sp(), bx=s.pos[0], bz=s.pos[1];
-  if(!s.kayak)canoe.ready=false;
+  if(!s.kayak){canoe.ready=false;wetBlade=0;}
   if(s.kayak){ const sw=hullMotion(canoe,W.swell,bx,bz,s.head,t,dt,0,true).y; boat.visible=true; boat.position.set(bx,sw,bz); if(W.U.uBoat) W.U.uBoat.value.set(bx,bz,s.head,1);
     const day=W.U.uDay.value;
     timberSky.value.set(.51+.31*day,.63+.15*day,.93-.21*day)
@@ -423,6 +431,9 @@ function update(dt,t){
     if(window.__PADS){ const L=window.__lastBoat||(window.__lastBoat={x:bx,z:bz}); const spd=dt>0?Math.min(4,Math.hypot(bx-L.x,bz-L.z)/dt):0; L.x=bx; L.z=bz; window.__PADS.update(dt,t,bx,bz,s.head,spd); }
     if(window.__DW){ const D=window.__DW, last=D.last; if(!last||Math.hypot(bx-last.x,bz-last.z)>.45){ D.last={x:bx,z:bz}; D.trail[D.next].set(bx,bz,t,0); D.next=(D.next+1)%D.trail.length; } } boat.rotation.set(canoe.pitch+paddleTilt.x,s.head,canoe.roll+paddleTilt.z,'YXZ');
     const driver=window.__G;
+    skiffWake.x=bx;skiffWake.z=bz;skiffWake.head=s.head;
+    skiffWake.y=sw;skiffWake.pitch=boat.rotation.x;skiffWake.roll=boat.rotation.z;
+    skiffWake.speed=driver.boatV||0;skiffWake.turn=driver.boatW||0;
     canoeLighting?.(driver.boatExterior);
     paddler.update({boat,dt,time:t,visible:driver.boatExterior,speed:driver.boatV,turn:driver.boatW,
       paddle:padG,phase:padPh,effort:padOn,drive:driver.boatDrive,day,exposure:W.renderer.toneMappingExposure});
@@ -432,9 +443,15 @@ function update(dt,t){
       const water=W.swell(bladeW.x,bladeW.z,t);
       if(bladeW.y<=water&&wetBlade!==side){
         P.splash(bladeW.x,water,bladeW.z,6,.45);
-        if(paddleRing)paddleRing(bladeW.x,bladeW.z,.2);
+        if(paddleRing)paddleRing(bladeW.x,bladeW.z,.38);
         Snd.paddle(side*.45);wetBlade=side;
-      }else if(bladeW.y>water+.09)wetBlade=0;
+      }else if(wetBlade===side&&bladeW.y>water+.026){
+        // Only the first crossing on recovery sheds droplets. The smaller
+        // eddy remains in world space at the blade's actual exit point.
+        P.splash(bladeW.x,water,bladeW.z,4,.27,side*Math.cos(s.head),-side*Math.sin(s.head));
+        if(paddleRing)paddleRing(bladeW.x,bladeW.z,.26);
+        wetBlade=0;
+      }
     }else wetBlade=0;
     W.player.position.set(bx,s.eye+sw,bz); W.head.rotation.z=0; }
   else if(s.yacht){ boat.visible=false; if(W.U.uBoat) W.U.uBoat.value.set(bx,bz,s.head,0); const sw=W.swell(bx,bz,t)*.9; W.player.position.set(bx,s.eye+sw,bz); W.head.rotation.z=0; }

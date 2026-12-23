@@ -9,8 +9,10 @@ function fixture(){
  G.f={pos:new T.Vector3(0,-.35,-12),d:12,az0:0,theta:0,latDir:0,phaseT:999,run:false,stam:100,T:.4,drag:1,brk:0,slk:0,abr:0,jumpT:0,ripT:99,vibT:99,clickA:0,hq:1};
  const ui={};for(const k of ['tBar','tFill','fTens','sFill','fStam','fDist','fName','steer','netBtn'])ui[k]={style:{},classList:{toggle:no,add:no,remove:no}};
  const context={SPOTS:[{},{kayak:false,yacht:false}],FishingPhysics:Physics,easy:()=>!!context.window.__ASSIST?.active(),T,G,PH,ui,window:{},tv:V(),te:new T.Euler(),tq:new T.Quaternion(),rod:{tipW:new T.Vector3(0,2,0),spin:0},bob:obj(),P:{shadow:obj(),splash:no},W:{shoreR:()=>1000,addRipple:no,swell:()=>0},WL:{stolen:()=>false,chaseTxt:()=>''},SEA:{stolen:()=>false},Snd:{click:no,splash:no,snap:no},D:()=>({line:1,stam:1,slack:1,jit:0}),styOf:()=>({spd:1,lat:1,mul:1}),META:{gear:()=>({line:{s:1},rod:{tens:1},reel:{spd:2,drag:1}})},TR:()=>0,clamp,sstep:(a,b,x)=>clamp((x-a)/(b-a),0,1),rand:(a,b)=>(a+b)/2,vib:no,toast:no,setAct:no,stars:()=>'',sizeWord:()=>'',maxLine:()=>80,lose:r=>{G.state='lost';G.reason=r;},land:()=>{G.state='land';},setPoint:(v,p)=>v.set(p.x,p.y,p.z),LURE:{end:no},startRetrieve:()=>{G.state='retrieve';}};
+ context.ICE={waterY:-.06};context.iceFloatPose=require('../src/presentation.js').iceFloatPose;
  context.P.shadow.material={opacity:0}; vm.createContext(context);
- vm.runInContext(fs.readFileSync(require.resolve('../src/landing.js'),'utf8')+'\n'+extract('fishPos','surgeFish')+'\n'+extract('surgeFish','sizeWord')+'\n'+extract('snagTick','startCharge')+'\n'+extract('updateFight','update'),context);
+ const iceStart=source.indexOf('function pullThroughIce(');
+ vm.runInContext(source.slice(iceStart,source.indexOf('\n}',iceStart)+2)+'\n'+fs.readFileSync(require.resolve('../src/landing.js'),'utf8')+'\n'+extract('fishPos','surgeFish')+'\n'+extract('surgeFish','sizeWord')+'\n'+extract('snagTick','startCharge')+'\n'+extract('updateFight','update'),context);
  return context;
 }
 test('actual fight update stops reeling fish at an intervening solid structure',()=>{
@@ -89,4 +91,31 @@ test('only the dock raises the rod near the landing point to clear the boards',(
  assert.equal(pitch(0,12),pitch(1,12));
  assert(pitch(0,4.6)-pitch(1,4.6)>.24);
  assert(pitch(0,7)>pitch(0,12)&&pitch(0,7)<pitch(0,4.6));
+});
+
+test('ice fight uses the borehole as the line pivot even with an off-axis fish',()=>{
+ const c=fixture();c.G.loc='ice';c.G.to.set(3,0,-1);c.G.f.theta=.9;c.G.f.pos.set(9,-.45,-11);
+ c.W.swell=()=>.9;c.PH.refresh();
+ for(let i=0;i<75;i++){
+   c.G.t+=.02;c.updateFight(.02);
+   const a=c.G.to,b=c.bob.position;
+   assert(Math.hypot(a.x-b.x,a.z-b.z)<.036);
+   assert(b.y<0);assert.equal(c.rod.end.y,c.ICE.waterY);
+   assert.equal(c.G.yawT,0);
+ }
+});
+
+test('pulling the ice float below the slush never changes the line depth or the camera aim',()=>{
+ const {iceFloatPose,iceViewPitch}=require('../src/presentation.js');
+ const position=new T.Vector3(),hole=new T.Vector3(13,0,-25);
+ for(const d of [.3,1.6,2.5]){
+   const pitch=iceViewPitch(d,1.68,-.06);
+   assert(Math.abs(pitch+Math.atan2(1.74,d))<.05);
+ }
+ for(let i=0;i<=300;i++){
+   const p=i/300;iceFloatPose(position,hole,-.06,p*9,p);
+   assert(Math.hypot(position.x-13,position.z+25)<.036);
+   assert(position.y<-.057&&position.y>-.22);
+ }
+ assert.deepEqual(hole.toArray(),[13,0,-25]);
 });

@@ -92,3 +92,19 @@ test('exposure registration follows the dawn frame through both transition direc
   assert.deepEqual(lake(17).offset,[0,shift,shift]);
   for(const s of ['sea','ice'])assert.deepEqual(fixture(s)(7).offset,[0,0,0]);
 });
+
+test('the photographed solar disc cannot keep lighting water after sunset',()=>{
+ for(const set of ['lake','ice','sea']){
+   const at=fixture(set);
+   for(const hour of [0,5.95,18.41,19+19/60,20+9/60,20+17/60,23.99]){
+     assert.equal(at(hour).sunVisibility,0,set+' '+hour);
+   }
+   assert.equal(at(12).sunVisibility,1);
+   let last=1;
+   for(let t=18;t<=18.5;t+=1/120){
+     const solar=at(t).sunVisibility;
+     assert(solar<=last+1e-6&&solar>=0&&last-solar<.055);
+     last=solar;
+   }
+ }
+});

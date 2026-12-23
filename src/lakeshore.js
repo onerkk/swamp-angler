@@ -61,11 +61,14 @@ function lakeCove(T){
     field[i*4+3]=255;
   }
   // PlaneGeometry rows now run towards +Z and its normal points up.
-  const idx=g.index.array,tri=[];
+  const idx=g.index.array,tri=[],shoreEnds=[];
   for(let i=0;i<idx.length;i+=3){
     if(Math.max(p.getY(idx[i]),p.getY(idx[i+1]),p.getY(idx[i+2]))>-.55)tri.push(idx[i],idx[i+1],idx[i+2]);
+    // Ten strips per row, preserving the exact order of the terrain faces.
+    if((i+3)%(6*15)===0&&tri.length>(shoreEnds[shoreEnds.length-1]||0))shoreEnds.push(tri.length);
   }
   g.setIndex(tri);
+  g.userData.shoreEnds=shoreEnds;
   g.setAttribute('color',new T.BufferAttribute(colors,3));
   g.computeVertexNormals();g.computeBoundingBox();
   function surface(x,z){
@@ -182,6 +185,7 @@ function coveGrove(T,cove,U,farBank){
   brush.fillStyle=vignette;brush.fillRect(0,0,256,256);
   const tex=new T.CanvasTexture(cv);tex.encoding=T.sRGBEncoding;
   const barkP=[],barkC=[],barkI=[],leafP=[],leafC=[],leafUV=[],leafI=[];
+  const barkEnds=[],leafEnds=[];
   const V=(x,y,z)=>new T.Vector3(x,y,z);
   function limb(a,b,r,s){
     const axis=b.clone().sub(a).normalize();
@@ -234,6 +238,8 @@ function coveGrove(T,cove,U,farBank){
         spray(root,angle+j*2.4+rand(),h*(shrub?.61:.268)*(.68+rand()*.47),hue*(.72+t*.46));
       }
     }
+    // Preserve each complete tree as an independently cullable index run.
+    barkEnds.push(barkI.length);leafEnds.push(leafI.length);
   }
   // Crown clumps are irregular in both depth and height. Keep sight lines
   // down the pier, and leave small coves of exposed wet soil in between.
@@ -250,12 +256,14 @@ function coveGrove(T,cove,U,farBank){
   for(const [x,y,z,size] of farBank){
     const a=rand()*6.28,k=.43+.38*rand();
     for(let j=0;j<6;j++)spray(V(x,y-.28*size,z),a+j*2.4,size*(.7+.45*rand()),k);
+    leafEnds.push(leafI.length);
   }
   function mesh(name,coords,colors,indices,uv){
     const geo=new T.BufferGeometry();
     geo.setAttribute('position',new T.Float32BufferAttribute(coords,3));
     geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
     geo.setIndex(indices);geo.computeVertexNormals();
+    geo.userData.shoreEnds=uv?leafEnds:barkEnds;
     const mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
     if(uv){
       geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));mat.map=tex;mat.alphaTest=.28;

@@ -115,8 +115,8 @@ for name,pair in zip(['rings','bow','spray','waterline'],effects):
  for index,code in enumerate(pair):
   vertex=index==0
   kind=0x8B31 if vertex else 0x8B30
-  prefix='precision highp float;'
-  if vertex:prefix+='attribute vec3 position;uniform mat4 modelMatrix,projectionMatrix,viewMatrix;uniform vec3 cameraPosition;'
+  prefix='precision highp float;uniform vec3 cameraPosition;'
+  if vertex:prefix+='attribute vec3 position;uniform mat4 modelMatrix,projectionMatrix,viewMatrix;'
   assert gl.check(name,kind,prefix+code)
   assert gl.check('WebGL2 '+name,kind,es3(prefix+code,vertex))
 # Far casts on small screens must still register as a short distant disturbance.

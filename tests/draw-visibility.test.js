@@ -69,6 +69,44 @@ test('shoreline index range recovers after render and includes all triangles spa
  assert.deepEqual(g.drawRange,{start:0,count:Infinity});
 });
 
+test('non-contiguous shoreline runs are cached per camera, preserve order and release just their own indices',()=>{
+ const {scene,vis,camera}=fixture(),mirror=camera.clone(),g=new T.BufferGeometry();
+ mirror.rotation.y=Math.PI;
+ g.setAttribute('position',new T.Float32BufferAttribute([
+   -1,0,-4,0,0,-4,0,1,-4, 0,0,4,1,0,4,1,1,4, 0,0,-3,1,0,-3,1,1,-3
+ ],3));
+ g.setIndex([0,1,2,3,4,5,6,7,8]);g.userData.shoreEnds=[3,6,9];
+ const mesh=new T.Mesh(g);scene.add(mesh);vis.shore(mesh,.2);
+ let primary,secondary,version,released=0;
+ function collect(){
+   const view=mesh.geometry;
+   assert.equal(view.attributes,g.attributes);
+   view.addEventListener('dispose',()=>{released++;assert.deepEqual(view.attributes,{});});
+   return [...view.index.array.slice(0,view.drawRange.count)];
+ }
+ vis.draw(camera,()=>{
+   primary=mesh.geometry;version=primary.index.version;
+   assert.deepEqual(collect(),[0,1,2,6,7,8]);
+ });
+ assert.throws(()=>vis.draw(mirror,()=>{
+   secondary=mesh.geometry;assert.notEqual(secondary,primary);
+   assert.deepEqual(collect(),[3,4,5]);throw Error('interrupted');
+ }),/interrupted/);
+ assert.equal(mesh.geometry,g);
+ vis.draw(camera,()=>{assert.equal(mesh.geometry,primary);assert.equal(primary.index.version,version);});
+ camera.rotation.y=Math.PI/2;
+ vis.draw(camera,()=>assert.equal(mesh.visible,false));assert(mesh.visible);
+ camera.rotation.y=Math.PI;
+ vis.draw(camera,()=>{
+   assert.deepEqual([...mesh.geometry.index.array.slice(0,3)],[3,4,5]);
+   assert(primary.index.version>version);
+ });
+ mesh.castShadow=true;vis.draw(camera,()=>assert.equal(mesh.geometry,g));mesh.castShadow=false;
+ g.index.needsUpdate=true;vis.draw(camera,()=>assert.equal(mesh.geometry,g));
+ assert.deepEqual([...g.index.array],[0,1,2,3,4,5,6,7,8]);
+ g.dispose();assert.equal(released,2);assert(g.attributes.position);
+});
+
 test('a pure turn can reuse sun depth, while a moving, removed or skinned caster cannot',()=>{
  const {scene,camera,mesh}=fixture();mesh.castShadow=true;
  const cache=createShadowView(T),dir=new T.Vector3(0,1,0);

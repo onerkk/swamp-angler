@@ -11,22 +11,71 @@ function createDrawVisibility(T) {
         Object.values(o.geometry.attributes).some(a=>a.isInstancedBufferAttribute || a.data?.isInstancedInterleavedBuffer)) return;
     items.push({o,margin,active,boxes:[],version:-1,packed:false});
   }
-  // Dedicated, immutable shoreline geometry. Trim invisible runs of triangles
-  // at either end without changing the index buffer, material, or draw count.
+  // Dedicated, immutable shoreline geometry. A single draw spans trees on
+  // opposite shores, so clipping only the first and last run wastes most
+  // of the vertices. Use the generator's exact strip / tree boundaries.
   function shore(o,margin=0) {
     const g=o.geometry;
     if(!g.index || g.groups.length || g.drawRange.start || isFinite(g.drawRange.count))return;
     const boxes=[], p=g.attributes.position, idx=g.index;
-    for(let j=0;j<idx.count;j+=chunk){
-      const b=new T.Box3(), end=Math.min(j+chunk,idx.count);
+    const ends=g.userData.shoreEnds;
+    if(ends&&ends[ends.length-1]!==idx.count)return;
+    for(let j=0;j<idx.count;){
+      const b=new T.Box3(), end=ends?ends[boxes.length]:Math.min(j+chunk,idx.count);
+      if(!(end>j&&end<=idx.count&&end%3===0))return;
       for(let i=j;i<end;i++)b.expandByPoint(point.fromBufferAttribute(p,idx.getX(i)));
       boxes.push(b.expandByScalar(margin+.01));
+      j=end;
     }
-    items.push({o,boxes,shore:g});
+    const views=new Map();
+    if(ends)g.addEventListener('dispose',()=>{
+      for(const {geo} of views.values()){
+        // Only the index belongs to this view. Preserve shared GL buffers.
+        geo.attributes={};geo.dispose();
+      }
+      views.clear();
+    });
+    items.push({o,boxes,shore:g,ends,views,idx,p,iv:idx.version,pv:p.version});
   }
-  function trim(e) {
+  function trimRuns(e,camera){
+    const {o,boxes,shore:g,ends,views}=e;
+    let view=views.get(camera);
+    if(!view){
+      // The lake has just two stable cameras. Never accumulate temporary
+      // camera resources when an extra photo / cutscene view is supplied.
+      if(views.size>=2)return;
+      const geo=new T.BufferGeometry();
+      geo.attributes=g.attributes;geo.boundingBox=g.boundingBox;geo.boundingSphere=g.boundingSphere;
+      const idx=new T.BufferAttribute(new g.index.array.constructor(g.index.count),1);
+      idx.setUsage(T.DynamicDrawUsage);geo.setIndex(idx);geo.setDrawRange(0,0);
+      view={geo,shown:new Uint8Array(boxes.length)};
+      views.set(camera,view);
+    }
+    const {geo,shown}=view;
+    let dirty=false;
+    for(let i=0;i<boxes.length;i++){
+      const visible=frustum.intersectsBox(boxes[i])?1:0;
+      if(shown[i]!==visible){shown[i]=visible;dirty=true;}
+    }
+    if(dirty){
+      const src=g.index.array,out=geo.index.array;
+      let n=0;
+      for(let i=0;i<ends.length;i++){
+        if(!shown[i])continue;
+        for(let j=i?ends[i-1]:0;j<ends[i];j++)out[n++]=src[j];
+      }
+      if(n){geo.index.updateRange.count=n;geo.index.needsUpdate=true;}
+      geo.setDrawRange(0,n);
+    }
+    changes.push(e);
+    if(!geo.drawRange.count)o.visible=false;
+    else o.geometry=geo;
+  }
+  function trim(e,camera) {
     const {boxes,o,shore:g}=e;
-    if(o.geometry!==g||g.drawRange.start||isFinite(g.drawRange.count))return;
+    if(o.geometry!==g||g.drawRange.start||isFinite(g.drawRange.count)||
+        g.index!==e.idx||e.idx.version!==e.iv||g.attributes.position!==e.p||e.p.version!==e.pv)return;
+    if(e.ends)return trimRuns(e,camera);
     let lo=0,hi=boxes.length;
     while(lo<hi&&!frustum.intersectsBox(boxes[lo]))lo++;
     while(hi>lo&&!frustum.intersectsBox(boxes[hi-1]))hi--;
@@ -150,7 +199,7 @@ function createDrawVisibility(T) {
         if(!o.visible || (e.active&&!e.active()) || o.castShadow || !o.parent || !camera.layers.test(o.layers))continue;
         o.updateWorldMatrix(true,false);
         frustum.setFromProjectionMatrix(clip.multiplyMatrices(view,o.matrixWorld));
-        if(e.water)trimWater(e);else if(e.shore)trim(e);else pack(e);
+        if(e.water)trimWater(e);else if(e.shore)trim(e,camera);else pack(e);
       }
       return render();
     } finally {
@@ -158,7 +207,7 @@ function createDrawVisibility(T) {
         const {o}=e;
         if(e.water){o.geometry=e.source;continue;}
         o.visible=true;
-        if(e.shore){e.shore.setDrawRange(0,Infinity);continue;}
+        if(e.shore){if(e.ends)o.geometry=e.shore;else e.shore.setDrawRange(0,Infinity);continue;}
         o.count=e.n;
         if(!e.packed)continue;
         const a=o.instanceMatrix,c=o.instanceColor;

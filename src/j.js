@@ -29,7 +29,8 @@ function gradTex(top,bot,mid){ const d=new Uint8Array(4*64); for(let i=0;i<64;i+
   const t=new T.DataTexture(d,1,64,T.RGBAFormat); t.encoding=T.sRGBEncoding; t.magFilter=T.LinearFilter; t.needsUpdate=true; return t; }
 
 /* ---------- 遊艇（船頭甲板、柚木地板、不鏽鋼欄杆） ---------- */
-const WAKE=createBoatWake(W);
+const WAKE=createBoatWake(W),scoutWake={};
+const fallbackHull={bow:-2.65,stern:2.65,beam:2.1};
 const skipper=createBoatAngler(T);
 let scoutLighting=null;
 const yacht=new T.Group(); yacht.visible=false; S.add(yacht); yacht.userData.stations={fishing:{x:1.08,z:.5,deck:1.69,yaw:-Math.PI/2},helm:{x:0,z:.5,deck:1.69,yaw:0}};
@@ -386,21 +387,25 @@ function update(dt,t){
       maskYachtDeck(T,yacht);
       scoutLighting=createHullLighting(T,yacht,yacht,true);
     }
-    scoutLighting?.(G.boatExterior);
-    const hull=yacht.userData.hull||{bow:-2.65,stern:2.65,beam:2.1};
+    scoutLighting?.(G.boatExterior,Math.min(1,W.U.uNight.value*2));
+    const hull=yacht.userData.hull||fallbackHull;
     let slamK=0;
     if(motion.impact>.15&&!motion.hit){
       motion.hit=true;
       slamK=motion.impact;
     }else if(motion.impact<.06)motion.hit=false;
-    WAKE.update(dt,t,{on:loc==='sea',x:b.x,z:b.z,y:yacht.position.y,pitch:yacht.rotation.x,roll:yacht.rotation.z,head:G.head,speed:v,turn:G.boatW,throttle:G.boatDrive,bow:hull.bow,stern:hull.stern,beam:hull.beam,deckBow:hull.deckBow,deckMain:hull.deckMain,slam:slamK});
+    scoutWake.on=loc==='sea';scoutWake.x=b.x;scoutWake.z=b.z;
+    scoutWake.y=yacht.position.y;scoutWake.pitch=yacht.rotation.x;scoutWake.roll=yacht.rotation.z;
+    scoutWake.head=G.head;scoutWake.speed=v;scoutWake.turn=G.boatW;scoutWake.throttle=G.boatDrive;
+    scoutWake.bow=hull.bow;scoutWake.stern=hull.stern;scoutWake.beam=hull.beam;
+    scoutWake.deckBow=hull.deckBow;scoutWake.deckMain=hull.deckMain;scoutWake.slam=slamK;
+    WAKE.update(dt,t,scoutWake);
     skipper.update({boat:yacht,yacht:true,visible:G.boatExterior,dt,time:t,speed:v,turn:G.boatW,
       day:W.U.uDay.value,exposure:W.renderer.toneMappingExposure});
     const station=yacht.userData.stations[G.boatStation==='helm'?'helm':'fishing'],pose=yachtAnglerPose(T,yacht,station);G.angler=G.angler||new T.Vector3();G.angler.copy(pose.position);G.fishingYaw=pose.yaw;W.player.position.copy(pose.position);
   }else{if(yacht.userData.buoyancy)yacht.userData.buoyancy.ready=false;G.angler=null;G.fishingYaw=0;
     const rowing=loc==='lake'&&SPOTS[G.spot]?.kayak;
-    WAKE.update(dt,t,rowing?{on:true,canoe:true,x:G.base.x,z:G.base.z,head:G.head,
-      speed:G.boatV||0,turn:G.boatW,bow:-2.35,stern:1.65,beam:.67}:null);
+    WAKE.update(dt,t,rowing?W.skiffWake:null);
   }
 }
 return {yacht,recordPhoto,photoTarget,hullClear,hullOut,hullDims:()=>({HX,HZ0,HZ1}),setLoc,update,onHook,endChase,stolen:()=>{ const v=stolenF; stolenF=false; return v; },loc:()=>loc};

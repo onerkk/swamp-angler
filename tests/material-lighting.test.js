@@ -1,13 +1,15 @@
 const{test}=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),vm=require('vm'),T=require('../vendor/three.min.js'),{createDetailNormals,auditSceneLighting,createInteriorReflection}=require('../src/material-lighting.js'),{applyTackleFinish}=require('../src/finishes.js');
 test('photo lighting path regenerates IBL after the hook and weather changes, with bounded refresh',()=>{
  const source=fs.readFileSync(require.resolve('../src/b.js'),'utf8'),start=source.indexOf('function setTime(hour, force){'),end=source.indexOf('\nconst ripS',start),key={h:0,zen:new T.Vector3(),hor:new T.Vector3(),glow:new T.Vector3(),sun:new T.Vector3(),fog:new T.Vector3(),fd:.005,mist:.1,day:1,exp:1,cl:0,si:1};
- const U={};for(const n of['uZenith','uHorizon','uGlow','uFogCol','uSunDisk','uSunCol','uLightCol','uSunDir','uMoonDir','uMoonCol','uPhotoPhase'])U[n]={value:new T.Vector3()};for(const n of['uFogDen','uMist','uDay','uCloud','uRain','uCShadow','uSunVis','uExpo','uNight'])U[n]={value:0};
+ const U={};for(const n of['uZenith','uHorizon','uGlow','uFogCol','uSunDisk','uSunCol','uLightCol','uSunDir','uMoonDir','uMoonCol','uPhotoPhase'])U[n]={value:new T.Vector3()};for(const n of['uFogDen','uMist','uDay','uCloud','uRain','uCShadow','uSunVis','uExpo','uNight','uSea'])U[n]={value:0};
  let refresh=0;const context={T,U,KEYS:[key,{...key,h:24}],MOON:new T.Vector3(.2,.3,.4),moonDir:new T.Vector3(0,1,0),DEG:Math.PI/180,Math,EYE_Y:2.4,shoreR:()=>100,tv:new T.Vector3(),wx:{cloud:0,rain:0,fog:0},wxDirty:false,envHour:-99,regenEnv:()=>refresh++,renderer:{},sunLight:{color:new T.Color(),position:new T.Vector3()},hemi:{color:new T.Color(),groundColor:new T.Color()},info:{},sstep:(a,b,x)=>Math.min(1,Math.max(0,(x-a)/(b-a))),clamp:(x,a,b)=>Math.min(b,Math.max(a,x)),lerp:(a,b,t)=>a+(b-a)*t,dirFrom:()=>new T.Vector3(0,1,0),photoHook:()=>({dir:new T.Vector3(0,1,0),lc:[.7,.8,.9],exp:.8,light:.9})};vm.createContext(context);vm.runInContext(source.slice(start,end),context);
  context.setTime(12,false);assert.equal(refresh,1,'photo hook must not return before environment refresh');assert.equal(context.info.light,.9);context.setTime(12.1,false);assert.equal(refresh,1);context.setTime(13,false);assert.equal(refresh,2);context.wxDirty=true;context.setTime(13,false);assert.equal(refresh,3);assert.equal(context.wxDirty,false);
  assert.equal(context.renderer.toneMappingExposure,.8);
  U.uPhotoPhase.value.x=1;U.uNight.value=1;context.setTime(23);
  assert.ok(context.renderer.toneMappingExposure>.8);assert.equal(U.uExpo.value,.8);
  U.uPhotoPhase.value.x=0;context.setTime(23);assert.equal(context.renderer.toneMappingExposure,.8);
+ U.uSea.value=1;context.setTime(23);
+ assert.ok(context.renderer.toneMappingExposure>.8);assert.equal(U.uExpo.value,.8);
 });
 test('gold, steel and carbon get real linear normal textures while retaining distinct material response',()=>{
  const normals=createDetailNormals(T),assets={normals,carbon:new T.Texture()},blank=new T.MeshPhysicalMaterial(),trim=new T.MeshStandardMaterial();blank.userData.tackleRole='blank';trim.userData.tackleRole='trim';

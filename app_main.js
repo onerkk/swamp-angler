@@ -1,4 +1,4 @@
-/*APPV:20261223051656*/
+/*APPV:20261223103354*/
 // A restored species may be known without a measured catch. Keep this state
 // separate from zero, from an undiscovered species and from a measured record.
 const CatchRecords=(()=>{
@@ -422,22 +422,71 @@ function createDrawVisibility(T) {
         Object.values(o.geometry.attributes).some(a=>a.isInstancedBufferAttribute || a.data?.isInstancedInterleavedBuffer)) return;
     items.push({o,margin,active,boxes:[],version:-1,packed:false});
   }
-  // Dedicated, immutable shoreline geometry. Trim invisible runs of triangles
-  // at either end without changing the index buffer, material, or draw count.
+  // Dedicated, immutable shoreline geometry. A single draw spans trees on
+  // opposite shores, so clipping only the first and last run wastes most
+  // of the vertices. Use the generator's exact strip / tree boundaries.
   function shore(o,margin=0) {
     const g=o.geometry;
     if(!g.index || g.groups.length || g.drawRange.start || isFinite(g.drawRange.count))return;
     const boxes=[], p=g.attributes.position, idx=g.index;
-    for(let j=0;j<idx.count;j+=chunk){
-      const b=new T.Box3(), end=Math.min(j+chunk,idx.count);
+    const ends=g.userData.shoreEnds;
+    if(ends&&ends[ends.length-1]!==idx.count)return;
+    for(let j=0;j<idx.count;){
+      const b=new T.Box3(), end=ends?ends[boxes.length]:Math.min(j+chunk,idx.count);
+      if(!(end>j&&end<=idx.count&&end%3===0))return;
       for(let i=j;i<end;i++)b.expandByPoint(point.fromBufferAttribute(p,idx.getX(i)));
       boxes.push(b.expandByScalar(margin+.01));
+      j=end;
     }
-    items.push({o,boxes,shore:g});
+    const views=new Map();
+    if(ends)g.addEventListener('dispose',()=>{
+      for(const {geo} of views.values()){
+        // Only the index belongs to this view. Preserve shared GL buffers.
+        geo.attributes={};geo.dispose();
+      }
+      views.clear();
+    });
+    items.push({o,boxes,shore:g,ends,views,idx,p,iv:idx.version,pv:p.version});
   }
-  function trim(e) {
+  function trimRuns(e,camera){
+    const {o,boxes,shore:g,ends,views}=e;
+    let view=views.get(camera);
+    if(!view){
+      // The lake has just two stable cameras. Never accumulate temporary
+      // camera resources when an extra photo / cutscene view is supplied.
+      if(views.size>=2)return;
+      const geo=new T.BufferGeometry();
+      geo.attributes=g.attributes;geo.boundingBox=g.boundingBox;geo.boundingSphere=g.boundingSphere;
+      const idx=new T.BufferAttribute(new g.index.array.constructor(g.index.count),1);
+      idx.setUsage(T.DynamicDrawUsage);geo.setIndex(idx);geo.setDrawRange(0,0);
+      view={geo,shown:new Uint8Array(boxes.length)};
+      views.set(camera,view);
+    }
+    const {geo,shown}=view;
+    let dirty=false;
+    for(let i=0;i<boxes.length;i++){
+      const visible=frustum.intersectsBox(boxes[i])?1:0;
+      if(shown[i]!==visible){shown[i]=visible;dirty=true;}
+    }
+    if(dirty){
+      const src=g.index.array,out=geo.index.array;
+      let n=0;
+      for(let i=0;i<ends.length;i++){
+        if(!shown[i])continue;
+        for(let j=i?ends[i-1]:0;j<ends[i];j++)out[n++]=src[j];
+      }
+      if(n){geo.index.updateRange.count=n;geo.index.needsUpdate=true;}
+      geo.setDrawRange(0,n);
+    }
+    changes.push(e);
+    if(!geo.drawRange.count)o.visible=false;
+    else o.geometry=geo;
+  }
+  function trim(e,camera) {
     const {boxes,o,shore:g}=e;
-    if(o.geometry!==g||g.drawRange.start||isFinite(g.drawRange.count))return;
+    if(o.geometry!==g||g.drawRange.start||isFinite(g.drawRange.count)||
+        g.index!==e.idx||e.idx.version!==e.iv||g.attributes.position!==e.p||e.p.version!==e.pv)return;
+    if(e.ends)return trimRuns(e,camera);
     let lo=0,hi=boxes.length;
     while(lo<hi&&!frustum.intersectsBox(boxes[lo]))lo++;
     while(hi>lo&&!frustum.intersectsBox(boxes[hi-1]))hi--;
@@ -561,7 +610,7 @@ function createDrawVisibility(T) {
         if(!o.visible || (e.active&&!e.active()) || o.castShadow || !o.parent || !camera.layers.test(o.layers))continue;
         o.updateWorldMatrix(true,false);
         frustum.setFromProjectionMatrix(clip.multiplyMatrices(view,o.matrixWorld));
-        if(e.water)trimWater(e);else if(e.shore)trim(e);else pack(e);
+        if(e.water)trimWater(e);else if(e.shore)trim(e,camera);else pack(e);
       }
       return render();
     } finally {
@@ -569,7 +618,7 @@ function createDrawVisibility(T) {
         const {o}=e;
         if(e.water){o.geometry=e.source;continue;}
         o.visible=true;
-        if(e.shore){e.shore.setDrawRange(0,Infinity);continue;}
+        if(e.shore){if(e.ends)o.geometry=e.shore;else e.shore.setDrawRange(0,Infinity);continue;}
         o.count=e.n;
         if(!e.packed)continue;
         const a=o.instanceMatrix,c=o.instanceColor;
@@ -1481,6 +1530,15 @@ function fishingViewPitch(state,distance,eyeHeight,sea){
   }
   return sea?-.25:FISHING_VIEW.idlePitch;
 }
+// The line pivots at the hole, regardless of line paid out below the ice.
+// The widest circle described by the float is < 4 cm, inside the slush ring.
+function iceFloatPose(out,center,waterY,time,pull){
+  const t=time*3,r=.035*pull;
+  return out.set(center.x+Math.sin(t)*r,waterY+.002*Math.sin(time*3.7)-pull*(.126+.025*Math.sin(4*t)),center.z+Math.cos(t)*r);
+}
+function iceViewPitch(distance,eyeHeight,waterY){
+  return .04-Math.atan2(eyeHeight-waterY,Math.max(.01,distance));
+}
 function underwaterViewDistance(length,aspect,fov,baitDistance){
   const span=2*Math.tan(fov*Math.PI/360),frame=Math.min(1,Math.max(.3,aspect));
   return Math.max(.7,length/(span*frame*.74),baitDistance*.63+length*.85);
@@ -1497,7 +1555,7 @@ function catchViewPosition(out,camera,bounds,rect,width,height,scale){
     (halfY+Math.abs(y)*halfZ)/(rect.height/height*tanY*.68));
   return out.set(x*depth-(min.x+max.x)*scale*.5,y*depth-(min.y+max.y)*scale*.5,-depth-(min.z+max.z)*scale*.5);
 }
-if(typeof module!=='undefined'&&module.exports) module.exports={FISHING_VIEW,fishingViewPitch,underwaterViewDistance,catchViewPosition};
+if(typeof module!=='undefined'&&module.exports) module.exports={iceFloatPose,iceViewPitch,FISHING_VIEW,fishingViewPitch,underwaterViewDistance,catchViewPosition};
 /* Shared swept collision for tackle, fish and line. Bounds follow visible scene meshes.
    No zone-based dice rolls: only physical contact can snag or abrade a line. */
 const AXES=['x','y','z'], HIT_A={x:0,y:0,z:0}, HIT_B={x:0,y:0,z:0};
@@ -1667,14 +1725,30 @@ const WATER_WAVES={
  lake:[[4.8,.028,0,.3],[2.7,.016,.72,2.1],[1.45,.009,-.85,4.7],[.8,.004,1.4,1.4],[3.67,.011,-.39,3.6],[1.93,.006,.28,5.9],[.56,.002,-1.9,.9],[.35,.001,2.4,4.1]],
  sea:[[38,.26,0,1.7],[23,.17,.69,4.1],[15,.11,-.69,.6],[9,.065,1.22,2.8],[5.5,.036,.35,5.3],[3.2,.018,-1.05,3.7],[11.7,.038,-.23,4.6],[7.6,.024,.92,.2],[2.3,.009,-.35,2.3],[1.2,.004,.47,5.7],[.7,.0014,-1.8,1.1],[4.2,.028,1.9,2.4],[1.7,.010,-.65,3.2],[.9,.004,2.3,5.6]]
 };
-// 水面高度每幀被呼叫上百次（浮標、船、魚、泡沫…）：用索引迴圈、不解構陣列，只要高度時也不回傳物件，避免製造垃圾
+// 船、魚與泡沫會在同一幀取樣上百次。波長、頻率和相對風向的角度固定，
+// 只在風向或風力改變時重算每道波的方向與振幅，保留原始相位及求和順序。
+function waterTerms(waves){
+  return waves.map(([length,amplitude,angle,offset])=>{
+    const k=2*Math.PI/length;
+    return {k,amplitude,offset,frequency:Math.sqrt(9.81*k),cs:Math.cos(angle),sn:Math.sin(angle),ux:0,uz:0,a:0};
+  });
+}
+const lakeTerms=waterTerms(WATER_WAVES.lake),seaTerms=waterTerms(WATER_WAVES.sea);
 function sampleWaterInto(x,z,t,wind,sea,out){
-  const len=Math.hypot(wind.x,wind.y),wx=len>.001?wind.x/len:1,wz=len>.001?wind.y/len:0;
-  const strength=sea?.55+1.3*wind.z+1.5*Math.max(0,wind.z-.6):.45+1.8*wind.z, W=WATER_WAVES[sea?'sea':'lake'];
+  const W=sea?seaTerms:lakeTerms;
+  if(W.x!==wind.x||W.y!==wind.y||W.z!==wind.z){
+    W.x=wind.x;W.y=wind.y;W.z=wind.z;
+    const len=Math.hypot(wind.x,wind.y),wx=len>.001?wind.x/len:1,wz=len>.001?wind.y/len:0;
+    const strength=sea?.55+1.3*wind.z+1.5*Math.max(0,wind.z-.6):.45+1.8*wind.z;
+    for(let i=0;i<W.length;i++){
+      const w=W[i];
+      w.ux=wx*w.cs-wz*w.sn;w.uz=wx*w.sn+wz*w.cs;w.a=w.amplitude*strength;
+    }
+  }
   let height=0,dx=0,dz=0;
-  for(let i=0;i<W.length;i++){ const w=W[i],L=w[0],A=w[1],angle=w[2],offset=w[3];
-    const cs=Math.cos(angle),sn=Math.sin(angle),ux=wx*cs-wz*sn,uz=wx*sn+wz*cs,k=2*Math.PI/L;
-    const phase=k*(ux*x+uz*z)-Math.sqrt(9.81*k)*t+offset,a=A*strength;
+  for(let i=0;i<W.length;i++){
+    const w=W[i],ux=w.ux,uz=w.uz,k=w.k,a=w.a;
+    const phase=k*(ux*x+uz*z)-w.frequency*t+w.offset;
     height+=a*Math.sin(phase); if(out){ const c=Math.cos(phase); dx+=ux*k*a*c; dz+=uz*k*a*c; }
   }
   if(out){ out.height=height; out.dx=dx; out.dz=dz; }
@@ -1847,17 +1921,18 @@ if(typeof module!=='undefined'&&module.exports)module.exports={createWaterOptics
 /* Above-water fragments and underwater radiance are rendered separately. The water
    shader transmits the underwater target, then applies its reflection on top. */
 function createSubmergedVisibility(T){
-  const banks=new Map(),fish=new Set(),changed=[],hidden=[];
+  const banks=new Map(),fish=new Map(),changed=[],hidden=[];
   const frustum=new T.Frustum(),matrix=new T.Matrix4(),bounds=new T.Box3(),part=new T.Box3();
   // waterSample's maximum lake strength is .45 + 1.8 * 1. Allow another
   // 2.5 cm for transform / interpolation roundoff. No sea meshes opt in.
-  const crest=typeof WATER_WAVES==='undefined'?Infinity:
-    WATER_WAVES.lake.reduce((sum,w)=>sum+Math.abs(w[1])*(.45+1.8),.025);
-  let wet=new Uint8Array(0),indices=new Uint32Array(0);
+  const amplitude=typeof WATER_WAVES==='undefined'?Infinity:
+    WATER_WAVES.lake.reduce((sum,w)=>sum+Math.abs(w[1]),0);
+  const crest=amplitude*(.45+1.8)+.025;
+  let sides=new Uint8Array(0),wet=new Uint32Array(0),dry=new Uint32Array(0);
   function add(o,staticLake){
     if(staticLake&&!o.isSkinnedMesh&&!o.isInstancedMesh&&!banks.has(o))
       banks.set(o,{o,material:o.material,variants:new Map()});
-    if(o.isSkinnedMesh&&o.parent?.userData.rig?.grp===o.parent)fish.add(o);
+    if(o.isSkinnedMesh&&o.parent?.userData.rig?.grp===o.parent)fish.set(o,o.material);
   }
   function remove(o){
     fish.delete(o);
@@ -1866,43 +1941,49 @@ function createSubmergedVisibility(T){
     banks.delete(o);
   }
   // Only rigid scans opt in. Each LOD keeps its exact vertex attributes,
-  // winding and triangle order. Drop a face only if all three vertices are
-  // permanently above the highest possible fragment clipping plane.
+  // winding and triangle order. Triangles touching any possible waterline
+  // are in BOTH lists. The original, uncut geometry still casts shadows.
   function prepare(o,g,variants){
     const p=g.attributes.position,idx=g.index.array,e=o.matrixWorld.elements;
-    if(wet.length<p.count)wet=new Uint8Array(p.count);
-    if(indices.length<idx.length)indices=new Uint32Array(idx.length);
-    for(let i=0;i<p.count;i++)
-      wet[i]=e[1]*p.getX(i)+e[5]*p.getY(i)+e[9]*p.getZ(i)+e[13]<=crest;
-    let n=0;
+    if(sides.length<p.count)sides=new Uint8Array(p.count);
+    if(wet.length<idx.length){wet=new Uint32Array(idx.length);dry=new Uint32Array(idx.length);}
+    for(let i=0;i<p.count;i++){
+      const y=e[1]*p.getX(i)+e[5]*p.getY(i)+e[9]*p.getZ(i)+e[13];
+      sides[i]=y>crest?2:y< -crest?1:3;
+    }
+    let n=0,d=0;
     for(let i=0;i<idx.length;i+=3){
       const a=idx[i],b=idx[i+1],c=idx[i+2];
-      if(wet[a]||wet[b]||wet[c]){indices[n++]=a;indices[n++]=b;indices[n++]=c;}
+      const mask=sides[a]|sides[b]|sides[c];
+      if(mask&1){wet[n++]=a;wet[n++]=b;wet[n++]=c;}
+      if(mask&2){dry[d++]=a;dry[d++]=b;dry[d++]=c;}
     }
-    let view=g;
-    if(n===0)view=null;
-    else if(n<idx.length){
-      view=new T.BufferGeometry();view.attributes=g.attributes;
+    function subset(indices,count){
+      if(count===0)return null;
+      if(count===idx.length)return g;
+      const view=new T.BufferGeometry();view.attributes=g.attributes;
       view.boundingBox=g.boundingBox;view.boundingSphere=g.boundingSphere;
       const Index=p.count<65535?Uint16Array:Uint32Array;
-      view.setIndex(new T.BufferAttribute(new Index(indices.subarray(0,n)),1));
+      view.setIndex(new T.BufferAttribute(new Index(indices.subarray(0,count)),1));
+      return view;
     }
+    const below=subset(wet,n),above=subset(dry,d);
     function release(){
       g.removeEventListener('dispose',release);
       variants.delete(g);
       // r128 deletes all attribute buffers on geometry disposal. The view
       // owns just the index, so detach the shared attributes first.
-      if(view&&view!==g){view.attributes={};view.dispose();}
+      for(const view of [below,above])if(view&&view!==g){view.attributes={};view.dispose();}
     }
     g.addEventListener('dispose',release);
-    const item={view,release,world:o.matrixWorld.clone(),p,version:p.version,index:g.index,iv:g.index.version};
+    const item={below,above,release,world:o.matrixWorld.clone(),p,version:p.version,index:g.index,iv:g.index.version};
     variants.set(g,item);
     return item;
   }
   // rigFish uses nonnegative normalised weights. Its skinned vertices lie
   // inside the union's enclosing box, even when the tail crosses the frustum.
   // Attached binding cancels matrixWorld against bindMatrixInverse.
-  function outside(o){
+  function outside(o,trough){
     const g=o.geometry,s=o.skeleton;
     if(!s?.bones.length||o.bindMode!=='attached'||o.morphTargetInfluences?.length||
        !o.material.skinning||o.material.displacementMap||o.parent?.userData.rig?.grp!==o.parent)return false;
@@ -1912,7 +1993,8 @@ function createSubmergedVisibility(T){
       matrix.multiplyMatrices(s.bones[i].matrixWorld,s.boneInverses[i]).multiply(o.bindMatrix);
       bounds.union(part.copy(g.boundingBox).applyMatrix4(matrix));
     }
-    return !frustum.intersectsBox(bounds.expandByScalar(.05));
+    bounds.expandByScalar(.05);
+    return bounds.max.y<trough||!frustum.intersectsBox(bounds);
   }
   function active(o,mask){
     if(!(o.layers.mask&mask))return false;
@@ -1924,44 +2006,78 @@ function createSubmergedVisibility(T){
     for(let i=start;i<hidden.length;i+=2)hidden[i].layers.mask=hidden[i+1];
     hidden.length=start;
   }
-  function cullFish(cam,shadows){
+  function cullFish(cam,shadows,trough=-Infinity){
     const mask=cam.layers.mask;
     frustum.setFromProjectionMatrix(matrix.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
-    for(const o of fish){
+    for(const [o,material] of fish){
       // The shadow camera may still see a fish behind the viewing camera.
       if(shadows&&o.castShadow)continue;
-      if(active(o,mask)&&outside(o))hide(o,mask);
+      if(active(o,mask)&&outside(o,o.material===material?trough:-Infinity))hide(o,mask);
     }
   }
-  function drawFish(cam,shadows,draw){
-    const start=hidden.length;
-    try{cullFish(cam,shadows);return draw();}finally{restore(start);}
+  function boundedLake(U){
+    const z=U.uWind.value.z;
+    return U.uSea.value===0&&z>=0&&z<=1&&isFinite(crest);
   }
-  function begin(cam,U){
-    cullFish(cam,false);
-    if(U.uSea.value!==0||!(U.uWind.value.z>=0&&U.uWind.value.z<=1)||!isFinite(crest))return;
-    // Amortise first use and LOD changes. Unprepared scans draw in full.
+  function cullScans(below,shadows){
+    // Amortise first use and LOD changes. Build at most one pair per
+    // transmission pass. Reflections can use a different, unprepared LOD.
     let built=false;
     for(const entry of banks.values()){
       const o=entry.o;
       const g=o.geometry,m=o.material;
-      if(!active(o,2)||m!==entry.material||Array.isArray(m)||m.displacementMap||
+      if((shadows&&o.castShadow)||!active(o,below?2:1)||m!==entry.material||Array.isArray(m)||m.displacementMap||
         !g.index||g.groups.length||g.drawRange.start||isFinite(g.drawRange.count)||
         g.attributes.position.normalized||o.morphTargetInfluences?.length)continue;
       let item=entry.variants.get(g);
       if(!item){
-        if(built||(o.frustumCulled&&!frustum.intersectsObject(o)))continue;
+        if(!below||built||(o.frustumCulled&&!frustum.intersectsObject(o)))continue;
         item=prepare(o,g,entry.variants);built=true;
       }
       if(item.p!==g.attributes.position||item.version!==item.p.version||
          item.index!==g.index||item.iv!==g.index.version||!item.world.equals(o.matrixWorld))continue;
-      if(!item.view)hide(o,2);
-      else if(item.view!==g){changed.push(o,g);o.geometry=item.view;}
+      const view=below?item.below:item.above;
+      if(!view)hide(o,below?2:1);
+      else if(view!==g){changed.push(o,g);o.geometry=view;}
     }
+  }
+  function begin(cam,U){
+    cullFish(cam,false);
+    if(boundedLake(U))cullScans(true,false);
   }
   function end(){
     for(let i=0;i<changed.length;i+=2)changed[i].geometry=changed[i+1];
     changed.length=0;restore(0);
+  }
+  function drawFish(cam,U,R,draw){
+    if(cam.layers.mask!==1||hidden.length||changed.length)return draw();
+    const sm=R.shadowMap,shadows=sm.needsUpdate||sm.autoUpdate,render=sm.render;
+    // In r128 projectObject builds the eye list (including each geometry)
+    // BEFORE shadowMap.render traverses the scene independently. Restore the
+    // complete meshes at that boundary. On other revisions keep all casters.
+    const split=shadows&&T.REVISION==='128'&&R.renderLists&&typeof render==='function';
+    const keep=shadows&&!split,lake=boundedLake(U);
+    try{
+      cullFish(cam,keep,lake?-(amplitude*(.45+1.8*U.uWind.value.z)+.025):-Infinity);
+      if(lake)cullScans(false,keep);
+      if(split&&(hidden.length||changed.length)){
+        sm.render=function(lights,scene,camera){
+          // projectObject also uploads the current pose. A fish removed from
+          // the eye list must still cast its animated, not last frame's, shape.
+          for(let i=0;i<hidden.length;i+=2){
+            const o=hidden[i];
+            if(o.castShadow&&o.isSkinnedMesh)o.skeleton.update();
+          }
+          end();
+          sm.render=render;
+          return render.call(this,lights,scene,camera);
+        };
+      }
+      return draw();
+    }finally{
+      if(split)sm.render=render;
+      end();
+    }
   }
   return {add,remove,begin,end,drawFish};
 }
@@ -2051,8 +2167,8 @@ const mobile=!!window.__resourcePolicy?.mobile,cap=mobile?(window.__gfxStatus&&w
     }
   }
   function drawFish(view,draw){
-    if(scene.autoUpdate!==false||R.xr?.isPresenting||view.isArrayCamera)return draw();
-    return visibility.drawFish(view,R.shadowMap.needsUpdate||R.shadowMap.autoUpdate,draw);
+    if(scene.autoUpdate!==false||scene.overrideMaterial||R.xr?.isPresenting||view.isArrayCamera||pass.value!==0)return draw();
+    return visibility.drawFish(view,U,R,draw);
   }
   return{add,remove,render,drawFish,pass,target:rt};
 }
@@ -2201,7 +2317,7 @@ function setScoutTrim(yacht,b,motion,head,turn,speed,plane){
 // Shade the scan in metres in its own loaded frame. The seats and shoes
 // are small enough that a mobile shadow map alone can leave an air gap.
 function createHullLighting(T,boat,root,scout){
-  const inverse={value:new T.Matrix4()},occupied={value:0},seen=new Set();
+  const inverse={value:new T.Matrix4()},occupied={value:0},deckLight={value:0},seen=new Set();
   root.traverseVisible(o=>{
     if(!o.isMesh||o.isSkinnedMesh)return;
     const m=o.material;
@@ -2213,14 +2329,25 @@ function createHullLighting(T,boat,root,scout){
     m.customProgramCacheKey=()=>key+(scout?'|scout-contact':'|wood-contact');
     m.onBeforeCompile=function(sh,r){
       previous.call(this,sh,r);
-      sh.uniforms.uFrame=inverse;sh.uniforms.uOccupant=occupied;
+      sh.uniforms.uFrame=inverse;sh.uniforms.uOccupant=occupied;sh.uniforms.uCourtesy=deckLight;
       sh.vertexShader='uniform mat4 uFrame; varying vec3 vHullSpace;\n'+sh.vertexShader.replace(
         '#include <project_vertex>',`#include <project_vertex>
         vHullSpace=(uFrame*(modelMatrix*vec4(transformed,1.))).xyz;`);
-      sh.fragmentShader='uniform float uOccupant; varying vec3 vHullSpace;\n'+sh.fragmentShader.replace(
+      sh.fragmentShader='uniform float uOccupant,uCourtesy; varying vec3 vHullSpace;\n'+sh.fragmentShader.replace(
         '#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
         vec3 q=vHullSpace;
         ${scout?`
+          // Recessed warm deck light and the cool instrument panel. Restrict
+          // spill to the inside of the cockpit, using the existing hull pass.
+          if(uCourtesy>0.){
+            vec3 gap=(q-vec3(0.,.37,.56))*vec3(1.32,1.57,.70);
+            float cockpit=1.-smoothstep(.68,.80,abs(q.x));
+            float stepLight=cockpit/(1.+4.*dot(gap,gap));
+            vec3 helm=(q-vec3(-.1,.82,.27))*vec3(2.,2.4,2.);
+            float dash=1./(1.+12.*dot(helm,helm));
+            totalEmissiveRadiance+=diffuseColor.rgb*uCourtesy*
+              (stepLight*vec3(.55,.245,.072)+dash*vec3(.028,.25,.34));
+          }
           vec3 feet=q-vec3(-.135,.106,.689);
           vec3 seat=q-vec3(-.135,.755,1.049);
           // The white gelcoat receives less sky below the rails and near
@@ -2250,7 +2377,8 @@ function createHullLighting(T,boat,root,scout){
     };
     m.needsUpdate=true;
   });
-  return visible=>{
+  return (visible,night=0)=>{
+    deckLight.value=night;
     boat.updateWorldMatrix(true,false);
     inverse.value.copy(boat.matrixWorld).invert();
     occupied.value=visible?1:0;
@@ -2288,37 +2416,46 @@ float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix
 float bubbles(vec2 p,float t){
   return .48*vn(p*3.1+vec2(.14*t,0.))+.33*vn(p*10.7-.23*t)+.19*vn(p*31.+.18*t);
 }`;
-const FS=`uniform float uTime,uLight,uSea,uWash; uniform vec3 uCam;
+const FS=`uniform float uTime,uSea,uWash; uniform vec3 uFoam;
 varying vec2 vUv; varying float vA; varying vec3 vW;
 ${NOISE}
 void main(){
   float age=vUv.x;
+  float q=vUv.y;
   float n=bubbles(vW.xz,uTime);
-  float phase=age*39.+vUv.y*1.7+n*2.;
-  float roll=sin(phase);
-  float stripe=vUv.y+(n-.5)*(.52+.62*age)+roll*.13*uWash;
-  float w=abs(stripe);
-  float edge=1.-smoothstep(.60,1.,abs(vUv.y));
-  float crest=1.-smoothstep(.03,.37,w);
-  float secondary=1.-smoothstep(.02,.18,abs(stripe+.53));
-  // The pressure trough is darker than the unbroken water. Broad prop wash
-  // aerates the centre, while the quiet canoe leaves two thin curling eddies.
-  float whirl=abs(w-(.34+.22*sin(phase*1.7)));
-  float churn=1.-smoothstep(.20,.95,w);
-  churn*=.88+.12*sin(phase+uTime*1.1+w*14.);
-  float wash=mix(1.-smoothstep(.04,.4,whirl),churn,uSea);
-  float peak=mix(crest+.35*secondary,wash,uWash);
-  float froth=smoothstep(.57+.13*age,.8+.12*age,n+.225*peak);
-  float aerated=peak*(.16+.38*n)+froth*(.54+.17*peak);
-  aerated*=mix(.87-.22*uWash,1.,uSea);
-  float alpha=vA*edge*clamp(.21+.68*aerated,0.,.94);
-  alpha*=1.-smoothstep(48.,110.,distance(vW,uCam));
-  alpha*=mix(1.,.68+.32*smoothstep(.24,.68,n),uWash*(1.-uSea));
-  if(alpha<.006) discard;
-  vec3 water=mix(vec3(.035,.19,.16),vec3(.045,.24,.33),uSea);
-  vec3 foam=mix(vec3(.73,.85,.81),vec3(.85,.93,.96),uSea);
-  vec3 c=mix(water,foam,clamp(aerated,0.,1.))*(.12+.88*uLight);
-  gl_FragColor=vec4(c,alpha);
+  float eddy=sin(age*43.+q*1.9+n*3.);
+  float drift=(n-.5)*(.34+.32*age);
+  float stripe=q+drift+.092*eddy;
+  float edge=1.-smoothstep(.65,1.,abs(q));
+  // Separate the glint on the steep outer face from the shaded trough.
+  // The smaller inner wave breaks into scallops as the wake travels out.
+  float front=1.-smoothstep(.022,.18,abs(stripe-.035));
+  float trough=1.-smoothstep(.02,.28,abs(stripe+.19));
+  float ripple=1.-smoothstep(.012,.105,abs(stripe+.49+.09*eddy));
+  float crest=front*(.76+.19*eddy)+.52*ripple;
+  // Two converging sheets shed from a square transom. Short curved waves
+  // cross between them. A propeller adds a turbulent core to the same mesh.
+  float width=abs(q+drift*1.65);
+  float fork=abs(width-(.63-.28*smoothstep(.0,.35,age)+.095*eddy));
+  float wave=sin(age*59.+q*q*5.3+1.9*n);
+  float lace=1.-smoothstep(.04,.27,fork);
+  float curl=smoothstep(.52,.97,wave)*(1.-smoothstep(.21,.82,width));
+  float core=(1.-smoothstep(.23,.93,width))*(.81+.19*eddy);
+  float wash=mix(.62*lace+.63*curl,.78*core+.37*lace+.26*curl,uSea);
+  float peak=mix(crest,wash,uWash);
+  float shade=mix(trough,.63*(1.-smoothstep(.62,.98,width)),uWash);
+  // Thin mixed foam becomes small isolated bubbles. Never scroll the grain
+  // with the camera or the boat. The faint wake remains after it coasts.
+  float grain=smoothstep(.39,.66,n);
+  float foam=smoothstep(.63+.14*age,.83+.13*age,n+.29*peak);
+  float light=peak*(.29+.38*grain)+foam*(.32+.24*peak);
+  light*=mix(.81,1.,uSea);
+  float dark=shade*(1.-.74*min(1.,light))*.37;
+  float alpha=vA*edge*min(1.,light+dark);
+  alpha*=1.-smoothstep(48.,110.,distance(vW,cameraPosition));
+  if(alpha<.006)discard;
+  vec3 color=mix(vec3(.045,.155,.17),uFoam,clamp(light/(light+dark),0.,1.));
+  gl_FragColor=vec4(color,alpha);
 }`;
 const mobile=typeof window!=='undefined'&&window.__resourcePolicy?.mobile;
 const cols=mobile?5:7;
@@ -2331,8 +2468,11 @@ function trail(n,life,side){
   g.boundingSphere=new T.Sphere(new T.Vector3(),1e5);
   for(const attr of Object.values(g.attributes)) attr.setUsage(T.DynamicDrawUsage);
   const m=new T.Mesh(g,side?mat:washMat);m.name=side?'bowWave':'sternWash'; m.frustumCulled=false; m.renderOrder=3; m.userData.flatOnWater=true; m.visible=false; S.add(m);
-  return {m,g,pos,uv,al,n,life,side,attributes:Object.values(g.attributes),pts:[]}; }
-const U={uSea:W.U.uSea,uWash:{value:0},uWind:W.U.uWind,uTime:{value:0},uLight:{value:1},uCam:{value:new T.Vector3()},uBoatV:{value:new T.Vector3()}};
+  return {m,g,pos,uv,al,n,life,side,attributes:Object.values(g.attributes),count:0,head:-1,
+    // A provisional head is overwritten every frame. Older samples are
+    // never moved or reallocated when the ring wraps or a wake dissipates.
+    pts:Array.from({length:n},()=>({x:0,z:0,rx:0,rz:0,s:0,t:0,k:0,turn:0,dir:0,cut:false}))}; }
+const U={uSea:W.U.uSea,uWash:{value:0},uWind:W.U.uWind,uTime:{value:0},uLight:{value:1},uFoam:{value:new T.Vector3()},uBoatV:{value:new T.Vector3()}};
 const mat=new T.ShaderMaterial({uniforms:U,vertexShader:VS,fragmentShader:FS,transparent:true,depthWrite:false,side:T.DoubleSide});
 const washMat=new T.ShaderMaterial({uniforms:{...U,uWash:{value:1}},vertexShader:VS,fragmentShader:FS,transparent:true,depthWrite:false,side:T.DoubleSide});
 const arms=[trail(138,9,-1),trail(138,9,1)],wash=trail(180,13,0);
@@ -2387,7 +2527,7 @@ const contactMat=new T.ShaderMaterial({
   uniforms:{...U,uDrive:{value:new T.Vector3()},uShadow:{value:shadow},uTrim:{value:trim}},
   vertexShader:'\n#define WATERLINE\n'+VS,
   transparent:true,depthWrite:false,side:T.DoubleSide,
-  fragmentShader:`uniform float uTime,uLight,uSea;uniform vec3 uDrive,uShadow;
+  fragmentShader:`uniform float uTime,uLight,uSea;uniform vec3 uDrive,uShadow,uFoam;
   varying vec2 vUv; varying float vA,vShade; varying vec3 vW;
   ${NOISE}
   void main(){
@@ -2397,23 +2537,24 @@ const contactMat=new T.ShaderMaterial({
     float side=vUv.y;
     float aft=mix(vUv.x,1.-vUv.x,uDrive.z);
     float push=clamp(uDrive.x-side*uDrive.y*.22,0.,1.);
-    float flow=smoothstep(-.08,.17,aft)*(1.-smoothstep(.66,1.08,aft));
-    float offset=d-.025-(n-.5)*(.083+.22*push);
-    float seam=1.-smoothstep(.012,.115+.105*uSea,abs(offset));
-    float fizz=smoothstep(.37,.68,n)*seam*push*flow;
-    // Calm water laps against the timbers. Keep a broken glint at rest,
-    // rather than foaming all the way round a stationary boat.
-    float glisten=(1.-smoothstep(.004,.039,abs(offset)))*smoothstep(.46,.74,n);
+    float flow=smoothstep(-.06,.19,aft)*(1.-smoothstep(.75,1.09,aft));
+    float offset=d-.028-(n-.5)*(.067+.17*push);
+    float seam=1.-smoothstep(.01,.106+.097*uSea,abs(offset));
+    float fizz=smoothstep(.39,.72,n)*seam*push*flow;
+    // Refraction brightens the outer rim of the meniscus. Break it with
+    // small laps against the planks, including around the square transom.
+    float rim=1.-smoothstep(.003,.029+.017*push,abs(offset-.055));
+    float glisten=rim*(.16+.84*smoothstep(.28,.71,n));
     float shadeWidth=min(.65,vShade);
     float castShadow=(1.-smoothstep(shadeWidth-.08,shadeWidth+.22,d))*uShadow.z;
-    float ambient=.72*exp(-max(0.,d)*5.3);
+    float ambient=.88*exp(-max(0.,d)*6.8);
     float occlusion=1.-(1.-ambient)*(1.-castShadow);
-    float froth=clamp(fizz*.94+glisten*.21,0.,1.);
+    float froth=clamp(fizz*.72+glisten*(.24+.36*push),0.,1.);
     float opacity=max(occlusion*(1.-smoothstep(.76,.91,d)),froth);
     if(opacity<.007)discard;
-    vec3 shade=mix(vec3(.018,.074,.065),vec3(.019,.109,.152),uSea);
-    vec3 col=mix(shade,vec3(.78,.90,.91),froth/max(.24,opacity));
-    gl_FragColor=vec4(col*(.14+.86*uLight),opacity);
+    vec3 shade=mix(vec3(.018,.067,.061),vec3(.019,.09,.123),uSea);
+    vec3 col=mix(shade*(.14+.86*uLight),uFoam,froth/max(.23,opacity));
+    gl_FragColor=vec4(col,opacity);
   }`});
 const contact=new T.Mesh(contactGeo,contactMat);
 contact.name='waterline';contact.frustumCulled=false;contact.renderOrder=2;
@@ -2442,7 +2583,7 @@ function put(x,y,z,vx,vy,vz,life,size,type){
   sl[i]=sl0[i]=life;ssz[i]=size;sty[i]=type;
 }
 function clear(){
-  for(const r of all){r.pts.length=0;r.m.visible=false;}
+  for(const r of all){r.count=0;r.head=-1;r.m.visible=false;}
   contact.visible=pts.visible=wasOn=false;
   qg.instanceCount=active=emitAcc=tailAcc=sampleT=lastDir=0;
 }
@@ -2451,16 +2592,16 @@ function clear(){
 function sample(r,t,o,fx,fz,s,dir,turn,power,seal){
   const sg=r.side,beam=o.beam,rev=dir<0;
   const lead=canoe?(rev?1.50:-1.63):(rev?o.stern-.72:o.bow+1.32);
-  const tail=canoe?(rev?-2.04:1.49):o.stern-.08;
+  const tail=canoe?(rev?-2.04:1.49):o.stern-.29;
   const along=sg?lead:tail;
   const across=sg*beam*(rev?.82:canoe?.47:.56);
-  const list=r.pts, prev=list[list.length-1];
+  const list=r.pts,prev=r.count?list[r.head]:null;
   const split=prev&&(dir!==lastDir||t-prev.t>.35);
   if(split)prev.k=0;
   let p=prev;
   if(!prev||seal||split){
-    p=list.length>=r.n?list.shift():{};list.push(p);
-    p.cut=split;
+    r.head=(r.head+1)%r.n;r.count=Math.min(r.count+1,r.n);
+    p=list[r.head];p.cut=!!split;
   }
   p.x=o.x-fz*across-fx*along;p.z=o.z+fx*across-fz*along;
   p.rx=-fz;p.rz=fx;p.s=s;p.t=t;p.dir=dir;
@@ -2469,29 +2610,37 @@ function sample(r,t,o,fx,fz,s,dir,turn,power,seal){
 }
 function build(r,t){
   const list=r.pts;
-  while(list.length&&t-list[0].t>r.life)list.shift();
-  const n=list.length,sg=r.side;
+  while(r.count&&t-list[(r.head+1+r.n-r.count)%r.n].t>r.life)r.count--;
+  const n=r.count,sg=r.side;
   if(n<2){r.m.visible=false;return;}
   for(let k=0;k<n;k++){
-    const p=list[n-1-k],a=t-p.t;
-    const fade=Math.exp(-a/(r.life*.43))*Math.min(1,(r.life-a)*1.6)*Math.min(1,(n-1-k)*.55);
+    const p=list[(r.head+r.n-k)%r.n],a=t-p.t;
+    const end=Math.min(1,(r.life-a)*1.6,(n-1-k)*.55);
+    const fade=Math.exp(-a/(r.life*(canoe?.55:.46)))*end;
     const spread=sg*p.s*KELVIN*a/(1+.11*a);
     const jet=sg||canoe?0:p.dir*Math.min(1.6,p.s*.13)*(1-Math.exp(-a*2));
     const outward=spread+p.turn*(sg?0:.24)*Math.min(1,a);
     const cx=p.x+p.rx*outward-p.rz*jet,cz=p.z+p.rz*outward+p.rx*jet;
-    const hw=sg?(canoe?.25+.09*a:.64+.27*a):
-      (canoe?.54+.12*a:.66+1.18*Math.sqrt(a));
-    const gain=p.k*fade*(canoe?(sg?.77:.68):(sg?.93:1));
+    const hw=sg?(canoe?.28+.17*a:.78+.4*a):
+      (canoe?(p.dir<0?.21:.72)+.21*a:.74+1.75*Math.sqrt(a));
+    const gain=Math.min(1.24,p.k)*fade*(sg?1:canoe?.92:1);
+    const lift=gain*(canoe?.046:sg?.16:.105);
     for(let e=0;e<cols;e++){
       const side=e*2/(cols-1)-1,off=side*hw*(sg||1),j=k*cols+e;
       r.pos[j*3]=cx+p.rx*off;r.pos[j*3+2]=cz+p.rz*off;
-      r.pos[j*3+1]=.006+gain*(1-side*side)*(canoe?.033:sg?.135:.079);
+      // A narrow raised shoulder and a concave trough. Displace the wave
+      // before the shared swell is applied by the vertex shader.
+      const profile=sg?1-Math.min(1,Math.abs(side)*1.86):1-side*side;
+      r.pos[j*3+1]=.005+lift*profile;
       r.uv[j*2]=a/r.life;r.uv[j*2+1]=side;r.al[j]=gain;
     }
   }
   r.g.setDrawRange(0,(n-1)*(cols-1)*6);
   for(const attr of r.attributes){attr.updateRange.count=n*cols*attr.itemSize;attr.needsUpdate=true;}
   r.m.visible=true;
+}
+function hullHalf(o,lz){
+  return o.beam*Math.min(1,.4+1.5*(lz-o.bow)/(o.stern-o.bow));
 }
 function update(dt,t,o){
   if(!o||!o.on){if(wasOn)clear();return;}
@@ -2501,7 +2650,11 @@ function update(dt,t,o){
   wasOn=true;lastX=o.x;lastZ=o.z;lastTime=t;lastBeam=o.beam;
   dt=Math.min(dt,.1);
   U.uTime.value=t;U.uLight.value=Math.max(.025,Math.min(1,W.info?W.info.light:1));
-  W.camera.getWorldPosition(U.uCam.value);
+  // A cool sky at night, warmer glints at low sun. Avoid clipping at noon.
+  const light=U.uLight.value,day=W.U.uDay?.value??1,sunY=W.U.uSunDir?.value.y??1;
+  const warm=Math.max(0,1-Math.abs(sunY)*2.5)*day*(W.U.uSunVis?.value??1);
+  U.uFoam.value.set(.67+.2*day+.13*warm,.86+.06*day-.06*warm,.98-.16*warm)
+    .multiplyScalar(.19+.81*Math.sqrt(light));
   const fx=-Math.sin(o.head),fz=-Math.cos(o.head),rx=-fz,rz=fx;
   const s=Math.abs(o.speed),dir=o.speed<0?-1:1;
   const turn=dir*Math.max(-1,Math.min(1,(o.turn||0)*1.3));
@@ -2516,22 +2669,24 @@ function update(dt,t,o){
   trim.set((o.y??W.swell(o.x,o.z,t))+(canoe?0:.05),o.pitch||0,o.roll||0);
   contact.position.set(o.x,0,o.z);contact.rotation.y=o.head;contact.visible=true;
   contactMat.uniforms.uDrive.value.set(Math.max(power,.25*Math.abs(turn)),turn,dir<0?1:0);
-  sampleT-=dt;
   if(s>(canoe?.13:.35)){
-    const seal=sampleT<=0;
-    if(seal)sampleT=Math.min(.13,1/Math.max(1,s));
+    // Carry fractional intervals across frames. Cap the rate so at 16.5 m/s
+    // even a full 13 s history fits the original 180-row prop wash.
+    const interval=canoe?.094:Math.max(.074,Math.min(.12,1/Math.max(1,s)));
+    sampleT+=dt;
+    const seal=sampleT>=interval;
+    if(seal)sampleT%=interval;
     for(const r of all){
-      r.life=canoe?4.7:r.side?9:13;
+      r.life=canoe?5.4:r.side?9:13;
       const gain=!canoe&&!r.side?power*(.64+.36*Math.abs(o.throttle??1)):power;
       sample(r,t,o,fx,fz,s,dir,turn,gain,seal);
     }
     lastDir=dir;
-  }
+  }else sampleT=0;
   for(const r of all)build(r,t);
   // Emit from the actual sea level at each rail and the outboard. Sparse
   // droplets at canoe speeds; low outward fans and a frothy jet on plane.
   const Lb=o.stern-o.bow;
-  const hullHalf=(o,lz)=>o.beam*Math.min(1,.4+1.5*(lz-o.bow)/Lb);
   if(s>(canoe?1.2:2.2)){
     const budget=mobile?.68:1;
     emitAcc+=dt*(canoe?21:300)*speed*budget+(o.slam||0)*42;
@@ -2555,8 +2710,6 @@ function update(dt,t,o){
   }
   const wind=U.uWind.value;
   const windX=wind.x*wind.z*8,windZ=wind.y*wind.z*8;
-
-  const deckAt=lz=>(lz<o.bow+Lb*.35?(o.deckBow??.28):(o.deckMain??.15))+(o.y||0);
   const mistDrag=1-Math.exp(-2.2*dt),dropDrag=1-Math.exp(-.3*dt);
   for(let i=active-1;i>=0;i--){ sl[i]-=dt; sv[i*3+1]-=9.8*dt; { const drag=sty[i]>.5?mistDrag:dropDrag;
       sv[i*3]+=(windX-sv[i*3])*drag;sv[i*3+2]+=(windZ-sv[i*3+2])*drag;
@@ -2564,7 +2717,8 @@ function update(dt,t,o){
     // 落到船身範圍內、低於甲板：打在甲板上散掉（不會穿過船身）
     const dx=sp[i*3]-o.x, dz=sp[i*3+2]-o.z, lz=-(dx*fx+dz*fz), lx=dx*rx+dz*rz;
     // 只有往下掉、剛好落到甲板高度的才算打在甲板上（從船邊水面剛甩起來、還在往上飛的不算，否則一出生就被消掉）
-    const onDeck=sv[i*3+1]<0&&lz>o.bow&&lz<o.stern-(canoe?0:.7)&&Math.abs(lx)<hullHalf(o,lz)&&sp[i*3+1]<deckAt(lz);
+    const deck=(lz<o.bow+Lb*.35?(o.deckBow??.28):(o.deckMain??.15))+(o.y||0);
+    const onDeck=sv[i*3+1]<0&&lz>o.bow&&lz<o.stern-(canoe?0:.7)&&Math.abs(lx)<hullHalf(o,lz)&&sp[i*3+1]<deck;
     if(sl[i]<=0||onDeck||(sv[i*3+1]<0&&sp[i*3+1]<W.swell(sp[i*3],sp[i*3+2],t)-.015)){
       // Keep active instances contiguous so phones upload and draw only live spray.
       const j=--active;
@@ -2579,7 +2733,7 @@ function update(dt,t,o){
     attr.updateRange.count=active*attr.itemSize;attr.needsUpdate=true;
   }
 }
-return {update,clear,stats:()=>({ribbons:all.map(r=>({n:r.pts.length,vis:r.m.visible})),spray:active,ptsVis:pts.visible})};
+return {update,clear,stats:()=>({ribbons:all.map(r=>({n:r.count,vis:r.m.visible})),spray:active,ptsVis:pts.visible})};
 }
 if(typeof module!=='undefined'&&module.exports) module.exports={createBoatWake,waterlineDistance,createHullLighting,setScoutTrim};
 /* Near-surface residents live in world space. The fishing camera can pan past
@@ -3685,6 +3839,8 @@ uniform sampler2D uHzB;
 uniform sampler2D uFullA;
 uniform sampler2D uFullB;
 
+uniform sampler2D uCloudPlate;
+uniform float uCloudReady;
 uniform sampler2D uOvcA;
 uniform sampler2D uOvcB;
 uniform float uOvcK;
@@ -3895,6 +4051,19 @@ vec3 photoHaze(vec3 dir){
   if(uPMix!=0.)c=mix(c,texture2D(uHzB, vec2(u+uPanoOffset.y, 0.5)).rgb,uPMix);
   return photoPost(photoRelight(pow(c, vec3(2.2)),d), d);
 }
+// Density from a real cloud field, lit in the current time of day. Clouds
+// remain fixed to the world on every reflected facet.
+vec2 cirrus(vec3 d){
+  vec2 flow=sin(uCloudOff*.38);
+  vec3 r=normalize(d-vec3(flow.x,0.,flow.y)*max(d.y,0.)*.36);
+  vec2 uv=vec2(fract(atan(r.x,-r.z)*.15915494+.526),asin(clamp(r.y,0.,1.))*.31830989+.5);
+  vec3 raw=texture2D(uCloudPlate,uv).rgb;
+  float bright=smoothstep(.54,.97,raw.r);
+  float thickness=1.-smoothstep(.028,.185,raw.b-raw.r);
+  // Clip the glare around the original source. The field is periodic.
+  float halo=1.-smoothstep(.017,.088,length((uv-vec2(.345,.766))*vec2(1.3,1.)));
+  return vec2(thickness*bright*(1.-halo)*smoothstep(.023,.142,r.y),bright);
+}
 vec3 photoRelight(vec3 c, vec3 d){
   float g = dot(c, vec3(0.3, 0.59, 0.11));
   // Separate the lake's baked sunrise from its shoreline. Use the day's sky palette
@@ -3905,7 +4074,7 @@ vec3 photoRelight(vec3 c, vec3 d){
     if(day==0. && night==1.)return c*vec3(.68,.69,.73);
     // The brightest patch in the day photo is yellow light scattered across
     // the mountain, just below the white sky. Separate those in the green channel.
-    float baked=day*smoothstep(.83,.993,dot(d,uPhotoDayDir))*(1.0-smoothstep(.080,.145,d.y));
+    float baked=day*smoothstep(.83,.993,dot(d,uPhotoDayDir))*(1.0-smoothstep(.12,.235,d.y));
     float core=smoothstep(.975,.998,dot(d,uPhotoDayDir));
     float sky=mix(smoothstep(.14,.52,g),smoothstep(.78+.115*core,.91+.032*core,c.g),baked)*smoothstep(-.04,.016,d.y);
     // Ochre soil and sunlit foliage can be as bright as the sky. Preserve
@@ -3915,21 +4084,25 @@ vec3 photoRelight(vec3 c, vec3 d){
     sky*=1.0-land*day;
     float alt=max(0.0,d.y);
     float facing=clamp(dot(d,uSunDisk),0.0,1.0);
-    vec3 horizon=mix(uHorizon*vec3(1.2,.89,.88),vec3(.46,.65,.82),day);
-    vec3 zenith=mix(uZenith,vec3(.036,.147,.40),day);
-    vec3 air=mix(horizon,zenith,1.0-exp(-3.8*alt));
-    // Use the bright, thin parts of the existing cloud panorama on clear days.
-    // Skip the extra sample on the horizon, at night and on low detail.
-    if(uDetail>.5 && alt>.055 && sky>.05 && night<.99 && uOvcK<.99){
-      vec3 ray=normalize(d-vec3(sin(uCloudOff.x),0.0,sin(uCloudOff.y))*alt);
-      vec2 uv=vec2(fract(atan(ray.x,-ray.z)*.15915494+.37),asin(clamp(ray.y,0.,1.))*.31830989+.5);
-      float cloud=smoothstep(.565,.705,texture2D(uOvcA,uv).g);
-      float veil=smoothstep(.055,.28,alt)*(1.0-uOvcK)*cloud*.44;
-      air=mix(air,mix(horizon,uGlow,.28),veil);
-    }
+    float noon=day*smoothstep(.15,.73,uSunDisk.y);
+    float warm=(1.-smoothstep(.09,.60,uSunDisk.y))*(1.-night);
+    float axis=facing*facing; axis=axis*axis*axis;
+    vec3 horizon=mix(uHorizon*vec3(1.18,.95,1.),vec3(.48,.676,.835),noon);
+    vec3 zenith=mix(uZenith,vec3(.040,.164,.409),noon);
+    vec3 air=mix(horizon,zenith,1.-exp(-4.1*alt));
     float sun=uSunVis*(1.0-.94*uOvcK);
-    air+=uGlow*sun*(.07*pow(facing,6.0)+.22*pow(facing,78.0)+.45*pow(facing,1100.0));
-    air+=vec3(1.0,.91,.74)*sun*smoothstep(.99991,.99999,facing);
+    float occ=0.;
+    if(uCloudReady>.5 && uDetail>.5 && alt>.02 && sky>.01 && night<.99 && uOvcK<.99){
+      vec2 cloud=cirrus(d);
+      float shadow=1.-cloud.y;
+      vec3 shade=mix(zenith*.58+horizon*.24,horizon*1.08+vec3(.21,.215,.22),cloud.y);
+      shade=mix(shade,mix(vec3(.166,.143,.186),vec3(1.,.56,.315),.38+.62*axis)*(.43+.57*cloud.y),warm*.81);
+      occ=cloud.x*(1.-.84*uOvcK);
+      air=mix(air,shade+sun*uGlow*axis*(.23+.58*shadow),occ*.89);
+    }
+    float direct=sun*(1.-.76*occ);
+    air+=uGlow*direct*(.11*axis+.30*pow(facing,78.)+.74*pow(facing,1100.));
+    air+=vec3(1.0,.91,.74)*direct*smoothstep(.99991,.99999,facing);
     // Reduce glare on the banks while preserving their local contrast.
     c*=mix(vec3(.68,.69,.73),vec3(.68,.78,.86),day);
     vec3 shade=mix(vec3(.45,.64,.88),vec3(.76,.96,1.03),smoothstep(.13,.68,g));
@@ -3953,7 +4126,9 @@ vec3 photoRelight(vec3 c, vec3 d){
       }
       c=mix(c,rock,baked);
     }
-    c=mix(c,air*(.85+.17*g),sky*(1.0-night)*.98);
+    // Above the ridge the original sun leaves a broad green-yellow lens flare.
+    float flare=day*smoothstep(.89,.978,dot(d,uPhotoDayDir))*smoothstep(.086,.15,d.y);
+    c=mix(c,air*(.85+.17*g),max(flare,sky)*(1.0-night)*.98);
   }else if(uSea>.5){
     // Keep the photographed maritime cloud detail while warming its illuminated
     // faces in low sun. The same directional sky is sampled by the waves.
@@ -3984,21 +4159,49 @@ vec3 photoPost(vec3 c, vec3 d){
   float keepSky = 1.0 - 0.8*uOvcK*step(0.0, d.y);   // 天空已是實拍陰天照片，不再整片灰化壓暗
   c = mix(c, vec3(g)*vec3(0.94, 0.97, 1.02), clamp(uCloud - 0.3, 0.0, 1.0)*0.75*keepSky);
   c *= 1.0 - (0.35*clamp(uCloud - 0.4, 0.0, 1.0) + 0.25*uRain)*mix(1.0, 0.45, 1.0 - keepSky);
-  // Twilight photos are long exposures. Apply the same fading incident light to
-  // reflections, haze and clouds so fog cannot restore noon brightness at night.
-  vec3 twilight=mix(c,vec3(dot(c,vec3(.3,.59,.11))),.68);
-  c=mix(c,twilight*vec3(.16,.29,.52),uPhotoPhase.z);
-  c *= mix(1.0, uNightDeep, uNight);
-  vec3 navy = mix(vec3(.011,.021,.045),vec3(.0018,.0035,.013), smoothstep(0.1, 0.9, d.y));
-  c = mix(c, navy, uNight*0.9*smoothstep(0.035, 0.24, d.y));
+  // Develop dusk from the sky colours at this hour instead of retaining a
+  // second bright sun in an exposure made under different conditions.
+  float afterglow=(1.-uSunVis)*(1.-smoothstep(.24,.6,uDay));
+  if(uPhotoPhase.x<.5 && afterglow>.001){
+    float h=exp(-max(d.y,0.)*6.5);
+    float mask=uSea>.5?1.:smoothstep(.003,.047,d.y);
+    vec3 dye=mix(uZenith,uHorizon,h);
+    // Residual twilight is a low horizontal band. Keep the cloud faces and
+    // the reflected colour without reviving the photographic sun disc.
+    float arc=max(0.,dot(d.xz,uPhotoDayDir.xz));
+    float dusk=4.*uNight*(1.-uNight)*(1.-uOvcK)*uSea;
+    dye+=dusk*(vec3(.024,.050,.120)*(.38+.62*h)
+             +vec3(.245,.087,.039)*h*h*(.28+.72*arc*arc));
+    c=mix(c,dye*(.58+.65*min(g,.7)),afterglow*mask);
+  }
+  float k=uNight;
+  if(k>.0001 || uPhotoPhase.z>0.){
+    vec3 twilight=mix(c,vec3(dot(c,vec3(.3,.59,.11))),.57);
+    c=mix(c,twilight*vec3(.21,.35,.61),uPhotoPhase.z*(1.-.7*afterglow));
+    c*=mix(1.,uNightDeep,k);
+    float angle=max(0.,d.y);
+    vec3 airglow=mix(vec3(.016,.032,.056),vec3(.0014,.0036,.011),1.-exp(-5.*angle));
+    float ridge=smoothstep(.07,.38,g);
+    float mask=uSea>.5?1.:mix(.135+.865*ridge,1.,smoothstep(.012,.115,angle));
+    float lunar=clamp(dot(d,uMoonDir),0.,1.);
+    float halo=uMoonK*pow(lunar,24.);
+    if(uCloudReady>.5 && uDetail>.5 && angle>.023 && uOvcK<.99){
+      vec2 cloud=cirrus(d);
+      airglow+=vec3(.022,.034,.049)*cloud.x*(.18+cloud.y*.36+halo*1.25)*(1.-.82*uOvcK);
+    }
+    airglow+=vec3(.057,.074,.10)*halo;
+    c=mix(c,airglow,k*mask*.96);
+  }
   g=dot(c,vec3(.3,.59,.11));
   if(d.y > 0.0 && uCloud > 0.35){
     vec2 cuv = d.xz/(d.y + 0.10)*0.6 - uCloudOff;
     float n = fbm5(cuv);
     float cov = smoothstep(0.66 - uCloud*0.38, 0.95 - uCloud*0.3, n)*clamp((uCloud - 0.35)*1.8, 0.0, 1.0)*(1.0 - 0.85*uOvcK);   // 已換成實拍雲層時，程式雲幾乎不疊
-    float n2 = fbm3(cuv + uSunDir.xz*0.08);
-    float lit = clamp(0.55 + (n - n2)*2.8, 0.0, 1.0);
-    c = mix(c, mix(vec3(g*0.55), vec3(g*1.15), lit), cov*smoothstep(0.0, 0.16, d.y)*0.92);
+    if(cov>0.){
+      float n2 = fbm3(cuv + uSunDir.xz*0.08);
+      float lit = clamp(0.55 + (n - n2)*2.8, 0.0, 1.0);
+      c = mix(c, mix(vec3(g*0.55), vec3(g*1.15), lit), cov*smoothstep(0.0, 0.16, d.y)*0.92);
+    }
   }
   float hz = exp(-abs(d.y)*10.0);
   c = mix(c, vec3(g)*0.9 + uFogCol*0.15, clamp(hz*(uMist*0.35 + max(uFogDen - 0.006, 0.0)*35.0), 0.0, 0.8)*(1.0 - 0.6*uOvcK*step(0.0, d.y)));   // 有實拍雲層時，地平線霧氣不再把雲層蓋掉
@@ -4514,7 +4717,7 @@ const head = new T.Group(); head.rotation.x = -0.16; player.add(head); head.add(
 const V = () => new T.Vector3();
 const U = { uTime:{value:0}, uSunDir:{value:new T.Vector3(0,1,0)}, uLightCol:{value:V()}, uSunDisk:{value:new T.Vector3(0,1,0)},
   uSunCol:{value:V()}, uMoonDir:{value:new T.Vector3(0,1,0)}, uMoonCol:{value:V()}, uZenith:{value:V()}, uHorizon:{value:V()},
-  uGlow:{value:V()}, uFogCol:{value:V()}, uFogDen:{value:0.01}, uMist:{value:0.5}, uDay:{value:1}, uCloud:{value:0.45}, uOvcA:{value:null}, uOvcB:{value:null}, uOvcK:{value:0}, uSunVis:{value:1}, uEye:{value:new T.Vector3(0,2.4,0)}, uRain:{value:0},uDetail:{value:1},uWaterLOD:{value:0},uBoat:{value:new T.Vector4(0,0,0,0)}, uWind:{value:new T.Vector3(1,0,.15)}, uCloudOff:{value:new T.Vector2()}, uCShadow:{value:0}, uBandA:{value:null}, uBandB:{value:null}, uHzA:{value:null}, uHzB:{value:null}, uFullA:{value:null}, uFullB:{value:null}, uCoveField:{value:null}, uCoveUV:{value:new T.Vector4()}, uPMix:{value:0}, uPhoto:{value:0}, uYaw:{value:.25}, uExpo:{value:1}, uSea:{value:0}, uSeaCol:{value:new T.Vector3(.012,.075,.13)}, uReef:{value:0}, uNight:{value:0}, uNightDeep:{value:.1}, uLakeRelief:{value:null}, uHasRelief:{value:0}, uPhotoDayDir:{value:V()}, uPhotoPhase:{value:V()}, uPanoOffset:{value:V()}, uMoonK:{value:0}, uBio:{value:0}, uMoonTide:{value:0},uReel:{value:new T.Vector4(0,0,0,0)},uReelSun:{value:V()},uReelMoon:{value:null},uStoryFlow:{value:new T.Vector4(0,0,0,0)}, uLightK:{value:1} };
+  uGlow:{value:V()}, uFogCol:{value:V()}, uFogDen:{value:0.01}, uMist:{value:0.5}, uDay:{value:1}, uCloud:{value:0.45}, uCloudPlate:{value:null},uCloudReady:{value:0},uOvcA:{value:null}, uOvcB:{value:null}, uOvcK:{value:0}, uSunVis:{value:1}, uEye:{value:new T.Vector3(0,2.4,0)}, uRain:{value:0},uDetail:{value:1},uWaterLOD:{value:0},uBoat:{value:new T.Vector4(0,0,0,0)}, uWind:{value:new T.Vector3(1,0,.15)}, uCloudOff:{value:new T.Vector2()}, uCShadow:{value:0}, uBandA:{value:null}, uBandB:{value:null}, uHzA:{value:null}, uHzB:{value:null}, uFullA:{value:null}, uFullB:{value:null}, uCoveField:{value:null}, uCoveUV:{value:new T.Vector4()}, uPMix:{value:0}, uPhoto:{value:0}, uYaw:{value:.25}, uExpo:{value:1}, uSea:{value:0}, uSeaCol:{value:new T.Vector3(.012,.075,.13)}, uReef:{value:0}, uNight:{value:0}, uNightDeep:{value:.1}, uLakeRelief:{value:null}, uHasRelief:{value:0}, uPhotoDayDir:{value:V()}, uPhotoPhase:{value:V()}, uPanoOffset:{value:V()}, uMoonK:{value:0}, uBio:{value:0}, uMoonTide:{value:0},uReel:{value:new T.Vector4(0,0,0,0)},uReelSun:{value:V()},uReelMoon:{value:null},uStoryFlow:{value:new T.Vector4(0,0,0,0)}, uLightK:{value:1} };
 
 // 天空球（含樹林遠景）
 const skyMat = new T.ShaderMaterial({uniforms:U, vertexShader:SH.skyVS, fragmentShader:SH.common+SH.skyFS, side:T.BackSide, depthWrite:false, depthTest:false});
@@ -4528,9 +4731,14 @@ let reefBedTex=null;
 bedTex.wrapS=bedTex.wrapT=T.RepeatWrapping; bedTex.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
 const WU = Object.assign({}, U, {uLakeBed:{value:bedTex}, uRip:{value:rip}, uRipCount:{value:0}, uDeep:{value:new T.Vector3(0.010,0.019,0.011)}, uScatter:{value:new T.Vector3(0.018,0.045,0.026)}, uWave:{value:1.0} });
 const waterMat = new T.ShaderMaterial({uniforms:WU, vertexShader:SH.waterVS, fragmentShader:SH.common+SH.waterFS, extensions:{derivatives:true}, depthWrite:false});
-const SEG = 256, wpos = [0,0,0], widx = [];
-for(let i=0;i<=SEG;i++){ const az=-Math.PI+2*Math.PI*i/SEG, R=1500; wpos.push(Math.sin(az)*R, 0, -Math.cos(az)*R); }
-for(let i=1;i<=SEG;i++) widx.push(0, i+1, i);
+// The near grid owns everything inside 139 m. Leave a narrow overlap
+// for the exact radial test instead of rasterising two full water surfaces.
+const SEG = 256, wpos = [], widx = [];
+for(let i=0;i<=SEG;i++){
+  const az=-Math.PI+2*Math.PI*i/SEG, x=Math.sin(az), z=-Math.cos(az);
+  wpos.push(x*138.75,0,z*138.75,x*1500,0,z*1500);
+  if(i<SEG){const a=2*i;widx.push(a,a+2,a+1,a+1,a+2,a+3);}
+}
 const wgeo = new T.BufferGeometry(); wgeo.setAttribute('position', new T.Float32BufferAttribute(wpos,3)); wgeo.setIndex(widx);
 const water = new T.Mesh(wgeo, waterMat); water.frustumCulled = false; scene.add(water);
 const seaMat = new T.ShaderMaterial({uniforms:WU, vertexShader:SH.seaVS, fragmentShader:SH.common+SH.waterFS, defines:{SEAGRID:1}, extensions:{derivatives:true}, depthWrite:false});
@@ -4629,7 +4837,7 @@ function setTime(hour, force){
   U.uSunDir.value.copy(ld);
   U.uMoonDir.value.copy(moonDir);
   U.uMoonCol.value.copy(MOON).multiplyScalar(night*0.9);
-  U.uSunVis.value = (direct*vis + wM)/(direct + wM + 1e-4);
+  U.uSunVis.value = vis*sstep(-.03, .04, sinEl)*(1-.85*wx.cloud);
   renderer.toneMappingExposure = lerp(a.exp, b.exp, f)*(1+.1*wx.cloud);
   const lc = U.uLightCol.value;
   sunLight.color.setRGB(lc.x, lc.y, lc.z); sunLight.intensity = 0.85;hemi.intensity=.55;
@@ -4640,9 +4848,9 @@ function setTime(hour, force){
   info.day = U.uDay.value; info.light = Math.min(1.2, 0.08 + (lc.x+lc.y+lc.z)/3*0.35 + (hz.x+hz.y+hz.z)/3*0.5);
   if(photoHook){ const o=photoHook(h,wx); if(o){
     U.uSunDir.value.copy(o.dir); U.uSunDisk.value.copy(o.dir); U.uLightCol.value.set(o.lc[0],o.lc[1],o.lc[2]); U.uSunVis.value=(o.sunVisibility??1)*(1-wx.cloud*.85);
-    // Keep the adapted night exposure local to the lake models. Sky and
+    // Apply eye adaptation to outdoor models. Sky and
     // water already have their own photographic curves.
-    renderer.toneMappingExposure=o.exp*(1+1.65*U.uNight.value*U.uPhotoPhase.value.x); U.uExpo.value=o.exp; sunLight.color.setRGB(o.lc[0],o.lc[1],o.lc[2]); sunLight.intensity=.7*(1-wx.cloud*.5);
+    renderer.toneMappingExposure=o.exp*(1+U.uNight.value*(1.65*U.uPhotoPhase.value.x+1.12*U.uSea.value)); U.uExpo.value=o.exp; sunLight.color.setRGB(o.lc[0],o.lc[1],o.lc[2]); sunLight.intensity=.7*(1-wx.cloud*.5);
     sunLight.position.copy(o.dir).multiplyScalar(60);hemi.color.setRGB(.18+.35*U.uDay.value,.23+.35*U.uDay.value,.32+.35*U.uDay.value);// Preserve detail on the shadow side of bark, gloves and the reel on non-IBL profiles.
     const bounce=.06+o.light*.23;
     hemi.groundColor.setRGB(bounce*.90,bounce,bounce*.97);
@@ -4694,7 +4902,8 @@ function setRefl(on,scale){
   reflEnabled=on;reflScale=scale;WU.uReflOn.value=0;lastRefl=-Infinity;
   if(!on&&(reflRT.width>4||reflRT.height>4))reflRT.setSize(4,4);
 }
-let lastRefl=-Infinity, reflCamKey='';
+let lastRefl=-Infinity;
+const reflPose=new Int32Array(6);
 // 倒影只畫水面以上的東西：整個在水面以下或平貼水面的物件（荷葉、碎葉、沉在水裡的東西、魚）在倒影裡看不到，卻佔掉大量繪製；每 1.5 秒重新整理一次名單
 let lowList=[], lowScan=-1e9; const _lowBS=new T.Sphere();
 function lowReflObjects(){ const now=performance.now(); if(now-lowScan>1500){ lowScan=now; lowList=[]; scene.traverse(o=>{ if(!o.isMesh||!o.visible||o===water||o===seaGrid||o===sky) return; if(o.userData.flatOnWater){ lowList.push(o); return; } if(o.isInstancedMesh||o.isSkinnedMesh||!o.geometry) return; const g=o.geometry; if(!g.boundingSphere) g.computeBoundingSphere(); if(!g.boundingSphere) return; _lowBS.copy(g.boundingSphere).applyMatrix4(o.matrixWorld); if(_lowBS.center.y+_lowBS.radius<.1) lowList.push(o); }); } return lowList; }
@@ -4702,8 +4911,15 @@ function renderRefl(){
   camera.updateMatrixWorld(); _cp.setFromMatrixPosition(camera.matrixWorld);
   if(_cp.y<.05){ WU.uReflOn.value=0; lastRefl=-Infinity; return; }
   // 倒影依畫質用較低頻率更新：水面本來就有波紋，20～30 次／秒肉眼看不出差別，卻省下整整一次全場景繪製；鏡頭大幅移動時立刻補畫
-  { const e=camera.matrixWorld.elements, key=[e[8],e[9],e[10],e[12],e[13],e[14]].map(v=>Math.round(v*8)).join(','), hz=window.__effectBudget?.reflectionHz||60, now=U.uTime.value;
-    if(reflCamKey===key&&now-lastRefl<1/hz&&now>=lastRefl&&WU.uReflOn.value===1) return; reflCamKey=key; lastRefl=now; }
+  { const e=camera.matrixWorld.elements,hz=window.__effectBudget?.reflectionHz||60,now=U.uTime.value;
+    let moved=false;
+    for(let i=0;i<6;i++){
+      const coordinate=Math.round(e[i+(i<3?8:9)]*8);
+      if(reflPose[i]!==coordinate){moved=true;reflPose[i]=coordinate;}
+    }
+    if(!moved&&now-lastRefl<1/hz&&now>=lastRefl&&WU.uReflOn.value===1)return;
+    lastRefl=now;
+  }
   renderer.getDrawingBufferSize(_sz); const mobile=!!window.__resourcePolicy?.mobile,cap=mobile?(window.__gfxStatus&&window.__gfxStatus.level>=6?768:window.__GFX==='high'?640:512):(window.__gfxStatus&&window.__gfxStatus.level===7?1536:window.__GFX==='high'?1024:640),k=Math.min(reflScale,cap/Math.max(_sz.x,_sz.y)),w=Math.max(64,Math.round(_sz.x*k)), h=Math.max(64,Math.round(_sz.y*k));
   if(reflRT.width!==w||reflRT.height!==h) reflRT.setSize(w,h);
   _rp.set(_cp.x,0,_cp.z); _vw.subVectors(_rp,_cp).reflect(_n).negate().add(_rp);
@@ -4793,13 +5009,27 @@ function render(){prepareScene(scene);const updateWorld=scene.autoUpdate;const o
     shadowView.capture(camera,U.uSunDir.value,scene);
   }
   const shadowNow=renderer.shadowMap.needsUpdate;
-  pass('sub',()=>submerged.render());
-  if(reflEnabled){try{pass('refl',renderRefl);}catch(e){reflEnabled=false;WU.uReflOn.value=0;console.warn('refl off',e);}}
+  if(water.visible||seaGrid.visible){
+    pass('sub',()=>submerged.render());
+    if(reflEnabled){try{pass('refl',renderRefl);}catch(e){reflEnabled=false;WU.uReflOn.value=0;console.warn('refl off',e);}}
+  }else{
+    // Ice owns its hole and surface. No material reads the open-water targets.
+    WU.uSubmergedOn.value=WU.uReflOn.value=0;
+    lastRefl=-Infinity;
+    const a=passStats.sub,b=passStats.refl;
+    a.calls=a.tris=a.ms=b.calls=b.tris=b.ms=0;
+  }
   frameGrab.next();
   if(stage)pass('main',()=>stage.render(()=>radiance.render(scene,camera)));
   else{
   { const on=taaOn(); try{ taa.begin(camera,on); }catch(e){ window.__noTAA=true; } }
-  pass('main',()=>drawVisibility.draw(camera,()=>submerged.drawFish(camera,()=>radiance.render(scene,camera))));
+  // The opaque lake covers all downward rays beyond the first ring below
+  // the horizon. Only trim the main sky, never a probe, reflection or story.
+  const eyeY=camera.matrixWorld.elements[13];
+  const clipSky=eyeY>.20&&eyeY<20&&water.visible&&seaGrid.visible;
+  if(clipSky)sky.geometry.setDrawRange(0,48*(3+12*6));
+  try{pass('main',()=>drawVisibility.draw(camera,()=>submerged.drawFish(camera,()=>radiance.render(scene,camera))));}
+  finally{if(clipSky)sky.geometry.setDrawRange(0,Infinity);}
   { const on=taaOn(); try{ taa.resolve(camera,on); }catch(e){ window.__noTAA=true; console.warn('taa off',e); } }
   { const rp=raysParams(); if(rp){ try{ godRays.render(rp); }catch(e){ window.__noRays=true; console.warn('rays off',e); } } }
   }
@@ -6774,6 +7004,15 @@ const lineMat=new T.MeshBasicMaterial({color:0xdfe6e8, transparent:true, opacity
 const lineMesh=new T.Mesh(lgeo,lineMat); lineMesh.frustumCulled=false; scene.add(lineMesh);
 const LP=[]; for(let i=0;i<LN;i++) LP.push(new T.Vector3());
 const camW=new T.Vector3(), lt=new T.Vector3(), lc=new T.Vector3(), ls=new T.Vector3();
+// Hold the short end and the float in the same depth pass as the rod.
+// Once released they must be occluded by the scene and the lip of the hole.
+const handTackle=[lineMesh];
+let inHand=false;
+function holdTackle(held){
+  if(held===inHand)return;
+  inHand=held;
+  for(const m of handTackle)m.layers.set(held?2:0);
+}
 function setLine(end, slack, visible, light, trem){
   lineMesh.visible=!!visible; if(!visible) return;
   let n=0; LP[n++].copy(rod.spoolW); for(const g of rod.guidesW) LP[n++].copy(g); LP[n++].copy(rod.tipW);
@@ -6828,6 +7067,7 @@ const tipMat=new T.MeshStandardMaterial({color:0xfff080, emissive:0xffb020, emis
   const ring=new T.Mesh(new T.TorusGeometry(.0045,.0012,8,16),new T.MeshStandardMaterial({color:0xb8b8b8,metalness:.9,roughness:.25})); ring.position.y=-.1; ring.rotation.y=Math.PI/2; bobber.add(ring); }
 window.__FLOAT_PROFILE=FLOAT_PROFILE;
 bobber.scale.setScalar(2.0);
+bobber.traverse(m=>{if(m.isMesh)handTackle.push(m);});
 
 /* ---------- 水花粒子 ---------- */
 const MAXP=500, pPos=new Float32Array(MAXP*3), pLife=new Float32Array(MAXP), pSize=new Float32Array(MAXP), pVel=new Float32Array(MAXP*3), pMax=new Float32Array(MAXP);
@@ -7440,7 +7680,7 @@ const previewFinish=createTacklePreview(W,(kind,id)=>{
  const body=root.children[0],texture=paintFloat(body.material,colors[0],colors[1],id);let i=0;root.traverse(o=>{if(o.userData.floatAntenna){o.material.color.setHex(i++%2?colors[1]:colors[0]).convertSRGBToLinear();o.material.metalness=id==='gold'?.8:0;}});root.rotation.z=-.2;return{root,focus:new T.Vector3(0,.035,0),dispose:()=>texture.dispose()};
 });
 
-return { foam, foamBurst, dockMats:{plankMat,postMat,beamMat}, rodGroup, reelObj:reel, crankObj:crank, knobObj, setRodLook,setFloatLook,previewFinish,rod, updateRod, setLine, bobber, splash, updateFx, shadow, SPECIES, RAR, getFish };
+return { foam, foamBurst, dockMats:{plankMat,postMat,beamMat}, rodGroup, reelObj:reel, crankObj:crank, knobObj, setRodLook,setFloatLook,previewFinish,rod, updateRod, setLine, holdTackle, bobber, splash, updateFx, shadow, SPECIES, RAR, getFish };
 }
 /* ===== 第 2 段 · 水下鏡頭、釣具店、等級與任務 ===== */
 const SH2 = {};
@@ -8539,6 +8779,9 @@ let padPh=0; const bladeW=new T.Vector3();
 function wantSpot(i){ const id=SPOTS[i]&&SPOTS[i].id; if(!id||!window.__MDL||!window.__MDL.want) return;
   P.SPECIES.forEach(sp=>{ if(sp.spots&&sp.spots.includes(id)) window.__MDL.want(sp.id); }); }
 const paddler=createBoatAngler(T);
+// Feed the lake wake the exact pose drawn this frame, including the
+// paddler's shift in weight. The sea module owns the shared wake renderer.
+const skiffWake=W.skiffWake={on:true,canoe:true,bow:-2.35,stern:1.65,beam:.67};
 let paddleRing=null,wetBlade=0;
 function paddle(dt,k,ringFn){
   paddleRing=ringFn;
@@ -8546,17 +8789,22 @@ function paddle(dt,k,ringFn){
   padOn+=((k>.05?1:0)-padOn)*Math.min(1,dt*(k>.05?5:2.2)); padG.visible=padOn>.01&&!window.__G?.boatExterior;
   const low=(1-padOn)*.6;   // 還沒完全握好時槳在畫面下方
   if(k>.05){ const prev=Math.sin(padPh); padPh+=dt*(3.4+k*1.55); const sn=Math.sin(padPh);
-    padG.rotation.z=sn*.4; padG.rotation.y=Math.cos(padPh)*.3; padG.position.y=PAD_Y-low+.04-Math.abs(sn)*.05; paddleTilt.z=sn*.025*k; paddleTilt.x=-.01*k;
+    padG.rotation.z=sn*.4; padG.rotation.y=Math.cos(padPh)*.3; padG.position.y=PAD_Y-low+.04-Math.abs(sn)*.05;
+    // The hull lags the weight transfer. Keep roll continuous when the
+    // joystick is released or the stroke reverses.
+    const settle=1-Math.exp(-dt*8);
+    paddleTilt.z+=(sn*.035*k-paddleTilt.z)*settle;
+    paddleTilt.x+=((.004-.011*sn*sn)*k-paddleTilt.x)*settle;
     if(padG.visible&&padOn>.6&&((prev<.85&&sn>=.85)||(prev>-.85&&sn<=-.85))){ bladeW.set(sn>0?-1.25:1.25,-.25,0); padG.localToWorld(bladeW);
-      P.splash(bladeW.x,0,bladeW.z,6,.45); if(ringFn) ringFn(bladeW.x,bladeW.z,.2); Snd.paddle(sn>0?-.45:.45); } }
-  else { padG.rotation.z*=.9; padG.rotation.y*=.9; padG.position.y+=(PAD_Y-low-padG.position.y)*.15; paddleTilt.z*=.9; paddleTilt.x*=.9; }
+      P.splash(bladeW.x,W.swell(bladeW.x,bladeW.z,W.U.uTime.value),bladeW.z,6,.45); if(ringFn) ringFn(bladeW.x,bladeW.z,.35); Snd.paddle(sn>0?-.45:.45); } }
+  else { padG.rotation.z*=.9; padG.rotation.y*=.9; padG.position.y+=(PAD_Y-low-padG.position.y)*.15; const damp=Math.exp(-dt*6); paddleTilt.z*=damp; paddleTilt.x*=damp; }
 }
 const padGrip=(side,out)=>padG?padG.localToWorld(out.set(side==='L'?-.28:.28,0,0)):out;   // 兩手握在槳桿中段左右
 let snagRipT=0;const canoe={};
 function update(dt,t){
   snagRipT-=dt; if(snagRipT<=0&&SNAG_RIP.length&&!(W.isSea&&W.isSea())){ snagRipT=.7+Math.random()*.9; const r=SNAG_RIP[Math.floor(Math.random()*SNAG_RIP.length)]; W.addRipple(r[0]+(Math.random()-.5)*.4,r[1]+(Math.random()-.5)*.4,.22); }   // 樹幹入水處的小漣漪
   const s=sp(), bx=s.pos[0], bz=s.pos[1];
-  if(!s.kayak)canoe.ready=false;
+  if(!s.kayak){canoe.ready=false;wetBlade=0;}
   if(s.kayak){ const sw=hullMotion(canoe,W.swell,bx,bz,s.head,t,dt,0,true).y; boat.visible=true; boat.position.set(bx,sw,bz); if(W.U.uBoat) W.U.uBoat.value.set(bx,bz,s.head,1);
     const day=W.U.uDay.value;
     timberSky.value.set(.51+.31*day,.63+.15*day,.93-.21*day)
@@ -8565,6 +8813,9 @@ function update(dt,t){
     if(window.__PADS){ const L=window.__lastBoat||(window.__lastBoat={x:bx,z:bz}); const spd=dt>0?Math.min(4,Math.hypot(bx-L.x,bz-L.z)/dt):0; L.x=bx; L.z=bz; window.__PADS.update(dt,t,bx,bz,s.head,spd); }
     if(window.__DW){ const D=window.__DW, last=D.last; if(!last||Math.hypot(bx-last.x,bz-last.z)>.45){ D.last={x:bx,z:bz}; D.trail[D.next].set(bx,bz,t,0); D.next=(D.next+1)%D.trail.length; } } boat.rotation.set(canoe.pitch+paddleTilt.x,s.head,canoe.roll+paddleTilt.z,'YXZ');
     const driver=window.__G;
+    skiffWake.x=bx;skiffWake.z=bz;skiffWake.head=s.head;
+    skiffWake.y=sw;skiffWake.pitch=boat.rotation.x;skiffWake.roll=boat.rotation.z;
+    skiffWake.speed=driver.boatV||0;skiffWake.turn=driver.boatW||0;
     canoeLighting?.(driver.boatExterior);
     paddler.update({boat,dt,time:t,visible:driver.boatExterior,speed:driver.boatV,turn:driver.boatW,
       paddle:padG,phase:padPh,effort:padOn,drive:driver.boatDrive,day,exposure:W.renderer.toneMappingExposure});
@@ -8574,9 +8825,15 @@ function update(dt,t){
       const water=W.swell(bladeW.x,bladeW.z,t);
       if(bladeW.y<=water&&wetBlade!==side){
         P.splash(bladeW.x,water,bladeW.z,6,.45);
-        if(paddleRing)paddleRing(bladeW.x,bladeW.z,.2);
+        if(paddleRing)paddleRing(bladeW.x,bladeW.z,.38);
         Snd.paddle(side*.45);wetBlade=side;
-      }else if(bladeW.y>water+.09)wetBlade=0;
+      }else if(wetBlade===side&&bladeW.y>water+.026){
+        // Only the first crossing on recovery sheds droplets. The smaller
+        // eddy remains in world space at the blade's actual exit point.
+        P.splash(bladeW.x,water,bladeW.z,4,.27,side*Math.cos(s.head),-side*Math.sin(s.head));
+        if(paddleRing)paddleRing(bladeW.x,bladeW.z,.26);
+        wetBlade=0;
+      }
     }else wetBlade=0;
     W.player.position.set(bx,s.eye+sw,bz); W.head.rotation.z=0; }
   else if(s.yacht){ boat.visible=false; if(W.U.uBoat) W.U.uBoat.value.set(bx,bz,s.head,0); const sw=W.swell(bx,bz,t)*.9; W.player.position.set(bx,s.eye+sw,bz); W.head.rotation.z=0; }
@@ -8924,11 +9181,14 @@ function lakeCove(T){
     field[i*4+3]=255;
   }
   // PlaneGeometry rows now run towards +Z and its normal points up.
-  const idx=g.index.array,tri=[];
+  const idx=g.index.array,tri=[],shoreEnds=[];
   for(let i=0;i<idx.length;i+=3){
     if(Math.max(p.getY(idx[i]),p.getY(idx[i+1]),p.getY(idx[i+2]))>-.55)tri.push(idx[i],idx[i+1],idx[i+2]);
+    // Ten strips per row, preserving the exact order of the terrain faces.
+    if((i+3)%(6*15)===0&&tri.length>(shoreEnds[shoreEnds.length-1]||0))shoreEnds.push(tri.length);
   }
   g.setIndex(tri);
+  g.userData.shoreEnds=shoreEnds;
   g.setAttribute('color',new T.BufferAttribute(colors,3));
   g.computeVertexNormals();g.computeBoundingBox();
   function surface(x,z){
@@ -9045,6 +9305,7 @@ function coveGrove(T,cove,U,farBank){
   brush.fillStyle=vignette;brush.fillRect(0,0,256,256);
   const tex=new T.CanvasTexture(cv);tex.encoding=T.sRGBEncoding;
   const barkP=[],barkC=[],barkI=[],leafP=[],leafC=[],leafUV=[],leafI=[];
+  const barkEnds=[],leafEnds=[];
   const V=(x,y,z)=>new T.Vector3(x,y,z);
   function limb(a,b,r,s){
     const axis=b.clone().sub(a).normalize();
@@ -9097,6 +9358,8 @@ function coveGrove(T,cove,U,farBank){
         spray(root,angle+j*2.4+rand(),h*(shrub?.61:.268)*(.68+rand()*.47),hue*(.72+t*.46));
       }
     }
+    // Preserve each complete tree as an independently cullable index run.
+    barkEnds.push(barkI.length);leafEnds.push(leafI.length);
   }
   // Crown clumps are irregular in both depth and height. Keep sight lines
   // down the pier, and leave small coves of exposed wet soil in between.
@@ -9113,12 +9376,14 @@ function coveGrove(T,cove,U,farBank){
   for(const [x,y,z,size] of farBank){
     const a=rand()*6.28,k=.43+.38*rand();
     for(let j=0;j<6;j++)spray(V(x,y-.28*size,z),a+j*2.4,size*(.7+.45*rand()),k);
+    leafEnds.push(leafI.length);
   }
   function mesh(name,coords,colors,indices,uv){
     const geo=new T.BufferGeometry();
     geo.setAttribute('position',new T.Float32BufferAttribute(coords,3));
     geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
     geo.setIndex(indices);geo.computeVertexNormals();
+    geo.userData.shoreEnds=uv?leafEnds:barkEnds;
     const mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
     if(uv){
       geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));mat.map=tex;mat.alphaTest=.28;
@@ -9197,6 +9462,12 @@ function lakeSolarPath(h, dawnBearing){
   const fade=progress===1?0:Math.min(1,elevation/.083);
   return {bearing,elevation,visibility:fade*fade*(3-2*fade)};
 }
+// A bright panorama records the camera exposure at capture, not the solar
+// elevation in the game. A single clock gates the sky, the light and its glints.
+function outdoorSun(h){
+  const t=Math.max(0,Math.min(1,Math.min(h-6,18.4-h)/.32));
+  return t*t*(3-2*t);
+}
 function createReal(W,P,initialSet){
 'use strict';
 const T=THREE, U=W.U;
@@ -9235,7 +9506,15 @@ function panoLoad(url,onLoad,onErr){
       end(); if(onLoad) onLoad(t); })
     .catch(()=>{ end(); tl.load(url,x=>{ t.image=x.image; t.flipY=true; t.preFlipped=false; t.needsUpdate=true; if(onLoad) onLoad(t); },undefined,onErr); });
   return t; }
-function disposePhoto(photo){photo.band?.dispose();photo.full?.dispose();photo.hz?.dispose();}
+// Sea daylight also supplies the cloud density field for the other maps.
+// A shared texture remains live when the player returns to the lake.
+let cloudPending=true,cloudFailed=false,cloudPhoto=null;
+function disposePhoto(photo){
+  photo.band?.dispose();
+  if(photo.full!==U.uCloudPlate.value)photo.full?.dispose();
+  if(cloudPhoto===photo)cloudPhoto=null;
+  photo.hz?.dispose();
+}
 function loadKey(k,fullOnly=false){
   const id=SET+'_'+k,previous=tex[id];
   if(previous?.retryAt){
@@ -9247,6 +9526,11 @@ function loadKey(k,fullOnly=false){
   const photo=tex[id]=previous&&!previous.retryAt?previous:{ready:false,n:0},prefix=SETS[SET].pre;
   const failed=()=>{if(tex[id]===photo)photo.retryAt=Date.now()+5000;};
   const done=()=>{if(++photo.n===2)photo.ready=true;};
+  if(!photo.full&&id==='sea_day'&&!cloudFailed){
+    photo.full=U.uCloudPlate.value;
+    if(cloudPending)cloudPhoto=photo;
+    else done();
+  }
   if(!photo.full)photo.full=prep(panoLoad(prefix+k+'_full.jpg',done,failed));
   if(fullOnly)return;
   photo.band=prep(panoLoad(prefix+k+'_band.jpg',t=>{
@@ -9281,6 +9565,18 @@ const sunDir=(m,o)=>{ const th=(m.u-YAW)*Math.PI*2, e=m.el*Math.PI/180; return o
 // 實拍陰天天空：輕陰（Kloofendal Overcast）與厚雲雨天（Overcast Soil），依雲量、雨量淡入
 { const ld=f=>{ const t=tl.load(f); t.wrapS=T.RepeatWrapping; t.wrapT=T.ClampToEdgeWrapping; t.minFilter=T.LinearFilter; t.generateMipmaps=false; return t; };
   U.uOvcA.value=ld('sky_ovc_light.jpg'); U.uOvcB.value=ld('sky_ovc_heavy.jpg'); }
+// Reuse the photographic cumulus field. Only its blue-to-red contrast
+// contributes to cloud density, so the baked sun never becomes a second disc.
+U.uCloudPlate.value=prep(panoLoad('sea_day_full.jpg',()=>{
+  cloudPending=false;
+  if(cloudPhoto&&++cloudPhoto.n===2)cloudPhoto.ready=true;
+  cloudPhoto=null;
+  U.uCloudReady.value=1;W.invalidateEnvironment();
+},()=>{
+  cloudPending=false;cloudFailed=true;
+  if(cloudPhoto)cloudPhoto.retryAt=Date.now()+5000;
+  cloudPhoto=null;
+}));
 /* 目前這個地點、這個時段要用的實拍照片是不是都載好了（換地點時黑幕等這個） */
 W.photoReady=h=>{ try{ const [a,b]=sched(h), A=tex[SET+'_'+a], B=tex[SET+'_'+b]; return !!(A&&A.ready&&B&&B.ready); }catch(e){ return true; } };
 W.setPhotoHook((h,wx)=>{
@@ -9306,9 +9602,9 @@ W.setPhotoHook((h,wx)=>{
   U.uRadianceA.value=env[SET+'_'+a]||null;U.uRadianceB.value=env[SET+'_'+b]||null;U.uRadianceReady.value=U.uRadianceA.value&&U.uRadianceB.value?1:0;
   const MA=META[a], MB=META[b], L=(x,y)=>x+(y-x)*m;
   sunDir(MA,dA); sunDir(MB,dB); dir.copy(dA).lerp(dB,m).normalize();
-  /* 深夜係數：19:20 起天色轉暗，21:00～04:00 為深夜，05:00 前天亮。照片曝光、光照一起壓暗，天空與水面反射一致 */
+  /* 深夜係數：18:25 起轉暗，20:24～04:06 為深夜，日出前逐漸轉亮。照片曝光、光照一起壓暗，天空與水面反射一致 */
   const H=((h%24)+24)%24, ss=(a0,a1,x)=>{ const t=Math.min(1,Math.max(0,(x-a0)/(a1-a0))); return t*t*(3-2*t); };
-  const nk=H>=12?ss(19.3,21,H):1-ss(4,5,H), deep=SET==='sea'?.04:SET==='lake'?.14:.07; U.uNight.value=nk; U.uNightDeep.value=deep;
+  const nk=H>=12?ss(18.42,20.4,H):1-ss(4.1,5.96,H), deep=SET==='sea'?.04:SET==='lake'?.14:.07; U.uNight.value=nk; U.uNightDeep.value=deep;
   const night=L(+(a==='night'),+(b==='night')), day=L(+(a==='day'),+(b==='day'));
   sunDir(META.day,U.uPhotoDayDir.value);
   U.uPhotoPhase.value.set(+(SET==='lake'),day,night);
@@ -9316,7 +9612,7 @@ W.setPhotoHook((h,wx)=>{
   // the two exposures before blending the shore, its reflection and haze.
   const dawnOffset=SET==='lake'?-37/8192:0;
   U.uPanoOffset.value.set(a==='dawn'?dawnOffset:0,b==='dawn'?dawnOffset:0,dawnOffset);
-  let sunVisibility=1-night;
+  let sunVisibility=outdoorSun(H);
   if(SET==='lake'){
     const {bearing,elevation,visibility}=lakeSolarPath(H,(META.dawn.u-YAW)*Math.PI*2);
     const r=Math.cos(elevation);
@@ -9327,7 +9623,9 @@ W.setPhotoHook((h,wx)=>{
     sunVisibility=visibility;
   }
   // The world owns the filtered environment: never overwrite it with a null/stale HDR map.
-  const li=L(MA.li,MB.li)*(1-wx.cloud*.75-wx.rain*.15)*(1-.6*nk);
+  // Crossfade from warm low sunlight to cool skylight and suppress highlights
+  // from long-exposure source plates as soon as direct light is lost.
+  const li=L(MA.li,MB.li)*(1-wx.cloud*.75-wx.rain*.15)*(1-.6*nk)*(.63+.37*Math.max(sunVisibility,night));
   return {dir, sunVisibility, lc:[L(MA.lc[0],MB.lc[0])*li,L(MA.lc[1],MB.lc[1])*li,L(MA.lc[2],MB.lc[2])*li],
     exp:Math.exp(L(Math.log(MA.exp),Math.log(MB.exp)))*(1-wx.cloud*.15), light:L(MA.light,MB.light)*(1-wx.cloud*.3)*(1-.55*nk)};
 });
@@ -9798,7 +10096,8 @@ function gradTex(top,bot,mid){ const d=new Uint8Array(4*64); for(let i=0;i<64;i+
   const t=new T.DataTexture(d,1,64,T.RGBAFormat); t.encoding=T.sRGBEncoding; t.magFilter=T.LinearFilter; t.needsUpdate=true; return t; }
 
 /* ---------- 遊艇（船頭甲板、柚木地板、不鏽鋼欄杆） ---------- */
-const WAKE=createBoatWake(W);
+const WAKE=createBoatWake(W),scoutWake={};
+const fallbackHull={bow:-2.65,stern:2.65,beam:2.1};
 const skipper=createBoatAngler(T);
 let scoutLighting=null;
 const yacht=new T.Group(); yacht.visible=false; S.add(yacht); yacht.userData.stations={fishing:{x:1.08,z:.5,deck:1.69,yaw:-Math.PI/2},helm:{x:0,z:.5,deck:1.69,yaw:0}};
@@ -10155,21 +10454,25 @@ function update(dt,t){
       maskYachtDeck(T,yacht);
       scoutLighting=createHullLighting(T,yacht,yacht,true);
     }
-    scoutLighting?.(G.boatExterior);
-    const hull=yacht.userData.hull||{bow:-2.65,stern:2.65,beam:2.1};
+    scoutLighting?.(G.boatExterior,Math.min(1,W.U.uNight.value*2));
+    const hull=yacht.userData.hull||fallbackHull;
     let slamK=0;
     if(motion.impact>.15&&!motion.hit){
       motion.hit=true;
       slamK=motion.impact;
     }else if(motion.impact<.06)motion.hit=false;
-    WAKE.update(dt,t,{on:loc==='sea',x:b.x,z:b.z,y:yacht.position.y,pitch:yacht.rotation.x,roll:yacht.rotation.z,head:G.head,speed:v,turn:G.boatW,throttle:G.boatDrive,bow:hull.bow,stern:hull.stern,beam:hull.beam,deckBow:hull.deckBow,deckMain:hull.deckMain,slam:slamK});
+    scoutWake.on=loc==='sea';scoutWake.x=b.x;scoutWake.z=b.z;
+    scoutWake.y=yacht.position.y;scoutWake.pitch=yacht.rotation.x;scoutWake.roll=yacht.rotation.z;
+    scoutWake.head=G.head;scoutWake.speed=v;scoutWake.turn=G.boatW;scoutWake.throttle=G.boatDrive;
+    scoutWake.bow=hull.bow;scoutWake.stern=hull.stern;scoutWake.beam=hull.beam;
+    scoutWake.deckBow=hull.deckBow;scoutWake.deckMain=hull.deckMain;scoutWake.slam=slamK;
+    WAKE.update(dt,t,scoutWake);
     skipper.update({boat:yacht,yacht:true,visible:G.boatExterior,dt,time:t,speed:v,turn:G.boatW,
       day:W.U.uDay.value,exposure:W.renderer.toneMappingExposure});
     const station=yacht.userData.stations[G.boatStation==='helm'?'helm':'fishing'],pose=yachtAnglerPose(T,yacht,station);G.angler=G.angler||new T.Vector3();G.angler.copy(pose.position);G.fishingYaw=pose.yaw;W.player.position.copy(pose.position);
   }else{if(yacht.userData.buoyancy)yacht.userData.buoyancy.ready=false;G.angler=null;G.fishingYaw=0;
     const rowing=loc==='lake'&&SPOTS[G.spot]?.kayak;
-    WAKE.update(dt,t,rowing?{on:true,canoe:true,x:G.base.x,z:G.base.z,head:G.head,
-      speed:G.boatV||0,turn:G.boatW,bow:-2.35,stern:1.65,beam:.67}:null);
+    WAKE.update(dt,t,rowing?W.skiffWake:null);
   }
 }
 return {yacht,recordPhoto,photoTarget,hullClear,hullOut,hullDims:()=>({HX,HZ0,HZ1}),setLoc,update,onHook,endChase,stolen:()=>{ const v=stolenF; stolenF=false; return v; },loc:()=>loc};
@@ -11645,6 +11948,27 @@ const arms=[]; let ready=false;
 const GRIP=new T.Vector3(-.2,-.012,-.006), KNOB=new T.Vector3(0,-.05,.03);
 const SH_R=new T.Vector3(.18,-.88,.12), SH_L=new T.Vector3(-.38,-.86,.1);
 const CURL=[.7,1,.8];                       // 手指三節的彎曲比例（−X 為握拳方向，實測）
+// The source ends at a flat elbow cap. Extend the last folds towards
+// the shoulder in bind space so the cap stays behind the portrait camera
+// when cranking the auger. Never rescale the fingers or their joint offsets.
+function fitSleeve(mesh,root,axis,length){
+  const geometry=mesh.geometry.clone(),pos=geometry.attributes.position;
+  const v=new T.Vector3(),side=new T.Vector3(),inv=mesh.matrixWorld.clone().invert();
+  const scale=.5/length;
+  for(let i=0;i<pos.count;i++){
+    v.fromBufferAttribute(pos,i).applyMatrix4(mesh.matrixWorld);
+    side.subVectors(v,root);
+    const t=side.dot(axis),along=t*scale;
+    if(along>.265)continue;
+    side.addScaledVector(axis,-t);
+    if(side.lengthSq()*scale*scale>.0484)continue;
+    const blend=Math.min(1,(.265-along)/.215),k=blend*blend*(3-2*blend);
+    v.addScaledVector(axis,-.32*k/scale).addScaledVector(side,.075*k).applyMatrix4(inv);
+    pos.setXYZ(i,v.x,v.y,v.z);
+  }
+  geometry.computeVertexNormals();geometry.computeBoundingSphere();
+  mesh.geometry=geometry;
+}
 function setup(g){
   for(const side of ['R','L']){
     const o=T.SkeletonUtils?T.SkeletonUtils.clone(g.scene):g.scene.clone(true);
@@ -11667,6 +11991,7 @@ function setup(g){
     const wl=new T.Vector3().setFromMatrixPosition(wrist.matrixWorld), rl=new T.Vector3().setFromMatrixPosition(root.matrixWorld);
     const pl=palm?new T.Vector3().setFromMatrixPosition(palm.matrixWorld):wl.clone();
     const ld=new T.Vector3().subVectors(wl,rl), L0=ld.length(); ld.normalize();
+    o.traverse(mesh=>{if(mesh.isSkinnedMesh)fitSleeve(mesh,rl,ld,L0);});
     arms.push({side,grp,wl,rl,pl,ld,L0,fing,grip:.85});
     if(W.reflHide) W.reflHide(grp);
   }
@@ -11911,67 +12236,42 @@ return {contact:()=>cur&&cur.hit,incoming:()=>cur&&cur.incoming?cur.incoming.clo
 const SH6={};
 SH6.vs=`varying vec3 vW; void main(){ vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`;
 SH6.fs=`
-uniform float uTime, uK; uniform vec3 uFog, uSunDir, uSunCol; uniform vec2 uWind; varying vec3 vW;
+uniform float uTime, uK, uSolar; uniform vec3 uFog, uSunDir, uSunCol; uniform vec2 uWind; varying vec3 vW;
 float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
 float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
 void main(){
   vec2 p=vW.xz*0.045 - uWind*0.045;
   float n=n2(p)*0.55 + n2(p*2.3 + 7.0 - uWind*0.008)*0.3 + n2(p*5.1 + 3.0)*0.15;
-  vec3 V=vW - cameraPosition; float d=length(V); V/=d;
+  vec3 V=vW - cameraPosition; float d=max(.001,length(V)); V/=d;
   float graze=1.0 - smoothstep(0.05, 0.5, abs(V.y));            // 平視水面時最濃
   float a=uK*smoothstep(0.32, 0.85, n)*graze*smoothstep(3.0, 14.0, d)*(1.0 - smoothstep(90.0, 120.0, d));
   float fwd=pow(max(dot(V, normalize(uSunDir)), 0.0), 6.0);      // 迎著太陽：前向散射
-  vec3 col=mix(uFog*1.15 + 0.03, uSunCol*0.9 + uFog*0.4, fwd*0.8);
-  gl_FragColor=vec4(col, a*0.7);
+  vec3 col=(uFog*1.08 + vec3(.008,.011,.018)) + min(vec3(.5,.38,.3),uSunCol*.30)*fwd*uSolar;
+  col=pow(max(vec3(.0),col),vec3(.4545));
+  gl_FragColor=vec4(col, a*.46);
 }`;
 function createMorningMist(W,c){
 'use strict';
-const T=THREE, U={uTime:W.U.uTime,uK:{value:0},uFog:W.U.uFogCol,uSunDir:W.U.uSunDir,uSunCol:W.U.uSunCol||{value:new T.Vector3(1,.85,.6)},uWind:{value:new T.Vector2(1,0)}};
+const T=THREE, U={uTime:W.U.uTime,uK:{value:0},uSolar:{value:0},uFog:W.U.uFogCol,uSunDir:W.U.uSunDir,uSunCol:W.U.uSunCol||{value:new T.Vector3(1,.85,.6)},uWind:{value:new T.Vector2(1,0)}};
 const layers=[]; for(const y of [.35,.9]){ const m=new T.Mesh(new T.PlaneGeometry(240,240).rotateX(-Math.PI/2),new T.ShaderMaterial({uniforms:U,vertexShader:SH6.vs,fragmentShader:SH6.fs,transparent:true,depthWrite:false,side:T.DoubleSide,fog:false}));
   m.position.y=y; m.renderOrder=4; m.frustumCulled=false; W.scene.add(m); layers.push(m); if(W.reflHide) W.reflHide(m); }
 const cam=new T.Vector3(); let k=0, wet=0;
-/* 晨光光束：沿陽光方向斜射的細長光帶，繞光軸面向鏡頭（軸向看板） */
-const sc=document.createElement('canvas'); sc.width=64; sc.height=256; { const x=sc.getContext('2d'), im=x.createImageData(64,256);
-  const subs=[]; for(let k=0;k<5;k++) subs.push({c:(Math.random()-.5)*.7,w:.03+Math.random()*.07,b:.45+Math.random()*.55});   // 光帶內數條細光線，中間有暗縫
-  for(let j=0;j<256;j++) for(let i=0;i<64;i++){ const u=(i+.5)/64-.5, v=j/255; let st=0; for(const q of subs) st=Math.max(st,q.b*Math.exp(-Math.pow((u-q.c)/q.w,2)));
-    const a=(.25*Math.exp(-u*u*28)+.75*st)*Math.pow(Math.max(0,Math.sin(Math.PI*v)),.8)*(.35+.65*(1-v)); const o=(j*64+i)*4; im.data[o]=255; im.data[o+1]=240; im.data[o+2]=210; im.data[o+3]=Math.round(255*Math.min(1,a)); }
-  x.putImageData(im,0,0); }
-const sTex=new T.CanvasTexture(sc), shafts=[];
-for(let i=0;i<10;i++){ const m=new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({map:sTex,transparent:true,depthWrite:false,blending:T.AdditiveBlending,fog:false,opacity:0,color:0xffe2b8}));
-  m.matrixAutoUpdate=false; m.frustumCulled=false; m.renderOrder=5; m.visible=false; W.scene.add(m); if(W.reflHide) W.reflHide(m);
-  shafts.push({m,occ:1,occT:1,off:(i/9-.5)*0.9+(Math.random()-.5)*.12,dist:16+Math.random()*30,w:2.2+Math.random()*3.6,len:24+Math.random()*14,ph:Math.random()*6.28}); }
-/* 遮擋：每 1.5 秒對每道光束的左中右三點往太陽方向打射線，被樹、枯木、岩石、遊艇擋住就變暗 */
-const rc=new T.Raycaster(); rc.far=70; const ro=new T.Vector3(); let occClock=0;
-function occluders(){ const list=[]; W.scene.children.forEach(o=>{ if(!o.visible) return; if((o.userData&&o.userData.lake)||o.userData.occ) list.push(o); }); if(c.extraOcc) c.extraOcc().forEach(o=>o&&o.visible&&list.push(o)); return list; }
-function updOcc(sd2,rt2){ const occ=occluders(); if(!occ.length){ shafts.forEach(s2=>s2.occT=1); return; }
-  for(const s2 of shafts){ let hit=0; const b=s2.base||ro;
-    for(const k of [-.35,0,.35]){ ro.copy(b).addScaledVector(rt2,k*s2.w).setY(.3); rc.set(ro,sd2); if(rc.intersectObjects(occ,true).length) hit++; }
-    s2.occT=1-.8*(hit/3); } }
-const sd=new T.Vector3(), hs=new T.Vector3(), ctr=new T.Vector3(), vd=new T.Vector3(), rt=new T.Vector3(), nm=new T.Vector3(), base=new T.Vector3();
-function updShafts(dt){ const sun=W.U.uSunDir.value, vis=(W.U.uSunVis?W.U.uSunVis.value:1)*(1-.9*Math.min(1,(W.U.uCloud?W.U.uCloud.value:0)));
-  const K=Math.min(1,k*1.6)*vis*(sun.y>-.02?1:0); hs.set(sun.x,0,sun.z); const hl=hs.length(); if(hl<1e-3||K<.01){ shafts.forEach(s=>s.m.visible=false); return; } hs.divideScalar(hl);
-  const el=Math.max(.42,Math.atan2(sun.y,hl)); sd.set(hs.x*Math.cos(el),Math.sin(el),hs.z*Math.cos(el));   // 太低時抬高光束角度，避免躺平
-  W.camera.getWorldDirection(vd); const face=Math.max(0,vd.x*hs.x+vd.z*hs.z), tt=performance.now()*.001;
-  occClock-=dt; if(occClock<=0){ occClock=window.__GFX==='high'?1.5:window.__GFX==='mid'?3:5; rt.set(-hs.z,0,hs.x); updOcc(sd,rt); }
-  for(const s of shafts){ const a=Math.atan2(hs.x,hs.z)+s.off; base.set(cam.x+Math.sin(a)*s.dist,0,cam.z+Math.cos(a)*s.dist); s.base=(s.base||new T.Vector3()).copy(base); s.occ+=(s.occT-s.occ)*Math.min(1,dt*1.5);
-    ctr.copy(base).addScaledVector(sd,s.len*.5); vd.subVectors(cam,ctr).normalize();
-    rt.crossVectors(sd,vd).normalize(); nm.crossVectors(rt,sd).normalize();
-    s.m.matrix.makeBasis(rt.multiplyScalar(s.w),vd.copy(sd).multiplyScalar(s.len),nm).setPosition(ctr); s.m.matrixWorld.copy(s.m.matrix);
-    s.m.material.opacity=Math.min(.9,K*(.25+.7*face)*(.55+.45*Math.sin(tt*.35+s.ph))*2.0*s.occ); s.m.visible=true; } }
+// Thin layers scatter the actual key light. Screen-space shafts come from
+// the occluded sky in godrays.js, never from strips attached to the camera.
 function mistK(){ const h=((c.hour()%24)+24)%24; const dawn=Math.exp(-Math.pow((h-6.5)/1.1,2)), dusk=.35*Math.exp(-Math.pow((h-19.2)/.9,2)); return Math.max(dawn,dusk); }
 function update(dt){ W.camera.getWorldPosition(cam); const wx=c.wx?c.wx():{r:0};
   wet=Math.max(wet-dt/240,(wx.r||0)>.3?1:0);                          // 雨後幾分鐘內的早晨更濃
   const wd=c.wind?c.wind():null;
   const strength=wd?.s||0;
   const target=Math.max(mistK()*(.75+.5*wet),(wx.f||0)*.94)*(1-.83*strength)*(c.sea()?.5:1)*(c.underwater()?0:1);
-  k+=(target-k)*Math.min(1,dt*.5); U.uK.value=k;
+  k+=(target-k)*(1-Math.exp(-dt*.65)); U.uK.value=k;
   if(wd){
     const travel=(.10+strength*1.95)*dt;
     U.uWind.value.x+=wd.x*travel;U.uWind.value.y+=wd.z*travel;
   }
   for(const m of layers){ m.visible=k>.01; m.position.x=cam.x; m.position.z=cam.z; }
-  // 霧層與光束在每種畫質都保留；光束最貴的是遮擋射線檢查，中、低畫質把它放慢（光束跟著鏡頭的位置仍每幀更新，不會抖）
-  updShafts(dt); }
+  U.uSolar.value=W.U.uSunVis?.value??0;
+}
 return {update,level:()=>k};
 }
 /* ===== 冰湖：覆雪冰面與冰洞（雪地材質：Poly Haven snow_02，CC0） ===== */
@@ -11982,101 +12282,232 @@ const col=rep(tl.load('snow_Diffuse.jpg'),90); col.encoding=T.sRGBEncoding;
 const mat=new T.MeshStandardMaterial({map:col,roughnessMap:rep(tl.load('snow_Rough.jpg'),90),roughness:.82,metalness:0,color:0xffffff,envMapIntensity:1.6,normalMap:rep(tl.load('snow_nor_gl.jpg'),90),normalScale:new T.Vector2(.93,.93)});mat.userData.screenReflection=true;
 // 真實結冰湖面：風吹乾淨的地方是深色透明冰（ambientCG Ice003，CC0，裂紋網），其他地方是積雪；用大範圍雜訊自然混合
 const iceC=rep(tl.load('ice_Color.jpg'),60); iceC.encoding=T.sRGBEncoding;
-// 湖面與洞緣從同一個世界座標取樣；移動／轉頭不會讓裂紋在洞口斷開。
-const cutHole={value:new T.Vector3(0,0,0)};
+// 同一張 64 KiB 的線性雜訊供雪堆、風痕和霜粒共用。固定種子，不消耗遊戲的亂數。
+// 雙線性過濾與 mipmap 取代原本逐片元計算的正弦雜訊，也能減少遠處閃爍。
+let iceSeed=14217;
+const iceRandom=()=>((iceSeed=Math.imul(iceSeed,1664525)+1013904223)>>>0)/4294967296;
+const noiseTex=new T.DataTexture(Uint8Array.from({length:128*128*4},()=>iceRandom()*256),128,128,T.RGBAFormat);
+noiseTex.wrapS=noiseTex.wrapT=T.RepeatWrapping;
+noiseTex.generateMipmaps=true;
+noiseTex.minFilter=T.LinearMipmapLinearFilter;
+noiseTex.magFilter=T.LinearFilter;
+noiseTex.needsUpdate=true;
+const campSites=[
+  ['folding_wooden_stool', .85,1.05,.3,.36], ['modified_thermos', .52,.5,1,.095],
+  ['wooden_bucket_01',-.72,.35,.6,.235], ['barrel_stove',-1.7,1.5,.4,.42]
+];
+const cutHole={value:new T.Vector3()}, campAxis={value:new T.Vector2(1,0)}, contacts={value:campSites.map(([,x,z])=>new T.Vector3(x,z,0))};
 function iceSurfaceShader(sh,cut){
-  sh.uniforms.iceMap={value:iceC}; sh.uniforms.iceHole=cutHole;
+  Object.assign(sh.uniforms,{
+    iceMap:{value:iceC},iceNoise:{value:noiseTex},iceHole:cutHole,iceAxis:campAxis,iceContact:contacts,
+    iceMoon:W.U.uMoonDir||{value:new T.Vector3(0,1,0)},iceMoonK:W.U.uMoonK||{value:0}
+  });
   sh.vertexShader='varying vec3 vIceWorld;\n'+sh.vertexShader;
   sh.vertexShader=sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
   vIceWorld=(modelMatrix*vec4(transformed,1.0)).xyz;
-  vUv=vec2(45.0)+vec2(vIceWorld.x,-vIceWorld.z)*0.075;`);
-  sh.fragmentShader='varying vec3 vIceWorld; uniform vec3 iceHole;\n'+sh.fragmentShader;
+  vUv=vec2(vIceWorld.x,-vIceWorld.z)*0.075;`);
+  sh.fragmentShader=`
+  varying vec3 vIceWorld;
+  uniform sampler2D iceMap,iceNoise;
+  uniform vec3 iceHole,iceMoon;
+  uniform vec2 iceAxis;
+  uniform vec3 iceContact[4];
+  uniform float iceMoonK;
+  float seatShade(vec2 pos,vec3 site){
+    vec2 d=pos-site.xy;
+    return site.z>0.?1.-smoothstep(.16,1.,dot(d,d)*site.z):0.;
+  }
+  `+sh.fragmentShader;
   if(cut) sh.fragmentShader=sh.fragmentShader.replace('#include <clipping_planes_fragment>',`#include <clipping_planes_fragment>
   if(iceHole.z>0.0 && distance(vIceWorld.xz,iceHole.xy)<iceHole.z) discard;`);
-  sh.fragmentShader='uniform sampler2D iceMap;\nfloat hh_(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }\nfloat vn_(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(hh_(i),hh_(i+vec2(1,0)),f.x),mix(hh_(i+vec2(0,1)),hh_(i+vec2(1,1)),f.x),f.y); }\n'+sh.fragmentShader;
-  sh.fragmentShader=sh.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
-  // Fine wind-packed snow and broad drifts share world coordinates with the hole.
-  vec3 driftSnow=mapTexelToLinear(texture2D(map,vUv*.31+vec2(.31,.17))).rgb;
-  vec2 grainUV=mat2(.82,.57,-.57,.82)*vUv*3.35+vec2(.2,.4);
-  grainUV+=.13*vec2(vn_(vUv*4.),vn_(vUv*3.1+1.5));
+  sh.fragmentShader=sh.fragmentShader.replace('#include <map_fragment>',`
+  vec2 mIce=vec2(vIceWorld.x,-vIceWorld.z);
+  vec3 eyeIce=normalize(cameraPosition-vIceWorld);
+  vec3 drift=texture2D(iceNoise,(mIce*.16+.5)/128.).rgb;
+  vec2 windUV=mat2(.82,.57,-.57,.82)*mIce;
+  vec3 scour=texture2D(iceNoise,(windUV*vec2(.7,1.85)+drift.gb)/128.).rgb;
+  vec3 streak=texture2D(iceNoise,(windUV*vec2(17.,33.)+scour.gb*5.8)/128.).rgb;
+  vec2 grainUV=windUV*.83+scour.gb*.074;
   vec3 grains=mapTexelToLinear(texture2D(map,grainUV)).rgb;
-  vec3 snow=mix(diffuseColor.rgb,driftSnow*diffuse,.32);
-  snow*=clamp(.64+grains*1.02,vec3(.57),vec3(1.35));
-  vec2 q_=vUv*1.2;
-  vec2 drift=mat2(.78,.63,-.63,.78)*q_;
-  float n_=vn_(q_)*.54+vn_(q_*2.7+3.1)*.28+vn_(q_*7.3+8.2)*.10;
-  n_+=vn_(drift*vec2(5.,29.))*.08+(grains.g-.38)*.23;
-  float iceK=smoothstep(.445,.57,n_);
-  vec3 glaze=mapTexelToLinear(texture2D(iceMap,vUv*1.5)).rgb;
-  float fracture=smoothstep(.14,.41,glaze.g);
-  vec3 ic_=glaze*vec3(.57,.89,1.08)+fracture*vec3(.085,.10,.11);
-  float ridge=smoothstep(.422,.47,n_)*(1.-smoothstep(.47,.53,n_));
-  diffuseColor.rgb=mix(snow,ic_,iceK)+snow*ridge*.13;`);
+  vec3 snow=grains*diffuse*(1.05+.23*streak.g);
+  float depthField=.55*drift.r+.29*scour.r+.09*streak.r+.07*streak.b+(grains.g-.38)*.44;
+  float iceK=smoothstep(.395,.65,depthField);
+  float ridge=4.*iceK*(1.-iceK);
+  // 表面裂紋固定，冰下約十一公分的細紋依折射方向產生視差。
+  vec2 iceUV=mIce*.23+(drift.gb-.5)*.055+vec2(.28,.17);
+  vec3 glaze=mapTexelToLinear(texture2D(iceMap,iceUV)).rgb;
+  vec2 under=mIce-vec2(eyeIce.x,-eyeIce.z)*(.112*inversesqrt(.72+eyeIce.y*eyeIce.y));
+  float vein=texture2D(iceMap,mat2(.38,-.92,.92,.38)*under*.59+.41).g;
+  float fracture=smoothstep(.09,.42,glaze.g);
+  float frost=smoothstep(.27,.64,vein)*(.25+.67*streak.g);
+  vec3 frozen=glaze*vec3(.56,.91,1.04)+fracture*vec3(.10,.14,.18);
+  frozen+=vec3(.10,.145,.165)*frost*(1.-fracture);
+  float wetCut=0., contact=1.;
+  if(iceHole.z>0.){
+    vec2 delta=vIceWorld.xz-iceHole.xy;
+    float distHole=length(delta);
+    wetCut=1.-smoothstep(.177,.245,distHole);
+    float chips=(1.-smoothstep(.18,.314,distHole))*(.18+.6*streak.b);
+    iceK*=1.-chips;
+    snow+=vec3(.34,.40,.43)*chips;
+    if(distHole<2.8){
+      vec2 local=mat2(iceAxis.x,iceAxis.y,-iceAxis.y,iceAxis.x)*delta;
+      for(int i=0;i<4;i++) contact-=.69*seatShade(local,iceContact[i]);
+    }
+  }
+  diffuseColor.rgb=mix(snow,frozen,iceK)+snow*ridge*.15;
+  // 夜間散射隨冰雪顏色變化，保留深色冰層的明暗。
+  totalEmissiveRadiance*=vec3(.124)+diffuseColor.rgb*1.92;`);
   sh.fragmentShader=sh.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-  roughnessFactor=mix(max(.66,roughnessFactor),.18+.24*fracture,iceK);`);
+  float polished=.135+.23*fracture+.19*frost+.085*streak.g;
+  roughnessFactor=mix(max(.67,roughnessFactor),polished,iceK);
+  roughnessFactor=mix(roughnessFactor,.145,wetCut*.83);`);
   sh.fragmentShader=sh.fragmentShader.replace('#include <normal_fragment_maps>',`
   #ifdef TANGENTSPACE_NORMALMAP
-    // The scan has a slight X/Y bias. Remove it before scaling the grain,
-    // reducing the fine relief where the wind has exposed polished ice.
     vec3 packedSnow=texture2D(normalMap,grainUV).xyz*2.-1.;
-    packedSnow.xy=mat2(.82,-.57,.57,.82)*(packedSnow.xy-.15)*normalScale*mix(1.,.11+.34*fracture,iceK);
+    packedSnow.xy=mat2(.82,-.57,.57,.82)*(packedSnow.xy-.15)*normalScale;
+    packedSnow.xy*=mix(.84,.11+.31*fracture+.25*frost,iceK);
+    packedSnow.xy+=(scour.gb-.5)*.033+ridge*(streak.rb-.5)*.079;
     normal=perturbNormal2Arb(-vViewPosition,normal,packedSnow,faceDirection);
   #else
     #include <normal_fragment_maps>
   #endif`);
+  sh.fragmentShader=sh.fragmentShader.replace('#include <aomap_fragment>',`#include <aomap_fragment>
+  vec3 iceN=inverseTransformDirection(normal,viewMatrix);
+  float edgeView=1.-clamp(dot(eyeIce,iceN),0.,1.);
+  float sheen=edgeView*edgeView*iceK*(1.-roughnessFactor);
+  float lunar=0.;
+  if(iceMoonK>.001){
+    float moonPath=clamp(dot(reflect(-eyeIce,iceN),iceMoon),0.,1.);
+    lunar=iceMoonK*(.042*pow(moonPath,14.)+.76*pow(moonPath,290.));
+  }
+  totalEmissiveRadiance+=vec3(.55,.79,1.)*(sheen*.083+lunar*iceK);
+  totalEmissiveRadiance*=contact;
+  reflectedLight.indirectDiffuse*=contact;
+  reflectedLight.indirectSpecular*=contact;
+  reflectedLight.directDiffuse*=mix(1.,contact,.4);`);
 }
 mat.onBeforeCompile=sh=>iceSurfaceShader(sh,true);
-mat.customProgramCacheKey=()=> 'ice-world-sheet-v3';
+mat.customProgramCacheKey=()=> 'ice-world-sheet-v4';
 // 夜裡雪地反射月光與星光，呈藍灰色，不會全黑：依環境亮度補一點自發光
 mat.emissive=new T.Color(0x3a4a62); mat.emissiveIntensity=0;
 const g=new T.Group(); g.visible=false; W.scene.add(g);
 const sheet=new T.Mesh(new T.CircleGeometry(600,96).rotateX(-Math.PI/2),mat); sheet.position.y=.01; sheet.receiveShadow=true; g.add(sheet);
-// 冰洞：看得到約 35 公分厚的冰層斷面（上白下藍綠、半透明），水面在冰層下，浮著冰沙；洞口一圈是冰鑽帶上來的雪屑
+// 冰洞：看得到約 35 公分厚的冰層斷面（上白下藍綠），水面在冰層下，浮著冰沙；洞口一圈是冰鑽帶上來的雪屑
 const hole=new T.Group(); hole.visible=false; g.add(hole);
 let drilled=false, prog=0, lastKey='';
-const wallTex=(()=>{ const cv=document.createElement('canvas'); cv.width=8; cv.height=128; const x=cv.getContext('2d'), gr=x.createLinearGradient(0,0,0,128);
-  gr.addColorStop(0,'#eef6fa'); gr.addColorStop(.12,'#cfe6ee'); gr.addColorStop(.45,'#6fa8b8'); gr.addColorStop(.8,'#1e5868'); gr.addColorStop(1,'#0a2a34'); x.fillStyle=gr; x.fillRect(0,0,8,128);
-  for(let i=0;i<10;i++){ x.fillStyle='rgba(255,255,255,'+(0.08+Math.random()*.12)+')'; x.fillRect(0,10+Math.random()*100,8,1); }
-  const t=new T.CanvasTexture(cv); t.encoding=T.sRGBEncoding; return t; })();
-const wallM=new T.MeshStandardMaterial({map:wallTex,roughness:.15,metalness:0,side:T.BackSide,transparent:true,opacity:.96,emissive:0x2a4a5a,emissiveIntensity:0});
-const wall=new T.Mesh(new T.CylinderGeometry(.17,.16,.36,40,1,true),wallM); wall.position.y=-.17; hole.add(wall);
-const water=new T.Mesh(new T.CircleGeometry(.165,40).rotateX(-Math.PI/2),new T.MeshStandardMaterial({color:0x07202a,roughness:.05,metalness:.1,envMapIntensity:1.6,emissive:0x12283a,emissiveIntensity:0})); water.position.y=-.06; hole.add(water);
-const slushM=new T.MeshStandardMaterial({color:0xdcecf2,roughness:.4,transparent:true,opacity:.85,emissive:0x4a5a72,emissiveIntensity:0});
-const slush=[]; for(let i=0;i<9;i++){ const sz=.012+Math.random()*.03, m=new T.Mesh(new T.CircleGeometry(sz,6).rotateX(-Math.PI/2),slushM); const a=Math.random()*6.28, r=Math.random()*.12; m.position.set(Math.cos(a)*r,-.055,Math.sin(a)*r); hole.add(m); slush.push({m,a,r,ph:Math.random()*6}); }
+const wallTex=(()=>{
+  const cv=document.createElement('canvas'); cv.width=256; cv.height=128;
+  const x=cv.getContext('2d'), gr=x.createLinearGradient(0,0,0,128);
+  // 上緣是鑽碎的白冰，約 7 公分以下浸在水中，水線附近明顯變暗。
+  gr.addColorStop(0,'#f7fbff'); gr.addColorStop(.04,'#dbf4f9'); gr.addColorStop(.15,'#6daaba');
+  gr.addColorStop(.19,'#27495b'); gr.addColorStop(.55,'#174657'); gr.addColorStop(1,'#09202d');
+  x.fillStyle=gr; x.fillRect(0,0,256,128);
+  for(let i=0;i<370;i++){
+    x.fillStyle=iceRandom()>.38?'rgba(237,255,255,.20)':'rgba(3,43,61,.16)';
+    x.fillRect(iceRandom()*256,iceRandom()*25,.7+iceRandom()*2,iceRandom()*10);
+  }
+  for(let i=0;i<95;i++){
+    x.fillStyle='rgba(222,253,255,.19)';
+    x.fillRect(iceRandom()*256,2+iceRandom()*23,4+iceRandom()*34,.7);
+  }
+  const t=new T.CanvasTexture(cv); t.encoding=T.sRGBEncoding; return t;
+})();
+const wallM=new T.MeshStandardMaterial({map:wallTex,roughness:.23,metalness:0,side:T.BackSide,
+  emissiveMap:wallTex,emissive:0x426288,emissiveIntensity:0});
+const wall=new T.Mesh(new T.CylinderGeometry(.17,.16,.36,64,1,true),wallM);
+wall.position.y=-.17; hole.add(wall);
+const waterY=-.06, disturbance={value:0};
+const poolM=new T.MeshStandardMaterial({color:0x03131d,roughness:.12,metalness:0,envMapIntensity:1.65,emissive:0x071726,emissiveIntensity:0});
+const water=new T.Mesh(new T.CircleGeometry(.17,64).rotateX(-Math.PI/2),poolM);
+water.position.y=waterY; hole.add(water);
+// 大水面在冰湖會隱藏，改在冰洞這個小圓上呈現水線反光和釣線擾動。
+poolM.onBeforeCompile=sh=>{
+  sh.uniforms.iceTime=W.U.uTime||{value:0}; sh.uniforms.disturbance=disturbance;
+  sh.uniforms.iceLight=W.U.uSunDir||{value:new T.Vector3(0,1,0)};
+  sh.vertexShader='varying vec2 poolUV;\n'+sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+    poolUV=uv*2.-1.;`);
+  sh.fragmentShader='varying vec2 poolUV; uniform float iceTime, disturbance; uniform vec3 iceLight;\n'+sh.fragmentShader;
+  sh.fragmentShader=sh.fragmentShader.replace('#include <aomap_fragment>',`#include <aomap_fragment>
+    float r=length(poolUV);
+    float phase=r*18.-iceTime*5.6+.3*sin(poolUV.x*17.+iceTime);
+    float ripple=pow(.5+.5*sin(phase),6.)*(1.-smoothstep(.18,.92,r));
+    float rim=smoothstep(.75,.95,r)*(1.-smoothstep(.95,.985,r));
+    float glimmer=.5+.5*sin(dot(poolUV,vec2(16.,-9.))+iceTime*1.3);
+    vec2 lightHit=poolUV+vec2(iceLight.x,-iceLight.z)*(.412/max(.05,iceLight.y));
+    float cavity=1.-.58*smoothstep(.54,.97,r);
+    float occlusion=1.-.79*smoothstep(.78,1.14,length(lightHit));
+    reflectedLight.directDiffuse*=occlusion;
+    reflectedLight.directSpecular*=occlusion;
+    reflectedLight.indirectDiffuse*=cavity;
+    reflectedLight.indirectSpecular*=cavity;
+    totalEmissiveRadiance*=cavity;
+    totalEmissiveRadiance+=vec3(.31,.62,.76)*(.08*rim*glimmer+.125*ripple*disturbance);
+  `);
+};
+poolM.customProgramCacheKey=()=> 'ice-cut-water-v1';
+const slushM=new T.MeshStandardMaterial({color:0xb6d5de,roughness:.36,transparent:true,opacity:.76,emissive:0x324963,emissiveIntensity:0});
+// 碎冰沿洞邊緩慢轉動，中間預留浮標和釣線的空間。全部合成一次繪製。
+const slush=new T.InstancedMesh(new T.DodecahedronGeometry(1),slushM,19);
+{
+  const piece=new T.Object3D();
+  for(let i=0;i<slush.count;i++){
+    const cluster=i<6?.27:i<15?3.52:5.72;
+    const a=cluster+iceRandom()*.96, radius=.121+iceRandom()*.03;
+    const sz=.004+iceRandom()*.012;
+    piece.position.set(Math.cos(a)*radius,iceRandom()*.002,Math.sin(a)*radius);
+    piece.rotation.set(iceRandom()*.42,a*3,iceRandom()*.32);
+    piece.scale.set(sz,.003+iceRandom()*.006,sz*(.42+.54*iceRandom()));
+    piece.updateMatrix(); slush.setMatrixAt(i,piece.matrix);
+  }
+}
+slush.position.y=waterY+.001; hole.add(slush);
 // 洞緣沿用完整的裂冰／積雪／法線混合，不再用一整塊白色圓盤蓋住湖面。
 const rimM=mat.clone();
-rimM.onBeforeCompile=sh=>{ iceSurfaceShader(sh,false);
-  sh.fragmentShader=sh.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-  float wetCut=1.0-smoothstep(0.175,0.225,distance(vIceWorld.xz,iceHole.xy));
-  roughnessFactor=mix(roughnessFactor,0.16,wetCut*0.8);`);
-};
-rimM.customProgramCacheKey=()=> 'ice-world-rim-v3';
+rimM.onBeforeCompile=sh=>iceSurfaceShader(sh,false);
+rimM.customProgramCacheKey=()=> 'ice-world-rim-v4';
 { const rg=new T.RingGeometry(.17,.285,64,8).rotateX(-Math.PI/2), pp=rg.attributes.position;
   for(let i=0;i<pp.count;i++){ const x=pp.getX(i), z=pp.getZ(i), r=Math.hypot(x,z), a=Math.atan2(z,x);
     const k=Math.max(0,1-(r-.17)/.115), chipped=.65+.2*Math.sin(a*9+.4)+.15*Math.sin(a*17+2);
     pp.setY(i,.0015+.014*Math.sin((1-k)*Math.PI)*k*chipped); }
   rg.computeVertexNormals(); const rim=new T.Mesh(rg,rimM); rim.position.y=.01; rim.receiveShadow=true; hole.add(rim);
   // 小塊鑽出的冰屑，分散放置，保留可見的原冰面。
-  for(let i=0;i<11;i++){ const a=i/11*Math.PI*2+Math.random()*.25, r=.21+Math.random()*.15, s=.009+Math.random()*.016, cl=new T.Mesh(new T.IcosahedronGeometry(s,1),rimM);
-    const ps=cl.geometry.attributes.position; for(let j=0;j<ps.count;j++) ps.setXYZ(j,ps.getX(j)*(1+(Math.random()-.5)*.5),ps.getY(j)*(.5+Math.random()*.3),ps.getZ(j)*(1+(Math.random()-.5)*.5)); cl.geometry.computeVertexNormals();
-    cl.position.set(Math.cos(a)*r,.015+s*.25,Math.sin(a)*r); cl.rotation.y=Math.random()*6; cl.castShadow=cl.receiveShadow=true; hole.add(cl); } }
+  for(let i=0;i<11;i++){ const a=i/11*Math.PI*2+iceRandom()*.25, r=.195+iceRandom()*.13, s=.008+iceRandom()*.015, cl=new T.Mesh(new T.IcosahedronGeometry(s,0),slushM);
+    cl.scale.set(.75+iceRandom()*.35,.5+iceRandom()*.29,.56+iceRandom()*.5);
+    cl.position.set(Math.cos(a)*r,.015+s*.25,Math.sin(a)*r); cl.rotation.y=iceRandom()*6; cl.castShadow=cl.receiveShadow=true; hole.add(cl); } }
 const holePos=new T.Vector3();
 /* 冰釣營地的真實道具（實物掃描）：折疊木凳、保溫瓶、裝魚的木桶、取暖的鐵桶爐。以冰洞為中心、依玩家朝向擺放：本地 −z 是玩家面向的前方，+x 是右手邊 */
 const camp=new T.Group(); g.add(camp);
-if(typeof realProp==='function'){ const put=(name,x,z,ry,rx)=>realProp(T,name,o=>camp.add(seatProp(T,o,x,.012,z,ry,rx)));
-  put('folding_wooden_stool',.85,1.05,.3); put('modified_thermos',.52,.5,1.0); put('wooden_bucket_01',-.72,.35,.6); put('barrel_stove',-1.7,1.5,.4); }
+if(typeof realProp==='function') campSites.forEach(([name,x,z,ry,radius],i)=>realProp(T,name,o=>{
+  camp.add(seatProp(T,o,x,.012,z,ry));
+  contacts.value[i].z=1/(radius*radius);
+}));
 // 手搖冰鑽：鑿冰時邊轉邊往下鑽，完成後拔出來
 const auger=new T.Group(); auger.visible=false; g.add(auger);
 let crankRef=null;
 { const steel=new T.MeshStandardMaterial({color:0x9aa4ac,metalness:.85,roughness:.32}), red=new T.MeshStandardMaterial({color:0xb02a20,metalness:.3,roughness:.45}), grip=new T.MeshStandardMaterial({color:0x1a1a1a,roughness:.8});
   const shaft=new T.Mesh(new T.CylinderGeometry(.018,.018,1.15,10),steel); shaft.position.y=.575; auger.add(shaft);
-  const pts=[]; for(let i=0;i<=120;i++){ const a=i/120*Math.PI*2*5.5, y=i/120*.55; pts.push(new T.Vector3(Math.cos(a)*.075,y,Math.sin(a)*.075)); }
-  const blade=new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts),240,.012,6,false),steel); blade.scale.set(1,1,1); auger.add(blade);
+  // Flighting reaches the wall of the bore. A thin metal edge catches
+  // the grazing light as the tool turns, without a second mesh.
+  const pos=[],idx=[],turns=5.5,N=220;
+  for(let i=0;i<=N;i++){
+    const t=i/N,angle=-t*turns*2*Math.PI,x=Math.cos(angle),z=Math.sin(angle);
+    for(const [r,dy] of [[.017,0],[.156,.005],[.162,.002],[.162,-.003],[.017,-.006]]){
+      pos.push(x*r,t*.55+dy,z*r);
+    }
+    if(i<N)for(let j=0;j<4;j++){const a=i*5+j;idx.push(a,a+1,a+5,a+5,a+1,a+6);}
+  }
+  const flight=new T.BufferGeometry();
+  flight.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+  flight.setIndex(idx);flight.computeVertexNormals();
+  // Share the shaft material. The top, cutting edge and underside have
+  // outward-facing normals along the entire helix.
+  auger.add(new T.Mesh(flight,steel));
   const tip=new T.Mesh(new T.ConeGeometry(.06,.08,10),steel); tip.rotation.x=Math.PI; tip.position.y=-.03; auger.add(tip);
   const crank=new T.Group(); crank.position.y=1.15; auger.add(crank); crankRef=crank;
   const bar=new T.Mesh(new T.CylinderGeometry(.016,.016,.38,8),red); bar.rotation.z=Math.PI/2; bar.position.x=.19; crank.add(bar);
   const k1=new T.Mesh(new T.CylinderGeometry(.022,.022,.12,10),grip); k1.position.set(.38,.06,0); crank.add(k1);
-  const top=new T.Mesh(new T.CylinderGeometry(.024,.024,.14,10),grip); top.position.y=.07; crank.add(top);
+  const top=new T.Mesh(new T.CylinderGeometry(.032,.024,.20,16),grip); top.position.y=.10; crank.add(top);
   auger.traverse(o=>{ o.frustumCulled=false; }); }
 let liftT=0;
 /* 下雪：冰湖的雨全部換成雪，陰天很重時也會飄小雪 */
@@ -12091,7 +12522,7 @@ function updSnow(dt){ const on=c.loc()==='ice', want=on?Math.min(1,Math.max(W.U.
   snowK+=(want-snowK)*Math.min(1,dt*.6); flakes.visible=snowK>.02; if(!flakes.visible) return; flakes.material.opacity=Math.min(.95,snowK);
   W.camera.getWorldPosition(fcam); const p=fg.attributes.position.array, t=performance.now()*.001;
   const wind=W.U.uWind?.value||{x:0,y:0,z:0};
-  const n=Math.round(NF*(window.__effectBudget?.particleScale??1)*(.25+.75*snowK));
+  const n=Math.round(NF*(globalThis.window?.__effectBudget?.particleScale??1)*(.25+.75*snowK));
   const dx=fcam.x-lastSnow.x,dz=fcam.z-lastSnow.z;
   if(fg.setDrawRange)fg.setDrawRange(0,n);
   for(let i=0;i<n;i++){
@@ -12105,26 +12536,74 @@ function updSnow(dt){ const on=c.loc()==='ice', want=on?Math.min(1,Math.max(W.U.
   lastSnow.copy(fcam);
   fg.attributes.position.needsUpdate=true; flakes.position.set(fcam.x,0,fcam.z); }
 let strT=0;
-function update(dt){ dt=dt||.016; updSnow(dt); const on=c.loc()==='ice'; g.visible=on;
-  if(on){ const lt=W.info?W.info.light:1, k=Math.max(0,.55-lt); mat.emissiveIntensity=k*.9; rimM.emissiveIntensity=k*.9; water.material.emissiveIntensity=k*1.2; wallM.emissiveIntensity=k*1.2; slushM.emissiveIntensity=k;
-    if(drilled){ const tt=performance.now()/1000; slush.forEach(o=>{ o.m.position.x=Math.cos(o.a+tt*.05)*o.r; o.m.position.z=Math.sin(o.a+tt*.05)*o.r; o.m.position.y=-.055+Math.sin(tt*1.3+o.ph)*.003; }); } }
-  if(liftT>0){ liftT-=dt; auger.position.y+=dt*.6; auger.rotation.y+=dt*3; if(liftT<=0) auger.visible=false; }
-  else if(!drilled&&on&&prog>0&&!(c.held&&c.held())) auger.visible=prog>0;
-  if(on&&drilled&&c.state&&c.state()==='fight'){ const T2=c.tens?c.tens():.5; strT-=dt; if(strT<=0){ strT=.5-.35*Math.min(1,T2);   // 冰洞裡的掙扎：依張力冒出水紋與水花
-      W.addRipple(holePos.x,holePos.z,.15+.2*T2); if(T2>.6){ c.chips&&0; if(c.splash) c.splash(holePos,T2); } } } if(!on){ drilled=false; prog=0; cutHole.value.z=0; return; }
-  const b=c.base(), h=c.head();
-  /* 冰洞留在鑿好的地方：以前只要位置或方向有一點變化就整個重來。現在可以在冰面上走動，
-     鑿好的洞固定在原地；走離洞口超過 2.6 公尺才算離開（洞消失，到新位置重新鑿）。還沒鑿的時候，預定位置跟著人前方 1.6 公尺 */
-  if(drilled){ if(Math.hypot(b.x-holePos.x,b.z-holePos.z)>2.6){ drilled=false; prog=0; auger.visible=false; liftT=0; } }
-  else { const key=b.x.toFixed(1)+','+b.z.toFixed(1)+','+h.toFixed(2); if(key!==lastKey){ lastKey=key; if(prog>0&&prog<1){ prog=0; auger.visible=false; liftT=0; } } holePos.set(b.x-Math.sin(h)*1.6,0,b.z-Math.cos(h)*1.6); }
-  hole.position.copy(holePos); camp.position.copy(holePos); if(!drilled) camp.rotation.y=h; camp.visible=drilled; hole.visible=drilled;   /* 營地道具（火爐、保溫瓶…）鑿好洞才擺出來，不會跟著人在冰上滑 */
-  sheet.position.x=b.x; sheet.position.z=b.z; cutHole.value.set(holePos.x,holePos.z,drilled?.17:0); }
+function closeHole(){
+  drilled=false; prog=liftT=strT=disturbance.value=0;
+  auger.visible=hole.visible=camp.visible=false;
+  cutHole.value.z=0;
+}
+function update(dt){
+  dt=dt||.016;
+  updSnow(dt);
+  g.visible=c.loc()==='ice';
+  if(!g.visible){ if(drilled||prog>0) closeHole(); return; }
+  const k=Math.max(0,.55-(W.info?.light??1));
+  mat.emissiveIntensity=rimM.emissiveIntensity=k*.9;
+  poolM.emissiveIntensity=wallM.emissiveIntensity=k*1.2;
+  slushM.emissiveIntensity=k*1.55;
+  const b=c.base(), h=c.head(), state=c.state?.();
+  // 冰洞跟營地固定在鑽孔位置。走出範圍時，同一幀就重新對準前方。
+  if(drilled&&Math.hypot(b.x-holePos.x,b.z-holePos.z)>2.6) closeHole();
+  if(!drilled){
+    const key=b.x.toFixed(1)+','+b.z.toFixed(1)+','+h.toFixed(2);
+    if(key!==lastKey){ lastKey=key; if(prog>0) closeHole(); }
+    const sn=Math.sin(h), cs=Math.cos(h);
+    holePos.set(b.x-sn*1.6,0,b.z-cs*1.6);
+    camp.rotation.y=h; campAxis.value.set(cs,sn);
+  }else{
+    const fighting=state==='fight';
+    const strength=fighting||state==='bite'?1:state==='wait'?.3:.04;
+    disturbance.value+=(strength-disturbance.value)*Math.min(1,dt*6);
+    slush.rotation.y+=dt*(.035+.13*disturbance.value);
+    slush.position.y=waterY+.001+Math.sin(performance.now()*.0014)*.001;
+    // 若玩家馬上放線，先收起冰鑽，避免鑽桿遮到浮標。
+    if(liftT>0){
+      liftT=state&&state!=='idle'?0:Math.max(0,liftT-dt);
+      auger.position.y+=dt*.6; auger.rotation.y+=dt*3; auger.visible=liftT>0;
+    }
+    if(fighting){
+      const tension=c.tens?c.tens():.5;
+      strT-=dt;
+      if(strT<=0){
+        strT=.5-.35*Math.min(1,tension);
+        W.addRipple(holePos.x,holePos.z,.15+.2*tension);
+        if(tension>.6&&c.splash) c.splash(holePos,tension);
+      }
+    }
+  }
+  hole.position.copy(holePos); camp.position.copy(holePos);
+  camp.visible=hole.visible=drilled;
+  sheet.position.x=b.x; sheet.position.z=b.z;
+  cutHole.value.set(holePos.x,holePos.z,drilled?.17:0);
+}
 /* 鑿冰洞：按住約 2 秒，冰屑四濺，完成後冰洞出現 */
-function drill(dt){ if(drilled) return 1; prog=Math.min(1,prog+dt/2); auger.visible=true; auger.position.set(holePos.x,.02-prog*.42,holePos.z); auger.rotation.y+=dt*9; if(c.grind&&Math.random()<dt*10) c.grind(); if(Math.random()<dt*14&&c.chips) c.chips(holePos); if(prog>=1){ drilled=true; hole.visible=true; cutHole.value.set(holePos.x,holePos.z,.17); liftT=1.2; if(c.done) c.done(holePos); } return prog; }
+function drill(dt){
+  if(drilled) return 1;
+  prog=Math.min(1,prog+dt/2);
+  auger.visible=true; auger.position.set(holePos.x,.02-prog*.42,holePos.z);
+  auger.rotation.y+=dt*9;
+  if(c.grind&&Math.random()<dt*10) c.grind();
+  if(Math.random()<dt*14&&c.chips) c.chips(holePos);
+  if(prog>=1){
+    drilled=hole.visible=true; cutHole.value.set(holePos.x,holePos.z,.17);
+    liftT=1.2; disturbance.value=1;
+    if(c.done) c.done(holePos);
+  }
+  return prog;
+}
 const gripTmp=new T.Vector3();
-function grip(side,out){ auger.updateMatrixWorld(true); if(side==='R'){ gripTmp.set(.38,.06,0); crankRef.localToWorld(gripTmp); } else { gripTmp.set(0,1.29,0); auger.localToWorld(gripTmp); } out.copy(gripTmp); return out; }
+function grip(side,out){ auger.updateMatrixWorld(true); if(side==='R'){ gripTmp.set(.38,.06,0); crankRef.localToWorld(gripTmp); } else { gripTmp.set(0,1.265,0); auger.localToWorld(gripTmp); } out.copy(gripTmp); return out; }
 function drilling(){ return auger.visible&&!drilled&&prog>0&&prog<1; }
-return {update,holePos:()=>holePos,drilled:()=>drilled,drill,progress:()=>prog,grip,drilling};
+return {update,waterY,holePos:()=>holePos,drilled:()=>drilled,drill,progress:()=>prog,grip,drilling};
 }
 /* Persistent operation journal survives process termination where JS error handlers cannot run. */
 function readDiagnosticJournal(){try{return JSON.parse(localStorage.getItem('swampAngler.diagSession')||'null');}catch(_){return null;}}
@@ -15624,7 +16103,7 @@ const PWA=(()=>{ let deferred=null, installed=matchMedia('(display-mode: standal
   window.addEventListener('appinstalled',()=>{ installed=true; deferred=null; });
 /* 自動偵測新版本：網頁內建這次部署的版本號，定時（開啟時、每 10 分鐘、切回畫面時）比對伺服器上的 version.json；
    有新版就在畫面上方跳出「有新版本」，玩家按下後清掉舊快取並重新載入（存檔在 localStorage，不受影響） */
-(()=>{ const APP_VER='20261223051656'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
+(()=>{ const APP_VER='20261223103354'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
   { const tag=document.createElement('div'); tag.id='verTag'; tag.textContent='版本 '+APP_VER.slice(4,8)+'-'+APP_VER.slice(8,12); tag.style.cssText='position:fixed;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 6px);z-index:95;font:11px system-ui;color:rgba(255,255,255,.45);pointer-events:none';
     document.body.appendChild(tag); const sb=document.getElementById('startBtn'); if(sb) sb.addEventListener('click',()=>setTimeout(()=>tag.remove(),400)); }   /* 標題畫面右下角顯示版本號：一眼就能確認手機上跑的是不是最新版 */
   const bar=document.createElement('div');bar.id='updateNotice'; bar.style.cssText='position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translateX(-50%);z-index:90;display:none;align-items:center;gap:10px;padding:9px 14px;border-radius:999px;background:rgba(20,30,48,.92);border:1px solid rgba(255,214,120,.6);color:#ffe3a3;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.45);font-family:sans-serif';
@@ -19574,7 +20053,10 @@ function landBobber(){
   if(landingHit){ G.state='wait'; G.to.set(bob.position.x,0,bob.position.z); G.bottom=false; tackleSnag(landingHit,G.from); return; }
   if(G.baitUsed&&G.baitUsed.lure){ G.state='lure'; P.splash(G.to.x,W.swell(G.to.x,G.to.z,G.t),G.to.z,10,.4); W.addRipple(G.to.x,G.to.z,.4); Snd.plop(); G.sp=null; G.fd=null; FUN.castTag(G.castDist); LURE.start(G.to,G.baitUsed,(G.angler||G.base)); return; }
   G.floatMotion={age:0,rx:bob.rotation.x*.5,rz:bob.rotation.z*.5};
-  G.state='wait'; G.prawnDrag=0; G.prawnDone=false; P.splash(G.to.x,W.swell(G.to.x,G.to.z,G.t),G.to.z,16,.7); W.addRipple(G.to.x,G.to.z,.55); Snd.plop();
+  G.state='wait'; G.prawnDrag=0; G.prawnDone=false;
+  if(G.loc==='ice')P.splash(G.to.x,ICE.waterY,G.to.z,5,.22);
+  else{P.splash(G.to.x,W.swell(G.to.x,G.to.z,G.t),G.to.z,16,.7);W.addRipple(G.to.x,G.to.z,.55);}
+  Snd.plop();
   // 沉底釣：釣棚調到「深棚」又不是路亞時，鉛墜帶著餌沉到底，不看浮標、改看竿尖；結構區會有掛底風險
   G.bottom=!G.practiceCast&&save.depth===2&&!(G.baitUsed&&G.baitUsed.lure)&&G.loc!=='ice'; setTimeout(()=>{ if(G.state==='wait'&&!G.snag) ambStart(); },400); G.snag=false; G.snagMv=0; G.snagFlip=0; G.snagOnce=false;
   if(G.bottom&&!save.bottomTip){ save.bottomTip=1; persist(); setTimeout(()=>toast('🎣 沉底釣：沒有浮標，看竿尖——輕抖是試咬，竿尖被拉彎才揚竿','',3600),600); }
@@ -19671,7 +20153,11 @@ function updDistMark(){ const st=G.state; let p=null;
 // 收線：浮標貼著水面被拖回來，到竿尖前方約一公尺才離水提起；以前是從落點直接沿直線飛到竿尖，整段懸在空中
 function startRetrieve(msg,cls){ const tip=rod.tipW, b=bob.position, ang=G.angler||G.base, hx=tip.x-ang.x, hz=tip.z-ang.z, hl=Math.hypot(hx,hz)||1;
   const near=new T.Vector3(tip.x+hx/hl*.9,.03,tip.z+hz/hl*.9), from=new T.Vector3(b.x,.03,b.z);
-  if(b.y<.5&&from.distanceTo(near)>1.2){ const surf=PH.route(near,from,.085).slice().reverse().map(p=>new T.Vector3(p.x,.03,p.z)); surf[0].copy(b); G.retrievePath=[...surf,tip.clone()]; G.retrieveLift=G.retrievePath.length-1; }
+  if(G.loc==='ice'&&ICE.drilled()){
+    const h=ICE.holePos();
+    G.retrievePath=[b.clone(),new T.Vector3(h.x,.17,h.z),tip.clone()];G.retrieveLift=1;
+  }
+  else if(b.y<.5&&from.distanceTo(near)>1.2){ const surf=PH.route(near,from,.085).slice().reverse().map(p=>new T.Vector3(p.x,.03,p.z)); surf[0].copy(b); G.retrievePath=[...surf,tip.clone()]; G.retrieveLift=G.retrievePath.length-1; }
   else { G.retrievePath=PH.route(rod.tipW,bob.position,.085).slice().reverse().map(p=>new T.Vector3(p.x,p.y,p.z)); G.retrieveLift=1; }
   G.retrieveNode=1;G.retrieveClock=0; exitUW(); G.fd=null; G.sp=null; if(msg) toast(msg,cls); G.state='retrieve'; G.stT=0; G.from.copy(bob.position); P.shadow.material.opacity=0; }
 function nibble(){ const big=Math.random()<.25; G.dip=big?.75:.28; G.dipMax=G.dip; G.dipAmp=big?.14:.035; W.addRipple(G.to.x,G.to.z,big?.5:.18); if(big){ P.splash(G.to.x,0,G.to.z,5,.35); Snd.bite(); vib([40,30,60]); } else { Snd.nibble(); vib(12); } G.approach=Math.max(G.approach,.01); }
@@ -19840,7 +20326,12 @@ function presentCatch(){
 }
 function land(){
   if(!easy()&&G.loc==='sea'&&!G.fd.item&&!G.fd.sp.special&&G.fd.sp.id!=='shark'&&G.fd.sp.id!=='gwhite'&&Math.random()<.12*(1-.12*TR('sea'))&&!KK.busy()&&!(window.__ECO&&window.__ECO.fxOn('repel'))){ G.state='snatch'; fishPos(tv,-.05); toast('就在魚出水的瞬間……','warn',1200); KK.snatchOver(tv.clone(),()=>{ G.state='fight'; lose('shark'); }); return; }
-  G.netAt=null;G.netSplash=false;G.netLiftSound=false;G.state='land'; G.stT=0; G.netting=!!(G.f&&G.f.netted); endFightUI(); WL.endChase(); SEA.endChase(); G.combo=(G.combo||0)+1; FUN.combo(G.combo); save.maxCombo=Math.max(save.maxCombo||0,G.combo); fishPos(G.landFrom,-.05); P.splash(G.landFrom.x,0,G.landFrom.z,40,1.3); W.addRipple(G.landFrom.x,G.landFrom.z,1);
+  G.netAt=null;G.netSplash=false;G.netLiftSound=false;G.state='land'; G.stT=0; G.netting=!!(G.f&&G.f.netted); endFightUI(); WL.endChase(); SEA.endChase(); G.combo=(G.combo||0)+1; FUN.combo(G.combo); save.maxCombo=Math.max(save.maxCombo||0,G.combo); if(G.loc==='ice'){
+    G.landFrom.copy(ICE.holePos());G.landFrom.y=ICE.waterY;
+    P.splash(G.landFrom.x,0,G.landFrom.z,14,.49);
+  }else{
+    fishPos(G.landFrom,-.05);P.splash(G.landFrom.x,0,G.landFrom.z,40,1.3);W.addRipple(G.landFrom.x,G.landFrom.z,1);
+  }
   if(!Snd.fish('near')) Snd.splash(1.2); vib([30,40,30]); const g=G.fish.group; g.visible=G.fd.sp.special!=='mermaid'; if(g.parent!==W.scene) W.scene.attach(g);
   g.position.copy(G.landFrom); te.set(0,G.f.az0+G.f.theta+Math.PI/2,0); g.quaternion.setFromEuler(te); G.landQ.copy(g.quaternion); P.shadow.material.opacity=0;
 }
@@ -20254,7 +20745,26 @@ window.addEventListener('resize',()=>gfxAuto.refresh());document.addEventListene
 if(W.qualityTextures)W.qualityTextures(W.scene);
 window.__applyGfx(save.gfx||'auto');
 const ICE=createIce(W,{loc:()=>G.loc,base:()=>G.base,head:()=>G.head,state:()=>G.state,tens:()=>G.f?G.f.T:0,held:()=>G.held,grind:()=>Snd.grind&&Snd.grind(),splash:(p,k)=>{ P.splash(p.x,.02,p.z,Math.round(4+10*k),.25+.35*k); if(k>.85) vib(15); },chips:p=>{ P.splash(p.x+(Math.random()-.5)*.3,.05,p.z+(Math.random()-.5)*.3,3,.25); if(Math.random()<.5) Snd.click(); vib(8); },done:p=>{ P.splash(p.x,.05,p.z,24,.6); W.addRipple(p.x,p.z,.3); Snd.plop(); vib([20,30,40]); toast('冰洞鑿開了！點擊放線','good',1800); }});
-function iceDrop(){ G.noBait=false; const bt=META.useBait(); G.baitUsed=bt&&bt.lure?Object.assign({},bt,{lure:null,wait:(bt.wait||1)*.85}):bt; LURE.bobberVis(true); G.to.copy(ICE.holePos()); G.castDist=1.6; bob.position.set(G.to.x,.6,G.to.z); landBobber(); } window.__ICE=ICE;
+function iceDrop(){ G.noBait=false; const bt=META.useBait(); G.baitUsed=bt&&bt.lure?Object.assign({},bt,{lure:null,wait:(bt.wait||1)*.85}):bt; LURE.bobberVis(true); G.to.copy(ICE.holePos());
+  const dx=G.base.x-G.to.x,dz=G.base.z-G.to.z;
+  G.castDist=Math.hypot(dx,dz);
+  // If the player walked around an existing hole, preserve the global
+  // viewing direction while the camera eases back towards the line.
+  if(G.castDist>.01){
+    const az=Math.atan2(dx,dz),delta=G.head+G.yaw-az;
+    G.yaw=Math.atan2(Math.sin(delta),Math.cos(delta));G.head=az;
+  }
+  KY.v=KY.w=0;
+  G.aimYawCast=G.yawT=G.pitchT=0;
+  iceFloatPose(bob.position,G.to,ICE.waterY,G.t,0);
+  landBobber();
+}
+window.__ICE=ICE;
+function pullThroughIce(pull){
+  iceFloatPose(bob.position,G.to,ICE.waterY,G.t,pull);
+  rod.end=G.endV.copy(bob.position);rod.end.y=ICE.waterY;
+  bob.rotation.set(.08*pull*Math.cos(G.t*3),0,-.08*pull*Math.sin(G.t*3));
+}
 const MIST=createMorningMist(W,{hour:()=>G.hour,wx:()=>WL.wx(),sea:()=>G.loc==='sea',underwater:()=>UW.active(),wind:()=>WL.wind()}); window.__MIST=MIST;
 const ARMS=createArms(W,P); window.__ARMS=ARMS;
 const LURE=createLure(W,P,{G,toast,Snd,mood:()=>{ const p=period(G.hour), wx=WL.wx(); return (p==='dawn'||p==='dusk'?1.25:p==='day'?.85:.8)*(wx.c>.5?1.12:1)*(G.loc==='ice'?.8:1); },uwOn:()=>save.uw!==false,reelSpd:()=>META.gear().reel.spd,onChase:()=>{ if(!G.fd) prepFish(); if(!G.fd||G.fd.item) return null; const f=P.getFish(G.fd.sp); if(f) seeThrough(f.group); return f?{group:f.group,uni:f.uni,L:G.fd.L}:null; }}); window.__G=G;
@@ -20461,7 +20971,10 @@ function updateFight(dt){
       bob.position.set(f.pos.x,W.swell(f.pos.x,f.pos.z,G.t)-.08,f.pos.z);rod.end=G.endV.copy(f.pos);rod.bendT=.5;
       setAct('自動收魚','魚靠船邊後自動使用抄網',false);
       if(f.assistT>=window.__ASSIST.policy.fishSeconds&&fishingLanding(PH,(G.angler||G.base),f.pos,G.fd.L,true).near){f.netted=true;land();}
-    }else if(f.assistT>=window.__ASSIST.policy.fishSeconds)land();
+    }else{
+      if(G.loc==='ice'){pullThroughIce(f.T);rod.bendT=.48;G.yawT=0;}
+      if(f.assistT>=window.__ASSIST.policy.fishSeconds)land();
+    }
     return;
   }
   const f=G.f, sp=G.fd.sp, fs=sp.f, fd=G.fd;
@@ -20575,18 +21088,19 @@ function updateFight(dt){
       f.wakeT=(f.wakeT||0)-dt; if(f.run&&dep<.8&&f.wakeT<=0){ f.wakeT=.12; const bx=-Math.cos(yaw), bz=Math.sin(yaw), px=-bz, pz=bx; for(const sd of [-1,1]) W.addRipple(tv.x+bx*.3*L+px*sd*.35*L,tv.z+bz*.3*L+pz*sd*.35*L,.08+.05*L); } } }
   // 浮標與釣竿
   { const pull=clamp(f.T*1.1+(f.run?.15:0),0,1);   // 浮標被拖進水裡、朝釣竿方向傾斜
-    { const rt=rod.tipW, k=Math.min(.35,1.2/Math.max(2,f.d)); bob.position.set(tv.x+(rt.x-tv.x)*k,W.swell(tv.x,tv.z,G.t)-.03-.28*pull+Math.sin(G.t*9)*.012*(f.run?1:.4),tv.z+(rt.z-tv.z)*k); const q=PH.move(tv,bob.position,.065); setPoint(bob.position,q.pos); }   // 浮標沿魚線移動並避開實體
+    if(G.loc==='ice')pullThroughIce(pull);
+    else{ const rt=rod.tipW, k=Math.min(.35,1.2/Math.max(2,f.d)); bob.position.set(tv.x+(rt.x-tv.x)*k,W.swell(tv.x,tv.z,G.t)-.03-.28*pull+Math.sin(G.t*9)*.012*(f.run?1:.4),tv.z+(rt.z-tv.z)*k); const q=PH.move(tv,bob.position,.065); setPoint(bob.position,q.pos);   // 浮標沿魚線移動並避開實體
     const dx=rod.tipW.x-tv.x,dz=rod.tipW.z-tv.z,scale=.6*pull/Math.max(.2,Math.hypot(dx,dz));
-    bob.rotation.set(dz*scale,0,-dx*scale); bob.visible=!(f.jumpT>0)&&!G.bottom; }
+    bob.rotation.set(dz*scale,0,-dx*scale); } bob.visible=!(f.jumpT>0)&&!G.bottom; }
   { const load=clamp(.25+.35*Math.min(1,fd.w/3),.25,.6), jit=(f.run||shake)?Math.sin(G.t*38)*.05*(.5+f.T):0;   // 掛上魚就有弧度，張力再加深，衝刺甩頭時竿尖抖動
-    rod.end=G.endV.copy(f.pos||tv);
+    if(G.loc!=='ice')rod.end=G.endV.copy(f.pos||tv);
     if(g.visible&&!fd.item&&!fd.sp.special)rod.end.set(.46*fd.L,.012*fd.L,0).applyQuaternion(g.quaternion).add(g.position);
     rod.pitchT=.18+.08*f.T; rod.bendT=clamp(load+.85*f.T+(f.run?.12:0)+jit,0,1.25);
     // 竿子跟著魚：魚往哪邊衝，竿身就被往那邊拖過去；衝刺時再往下壓
     rod.side=clamp((rod.side||0)+((G.rodSide||0)*.5+clamp(f.theta*.7,-.4,.4)-(rod.side||0))*Math.min(1,dt*3),-.6,.6); /* 竿子跟著魚擺，但不會甩出畫面 */ rod.pitchT-=(f.run?.06:0)+.05*f.T;
     // Counter the camera looking down over the end of the dock. Keep real line collisions enabled.
     if(G.spot===0)rod.pitchT+=.31*clamp((9-f.d)/5,0,1); }
-  const relative=az-G.head-(G.fishingYaw||0); G.yawT=clamp(Math.atan2(Math.sin(relative),Math.cos(relative)),-.95,.95);
+  const relative=az-G.head-(G.fishingYaw||0); G.yawT=G.loc==='ice'?0:clamp(Math.atan2(Math.sin(relative),Math.cos(relative)),-.95,.95);
   // HUD
   ui.tFill.style.width=(f.T*100).toFixed(1)+'%'; ui.tFill.style.background=f.T<.65?'var(--good)':f.T<.9?'var(--warn)':'var(--bad)';
   ui.tBar.classList.toggle('danger',f.T>.9); ui.fTens.textContent=Math.round(f.T*100)+'%';
@@ -20659,9 +21173,16 @@ function update(dt,elapsed=dt){
       setAct('放開<br>拋竿',hint,false); }
     else if(st==='idle'){ if(G.loc==='ice'){ if(!ICE.drilled()){ if(G.held) ICE.drill(easy()?dt*12:dt); setAct(G.held?'鑿冰中 '+Math.round(ICE.progress()*100)+'%':'按住<br>鑿冰洞','冰釣：先在前方鑿開冰洞',false); } else setAct('點擊<br>放線','把浮標從冰洞放下去',false); } else if(SPOTS[G.spot].yacht&&G.boatStation==='helm')setAct('返回<br>釣位',G.boatExterior?'拖曳環視 · 雙指縮放':'用搖桿控制航向',false);else setAct('按住<br>蓄力',G.boatExterior?'拖曳環視 · 雙指縮放':'左右拖曳畫面可以轉向瞄準',false); }
   }
+  // Raise the wrist when looking down. The rod still bends from tension,
+  // but the tip and its guides must stay clear of solid ice.
+  if(G.loc==='ice'){
+    const tensionLift=st==='fight'?.285*clamp(rod.bendT,0,1.25):0;
+    const floor=st==='idle'?.40:.456;
+    rod.pitchT=Math.max(rod.pitchT,-W.head.rotation.x-floor+tensionLift);
+  }
   P.updateRod(dt);
   rodPose.copy(P.rodGroup.matrixWorld);
-  { const near=st==='idle'||st==='intro'||st==='charge'||(st==='cast'&&G.delay>0)||st==='retrieve'; const ts=near?1:2; bob.scale.setScalar(bob.scale.x+(ts-bob.scale.x)*Math.min(1,dt*(near?6:2.5))); }   // 浮標在手邊是真實大小，拋到遠處才放大方便看魚訊
+  { const near=st==='idle'||st==='intro'||st==='charge'||(st==='cast'&&G.delay>0)||st==='retrieve'; const ts=near?1:G.loc==='ice'?1.18:2; bob.scale.setScalar(bob.scale.x+(ts-bob.scale.x)*Math.min(1,dt*(near?6:2.5))); }   // 浮標在手邊是真實大小，拋到遠處才放大方便看魚訊
   if(st==='idle'&&rod.guidesW&&rod.guidesW.length>3){ /* 沒拋竿時：像真的釣客把鉤子扣在竿上的掛鉤環，浮標貼著竿身中段，不在眼前晃 */
     G.idleF=Math.min(1,(G.idleF||0)+dt*1.5); hangPos(tv2b); bob.position.copy(tv2b).lerp(tv3b.copy(rod.guidesW[2]).add(tv4b.set(0,-.05,0)),sstep(0,1,G.idleF)); lineEnd=bob.position; slack=.02; }
   else if(st==='intro'||st==='idle'||st==='charge'){ G.idleF=0; hangPos(bob.position); lineEnd=bob.position; slack=.05; }
@@ -20699,17 +21220,20 @@ function update(dt,elapsed=dt){
   }
   else if(st==='wait'||st==='bite'){
     rod.pitchT=.05;
-    const y=W.swell(G.to.x,G.to.z,G.t)-.005;
+    const ice=G.loc==='ice';
+    const y=ice?ICE.waterY+.002*Math.sin(G.t*3.7):W.swell(G.to.x,G.to.z,G.t)-.005;
     if(st==='wait'){
       G.timer-=elapsed; if(G.dip>0) G.dip-=elapsed;
       if(G.noBait) G.timer=99;
       // 泰國蝦咬餌：先用螯抱住餌拖著走（浮標橫向慢慢移動），停下來開始吃才真正咬住；拖著走的時候揚竿只會拉到空鉤
       if(G.prawnDrag>0){ G.prawnDrag-=elapsed; const k=.16*elapsed; G.to.x+=G.dragDir.x*k; G.to.z+=G.dragDir.z*k; G.dragRip=(G.dragRip||0)-elapsed; if(G.dragRip<=0){ G.dragRip=.45; W.addRipple(G.to.x,G.to.z,.08); } if(G.prawnDrag<=0){ G.prawnDrag=0; bite(); } }
-      else if(G.timer<=0){ if(G.nib>0){ G.nib--; nibble(); G.timer+=rand(.7,2.2); } else { if(!G.fd) prepFish(); if(G.fd&&G.fd.sp.id==='prawn'&&!G.prawnDone){ G.prawnDone=true; G.prawnDrag=rand(2.5,5); G.timer=99; const a=Math.random()*6.283; G.dragDir={x:Math.cos(a),z:Math.sin(a)}; W.addRipple(G.to.x,G.to.z,.15); Snd.nibble(); vib(10); } else bite(); } }
+      else if(G.timer<=0){ if(G.nib>0){ G.nib--; nibble(); G.timer+=rand(.7,2.2); } else { if(!G.fd) prepFish(); if(!ice&&G.fd&&G.fd.sp.id==='prawn'&&!G.prawnDone){ G.prawnDone=true; G.prawnDrag=rand(2.5,5); G.timer=99; const a=Math.random()*6.283; G.dragDir={x:Math.cos(a),z:Math.sin(a)}; W.addRipple(G.to.x,G.to.z,.15); Snd.nibble(); vib(10); } else bite(); } }
       if(G.state==='wait'&&G.nib===0&&G.timer<3&&!G.fd){ prepFish(); if(!G.fd.practice&&!G.fd.item&&(save.uw!==false||G.fd.sp.special==='mermaid')) enterUW(); }
       if(UW.active()&&G.state==='wait') UW.setProgress(1-G.timer/3);
-      if(G.fd&&G.state==='wait'){ G.bubT=(G.bubT||0)-dt; if(G.bubT<=0){ G.bubT=rand(.25,.7); Snd.fish('approach'); W.addRipple(G.to.x+rand(-.3,.3),G.to.z+rand(-.3,.3),.05); P.splash(G.to.x+rand(-.25,.25),0,G.to.z+rand(-.25,.25),1,.15); } }
-      { const wv=rod.wind, old=tv2b.set(G.to.x,y,G.to.z), want=tv3b.copy(old);
+      if(G.fd&&G.state==='wait'){ G.bubT=(G.bubT||0)-dt; if(G.bubT<=0){ G.bubT=rand(.25,.7); Snd.fish('approach');
+        if(ice)P.splash(G.to.x+rand(-.04,.04),ICE.waterY,G.to.z+rand(-.04,.04),1,.075);
+        else{W.addRipple(G.to.x+rand(-.3,.3),G.to.z+rand(-.3,.3),.05);P.splash(G.to.x+rand(-.25,.25),0,G.to.z+rand(-.25,.25),1,.15);} } }
+      if(!ice){ const wv=rod.wind, old=tv2b.set(G.to.x,y,G.to.z), want=tv3b.copy(old);
         if(wv&&!G.bottom&&!G.practiceCast){
           want.x+=wv.x*wv.s*.05*elapsed; want.z+=wv.z*wv.s*.05*elapsed;
         }
@@ -20725,7 +21249,7 @@ function update(dt,elapsed=dt){
         bob.rotation.set(motion.rx,0,motion.rz);
       }
       if(G.nib===0&&G.timer<3) G.approach=Math.min(1,G.approach+dt*.5);
-      if(G.approach>0){ const a=G.t*.8; P.shadow.position.set(G.to.x+Math.cos(a)*.9,.012,G.to.z+Math.sin(a)*.9); P.shadow.rotation.y=-a; P.shadow.scale.setScalar(.45); P.shadow.material.opacity=.18*G.approach; }
+      if(!ice&&G.approach>0){ const a=G.t*.8; P.shadow.position.set(G.to.x+Math.cos(a)*.9,.012,G.to.z+Math.sin(a)*.9); P.shadow.rotation.y=-a; P.shadow.scale.setScalar(.45); P.shadow.material.opacity=.18*G.approach; }
       if(G.stealT>0){ G.stealT-=dt; const tap=Math.max(0,Math.sin(G.stealT*22))*.03; bob.position.y-=tap; if(Math.random()<dt*5) W.addRipple(G.to.x,G.to.z,.12); }   // 小魚一口一口啄餌：浮標快速點水
       if(G.noBait&&!(G.stealT>0)&&!G.bottom) bob.position.y+=.025*bob.scale.x;   // 餌沒了：浮標少了重量，浮得比較高
       if(G.inspDip>0){ G.inspDip-=dt; bob.position.y-=Math.sin(G.inspDip*18)*.02; bob.rotation.z=Math.sin(G.inspDip*14)*.25; }
@@ -20736,13 +21260,16 @@ function update(dt,elapsed=dt){
       }
 
     } else {
-      G.biteT+=elapsed; bob.position.set(G.to.x+Math.sin(G.biteT*3)*.15,G.bottom?-1.2:y-.13-.04*Math.sin(G.biteT*12),G.to.z+G.biteT*.2); if(G.bottom){ rod.bendT=.55+.08*Math.sin(G.biteT*14); rod.pitchT=-.02; }
-      { const q=PH.move(new T.Vector3(G.to.x,y,G.to.z),bob.position,.065); setPoint(bob.position,q.pos); }
+      G.biteT+=elapsed;
+      if(ice)iceFloatPose(bob.position,G.to,ICE.waterY,G.biteT,Math.min(1,G.biteT*7));
+      else bob.position.set(G.to.x+Math.sin(G.biteT*3)*.15,G.bottom?-1.2:y-.13-.04*Math.sin(G.biteT*12),G.to.z+G.biteT*.2);
+      if(G.bottom){ rod.bendT=.55+.08*Math.sin(G.biteT*14); rod.pitchT=-.02; }
+      if(!ice){ const q=PH.move(new T.Vector3(G.to.x,y,G.to.z),bob.position,.065); setPoint(bob.position,q.pos); }
       P.shadow.material.opacity=0;
       setAct('起鉤','紅色＝還在試探別拉・藍色＝完美・黃色＝上鉤',true);
       if(FUN.advanceHook(elapsed)){FUN.pop('錯過','miss');missBite();}
     }
-    lineEnd=bob.position; slack=.35;
+    lineEnd=bob.position; slack=ice?.045:.35;
     if(G.bottom){ const pull=st==='bite'?Math.min(1,G.biteT*1.5):0, tw=G.dip>0?.15:0;
       G.entry=G.entry||new THREE.Vector3(); G.entry.set(G.to.x*.82+(G.angler||G.base).x*.18+Math.sin(G.t*.4)*.12+pull*.6, W.swell(G.to.x,G.to.z,G.t), G.to.z*.82+(G.angler||G.base).z*.18+pull*.4);
       lineEnd=G.entry; slack=G.snag?.0:.22-.18*pull-tw;   // 魚咬時線被拉直；掛底時線完全繃直
@@ -20752,6 +21279,7 @@ function update(dt,elapsed=dt){
       trem=(.012+.05*f.T)*(f.run?1.6:1); } }
   else if(st==='retrieve'){
     const path=G.retrievePath||[bob.position.clone(),rod.tipW.clone()];
+    if(G.loc==='ice'&&G.retrievePath)hangPos(path[path.length-1]);
     const retrieveSeconds=Math.max(0,window.__frameSeconds||dt);let budget=retrieveTravelBudget(path,G.retrieveNode,bob.position,G.retrieveClock||0,retrieveSeconds);G.retrieveClock=(G.retrieveClock||0)+retrieveSeconds;
     while(budget>0&&G.retrieveNode<path.length){
       const target=path[G.retrieveNode], old=bob.position.clone(), distance=old.distanceTo(target), step=Math.min(distance,budget);
@@ -20852,7 +21380,15 @@ function update(dt,elapsed=dt){
     // 警戒退下來時，嚇跑的魚群從外側游回剛才的落水點附近
     if(was>=.15&&G.spook<.15&&G.spookAt&&(G.loc==='lake'||G.loc==='sea')){ if(SCH.comeBack(G.spookAt.x,G.spookAt.z)) toast('🐟 剛才嚇跑的魚慢慢游回來了，可以再試試','good',2200); G.spookAt=null; } } if(!save.lookTip&&W.info.day<.15&&G.state==='idle'&&G.t>20){ save.lookTip=1; persist(); toast('🌌 上下拖曳畫面可以抬頭看星空','good',3500); }
   if(G.cinePan&&!G.cineTick) G.yawT=Math.sin(performance.now()*.00011)*.55;   // 開場過場：鏡頭緩慢左右擺動
-  window.__MOON.update(dt); if(window.__TAL) window.__TAL.tick(G); if(window.__STORY) window.__STORY.tick(dt); { const dr=G.loc==='ice'&&G.held&&G.state==='idle'&&ICE.drilling&&ICE.drilling(); G.drillK=(G.drillK||0)+((dr?1:0)-(G.drillK||0))*Math.min(1,dt*8); if(G.drillK>.01){ stowRod(Math.max(WL.padOn(),G.drillK)); G.pitchT=Math.min(G.pitchT||0,-.4*G.drillK); }
+  window.__MOON.update(dt); if(window.__TAL) window.__TAL.tick(G); if(window.__STORY) window.__STORY.tick(dt); { const dr=G.loc==='ice'&&G.held&&G.state==='idle'&&ICE.drilling&&ICE.drilling(); G.drillK=(G.drillK||0)+((dr?1:0)-(G.drillK||0))*(1-Math.exp(-dt*8));
+    // Step over the auger as the hands take the grips. The hole remains
+    // anchored in the world and the body eases back before fishing.
+    if(G.drillK>.01){
+      stowRod(Math.max(WL.padOn(),G.drillK));
+      if(dr)G.yawT=0;
+      W.head.position.z-=.99*sstep(0,1,G.drillK);
+      if(G.drillK>.42)P.rodGroup.visible=false;
+    }
     ARMS.update(!G.boatExterior&&!UW.active()&&G.state!=='ending'&&!landscapeCatch,G.state,G.power,dt,G.drillK>.01?{k:G.drillK,grip:(sd,o)=>ICE.grip(sd,o)}:{k:WL.padOn(),grip:WL.padGrip}); } SKY.update(dt,((G.hour%24)+24)%24); MIST.update(dt); ICE.update(dt);
   { const z=WL.zoneId?WL.zoneId():'', tgt=G.loc==='ice'?[.03,.08,.12]:G.loc==='sea'?(z==='reef'?[.02,.2,.25]:[.01,.08,.2]):[.04,.13,.15], v=SEE_U.value, k=Math.min(1,dt*1.5);   // 水下物體混入的水色依地點
     v.set(v.x+(tgt[0]-v.x)*k,v.y+(tgt[1]-v.y)*k,v.z+(tgt[2]-v.z)*k); }
@@ -20865,6 +21401,13 @@ function update(dt,elapsed=dt){
   if(G.scareT>0) G.scareT-=dt; if(G.gShake>0) G.gShake=Math.max(0,G.gShake-dt*.7);
   { const f=G.state==='fight'?G.f:null, want=(f?((f.run?.45:0)+(f.ev&&f.ev.k==='shake'?.6:0)+(f.T>.85?.35:0)):0)+(G.gShake||0); G.shk=(G.shk||0)+(want-(G.shk||0))*Math.min(1,dt*6);
     let viewPitch=fishingViewPitch(G.state,G.state==='fight'&&G.f?G.f.d:G.castDist,W.player.position.y,G.loc==='sea');
+    if(G.loc==='ice'&&(G.state==='wait'||G.state==='bite'||G.state==='fight'||G.state==='retrieve'||(G.state==='idle'&&(G.held||G.drillK>.01||ICE.drilled())))){
+      const h=ICE.holePos();
+      if(G.state==='idle'&&G.held)G.pitchT=0;
+      const focus=iceViewPitch(Math.hypot(G.base.x-h.x,G.base.z-h.z),W.player.position.y,ICE.waterY);
+      viewPitch=G.state==='idle'&&!G.held?Math.max(-.86,focus+.09):focus;
+      if(G.drillK>.01)viewPitch=lerp(viewPitch,-.846,sstep(0,1,G.drillK));
+    }
     if(G.state==='intro')viewPitch=-.16;
     if(G.state==='land'&&G.netting) viewPitch=lerp(viewPitch,clamp((G.fd.L-1)*.09,-.06,.2),sstep(1.3,2.15,G.stT));
     // Raise the view while holding a large fish so the release starts above the water.
@@ -20880,6 +21423,7 @@ function update(dt,elapsed=dt){
   syncLineAnchors(P.rodGroup,rod,rodPose,attached?bob.position:null);
   W.camera.updateWorldMatrix(true,false);
   if(attached)lineEndpoint.copy(bob.position);
+  P.holdTackle(attached&&!window.__noVM&&G.loc==='ice');
   W.syncOutdoorCamera();
   P.setLine(lineEndpoint,slack,!G.boatExterior&&!atHelm&&!landscapeCatch&&lineOn&&!!lineEnd,info.light,trem);
   updDistMark();

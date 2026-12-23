@@ -11,6 +11,27 @@ const arms=[]; let ready=false;
 const GRIP=new T.Vector3(-.2,-.012,-.006), KNOB=new T.Vector3(0,-.05,.03);
 const SH_R=new T.Vector3(.18,-.88,.12), SH_L=new T.Vector3(-.38,-.86,.1);
 const CURL=[.7,1,.8];                       // 手指三節的彎曲比例（−X 為握拳方向，實測）
+// The source ends at a flat elbow cap. Extend the last folds towards
+// the shoulder in bind space so the cap stays behind the portrait camera
+// when cranking the auger. Never rescale the fingers or their joint offsets.
+function fitSleeve(mesh,root,axis,length){
+  const geometry=mesh.geometry.clone(),pos=geometry.attributes.position;
+  const v=new T.Vector3(),side=new T.Vector3(),inv=mesh.matrixWorld.clone().invert();
+  const scale=.5/length;
+  for(let i=0;i<pos.count;i++){
+    v.fromBufferAttribute(pos,i).applyMatrix4(mesh.matrixWorld);
+    side.subVectors(v,root);
+    const t=side.dot(axis),along=t*scale;
+    if(along>.265)continue;
+    side.addScaledVector(axis,-t);
+    if(side.lengthSq()*scale*scale>.0484)continue;
+    const blend=Math.min(1,(.265-along)/.215),k=blend*blend*(3-2*blend);
+    v.addScaledVector(axis,-.32*k/scale).addScaledVector(side,.075*k).applyMatrix4(inv);
+    pos.setXYZ(i,v.x,v.y,v.z);
+  }
+  geometry.computeVertexNormals();geometry.computeBoundingSphere();
+  mesh.geometry=geometry;
+}
 function setup(g){
   for(const side of ['R','L']){
     const o=T.SkeletonUtils?T.SkeletonUtils.clone(g.scene):g.scene.clone(true);
@@ -33,6 +54,7 @@ function setup(g){
     const wl=new T.Vector3().setFromMatrixPosition(wrist.matrixWorld), rl=new T.Vector3().setFromMatrixPosition(root.matrixWorld);
     const pl=palm?new T.Vector3().setFromMatrixPosition(palm.matrixWorld):wl.clone();
     const ld=new T.Vector3().subVectors(wl,rl), L0=ld.length(); ld.normalize();
+    o.traverse(mesh=>{if(mesh.isSkinnedMesh)fitSleeve(mesh,rl,ld,L0);});
     arms.push({side,grp,wl,rl,pl,ld,L0,fing,grip:.85});
     if(W.reflHide) W.reflHide(grp);
   }

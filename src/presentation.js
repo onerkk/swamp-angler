@@ -7,6 +7,15 @@ function fishingViewPitch(state,distance,eyeHeight,sea){
   }
   return sea?-.25:FISHING_VIEW.idlePitch;
 }
+// The line pivots at the hole, regardless of line paid out below the ice.
+// The widest circle described by the float is < 4 cm, inside the slush ring.
+function iceFloatPose(out,center,waterY,time,pull){
+  const t=time*3,r=.035*pull;
+  return out.set(center.x+Math.sin(t)*r,waterY+.002*Math.sin(time*3.7)-pull*(.126+.025*Math.sin(4*t)),center.z+Math.cos(t)*r);
+}
+function iceViewPitch(distance,eyeHeight,waterY){
+  return .04-Math.atan2(eyeHeight-waterY,Math.max(.01,distance));
+}
 function underwaterViewDistance(length,aspect,fov,baitDistance){
   const span=2*Math.tan(fov*Math.PI/360),frame=Math.min(1,Math.max(.3,aspect));
   return Math.max(.7,length/(span*frame*.74),baitDistance*.63+length*.85);
@@ -23,4 +32,4 @@ function catchViewPosition(out,camera,bounds,rect,width,height,scale){
     (halfY+Math.abs(y)*halfZ)/(rect.height/height*tanY*.68));
   return out.set(x*depth-(min.x+max.x)*scale*.5,y*depth-(min.y+max.y)*scale*.5,-depth-(min.z+max.z)*scale*.5);
 }
-if(typeof module!=='undefined'&&module.exports) module.exports={FISHING_VIEW,fishingViewPitch,underwaterViewDistance,catchViewPosition};
+if(typeof module!=='undefined'&&module.exports) module.exports={iceFloatPose,iceViewPitch,FISHING_VIEW,fishingViewPitch,underwaterViewDistance,catchViewPosition};

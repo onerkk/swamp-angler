@@ -3,14 +3,30 @@ const WATER_WAVES={
  lake:[[4.8,.028,0,.3],[2.7,.016,.72,2.1],[1.45,.009,-.85,4.7],[.8,.004,1.4,1.4],[3.67,.011,-.39,3.6],[1.93,.006,.28,5.9],[.56,.002,-1.9,.9],[.35,.001,2.4,4.1]],
  sea:[[38,.26,0,1.7],[23,.17,.69,4.1],[15,.11,-.69,.6],[9,.065,1.22,2.8],[5.5,.036,.35,5.3],[3.2,.018,-1.05,3.7],[11.7,.038,-.23,4.6],[7.6,.024,.92,.2],[2.3,.009,-.35,2.3],[1.2,.004,.47,5.7],[.7,.0014,-1.8,1.1],[4.2,.028,1.9,2.4],[1.7,.010,-.65,3.2],[.9,.004,2.3,5.6]]
 };
-// 水面高度每幀被呼叫上百次（浮標、船、魚、泡沫…）：用索引迴圈、不解構陣列，只要高度時也不回傳物件，避免製造垃圾
+// 船、魚與泡沫會在同一幀取樣上百次。波長、頻率和相對風向的角度固定，
+// 只在風向或風力改變時重算每道波的方向與振幅，保留原始相位及求和順序。
+function waterTerms(waves){
+  return waves.map(([length,amplitude,angle,offset])=>{
+    const k=2*Math.PI/length;
+    return {k,amplitude,offset,frequency:Math.sqrt(9.81*k),cs:Math.cos(angle),sn:Math.sin(angle),ux:0,uz:0,a:0};
+  });
+}
+const lakeTerms=waterTerms(WATER_WAVES.lake),seaTerms=waterTerms(WATER_WAVES.sea);
 function sampleWaterInto(x,z,t,wind,sea,out){
-  const len=Math.hypot(wind.x,wind.y),wx=len>.001?wind.x/len:1,wz=len>.001?wind.y/len:0;
-  const strength=sea?.55+1.3*wind.z+1.5*Math.max(0,wind.z-.6):.45+1.8*wind.z, W=WATER_WAVES[sea?'sea':'lake'];
+  const W=sea?seaTerms:lakeTerms;
+  if(W.x!==wind.x||W.y!==wind.y||W.z!==wind.z){
+    W.x=wind.x;W.y=wind.y;W.z=wind.z;
+    const len=Math.hypot(wind.x,wind.y),wx=len>.001?wind.x/len:1,wz=len>.001?wind.y/len:0;
+    const strength=sea?.55+1.3*wind.z+1.5*Math.max(0,wind.z-.6):.45+1.8*wind.z;
+    for(let i=0;i<W.length;i++){
+      const w=W[i];
+      w.ux=wx*w.cs-wz*w.sn;w.uz=wx*w.sn+wz*w.cs;w.a=w.amplitude*strength;
+    }
+  }
   let height=0,dx=0,dz=0;
-  for(let i=0;i<W.length;i++){ const w=W[i],L=w[0],A=w[1],angle=w[2],offset=w[3];
-    const cs=Math.cos(angle),sn=Math.sin(angle),ux=wx*cs-wz*sn,uz=wx*sn+wz*cs,k=2*Math.PI/L;
-    const phase=k*(ux*x+uz*z)-Math.sqrt(9.81*k)*t+offset,a=A*strength;
+  for(let i=0;i<W.length;i++){
+    const w=W[i],ux=w.ux,uz=w.uz,k=w.k,a=w.a;
+    const phase=k*(ux*x+uz*z)-w.frequency*t+w.offset;
     height+=a*Math.sin(phase); if(out){ const c=Math.cos(phase); dx+=ux*k*a*c; dz+=uz*k*a*c; }
   }
   if(out){ out.height=height; out.dx=dx; out.dz=dz; }

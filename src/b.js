@@ -31,6 +31,8 @@ uniform sampler2D uHzB;
 uniform sampler2D uFullA;
 uniform sampler2D uFullB;
 
+uniform sampler2D uCloudPlate;
+uniform float uCloudReady;
 uniform sampler2D uOvcA;
 uniform sampler2D uOvcB;
 uniform float uOvcK;
@@ -241,6 +243,19 @@ vec3 photoHaze(vec3 dir){
   if(uPMix!=0.)c=mix(c,texture2D(uHzB, vec2(u+uPanoOffset.y, 0.5)).rgb,uPMix);
   return photoPost(photoRelight(pow(c, vec3(2.2)),d), d);
 }
+// Density from a real cloud field, lit in the current time of day. Clouds
+// remain fixed to the world on every reflected facet.
+vec2 cirrus(vec3 d){
+  vec2 flow=sin(uCloudOff*.38);
+  vec3 r=normalize(d-vec3(flow.x,0.,flow.y)*max(d.y,0.)*.36);
+  vec2 uv=vec2(fract(atan(r.x,-r.z)*.15915494+.526),asin(clamp(r.y,0.,1.))*.31830989+.5);
+  vec3 raw=texture2D(uCloudPlate,uv).rgb;
+  float bright=smoothstep(.54,.97,raw.r);
+  float thickness=1.-smoothstep(.028,.185,raw.b-raw.r);
+  // Clip the glare around the original source. The field is periodic.
+  float halo=1.-smoothstep(.017,.088,length((uv-vec2(.345,.766))*vec2(1.3,1.)));
+  return vec2(thickness*bright*(1.-halo)*smoothstep(.023,.142,r.y),bright);
+}
 vec3 photoRelight(vec3 c, vec3 d){
   float g = dot(c, vec3(0.3, 0.59, 0.11));
   // Separate the lake's baked sunrise from its shoreline. Use the day's sky palette
@@ -251,7 +266,7 @@ vec3 photoRelight(vec3 c, vec3 d){
     if(day==0. && night==1.)return c*vec3(.68,.69,.73);
     // The brightest patch in the day photo is yellow light scattered across
     // the mountain, just below the white sky. Separate those in the green channel.
-    float baked=day*smoothstep(.83,.993,dot(d,uPhotoDayDir))*(1.0-smoothstep(.080,.145,d.y));
+    float baked=day*smoothstep(.83,.993,dot(d,uPhotoDayDir))*(1.0-smoothstep(.12,.235,d.y));
     float core=smoothstep(.975,.998,dot(d,uPhotoDayDir));
     float sky=mix(smoothstep(.14,.52,g),smoothstep(.78+.115*core,.91+.032*core,c.g),baked)*smoothstep(-.04,.016,d.y);
     // Ochre soil and sunlit foliage can be as bright as the sky. Preserve
@@ -261,21 +276,25 @@ vec3 photoRelight(vec3 c, vec3 d){
     sky*=1.0-land*day;
     float alt=max(0.0,d.y);
     float facing=clamp(dot(d,uSunDisk),0.0,1.0);
-    vec3 horizon=mix(uHorizon*vec3(1.2,.89,.88),vec3(.46,.65,.82),day);
-    vec3 zenith=mix(uZenith,vec3(.036,.147,.40),day);
-    vec3 air=mix(horizon,zenith,1.0-exp(-3.8*alt));
-    // Use the bright, thin parts of the existing cloud panorama on clear days.
-    // Skip the extra sample on the horizon, at night and on low detail.
-    if(uDetail>.5 && alt>.055 && sky>.05 && night<.99 && uOvcK<.99){
-      vec3 ray=normalize(d-vec3(sin(uCloudOff.x),0.0,sin(uCloudOff.y))*alt);
-      vec2 uv=vec2(fract(atan(ray.x,-ray.z)*.15915494+.37),asin(clamp(ray.y,0.,1.))*.31830989+.5);
-      float cloud=smoothstep(.565,.705,texture2D(uOvcA,uv).g);
-      float veil=smoothstep(.055,.28,alt)*(1.0-uOvcK)*cloud*.44;
-      air=mix(air,mix(horizon,uGlow,.28),veil);
-    }
+    float noon=day*smoothstep(.15,.73,uSunDisk.y);
+    float warm=(1.-smoothstep(.09,.60,uSunDisk.y))*(1.-night);
+    float axis=facing*facing; axis=axis*axis*axis;
+    vec3 horizon=mix(uHorizon*vec3(1.18,.95,1.),vec3(.48,.676,.835),noon);
+    vec3 zenith=mix(uZenith,vec3(.040,.164,.409),noon);
+    vec3 air=mix(horizon,zenith,1.-exp(-4.1*alt));
     float sun=uSunVis*(1.0-.94*uOvcK);
-    air+=uGlow*sun*(.07*pow(facing,6.0)+.22*pow(facing,78.0)+.45*pow(facing,1100.0));
-    air+=vec3(1.0,.91,.74)*sun*smoothstep(.99991,.99999,facing);
+    float occ=0.;
+    if(uCloudReady>.5 && uDetail>.5 && alt>.02 && sky>.01 && night<.99 && uOvcK<.99){
+      vec2 cloud=cirrus(d);
+      float shadow=1.-cloud.y;
+      vec3 shade=mix(zenith*.58+horizon*.24,horizon*1.08+vec3(.21,.215,.22),cloud.y);
+      shade=mix(shade,mix(vec3(.166,.143,.186),vec3(1.,.56,.315),.38+.62*axis)*(.43+.57*cloud.y),warm*.81);
+      occ=cloud.x*(1.-.84*uOvcK);
+      air=mix(air,shade+sun*uGlow*axis*(.23+.58*shadow),occ*.89);
+    }
+    float direct=sun*(1.-.76*occ);
+    air+=uGlow*direct*(.11*axis+.30*pow(facing,78.)+.74*pow(facing,1100.));
+    air+=vec3(1.0,.91,.74)*direct*smoothstep(.99991,.99999,facing);
     // Reduce glare on the banks while preserving their local contrast.
     c*=mix(vec3(.68,.69,.73),vec3(.68,.78,.86),day);
     vec3 shade=mix(vec3(.45,.64,.88),vec3(.76,.96,1.03),smoothstep(.13,.68,g));
@@ -299,7 +318,9 @@ vec3 photoRelight(vec3 c, vec3 d){
       }
       c=mix(c,rock,baked);
     }
-    c=mix(c,air*(.85+.17*g),sky*(1.0-night)*.98);
+    // Above the ridge the original sun leaves a broad green-yellow lens flare.
+    float flare=day*smoothstep(.89,.978,dot(d,uPhotoDayDir))*smoothstep(.086,.15,d.y);
+    c=mix(c,air*(.85+.17*g),max(flare,sky)*(1.0-night)*.98);
   }else if(uSea>.5){
     // Keep the photographed maritime cloud detail while warming its illuminated
     // faces in low sun. The same directional sky is sampled by the waves.
@@ -330,21 +351,49 @@ vec3 photoPost(vec3 c, vec3 d){
   float keepSky = 1.0 - 0.8*uOvcK*step(0.0, d.y);   // 天空已是實拍陰天照片，不再整片灰化壓暗
   c = mix(c, vec3(g)*vec3(0.94, 0.97, 1.02), clamp(uCloud - 0.3, 0.0, 1.0)*0.75*keepSky);
   c *= 1.0 - (0.35*clamp(uCloud - 0.4, 0.0, 1.0) + 0.25*uRain)*mix(1.0, 0.45, 1.0 - keepSky);
-  // Twilight photos are long exposures. Apply the same fading incident light to
-  // reflections, haze and clouds so fog cannot restore noon brightness at night.
-  vec3 twilight=mix(c,vec3(dot(c,vec3(.3,.59,.11))),.68);
-  c=mix(c,twilight*vec3(.16,.29,.52),uPhotoPhase.z);
-  c *= mix(1.0, uNightDeep, uNight);
-  vec3 navy = mix(vec3(.011,.021,.045),vec3(.0018,.0035,.013), smoothstep(0.1, 0.9, d.y));
-  c = mix(c, navy, uNight*0.9*smoothstep(0.035, 0.24, d.y));
+  // Develop dusk from the sky colours at this hour instead of retaining a
+  // second bright sun in an exposure made under different conditions.
+  float afterglow=(1.-uSunVis)*(1.-smoothstep(.24,.6,uDay));
+  if(uPhotoPhase.x<.5 && afterglow>.001){
+    float h=exp(-max(d.y,0.)*6.5);
+    float mask=uSea>.5?1.:smoothstep(.003,.047,d.y);
+    vec3 dye=mix(uZenith,uHorizon,h);
+    // Residual twilight is a low horizontal band. Keep the cloud faces and
+    // the reflected colour without reviving the photographic sun disc.
+    float arc=max(0.,dot(d.xz,uPhotoDayDir.xz));
+    float dusk=4.*uNight*(1.-uNight)*(1.-uOvcK)*uSea;
+    dye+=dusk*(vec3(.024,.050,.120)*(.38+.62*h)
+             +vec3(.245,.087,.039)*h*h*(.28+.72*arc*arc));
+    c=mix(c,dye*(.58+.65*min(g,.7)),afterglow*mask);
+  }
+  float k=uNight;
+  if(k>.0001 || uPhotoPhase.z>0.){
+    vec3 twilight=mix(c,vec3(dot(c,vec3(.3,.59,.11))),.57);
+    c=mix(c,twilight*vec3(.21,.35,.61),uPhotoPhase.z*(1.-.7*afterglow));
+    c*=mix(1.,uNightDeep,k);
+    float angle=max(0.,d.y);
+    vec3 airglow=mix(vec3(.016,.032,.056),vec3(.0014,.0036,.011),1.-exp(-5.*angle));
+    float ridge=smoothstep(.07,.38,g);
+    float mask=uSea>.5?1.:mix(.135+.865*ridge,1.,smoothstep(.012,.115,angle));
+    float lunar=clamp(dot(d,uMoonDir),0.,1.);
+    float halo=uMoonK*pow(lunar,24.);
+    if(uCloudReady>.5 && uDetail>.5 && angle>.023 && uOvcK<.99){
+      vec2 cloud=cirrus(d);
+      airglow+=vec3(.022,.034,.049)*cloud.x*(.18+cloud.y*.36+halo*1.25)*(1.-.82*uOvcK);
+    }
+    airglow+=vec3(.057,.074,.10)*halo;
+    c=mix(c,airglow,k*mask*.96);
+  }
   g=dot(c,vec3(.3,.59,.11));
   if(d.y > 0.0 && uCloud > 0.35){
     vec2 cuv = d.xz/(d.y + 0.10)*0.6 - uCloudOff;
     float n = fbm5(cuv);
     float cov = smoothstep(0.66 - uCloud*0.38, 0.95 - uCloud*0.3, n)*clamp((uCloud - 0.35)*1.8, 0.0, 1.0)*(1.0 - 0.85*uOvcK);   // 已換成實拍雲層時，程式雲幾乎不疊
-    float n2 = fbm3(cuv + uSunDir.xz*0.08);
-    float lit = clamp(0.55 + (n - n2)*2.8, 0.0, 1.0);
-    c = mix(c, mix(vec3(g*0.55), vec3(g*1.15), lit), cov*smoothstep(0.0, 0.16, d.y)*0.92);
+    if(cov>0.){
+      float n2 = fbm3(cuv + uSunDir.xz*0.08);
+      float lit = clamp(0.55 + (n - n2)*2.8, 0.0, 1.0);
+      c = mix(c, mix(vec3(g*0.55), vec3(g*1.15), lit), cov*smoothstep(0.0, 0.16, d.y)*0.92);
+    }
   }
   float hz = exp(-abs(d.y)*10.0);
   c = mix(c, vec3(g)*0.9 + uFogCol*0.15, clamp(hz*(uMist*0.35 + max(uFogDen - 0.006, 0.0)*35.0), 0.0, 0.8)*(1.0 - 0.6*uOvcK*step(0.0, d.y)));   // 有實拍雲層時，地平線霧氣不再把雲層蓋掉
@@ -860,7 +909,7 @@ const head = new T.Group(); head.rotation.x = -0.16; player.add(head); head.add(
 const V = () => new T.Vector3();
 const U = { uTime:{value:0}, uSunDir:{value:new T.Vector3(0,1,0)}, uLightCol:{value:V()}, uSunDisk:{value:new T.Vector3(0,1,0)},
   uSunCol:{value:V()}, uMoonDir:{value:new T.Vector3(0,1,0)}, uMoonCol:{value:V()}, uZenith:{value:V()}, uHorizon:{value:V()},
-  uGlow:{value:V()}, uFogCol:{value:V()}, uFogDen:{value:0.01}, uMist:{value:0.5}, uDay:{value:1}, uCloud:{value:0.45}, uOvcA:{value:null}, uOvcB:{value:null}, uOvcK:{value:0}, uSunVis:{value:1}, uEye:{value:new T.Vector3(0,2.4,0)}, uRain:{value:0},uDetail:{value:1},uWaterLOD:{value:0},uBoat:{value:new T.Vector4(0,0,0,0)}, uWind:{value:new T.Vector3(1,0,.15)}, uCloudOff:{value:new T.Vector2()}, uCShadow:{value:0}, uBandA:{value:null}, uBandB:{value:null}, uHzA:{value:null}, uHzB:{value:null}, uFullA:{value:null}, uFullB:{value:null}, uCoveField:{value:null}, uCoveUV:{value:new T.Vector4()}, uPMix:{value:0}, uPhoto:{value:0}, uYaw:{value:.25}, uExpo:{value:1}, uSea:{value:0}, uSeaCol:{value:new T.Vector3(.012,.075,.13)}, uReef:{value:0}, uNight:{value:0}, uNightDeep:{value:.1}, uLakeRelief:{value:null}, uHasRelief:{value:0}, uPhotoDayDir:{value:V()}, uPhotoPhase:{value:V()}, uPanoOffset:{value:V()}, uMoonK:{value:0}, uBio:{value:0}, uMoonTide:{value:0},uReel:{value:new T.Vector4(0,0,0,0)},uReelSun:{value:V()},uReelMoon:{value:null},uStoryFlow:{value:new T.Vector4(0,0,0,0)}, uLightK:{value:1} };
+  uGlow:{value:V()}, uFogCol:{value:V()}, uFogDen:{value:0.01}, uMist:{value:0.5}, uDay:{value:1}, uCloud:{value:0.45}, uCloudPlate:{value:null},uCloudReady:{value:0},uOvcA:{value:null}, uOvcB:{value:null}, uOvcK:{value:0}, uSunVis:{value:1}, uEye:{value:new T.Vector3(0,2.4,0)}, uRain:{value:0},uDetail:{value:1},uWaterLOD:{value:0},uBoat:{value:new T.Vector4(0,0,0,0)}, uWind:{value:new T.Vector3(1,0,.15)}, uCloudOff:{value:new T.Vector2()}, uCShadow:{value:0}, uBandA:{value:null}, uBandB:{value:null}, uHzA:{value:null}, uHzB:{value:null}, uFullA:{value:null}, uFullB:{value:null}, uCoveField:{value:null}, uCoveUV:{value:new T.Vector4()}, uPMix:{value:0}, uPhoto:{value:0}, uYaw:{value:.25}, uExpo:{value:1}, uSea:{value:0}, uSeaCol:{value:new T.Vector3(.012,.075,.13)}, uReef:{value:0}, uNight:{value:0}, uNightDeep:{value:.1}, uLakeRelief:{value:null}, uHasRelief:{value:0}, uPhotoDayDir:{value:V()}, uPhotoPhase:{value:V()}, uPanoOffset:{value:V()}, uMoonK:{value:0}, uBio:{value:0}, uMoonTide:{value:0},uReel:{value:new T.Vector4(0,0,0,0)},uReelSun:{value:V()},uReelMoon:{value:null},uStoryFlow:{value:new T.Vector4(0,0,0,0)}, uLightK:{value:1} };
 
 // 天空球（含樹林遠景）
 const skyMat = new T.ShaderMaterial({uniforms:U, vertexShader:SH.skyVS, fragmentShader:SH.common+SH.skyFS, side:T.BackSide, depthWrite:false, depthTest:false});
@@ -874,9 +923,14 @@ let reefBedTex=null;
 bedTex.wrapS=bedTex.wrapT=T.RepeatWrapping; bedTex.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
 const WU = Object.assign({}, U, {uLakeBed:{value:bedTex}, uRip:{value:rip}, uRipCount:{value:0}, uDeep:{value:new T.Vector3(0.010,0.019,0.011)}, uScatter:{value:new T.Vector3(0.018,0.045,0.026)}, uWave:{value:1.0} });
 const waterMat = new T.ShaderMaterial({uniforms:WU, vertexShader:SH.waterVS, fragmentShader:SH.common+SH.waterFS, extensions:{derivatives:true}, depthWrite:false});
-const SEG = 256, wpos = [0,0,0], widx = [];
-for(let i=0;i<=SEG;i++){ const az=-Math.PI+2*Math.PI*i/SEG, R=1500; wpos.push(Math.sin(az)*R, 0, -Math.cos(az)*R); }
-for(let i=1;i<=SEG;i++) widx.push(0, i+1, i);
+// The near grid owns everything inside 139 m. Leave a narrow overlap
+// for the exact radial test instead of rasterising two full water surfaces.
+const SEG = 256, wpos = [], widx = [];
+for(let i=0;i<=SEG;i++){
+  const az=-Math.PI+2*Math.PI*i/SEG, x=Math.sin(az), z=-Math.cos(az);
+  wpos.push(x*138.75,0,z*138.75,x*1500,0,z*1500);
+  if(i<SEG){const a=2*i;widx.push(a,a+2,a+1,a+1,a+2,a+3);}
+}
 const wgeo = new T.BufferGeometry(); wgeo.setAttribute('position', new T.Float32BufferAttribute(wpos,3)); wgeo.setIndex(widx);
 const water = new T.Mesh(wgeo, waterMat); water.frustumCulled = false; scene.add(water);
 const seaMat = new T.ShaderMaterial({uniforms:WU, vertexShader:SH.seaVS, fragmentShader:SH.common+SH.waterFS, defines:{SEAGRID:1}, extensions:{derivatives:true}, depthWrite:false});
@@ -975,7 +1029,7 @@ function setTime(hour, force){
   U.uSunDir.value.copy(ld);
   U.uMoonDir.value.copy(moonDir);
   U.uMoonCol.value.copy(MOON).multiplyScalar(night*0.9);
-  U.uSunVis.value = (direct*vis + wM)/(direct + wM + 1e-4);
+  U.uSunVis.value = vis*sstep(-.03, .04, sinEl)*(1-.85*wx.cloud);
   renderer.toneMappingExposure = lerp(a.exp, b.exp, f)*(1+.1*wx.cloud);
   const lc = U.uLightCol.value;
   sunLight.color.setRGB(lc.x, lc.y, lc.z); sunLight.intensity = 0.85;hemi.intensity=.55;
@@ -986,9 +1040,9 @@ function setTime(hour, force){
   info.day = U.uDay.value; info.light = Math.min(1.2, 0.08 + (lc.x+lc.y+lc.z)/3*0.35 + (hz.x+hz.y+hz.z)/3*0.5);
   if(photoHook){ const o=photoHook(h,wx); if(o){
     U.uSunDir.value.copy(o.dir); U.uSunDisk.value.copy(o.dir); U.uLightCol.value.set(o.lc[0],o.lc[1],o.lc[2]); U.uSunVis.value=(o.sunVisibility??1)*(1-wx.cloud*.85);
-    // Keep the adapted night exposure local to the lake models. Sky and
+    // Apply eye adaptation to outdoor models. Sky and
     // water already have their own photographic curves.
-    renderer.toneMappingExposure=o.exp*(1+1.65*U.uNight.value*U.uPhotoPhase.value.x); U.uExpo.value=o.exp; sunLight.color.setRGB(o.lc[0],o.lc[1],o.lc[2]); sunLight.intensity=.7*(1-wx.cloud*.5);
+    renderer.toneMappingExposure=o.exp*(1+U.uNight.value*(1.65*U.uPhotoPhase.value.x+1.12*U.uSea.value)); U.uExpo.value=o.exp; sunLight.color.setRGB(o.lc[0],o.lc[1],o.lc[2]); sunLight.intensity=.7*(1-wx.cloud*.5);
     sunLight.position.copy(o.dir).multiplyScalar(60);hemi.color.setRGB(.18+.35*U.uDay.value,.23+.35*U.uDay.value,.32+.35*U.uDay.value);// Preserve detail on the shadow side of bark, gloves and the reel on non-IBL profiles.
     const bounce=.06+o.light*.23;
     hemi.groundColor.setRGB(bounce*.90,bounce,bounce*.97);
@@ -1040,7 +1094,8 @@ function setRefl(on,scale){
   reflEnabled=on;reflScale=scale;WU.uReflOn.value=0;lastRefl=-Infinity;
   if(!on&&(reflRT.width>4||reflRT.height>4))reflRT.setSize(4,4);
 }
-let lastRefl=-Infinity, reflCamKey='';
+let lastRefl=-Infinity;
+const reflPose=new Int32Array(6);
 // 倒影只畫水面以上的東西：整個在水面以下或平貼水面的物件（荷葉、碎葉、沉在水裡的東西、魚）在倒影裡看不到，卻佔掉大量繪製；每 1.5 秒重新整理一次名單
 let lowList=[], lowScan=-1e9; const _lowBS=new T.Sphere();
 function lowReflObjects(){ const now=performance.now(); if(now-lowScan>1500){ lowScan=now; lowList=[]; scene.traverse(o=>{ if(!o.isMesh||!o.visible||o===water||o===seaGrid||o===sky) return; if(o.userData.flatOnWater){ lowList.push(o); return; } if(o.isInstancedMesh||o.isSkinnedMesh||!o.geometry) return; const g=o.geometry; if(!g.boundingSphere) g.computeBoundingSphere(); if(!g.boundingSphere) return; _lowBS.copy(g.boundingSphere).applyMatrix4(o.matrixWorld); if(_lowBS.center.y+_lowBS.radius<.1) lowList.push(o); }); } return lowList; }
@@ -1048,8 +1103,15 @@ function renderRefl(){
   camera.updateMatrixWorld(); _cp.setFromMatrixPosition(camera.matrixWorld);
   if(_cp.y<.05){ WU.uReflOn.value=0; lastRefl=-Infinity; return; }
   // 倒影依畫質用較低頻率更新：水面本來就有波紋，20～30 次／秒肉眼看不出差別，卻省下整整一次全場景繪製；鏡頭大幅移動時立刻補畫
-  { const e=camera.matrixWorld.elements, key=[e[8],e[9],e[10],e[12],e[13],e[14]].map(v=>Math.round(v*8)).join(','), hz=window.__effectBudget?.reflectionHz||60, now=U.uTime.value;
-    if(reflCamKey===key&&now-lastRefl<1/hz&&now>=lastRefl&&WU.uReflOn.value===1) return; reflCamKey=key; lastRefl=now; }
+  { const e=camera.matrixWorld.elements,hz=window.__effectBudget?.reflectionHz||60,now=U.uTime.value;
+    let moved=false;
+    for(let i=0;i<6;i++){
+      const coordinate=Math.round(e[i+(i<3?8:9)]*8);
+      if(reflPose[i]!==coordinate){moved=true;reflPose[i]=coordinate;}
+    }
+    if(!moved&&now-lastRefl<1/hz&&now>=lastRefl&&WU.uReflOn.value===1)return;
+    lastRefl=now;
+  }
   renderer.getDrawingBufferSize(_sz); const mobile=!!window.__resourcePolicy?.mobile,cap=mobile?(window.__gfxStatus&&window.__gfxStatus.level>=6?768:window.__GFX==='high'?640:512):(window.__gfxStatus&&window.__gfxStatus.level===7?1536:window.__GFX==='high'?1024:640),k=Math.min(reflScale,cap/Math.max(_sz.x,_sz.y)),w=Math.max(64,Math.round(_sz.x*k)), h=Math.max(64,Math.round(_sz.y*k));
   if(reflRT.width!==w||reflRT.height!==h) reflRT.setSize(w,h);
   _rp.set(_cp.x,0,_cp.z); _vw.subVectors(_rp,_cp).reflect(_n).negate().add(_rp);
@@ -1139,13 +1201,27 @@ function render(){prepareScene(scene);const updateWorld=scene.autoUpdate;const o
     shadowView.capture(camera,U.uSunDir.value,scene);
   }
   const shadowNow=renderer.shadowMap.needsUpdate;
-  pass('sub',()=>submerged.render());
-  if(reflEnabled){try{pass('refl',renderRefl);}catch(e){reflEnabled=false;WU.uReflOn.value=0;console.warn('refl off',e);}}
+  if(water.visible||seaGrid.visible){
+    pass('sub',()=>submerged.render());
+    if(reflEnabled){try{pass('refl',renderRefl);}catch(e){reflEnabled=false;WU.uReflOn.value=0;console.warn('refl off',e);}}
+  }else{
+    // Ice owns its hole and surface. No material reads the open-water targets.
+    WU.uSubmergedOn.value=WU.uReflOn.value=0;
+    lastRefl=-Infinity;
+    const a=passStats.sub,b=passStats.refl;
+    a.calls=a.tris=a.ms=b.calls=b.tris=b.ms=0;
+  }
   frameGrab.next();
   if(stage)pass('main',()=>stage.render(()=>radiance.render(scene,camera)));
   else{
   { const on=taaOn(); try{ taa.begin(camera,on); }catch(e){ window.__noTAA=true; } }
-  pass('main',()=>drawVisibility.draw(camera,()=>submerged.drawFish(camera,()=>radiance.render(scene,camera))));
+  // The opaque lake covers all downward rays beyond the first ring below
+  // the horizon. Only trim the main sky, never a probe, reflection or story.
+  const eyeY=camera.matrixWorld.elements[13];
+  const clipSky=eyeY>.20&&eyeY<20&&water.visible&&seaGrid.visible;
+  if(clipSky)sky.geometry.setDrawRange(0,48*(3+12*6));
+  try{pass('main',()=>drawVisibility.draw(camera,()=>submerged.drawFish(camera,()=>radiance.render(scene,camera))));}
+  finally{if(clipSky)sky.geometry.setDrawRange(0,Infinity);}
   { const on=taaOn(); try{ taa.resolve(camera,on); }catch(e){ window.__noTAA=true; console.warn('taa off',e); } }
   { const rp=raysParams(); if(rp){ try{ godRays.render(rp); }catch(e){ window.__noRays=true; console.warn('rays off',e); } } }
   }

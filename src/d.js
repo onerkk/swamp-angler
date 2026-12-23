@@ -319,7 +319,10 @@ function landBobber(){
   if(landingHit){ G.state='wait'; G.to.set(bob.position.x,0,bob.position.z); G.bottom=false; tackleSnag(landingHit,G.from); return; }
   if(G.baitUsed&&G.baitUsed.lure){ G.state='lure'; P.splash(G.to.x,W.swell(G.to.x,G.to.z,G.t),G.to.z,10,.4); W.addRipple(G.to.x,G.to.z,.4); Snd.plop(); G.sp=null; G.fd=null; FUN.castTag(G.castDist); LURE.start(G.to,G.baitUsed,(G.angler||G.base)); return; }
   G.floatMotion={age:0,rx:bob.rotation.x*.5,rz:bob.rotation.z*.5};
-  G.state='wait'; G.prawnDrag=0; G.prawnDone=false; P.splash(G.to.x,W.swell(G.to.x,G.to.z,G.t),G.to.z,16,.7); W.addRipple(G.to.x,G.to.z,.55); Snd.plop();
+  G.state='wait'; G.prawnDrag=0; G.prawnDone=false;
+  if(G.loc==='ice')P.splash(G.to.x,ICE.waterY,G.to.z,5,.22);
+  else{P.splash(G.to.x,W.swell(G.to.x,G.to.z,G.t),G.to.z,16,.7);W.addRipple(G.to.x,G.to.z,.55);}
+  Snd.plop();
   // 沉底釣：釣棚調到「深棚」又不是路亞時，鉛墜帶著餌沉到底，不看浮標、改看竿尖；結構區會有掛底風險
   G.bottom=!G.practiceCast&&save.depth===2&&!(G.baitUsed&&G.baitUsed.lure)&&G.loc!=='ice'; setTimeout(()=>{ if(G.state==='wait'&&!G.snag) ambStart(); },400); G.snag=false; G.snagMv=0; G.snagFlip=0; G.snagOnce=false;
   if(G.bottom&&!save.bottomTip){ save.bottomTip=1; persist(); setTimeout(()=>toast('🎣 沉底釣：沒有浮標，看竿尖——輕抖是試咬，竿尖被拉彎才揚竿','',3600),600); }
@@ -416,7 +419,11 @@ function updDistMark(){ const st=G.state; let p=null;
 // 收線：浮標貼著水面被拖回來，到竿尖前方約一公尺才離水提起；以前是從落點直接沿直線飛到竿尖，整段懸在空中
 function startRetrieve(msg,cls){ const tip=rod.tipW, b=bob.position, ang=G.angler||G.base, hx=tip.x-ang.x, hz=tip.z-ang.z, hl=Math.hypot(hx,hz)||1;
   const near=new T.Vector3(tip.x+hx/hl*.9,.03,tip.z+hz/hl*.9), from=new T.Vector3(b.x,.03,b.z);
-  if(b.y<.5&&from.distanceTo(near)>1.2){ const surf=PH.route(near,from,.085).slice().reverse().map(p=>new T.Vector3(p.x,.03,p.z)); surf[0].copy(b); G.retrievePath=[...surf,tip.clone()]; G.retrieveLift=G.retrievePath.length-1; }
+  if(G.loc==='ice'&&ICE.drilled()){
+    const h=ICE.holePos();
+    G.retrievePath=[b.clone(),new T.Vector3(h.x,.17,h.z),tip.clone()];G.retrieveLift=1;
+  }
+  else if(b.y<.5&&from.distanceTo(near)>1.2){ const surf=PH.route(near,from,.085).slice().reverse().map(p=>new T.Vector3(p.x,.03,p.z)); surf[0].copy(b); G.retrievePath=[...surf,tip.clone()]; G.retrieveLift=G.retrievePath.length-1; }
   else { G.retrievePath=PH.route(rod.tipW,bob.position,.085).slice().reverse().map(p=>new T.Vector3(p.x,p.y,p.z)); G.retrieveLift=1; }
   G.retrieveNode=1;G.retrieveClock=0; exitUW(); G.fd=null; G.sp=null; if(msg) toast(msg,cls); G.state='retrieve'; G.stT=0; G.from.copy(bob.position); P.shadow.material.opacity=0; }
 function nibble(){ const big=Math.random()<.25; G.dip=big?.75:.28; G.dipMax=G.dip; G.dipAmp=big?.14:.035; W.addRipple(G.to.x,G.to.z,big?.5:.18); if(big){ P.splash(G.to.x,0,G.to.z,5,.35); Snd.bite(); vib([40,30,60]); } else { Snd.nibble(); vib(12); } G.approach=Math.max(G.approach,.01); }
@@ -585,7 +592,12 @@ function presentCatch(){
 }
 function land(){
   if(!easy()&&G.loc==='sea'&&!G.fd.item&&!G.fd.sp.special&&G.fd.sp.id!=='shark'&&G.fd.sp.id!=='gwhite'&&Math.random()<.12*(1-.12*TR('sea'))&&!KK.busy()&&!(window.__ECO&&window.__ECO.fxOn('repel'))){ G.state='snatch'; fishPos(tv,-.05); toast('就在魚出水的瞬間……','warn',1200); KK.snatchOver(tv.clone(),()=>{ G.state='fight'; lose('shark'); }); return; }
-  G.netAt=null;G.netSplash=false;G.netLiftSound=false;G.state='land'; G.stT=0; G.netting=!!(G.f&&G.f.netted); endFightUI(); WL.endChase(); SEA.endChase(); G.combo=(G.combo||0)+1; FUN.combo(G.combo); save.maxCombo=Math.max(save.maxCombo||0,G.combo); fishPos(G.landFrom,-.05); P.splash(G.landFrom.x,0,G.landFrom.z,40,1.3); W.addRipple(G.landFrom.x,G.landFrom.z,1);
+  G.netAt=null;G.netSplash=false;G.netLiftSound=false;G.state='land'; G.stT=0; G.netting=!!(G.f&&G.f.netted); endFightUI(); WL.endChase(); SEA.endChase(); G.combo=(G.combo||0)+1; FUN.combo(G.combo); save.maxCombo=Math.max(save.maxCombo||0,G.combo); if(G.loc==='ice'){
+    G.landFrom.copy(ICE.holePos());G.landFrom.y=ICE.waterY;
+    P.splash(G.landFrom.x,0,G.landFrom.z,14,.49);
+  }else{
+    fishPos(G.landFrom,-.05);P.splash(G.landFrom.x,0,G.landFrom.z,40,1.3);W.addRipple(G.landFrom.x,G.landFrom.z,1);
+  }
   if(!Snd.fish('near')) Snd.splash(1.2); vib([30,40,30]); const g=G.fish.group; g.visible=G.fd.sp.special!=='mermaid'; if(g.parent!==W.scene) W.scene.attach(g);
   g.position.copy(G.landFrom); te.set(0,G.f.az0+G.f.theta+Math.PI/2,0); g.quaternion.setFromEuler(te); G.landQ.copy(g.quaternion); P.shadow.material.opacity=0;
 }
@@ -999,7 +1011,26 @@ window.addEventListener('resize',()=>gfxAuto.refresh());document.addEventListene
 if(W.qualityTextures)W.qualityTextures(W.scene);
 window.__applyGfx(save.gfx||'auto');
 const ICE=createIce(W,{loc:()=>G.loc,base:()=>G.base,head:()=>G.head,state:()=>G.state,tens:()=>G.f?G.f.T:0,held:()=>G.held,grind:()=>Snd.grind&&Snd.grind(),splash:(p,k)=>{ P.splash(p.x,.02,p.z,Math.round(4+10*k),.25+.35*k); if(k>.85) vib(15); },chips:p=>{ P.splash(p.x+(Math.random()-.5)*.3,.05,p.z+(Math.random()-.5)*.3,3,.25); if(Math.random()<.5) Snd.click(); vib(8); },done:p=>{ P.splash(p.x,.05,p.z,24,.6); W.addRipple(p.x,p.z,.3); Snd.plop(); vib([20,30,40]); toast('冰洞鑿開了！點擊放線','good',1800); }});
-function iceDrop(){ G.noBait=false; const bt=META.useBait(); G.baitUsed=bt&&bt.lure?Object.assign({},bt,{lure:null,wait:(bt.wait||1)*.85}):bt; LURE.bobberVis(true); G.to.copy(ICE.holePos()); G.castDist=1.6; bob.position.set(G.to.x,.6,G.to.z); landBobber(); } window.__ICE=ICE;
+function iceDrop(){ G.noBait=false; const bt=META.useBait(); G.baitUsed=bt&&bt.lure?Object.assign({},bt,{lure:null,wait:(bt.wait||1)*.85}):bt; LURE.bobberVis(true); G.to.copy(ICE.holePos());
+  const dx=G.base.x-G.to.x,dz=G.base.z-G.to.z;
+  G.castDist=Math.hypot(dx,dz);
+  // If the player walked around an existing hole, preserve the global
+  // viewing direction while the camera eases back towards the line.
+  if(G.castDist>.01){
+    const az=Math.atan2(dx,dz),delta=G.head+G.yaw-az;
+    G.yaw=Math.atan2(Math.sin(delta),Math.cos(delta));G.head=az;
+  }
+  KY.v=KY.w=0;
+  G.aimYawCast=G.yawT=G.pitchT=0;
+  iceFloatPose(bob.position,G.to,ICE.waterY,G.t,0);
+  landBobber();
+}
+window.__ICE=ICE;
+function pullThroughIce(pull){
+  iceFloatPose(bob.position,G.to,ICE.waterY,G.t,pull);
+  rod.end=G.endV.copy(bob.position);rod.end.y=ICE.waterY;
+  bob.rotation.set(.08*pull*Math.cos(G.t*3),0,-.08*pull*Math.sin(G.t*3));
+}
 const MIST=createMorningMist(W,{hour:()=>G.hour,wx:()=>WL.wx(),sea:()=>G.loc==='sea',underwater:()=>UW.active(),wind:()=>WL.wind()}); window.__MIST=MIST;
 const ARMS=createArms(W,P); window.__ARMS=ARMS;
 const LURE=createLure(W,P,{G,toast,Snd,mood:()=>{ const p=period(G.hour), wx=WL.wx(); return (p==='dawn'||p==='dusk'?1.25:p==='day'?.85:.8)*(wx.c>.5?1.12:1)*(G.loc==='ice'?.8:1); },uwOn:()=>save.uw!==false,reelSpd:()=>META.gear().reel.spd,onChase:()=>{ if(!G.fd) prepFish(); if(!G.fd||G.fd.item) return null; const f=P.getFish(G.fd.sp); if(f) seeThrough(f.group); return f?{group:f.group,uni:f.uni,L:G.fd.L}:null; }}); window.__G=G;
@@ -1206,7 +1237,10 @@ function updateFight(dt){
       bob.position.set(f.pos.x,W.swell(f.pos.x,f.pos.z,G.t)-.08,f.pos.z);rod.end=G.endV.copy(f.pos);rod.bendT=.5;
       setAct('自動收魚','魚靠船邊後自動使用抄網',false);
       if(f.assistT>=window.__ASSIST.policy.fishSeconds&&fishingLanding(PH,(G.angler||G.base),f.pos,G.fd.L,true).near){f.netted=true;land();}
-    }else if(f.assistT>=window.__ASSIST.policy.fishSeconds)land();
+    }else{
+      if(G.loc==='ice'){pullThroughIce(f.T);rod.bendT=.48;G.yawT=0;}
+      if(f.assistT>=window.__ASSIST.policy.fishSeconds)land();
+    }
     return;
   }
   const f=G.f, sp=G.fd.sp, fs=sp.f, fd=G.fd;
@@ -1320,18 +1354,19 @@ function updateFight(dt){
       f.wakeT=(f.wakeT||0)-dt; if(f.run&&dep<.8&&f.wakeT<=0){ f.wakeT=.12; const bx=-Math.cos(yaw), bz=Math.sin(yaw), px=-bz, pz=bx; for(const sd of [-1,1]) W.addRipple(tv.x+bx*.3*L+px*sd*.35*L,tv.z+bz*.3*L+pz*sd*.35*L,.08+.05*L); } } }
   // 浮標與釣竿
   { const pull=clamp(f.T*1.1+(f.run?.15:0),0,1);   // 浮標被拖進水裡、朝釣竿方向傾斜
-    { const rt=rod.tipW, k=Math.min(.35,1.2/Math.max(2,f.d)); bob.position.set(tv.x+(rt.x-tv.x)*k,W.swell(tv.x,tv.z,G.t)-.03-.28*pull+Math.sin(G.t*9)*.012*(f.run?1:.4),tv.z+(rt.z-tv.z)*k); const q=PH.move(tv,bob.position,.065); setPoint(bob.position,q.pos); }   // 浮標沿魚線移動並避開實體
+    if(G.loc==='ice')pullThroughIce(pull);
+    else{ const rt=rod.tipW, k=Math.min(.35,1.2/Math.max(2,f.d)); bob.position.set(tv.x+(rt.x-tv.x)*k,W.swell(tv.x,tv.z,G.t)-.03-.28*pull+Math.sin(G.t*9)*.012*(f.run?1:.4),tv.z+(rt.z-tv.z)*k); const q=PH.move(tv,bob.position,.065); setPoint(bob.position,q.pos);   // 浮標沿魚線移動並避開實體
     const dx=rod.tipW.x-tv.x,dz=rod.tipW.z-tv.z,scale=.6*pull/Math.max(.2,Math.hypot(dx,dz));
-    bob.rotation.set(dz*scale,0,-dx*scale); bob.visible=!(f.jumpT>0)&&!G.bottom; }
+    bob.rotation.set(dz*scale,0,-dx*scale); } bob.visible=!(f.jumpT>0)&&!G.bottom; }
   { const load=clamp(.25+.35*Math.min(1,fd.w/3),.25,.6), jit=(f.run||shake)?Math.sin(G.t*38)*.05*(.5+f.T):0;   // 掛上魚就有弧度，張力再加深，衝刺甩頭時竿尖抖動
-    rod.end=G.endV.copy(f.pos||tv);
+    if(G.loc!=='ice')rod.end=G.endV.copy(f.pos||tv);
     if(g.visible&&!fd.item&&!fd.sp.special)rod.end.set(.46*fd.L,.012*fd.L,0).applyQuaternion(g.quaternion).add(g.position);
     rod.pitchT=.18+.08*f.T; rod.bendT=clamp(load+.85*f.T+(f.run?.12:0)+jit,0,1.25);
     // 竿子跟著魚：魚往哪邊衝，竿身就被往那邊拖過去；衝刺時再往下壓
     rod.side=clamp((rod.side||0)+((G.rodSide||0)*.5+clamp(f.theta*.7,-.4,.4)-(rod.side||0))*Math.min(1,dt*3),-.6,.6); /* 竿子跟著魚擺，但不會甩出畫面 */ rod.pitchT-=(f.run?.06:0)+.05*f.T;
     // Counter the camera looking down over the end of the dock. Keep real line collisions enabled.
     if(G.spot===0)rod.pitchT+=.31*clamp((9-f.d)/5,0,1); }
-  const relative=az-G.head-(G.fishingYaw||0); G.yawT=clamp(Math.atan2(Math.sin(relative),Math.cos(relative)),-.95,.95);
+  const relative=az-G.head-(G.fishingYaw||0); G.yawT=G.loc==='ice'?0:clamp(Math.atan2(Math.sin(relative),Math.cos(relative)),-.95,.95);
   // HUD
   ui.tFill.style.width=(f.T*100).toFixed(1)+'%'; ui.tFill.style.background=f.T<.65?'var(--good)':f.T<.9?'var(--warn)':'var(--bad)';
   ui.tBar.classList.toggle('danger',f.T>.9); ui.fTens.textContent=Math.round(f.T*100)+'%';
@@ -1404,9 +1439,16 @@ function update(dt,elapsed=dt){
       setAct('放開<br>拋竿',hint,false); }
     else if(st==='idle'){ if(G.loc==='ice'){ if(!ICE.drilled()){ if(G.held) ICE.drill(easy()?dt*12:dt); setAct(G.held?'鑿冰中 '+Math.round(ICE.progress()*100)+'%':'按住<br>鑿冰洞','冰釣：先在前方鑿開冰洞',false); } else setAct('點擊<br>放線','把浮標從冰洞放下去',false); } else if(SPOTS[G.spot].yacht&&G.boatStation==='helm')setAct('返回<br>釣位',G.boatExterior?'拖曳環視 · 雙指縮放':'用搖桿控制航向',false);else setAct('按住<br>蓄力',G.boatExterior?'拖曳環視 · 雙指縮放':'左右拖曳畫面可以轉向瞄準',false); }
   }
+  // Raise the wrist when looking down. The rod still bends from tension,
+  // but the tip and its guides must stay clear of solid ice.
+  if(G.loc==='ice'){
+    const tensionLift=st==='fight'?.285*clamp(rod.bendT,0,1.25):0;
+    const floor=st==='idle'?.40:.456;
+    rod.pitchT=Math.max(rod.pitchT,-W.head.rotation.x-floor+tensionLift);
+  }
   P.updateRod(dt);
   rodPose.copy(P.rodGroup.matrixWorld);
-  { const near=st==='idle'||st==='intro'||st==='charge'||(st==='cast'&&G.delay>0)||st==='retrieve'; const ts=near?1:2; bob.scale.setScalar(bob.scale.x+(ts-bob.scale.x)*Math.min(1,dt*(near?6:2.5))); }   // 浮標在手邊是真實大小，拋到遠處才放大方便看魚訊
+  { const near=st==='idle'||st==='intro'||st==='charge'||(st==='cast'&&G.delay>0)||st==='retrieve'; const ts=near?1:G.loc==='ice'?1.18:2; bob.scale.setScalar(bob.scale.x+(ts-bob.scale.x)*Math.min(1,dt*(near?6:2.5))); }   // 浮標在手邊是真實大小，拋到遠處才放大方便看魚訊
   if(st==='idle'&&rod.guidesW&&rod.guidesW.length>3){ /* 沒拋竿時：像真的釣客把鉤子扣在竿上的掛鉤環，浮標貼著竿身中段，不在眼前晃 */
     G.idleF=Math.min(1,(G.idleF||0)+dt*1.5); hangPos(tv2b); bob.position.copy(tv2b).lerp(tv3b.copy(rod.guidesW[2]).add(tv4b.set(0,-.05,0)),sstep(0,1,G.idleF)); lineEnd=bob.position; slack=.02; }
   else if(st==='intro'||st==='idle'||st==='charge'){ G.idleF=0; hangPos(bob.position); lineEnd=bob.position; slack=.05; }
@@ -1444,17 +1486,20 @@ function update(dt,elapsed=dt){
   }
   else if(st==='wait'||st==='bite'){
     rod.pitchT=.05;
-    const y=W.swell(G.to.x,G.to.z,G.t)-.005;
+    const ice=G.loc==='ice';
+    const y=ice?ICE.waterY+.002*Math.sin(G.t*3.7):W.swell(G.to.x,G.to.z,G.t)-.005;
     if(st==='wait'){
       G.timer-=elapsed; if(G.dip>0) G.dip-=elapsed;
       if(G.noBait) G.timer=99;
       // 泰國蝦咬餌：先用螯抱住餌拖著走（浮標橫向慢慢移動），停下來開始吃才真正咬住；拖著走的時候揚竿只會拉到空鉤
       if(G.prawnDrag>0){ G.prawnDrag-=elapsed; const k=.16*elapsed; G.to.x+=G.dragDir.x*k; G.to.z+=G.dragDir.z*k; G.dragRip=(G.dragRip||0)-elapsed; if(G.dragRip<=0){ G.dragRip=.45; W.addRipple(G.to.x,G.to.z,.08); } if(G.prawnDrag<=0){ G.prawnDrag=0; bite(); } }
-      else if(G.timer<=0){ if(G.nib>0){ G.nib--; nibble(); G.timer+=rand(.7,2.2); } else { if(!G.fd) prepFish(); if(G.fd&&G.fd.sp.id==='prawn'&&!G.prawnDone){ G.prawnDone=true; G.prawnDrag=rand(2.5,5); G.timer=99; const a=Math.random()*6.283; G.dragDir={x:Math.cos(a),z:Math.sin(a)}; W.addRipple(G.to.x,G.to.z,.15); Snd.nibble(); vib(10); } else bite(); } }
+      else if(G.timer<=0){ if(G.nib>0){ G.nib--; nibble(); G.timer+=rand(.7,2.2); } else { if(!G.fd) prepFish(); if(!ice&&G.fd&&G.fd.sp.id==='prawn'&&!G.prawnDone){ G.prawnDone=true; G.prawnDrag=rand(2.5,5); G.timer=99; const a=Math.random()*6.283; G.dragDir={x:Math.cos(a),z:Math.sin(a)}; W.addRipple(G.to.x,G.to.z,.15); Snd.nibble(); vib(10); } else bite(); } }
       if(G.state==='wait'&&G.nib===0&&G.timer<3&&!G.fd){ prepFish(); if(!G.fd.practice&&!G.fd.item&&(save.uw!==false||G.fd.sp.special==='mermaid')) enterUW(); }
       if(UW.active()&&G.state==='wait') UW.setProgress(1-G.timer/3);
-      if(G.fd&&G.state==='wait'){ G.bubT=(G.bubT||0)-dt; if(G.bubT<=0){ G.bubT=rand(.25,.7); Snd.fish('approach'); W.addRipple(G.to.x+rand(-.3,.3),G.to.z+rand(-.3,.3),.05); P.splash(G.to.x+rand(-.25,.25),0,G.to.z+rand(-.25,.25),1,.15); } }
-      { const wv=rod.wind, old=tv2b.set(G.to.x,y,G.to.z), want=tv3b.copy(old);
+      if(G.fd&&G.state==='wait'){ G.bubT=(G.bubT||0)-dt; if(G.bubT<=0){ G.bubT=rand(.25,.7); Snd.fish('approach');
+        if(ice)P.splash(G.to.x+rand(-.04,.04),ICE.waterY,G.to.z+rand(-.04,.04),1,.075);
+        else{W.addRipple(G.to.x+rand(-.3,.3),G.to.z+rand(-.3,.3),.05);P.splash(G.to.x+rand(-.25,.25),0,G.to.z+rand(-.25,.25),1,.15);} } }
+      if(!ice){ const wv=rod.wind, old=tv2b.set(G.to.x,y,G.to.z), want=tv3b.copy(old);
         if(wv&&!G.bottom&&!G.practiceCast){
           want.x+=wv.x*wv.s*.05*elapsed; want.z+=wv.z*wv.s*.05*elapsed;
         }
@@ -1470,7 +1515,7 @@ function update(dt,elapsed=dt){
         bob.rotation.set(motion.rx,0,motion.rz);
       }
       if(G.nib===0&&G.timer<3) G.approach=Math.min(1,G.approach+dt*.5);
-      if(G.approach>0){ const a=G.t*.8; P.shadow.position.set(G.to.x+Math.cos(a)*.9,.012,G.to.z+Math.sin(a)*.9); P.shadow.rotation.y=-a; P.shadow.scale.setScalar(.45); P.shadow.material.opacity=.18*G.approach; }
+      if(!ice&&G.approach>0){ const a=G.t*.8; P.shadow.position.set(G.to.x+Math.cos(a)*.9,.012,G.to.z+Math.sin(a)*.9); P.shadow.rotation.y=-a; P.shadow.scale.setScalar(.45); P.shadow.material.opacity=.18*G.approach; }
       if(G.stealT>0){ G.stealT-=dt; const tap=Math.max(0,Math.sin(G.stealT*22))*.03; bob.position.y-=tap; if(Math.random()<dt*5) W.addRipple(G.to.x,G.to.z,.12); }   // 小魚一口一口啄餌：浮標快速點水
       if(G.noBait&&!(G.stealT>0)&&!G.bottom) bob.position.y+=.025*bob.scale.x;   // 餌沒了：浮標少了重量，浮得比較高
       if(G.inspDip>0){ G.inspDip-=dt; bob.position.y-=Math.sin(G.inspDip*18)*.02; bob.rotation.z=Math.sin(G.inspDip*14)*.25; }
@@ -1481,13 +1526,16 @@ function update(dt,elapsed=dt){
       }
 
     } else {
-      G.biteT+=elapsed; bob.position.set(G.to.x+Math.sin(G.biteT*3)*.15,G.bottom?-1.2:y-.13-.04*Math.sin(G.biteT*12),G.to.z+G.biteT*.2); if(G.bottom){ rod.bendT=.55+.08*Math.sin(G.biteT*14); rod.pitchT=-.02; }
-      { const q=PH.move(new T.Vector3(G.to.x,y,G.to.z),bob.position,.065); setPoint(bob.position,q.pos); }
+      G.biteT+=elapsed;
+      if(ice)iceFloatPose(bob.position,G.to,ICE.waterY,G.biteT,Math.min(1,G.biteT*7));
+      else bob.position.set(G.to.x+Math.sin(G.biteT*3)*.15,G.bottom?-1.2:y-.13-.04*Math.sin(G.biteT*12),G.to.z+G.biteT*.2);
+      if(G.bottom){ rod.bendT=.55+.08*Math.sin(G.biteT*14); rod.pitchT=-.02; }
+      if(!ice){ const q=PH.move(new T.Vector3(G.to.x,y,G.to.z),bob.position,.065); setPoint(bob.position,q.pos); }
       P.shadow.material.opacity=0;
       setAct('起鉤','紅色＝還在試探別拉・藍色＝完美・黃色＝上鉤',true);
       if(FUN.advanceHook(elapsed)){FUN.pop('錯過','miss');missBite();}
     }
-    lineEnd=bob.position; slack=.35;
+    lineEnd=bob.position; slack=ice?.045:.35;
     if(G.bottom){ const pull=st==='bite'?Math.min(1,G.biteT*1.5):0, tw=G.dip>0?.15:0;
       G.entry=G.entry||new THREE.Vector3(); G.entry.set(G.to.x*.82+(G.angler||G.base).x*.18+Math.sin(G.t*.4)*.12+pull*.6, W.swell(G.to.x,G.to.z,G.t), G.to.z*.82+(G.angler||G.base).z*.18+pull*.4);
       lineEnd=G.entry; slack=G.snag?.0:.22-.18*pull-tw;   // 魚咬時線被拉直；掛底時線完全繃直
@@ -1497,6 +1545,7 @@ function update(dt,elapsed=dt){
       trem=(.012+.05*f.T)*(f.run?1.6:1); } }
   else if(st==='retrieve'){
     const path=G.retrievePath||[bob.position.clone(),rod.tipW.clone()];
+    if(G.loc==='ice'&&G.retrievePath)hangPos(path[path.length-1]);
     const retrieveSeconds=Math.max(0,window.__frameSeconds||dt);let budget=retrieveTravelBudget(path,G.retrieveNode,bob.position,G.retrieveClock||0,retrieveSeconds);G.retrieveClock=(G.retrieveClock||0)+retrieveSeconds;
     while(budget>0&&G.retrieveNode<path.length){
       const target=path[G.retrieveNode], old=bob.position.clone(), distance=old.distanceTo(target), step=Math.min(distance,budget);
@@ -1597,7 +1646,15 @@ function update(dt,elapsed=dt){
     // 警戒退下來時，嚇跑的魚群從外側游回剛才的落水點附近
     if(was>=.15&&G.spook<.15&&G.spookAt&&(G.loc==='lake'||G.loc==='sea')){ if(SCH.comeBack(G.spookAt.x,G.spookAt.z)) toast('🐟 剛才嚇跑的魚慢慢游回來了，可以再試試','good',2200); G.spookAt=null; } } if(!save.lookTip&&W.info.day<.15&&G.state==='idle'&&G.t>20){ save.lookTip=1; persist(); toast('🌌 上下拖曳畫面可以抬頭看星空','good',3500); }
   if(G.cinePan&&!G.cineTick) G.yawT=Math.sin(performance.now()*.00011)*.55;   // 開場過場：鏡頭緩慢左右擺動
-  window.__MOON.update(dt); if(window.__TAL) window.__TAL.tick(G); if(window.__STORY) window.__STORY.tick(dt); { const dr=G.loc==='ice'&&G.held&&G.state==='idle'&&ICE.drilling&&ICE.drilling(); G.drillK=(G.drillK||0)+((dr?1:0)-(G.drillK||0))*Math.min(1,dt*8); if(G.drillK>.01){ stowRod(Math.max(WL.padOn(),G.drillK)); G.pitchT=Math.min(G.pitchT||0,-.4*G.drillK); }
+  window.__MOON.update(dt); if(window.__TAL) window.__TAL.tick(G); if(window.__STORY) window.__STORY.tick(dt); { const dr=G.loc==='ice'&&G.held&&G.state==='idle'&&ICE.drilling&&ICE.drilling(); G.drillK=(G.drillK||0)+((dr?1:0)-(G.drillK||0))*(1-Math.exp(-dt*8));
+    // Step over the auger as the hands take the grips. The hole remains
+    // anchored in the world and the body eases back before fishing.
+    if(G.drillK>.01){
+      stowRod(Math.max(WL.padOn(),G.drillK));
+      if(dr)G.yawT=0;
+      W.head.position.z-=.99*sstep(0,1,G.drillK);
+      if(G.drillK>.42)P.rodGroup.visible=false;
+    }
     ARMS.update(!G.boatExterior&&!UW.active()&&G.state!=='ending'&&!landscapeCatch,G.state,G.power,dt,G.drillK>.01?{k:G.drillK,grip:(sd,o)=>ICE.grip(sd,o)}:{k:WL.padOn(),grip:WL.padGrip}); } SKY.update(dt,((G.hour%24)+24)%24); MIST.update(dt); ICE.update(dt);
   { const z=WL.zoneId?WL.zoneId():'', tgt=G.loc==='ice'?[.03,.08,.12]:G.loc==='sea'?(z==='reef'?[.02,.2,.25]:[.01,.08,.2]):[.04,.13,.15], v=SEE_U.value, k=Math.min(1,dt*1.5);   // 水下物體混入的水色依地點
     v.set(v.x+(tgt[0]-v.x)*k,v.y+(tgt[1]-v.y)*k,v.z+(tgt[2]-v.z)*k); }
@@ -1610,6 +1667,13 @@ function update(dt,elapsed=dt){
   if(G.scareT>0) G.scareT-=dt; if(G.gShake>0) G.gShake=Math.max(0,G.gShake-dt*.7);
   { const f=G.state==='fight'?G.f:null, want=(f?((f.run?.45:0)+(f.ev&&f.ev.k==='shake'?.6:0)+(f.T>.85?.35:0)):0)+(G.gShake||0); G.shk=(G.shk||0)+(want-(G.shk||0))*Math.min(1,dt*6);
     let viewPitch=fishingViewPitch(G.state,G.state==='fight'&&G.f?G.f.d:G.castDist,W.player.position.y,G.loc==='sea');
+    if(G.loc==='ice'&&(G.state==='wait'||G.state==='bite'||G.state==='fight'||G.state==='retrieve'||(G.state==='idle'&&(G.held||G.drillK>.01||ICE.drilled())))){
+      const h=ICE.holePos();
+      if(G.state==='idle'&&G.held)G.pitchT=0;
+      const focus=iceViewPitch(Math.hypot(G.base.x-h.x,G.base.z-h.z),W.player.position.y,ICE.waterY);
+      viewPitch=G.state==='idle'&&!G.held?Math.max(-.86,focus+.09):focus;
+      if(G.drillK>.01)viewPitch=lerp(viewPitch,-.846,sstep(0,1,G.drillK));
+    }
     if(G.state==='intro')viewPitch=-.16;
     if(G.state==='land'&&G.netting) viewPitch=lerp(viewPitch,clamp((G.fd.L-1)*.09,-.06,.2),sstep(1.3,2.15,G.stT));
     // Raise the view while holding a large fish so the release starts above the water.
@@ -1625,6 +1689,7 @@ function update(dt,elapsed=dt){
   syncLineAnchors(P.rodGroup,rod,rodPose,attached?bob.position:null);
   W.camera.updateWorldMatrix(true,false);
   if(attached)lineEndpoint.copy(bob.position);
+  P.holdTackle(attached&&!window.__noVM&&G.loc==='ice');
   W.syncOutdoorCamera();
   P.setLine(lineEndpoint,slack,!G.boatExterior&&!atHelm&&!landscapeCatch&&lineOn&&!!lineEnd,info.light,trem);
   updDistMark();

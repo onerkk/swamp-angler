@@ -1,7 +1,29 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const T=require('../vendor/three.min.js');
-const {sampleWater,makeWaterGrid}=require('../src/water.js');
+const {WATER_WAVES,sampleWater,sampleWaterHeight,makeWaterGrid}=require('../src/water.js');
 const wind={x:.8,y:.6,z:.25};
+test('cached wave terms match direct sampling after mutating the wind or changing bodies of water',()=>{
+  const v={x:0,y:0,z:0};
+  function direct(x,z,t,sea){
+    const len=Math.hypot(v.x,v.y),wx=len>.001?v.x/len:1,wz=len>.001?v.y/len:0;
+    const strength=sea?.55+1.3*v.z+1.5*Math.max(0,v.z-.6):.45+1.8*v.z;
+    let height=0,dx=0,dz=0;
+    for(const [L,A,angle,offset] of WATER_WAVES[sea?'sea':'lake']){
+      const cs=Math.cos(angle),sn=Math.sin(angle),ux=wx*cs-wz*sn,uz=wx*sn+wz*cs,k=2*Math.PI/L;
+      const phase=k*(ux*x+uz*z)-Math.sqrt(9.81*k)*t+offset,a=A*strength;
+      const c=Math.cos(phase);height+=a*Math.sin(phase);dx+=ux*k*a*c;dz+=uz*k*a*c;
+    }
+    return {height,dx,dz};
+  }
+  for(const [x,y,z] of [[0,0,0],[0,0,.1],[1,0,.1],[1,-1,.1],[1,-1,.9],[.0008,0,1],[0,0,0]]){
+    Object.assign(v,{x,y,z});
+    for(const sea of [false,true,false,true])for(let i=0;i<32;i++){
+      const p=i*1.03,q=-.27*i,t=i*.131,target=direct(p,q,t,sea);
+      assert.deepEqual(sampleWater(p,q,t,v,sea),target);
+      assert.equal(sampleWaterHeight(p,q,t,v,sea),target.height);
+    }
+  }
+});
 test('lake and ocean wave heights change in space and time',()=>{for(const sea of [false,true]){let temporal=0,spatial=0;for(let i=0;i<40;i++){const a=sampleWater(i*.37,-i*.51,0,wind,sea);temporal+=Math.abs(a.height-sampleWater(i*.37,-i*.51,.6,wind,sea).height);spatial+=Math.abs(a.height-sampleWater(i*.37+.5,-i*.51,0,wind,sea).height);}assert(temporal>.1);assert(spatial>.1);}});
 test('surface normals agree with derivatives of the actual displacement',()=>{const e=1e-4;for(const sea of [false,true])for(let i=0;i<30;i++){const x=i*.7,z=-i*1.13,t=i*.11,s=sampleWater(x,z,t,wind,sea);const dx=(sampleWater(x+e,z,t,wind,sea).height-sampleWater(x-e,z,t,wind,sea).height)/(2*e),dz=(sampleWater(x,z+e,t,wind,sea).height-sampleWater(x,z-e,t,wind,sea).height)/(2*e);assert(Math.abs(dx-s.dx)<1e-6);assert(Math.abs(dz-s.dz)<1e-6);}});
 test('wind strengthens waves and ocean swell exceeds lake ripples',()=>{let calm=0,rough=0,lake=0;for(let i=0;i<400;i++){const x=i*.27,z=-i*.13;calm+=sampleWater(x,z,i*.03,{...wind,z:0},true).height**2;rough+=sampleWater(x,z,i*.03,{...wind,z:.8},true).height**2;lake+=sampleWater(x,z,i*.03,{...wind,z:.8},false).height**2;}assert(rough>calm*3);assert(rough>lake*5);});

@@ -740,6 +740,15 @@ const lineMat=new T.MeshBasicMaterial({color:0xdfe6e8, transparent:true, opacity
 const lineMesh=new T.Mesh(lgeo,lineMat); lineMesh.frustumCulled=false; scene.add(lineMesh);
 const LP=[]; for(let i=0;i<LN;i++) LP.push(new T.Vector3());
 const camW=new T.Vector3(), lt=new T.Vector3(), lc=new T.Vector3(), ls=new T.Vector3();
+// Hold the short end and the float in the same depth pass as the rod.
+// Once released they must be occluded by the scene and the lip of the hole.
+const handTackle=[lineMesh];
+let inHand=false;
+function holdTackle(held){
+  if(held===inHand)return;
+  inHand=held;
+  for(const m of handTackle)m.layers.set(held?2:0);
+}
 function setLine(end, slack, visible, light, trem){
   lineMesh.visible=!!visible; if(!visible) return;
   let n=0; LP[n++].copy(rod.spoolW); for(const g of rod.guidesW) LP[n++].copy(g); LP[n++].copy(rod.tipW);
@@ -794,6 +803,7 @@ const tipMat=new T.MeshStandardMaterial({color:0xfff080, emissive:0xffb020, emis
   const ring=new T.Mesh(new T.TorusGeometry(.0045,.0012,8,16),new T.MeshStandardMaterial({color:0xb8b8b8,metalness:.9,roughness:.25})); ring.position.y=-.1; ring.rotation.y=Math.PI/2; bobber.add(ring); }
 window.__FLOAT_PROFILE=FLOAT_PROFILE;
 bobber.scale.setScalar(2.0);
+bobber.traverse(m=>{if(m.isMesh)handTackle.push(m);});
 
 /* ---------- 水花粒子 ---------- */
 const MAXP=500, pPos=new Float32Array(MAXP*3), pLife=new Float32Array(MAXP), pSize=new Float32Array(MAXP), pVel=new Float32Array(MAXP*3), pMax=new Float32Array(MAXP);
@@ -1406,5 +1416,5 @@ const previewFinish=createTacklePreview(W,(kind,id)=>{
  const body=root.children[0],texture=paintFloat(body.material,colors[0],colors[1],id);let i=0;root.traverse(o=>{if(o.userData.floatAntenna){o.material.color.setHex(i++%2?colors[1]:colors[0]).convertSRGBToLinear();o.material.metalness=id==='gold'?.8:0;}});root.rotation.z=-.2;return{root,focus:new T.Vector3(0,.035,0),dispose:()=>texture.dispose()};
 });
 
-return { foam, foamBurst, dockMats:{plankMat,postMat,beamMat}, rodGroup, reelObj:reel, crankObj:crank, knobObj, setRodLook,setFloatLook,previewFinish,rod, updateRod, setLine, bobber, splash, updateFx, shadow, SPECIES, RAR, getFish };
+return { foam, foamBurst, dockMats:{plankMat,postMat,beamMat}, rodGroup, reelObj:reel, crankObj:crank, knobObj, setRodLook,setFloatLook,previewFinish,rod, updateRod, setLine, holdTackle, bobber, splash, updateFx, shadow, SPECIES, RAR, getFish };
 }

@@ -8,6 +8,12 @@ function lakeSolarPath(h, dawnBearing){
   const fade=progress===1?0:Math.min(1,elevation/.083);
   return {bearing,elevation,visibility:fade*fade*(3-2*fade)};
 }
+// A bright panorama records the camera exposure at capture, not the solar
+// elevation in the game. A single clock gates the sky, the light and its glints.
+function outdoorSun(h){
+  const t=Math.max(0,Math.min(1,Math.min(h-6,18.4-h)/.32));
+  return t*t*(3-2*t);
+}
 function createReal(W,P,initialSet){
 'use strict';
 const T=THREE, U=W.U;
@@ -46,7 +52,15 @@ function panoLoad(url,onLoad,onErr){
       end(); if(onLoad) onLoad(t); })
     .catch(()=>{ end(); tl.load(url,x=>{ t.image=x.image; t.flipY=true; t.preFlipped=false; t.needsUpdate=true; if(onLoad) onLoad(t); },undefined,onErr); });
   return t; }
-function disposePhoto(photo){photo.band?.dispose();photo.full?.dispose();photo.hz?.dispose();}
+// Sea daylight also supplies the cloud density field for the other maps.
+// A shared texture remains live when the player returns to the lake.
+let cloudPending=true,cloudFailed=false,cloudPhoto=null;
+function disposePhoto(photo){
+  photo.band?.dispose();
+  if(photo.full!==U.uCloudPlate.value)photo.full?.dispose();
+  if(cloudPhoto===photo)cloudPhoto=null;
+  photo.hz?.dispose();
+}
 function loadKey(k,fullOnly=false){
   const id=SET+'_'+k,previous=tex[id];
   if(previous?.retryAt){
@@ -58,6 +72,11 @@ function loadKey(k,fullOnly=false){
   const photo=tex[id]=previous&&!previous.retryAt?previous:{ready:false,n:0},prefix=SETS[SET].pre;
   const failed=()=>{if(tex[id]===photo)photo.retryAt=Date.now()+5000;};
   const done=()=>{if(++photo.n===2)photo.ready=true;};
+  if(!photo.full&&id==='sea_day'&&!cloudFailed){
+    photo.full=U.uCloudPlate.value;
+    if(cloudPending)cloudPhoto=photo;
+    else done();
+  }
   if(!photo.full)photo.full=prep(panoLoad(prefix+k+'_full.jpg',done,failed));
   if(fullOnly)return;
   photo.band=prep(panoLoad(prefix+k+'_band.jpg',t=>{
@@ -92,6 +111,18 @@ const sunDir=(m,o)=>{ const th=(m.u-YAW)*Math.PI*2, e=m.el*Math.PI/180; return o
 // 實拍陰天天空：輕陰（Kloofendal Overcast）與厚雲雨天（Overcast Soil），依雲量、雨量淡入
 { const ld=f=>{ const t=tl.load(f); t.wrapS=T.RepeatWrapping; t.wrapT=T.ClampToEdgeWrapping; t.minFilter=T.LinearFilter; t.generateMipmaps=false; return t; };
   U.uOvcA.value=ld('sky_ovc_light.jpg'); U.uOvcB.value=ld('sky_ovc_heavy.jpg'); }
+// Reuse the photographic cumulus field. Only its blue-to-red contrast
+// contributes to cloud density, so the baked sun never becomes a second disc.
+U.uCloudPlate.value=prep(panoLoad('sea_day_full.jpg',()=>{
+  cloudPending=false;
+  if(cloudPhoto&&++cloudPhoto.n===2)cloudPhoto.ready=true;
+  cloudPhoto=null;
+  U.uCloudReady.value=1;W.invalidateEnvironment();
+},()=>{
+  cloudPending=false;cloudFailed=true;
+  if(cloudPhoto)cloudPhoto.retryAt=Date.now()+5000;
+  cloudPhoto=null;
+}));
 /* 目前這個地點、這個時段要用的實拍照片是不是都載好了（換地點時黑幕等這個） */
 W.photoReady=h=>{ try{ const [a,b]=sched(h), A=tex[SET+'_'+a], B=tex[SET+'_'+b]; return !!(A&&A.ready&&B&&B.ready); }catch(e){ return true; } };
 W.setPhotoHook((h,wx)=>{
@@ -117,9 +148,9 @@ W.setPhotoHook((h,wx)=>{
   U.uRadianceA.value=env[SET+'_'+a]||null;U.uRadianceB.value=env[SET+'_'+b]||null;U.uRadianceReady.value=U.uRadianceA.value&&U.uRadianceB.value?1:0;
   const MA=META[a], MB=META[b], L=(x,y)=>x+(y-x)*m;
   sunDir(MA,dA); sunDir(MB,dB); dir.copy(dA).lerp(dB,m).normalize();
-  /* 深夜係數：19:20 起天色轉暗，21:00～04:00 為深夜，05:00 前天亮。照片曝光、光照一起壓暗，天空與水面反射一致 */
+  /* 深夜係數：18:25 起轉暗，20:24～04:06 為深夜，日出前逐漸轉亮。照片曝光、光照一起壓暗，天空與水面反射一致 */
   const H=((h%24)+24)%24, ss=(a0,a1,x)=>{ const t=Math.min(1,Math.max(0,(x-a0)/(a1-a0))); return t*t*(3-2*t); };
-  const nk=H>=12?ss(19.3,21,H):1-ss(4,5,H), deep=SET==='sea'?.04:SET==='lake'?.14:.07; U.uNight.value=nk; U.uNightDeep.value=deep;
+  const nk=H>=12?ss(18.42,20.4,H):1-ss(4.1,5.96,H), deep=SET==='sea'?.04:SET==='lake'?.14:.07; U.uNight.value=nk; U.uNightDeep.value=deep;
   const night=L(+(a==='night'),+(b==='night')), day=L(+(a==='day'),+(b==='day'));
   sunDir(META.day,U.uPhotoDayDir.value);
   U.uPhotoPhase.value.set(+(SET==='lake'),day,night);
@@ -127,7 +158,7 @@ W.setPhotoHook((h,wx)=>{
   // the two exposures before blending the shore, its reflection and haze.
   const dawnOffset=SET==='lake'?-37/8192:0;
   U.uPanoOffset.value.set(a==='dawn'?dawnOffset:0,b==='dawn'?dawnOffset:0,dawnOffset);
-  let sunVisibility=1-night;
+  let sunVisibility=outdoorSun(H);
   if(SET==='lake'){
     const {bearing,elevation,visibility}=lakeSolarPath(H,(META.dawn.u-YAW)*Math.PI*2);
     const r=Math.cos(elevation);
@@ -138,7 +169,9 @@ W.setPhotoHook((h,wx)=>{
     sunVisibility=visibility;
   }
   // The world owns the filtered environment: never overwrite it with a null/stale HDR map.
-  const li=L(MA.li,MB.li)*(1-wx.cloud*.75-wx.rain*.15)*(1-.6*nk);
+  // Crossfade from warm low sunlight to cool skylight and suppress highlights
+  // from long-exposure source plates as soon as direct light is lost.
+  const li=L(MA.li,MB.li)*(1-wx.cloud*.75-wx.rain*.15)*(1-.6*nk)*(.63+.37*Math.max(sunVisibility,night));
   return {dir, sunVisibility, lc:[L(MA.lc[0],MB.lc[0])*li,L(MA.lc[1],MB.lc[1])*li,L(MA.lc[2],MB.lc[2])*li],
     exp:Math.exp(L(Math.log(MA.exp),Math.log(MB.exp)))*(1-wx.cloud*.15), light:L(MA.light,MB.light)*(1-wx.cloud*.3)*(1-.55*nk)};
 });
