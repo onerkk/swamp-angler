@@ -288,6 +288,7 @@ function rockMaterial(kind,wonder,far=false,sheet=''){
       emi+=${kind==='lava'?'vec3(0.)':'uGlowC*vC4.a*vC4.a*(.30+1.5*clamp(.42-.8*wn.y,0.,1.))*(alb*1.7+.01)*uLight'}+uTideGlow*smoothstep(3.5,.1,vWP.y)*alb;
       ${kind==='cave'||kind==='spel'?'emi+=vec3(.003,.022,.028)*uWorm*alb*smoothstep(-226.,-236.,vWP.z)*smoothstep(-268.,-258.,vWP.z)*(1.-smoothstep(.02,.2,irr));':''}
       emi+=alb*vec3(.010,.014,.020)*uInside*smoothstep(.3,.0,irr);
+      ${kind==='basalt'?'emi+=alb*vec3(.16,.40,.42)*uLight*smoothstep(.42,.04,irr)*(.42+3.6*irr)*smoothstep(26.,1.,vWP.y)*(.62-.38*wn.y);   // 陽光照進洞口的海水，再從水面往上映的藍綠光':''}
       reflectedLight.directDiffuse+=emi;`)
     .replace('#include <tonemapping_fragment>',`#include <tonemapping_fragment>
 if(toneMappingExposure>=0.)gl_FragColor.rgb=mix(gl_FragColor.rgb,wHaze(gl_FragColor.rgb,vWP),${kind==='clad'?'mix(1.,smoothstep(.05,.55,irr),uInside)':inst||kind==='cave'||kind==='grotto'?'smoothstep(.05,.55,irr)':'1.'});`);
@@ -505,6 +506,14 @@ const palms=createPalms(T,{U,tex,range:()=>tier()==='low'?26:tier()==='mid'?45:7
 /* 溫暖海域的礁盤：每個秘境幾株 */
 const REEF={atoll:1500,arch:420,karst:420,grotto:300,basalt:200},corals=createCorals(T,W,{path:PATH,range:()=>tier()==='low'?[4,18]:tier()==='mid'?[7,28]:[10,42]});
 function growReef(s){const at=(x,z)=>[s.w.at[0]+s.dir*x,s.w.at[1]+s.dir*z];s.reef=1;s.corals=corals.plant(s,(x,z)=>{const p=at(x,z),v=cell(s,p[0],p[1],3);return v===null?0:v/255*20;},(x,z)=>{const p=at(x,z);return sd(p[0],p[1],s);},REEF[s.w.id]);}
+/* 玄武岩洞的洞頂是一根根六角柱的斷面，柱與柱之間難免有細縫：在柱子後面墊一層暗色岩體，縫裡就不會透出天空 */
+function sealRoof(s){
+  s.seal=1;const st=2,M=s.w.map,n=Math.floor(M[2]*.96/st),P=[],I=[],id=new Map(),x0=M[0]-n*st/2,z0=M[1]-n*st/2,at=(i,j)=>{const x=s.w.at[0]+s.dir*(x0+i*st),z=s.w.at[1]+s.dir*(z0+j*st),h=cell(s,x,z,2),o=cell(s,x,z,1);return h===null||h>235?0:o===null||(o/255)**2>.40?0:h/255*40;},H=[];
+  for(let j=0;j<=n;j++)for(let i=0;i<=n;i++)H.push(at(i,j));const roof=(p,q)=>p>=0&&q>=0&&p<=n&&q<=n&&H[q*(n+1)+p]>0,inn=(i,j)=>[-2,-1,0,1,2].some(a=>roof(i+a,j)&&roof(i+a,j-1)&&roof(i+a,j+1));   // 左右各多墊四公尺，蓋過洞壁上緣
+  const vert=(i,j)=>{const k=j*(n+1)+i;if(!id.has(k)){id.set(k,P.length/3);P.push(x0+i*st,16.9,z0+j*st);}return id.get(k);};   // 洞頂柱底約 14 到 16 公尺，墊在上面一點；柱頂遠高於此，從外面看不到
+  for(let j=1;j<n;j++)for(let i=1;i<n;i++)if(inn(i,j)&&inn(i+1,j)&&inn(i,j+1)&&inn(i+1,j+1)){const a=vert(i,j),b=vert(i+1,j),c1=vert(i,j+1),d=vert(i+1,j+1);I.push(a,b,c1,b,d,c1);}
+  if(!I.length)return;const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(P,3));g.setIndex(I);const m=new T.Mesh(g,new T.MeshBasicMaterial({color:0x040506,side:T.DoubleSide}));m.renderOrder=-1.9;m.name='RoofSeal';s.near.add(m);s.root.updateMatrixWorld(true);
+}
 /* 近海礁岩：沒有秘境地形，礁盤就在釣點四周的淺水 */
 let openReef=null;
 function nearReef(){
@@ -601,6 +610,7 @@ function update(dt,t){
   if(scan)for(const s of sites){if(!s.root.visible)continue;const o=s.w.at,D=s.dir,ord=m=>{const b=m.geometry?.boundingSphere;if(!b)return;const x=o[0]+D*b.center.x-eye.x,y=b.center.y-eye.y,z=o[1]+D*b.center.z-eye.z;m.renderOrder=-1.95+Math.min(900,Math.max(0,Math.hypot(x,y,z)-b.radius*.8))*2e-4;};
     for(const g of s.near.children)if(g.isGroup)for(const m of g.children)ord(m);else if(g.isMesh)ord(g);if(s.grove){const q=s.grove.sets;for(const k in q)q[k].m.renderOrder=-1.95+[8,34,80][+k[1]]*2e-4;s.trees.renderOrder=-1.95+.034;}s.far.traverse(m=>{if(m.isMesh)m.renderOrder=-1.95+Math.min(900,s.dist)*2e-4;});}
   camYawNow=camYaw;camHalfNow=camHalf;nearReef();
+  if(byId.basalt.nearOn&&byId.basalt.map&&!byId.basalt.seal)sealRoof(byId.basalt);
   for(const s of sites)if(s.nearOn){if(!s.reef&&s.map&&REEF[s.w.id])growReef(s);if(s.corals)s.corals.update(ge.set(s.dir*(eye.x-s.w.at[0]),eye.y,s.dir*(eye.z-s.w.at[1])),camYaw+(s.dir<0?Math.PI:0),camHalf);}
   if(scan)for(const s of sites)if(s.nearOn&&s.palms)s.palms.update(ge.set(s.dir*(eye.x-s.w.at[0]),eye.y,s.dir*(eye.z-s.w.at[1])));
   if(scan)for(const s of sites)if(s.nearOn&&s.spel){const hd=tier()==='low'?5:tier()==='mid'?8:12;for(const m of s.spel){const q=m.userData.spel;if(!q.lo)continue;const x=s.w.at[0]+s.dir*q.c.x,z=s.w.at[1]+s.dir*q.c.z,d=Math.hypot(x-eye.x,z-eye.z)-q.r*.6;const g=d<hd?q.hi:q.lo;if(m.geometry!==g)m.geometry=g;}}

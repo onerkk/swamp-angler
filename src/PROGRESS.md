@@ -214,6 +214,8 @@
   - `src/palms.js`＋`tools/wonders/palm.py`＝椰子樹；`src/corals.js`＋`tools/wonders/coral.py`（coral.mjs、coralsimp.mjs 放到 WONDER_NODE 跑）＝五種珊瑚，種在 REEF 表裡的秘境與近海礁岩。航行圖多解一個水深通道（cell 第 3 格）。`mat.userData.clearWater`＝清澈海水的衰減。
   - 測試 `tests/scenery.test.js`。`check-boat-view.py` 會等 `__SHORE.ready()`。
 
+- 2026-12-25 場景（第 3 段）：玄武岩洞洞頂細縫補好（`sealRoof`：柱後墊一層岩體）、洞內加水面反射的藍綠光；冰湖冰面改風雕雪脊、雪的邊界變清楚、雪面貼圖兩種尺寸輪流看不出重複（t.js，注意 three 的 CubeUV 片段把 r0、r1、v0、m0… 定義成巨集，著色器變數不能用這些名字）。
+
 ## 待做（依序）
 1.（進行中：已做小屋陰影有變化才重算、小物不投影、戶外靜止時陰影 0.5 秒一次、換地點與新模型載入後預先編譯著色器 window.__warm）全面 FPS 優化（不減特效，優化不必要計算）：診斷顯示資源累積（lake→sea→ice→home 幾何 113→431、程式 238）、長任務來自著色器編譯與貼圖上傳、小屋陰影圖每秒 30 次、potted_plant 卵石 32k 三角形投影。下一段先做：靜態場景陰影改成有變化才更新、離開地點釋放幾何貼圖、預先編譯著色器、裝飾物不投影
 0.（已完成 god rays、TAA）畫面技術移植（參考 VictorZakharov/threejs-nanites，WebGPU 專案，只移植 WebGL 能做的）：

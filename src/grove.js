@@ -53,7 +53,7 @@ function plant(root,A,B,card,opt){
   /* 選出畫面扇形內的樹並依距離分級。扇形左右各放寬 14 度，轉頭時不會看到樹突然冒出來 */
   function update(eye,yaw,half,frac,show,lim=1e9){
     if(!show){for(const k in sets)sets[k].m.visible=false;card.visible=false;last=null;return;}
-    const t=tier(),big=n>6000,R=opt?.ring||(t==='low'?[0,22,60]:t==='mid'?(big?[13,38,90]:[15,46,120]):big?[20,56,135]:[25,74,195]);   // 樹特別多的峰林，距離等級收緊
+    const t=tier(),big=n>6000,R=opt?.ring?opt.ring.map(v=>v*(t==='low'?.42:t==='mid'?.72:1)):(t==='low'?[0,22,60]:t==='mid'?(big?[13,38,90]:[15,46,120]):big?[20,56,135]:[25,74,195]);   // 樹特別多的峰林，距離等級收緊
     const full=ready&&leaves();   // 葉片貼圖還沒到，近處也先用拍好的整樹圖
     if(last&&last.full===full&&Math.hypot(eye.x-last.x,eye.z-last.z)<1.2&&Math.abs(eye.y-last.y)<2&&Math.abs(Math.atan2(Math.sin(yaw-last.yaw),Math.cos(yaw-last.yaw)))<.07&&last.t===t&&last.f===frac&&last.lim===lim)return;
     last={full,x:eye.x,y:eye.y,z:eye.z,yaw,t,f:frac,lim};for(const k in sets)sets[k].n=0;let far=0;

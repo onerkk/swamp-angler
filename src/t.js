@@ -52,10 +52,16 @@ function iceSurfaceShader(sh,cut){
   vec3 scour=texture2D(iceNoise,(windUV*vec2(.7,1.85)+drift.gb)/128.).rgb;
   vec3 streak=texture2D(iceNoise,(windUV*vec2(17.,33.)+scour.gb*5.8)/128.).rgb;
   vec2 grainUV=windUV*.83+scour.gb*.074;
-  vec3 grains=mapTexelToLinear(texture2D(map,grainUV)).rgb;
-  vec3 snow=grains*diffuse*(1.05+.23*streak.g);
+  // 雪面：同一張實拍雪地用兩種尺寸、兩個方向輪流出現，看不出一格一格重複；深色雜屑只留淡淡一點
+  vec3 grains=mapTexelToLinear(texture2D(map,grainUV)).rgb,grainB=mapTexelToLinear(texture2D(map,mat2(.31,-.95,.95,.31)*mIce*.27+.37)).rgb;
+  grains=mix(grains,grainB,smoothstep(.36,.62,scour.b));grains=max(grains,vec3(.50,.53,.57)*.82);
+  // 風雕雪脊：順風拉長的一道道硬雪，迎風面緩、背風面陡
+  vec2 ridgeUV=windUV*vec2(1.5,5.6)/128.+drift.gb*.016;float crA=texture2D(iceNoise,ridgeUV).g,crB=texture2D(iceNoise,ridgeUV+vec2(0.,.0062)).g,fine0=texture2D(iceNoise,ridgeUV*vec2(3.1,3.4)+.3).r,fine1=texture2D(iceNoise,ridgeUV*vec2(3.1,3.4)+vec2(.3,.3066)).r;
+  float carve=((crB-crA)+(fine1-fine0)*.38)*smoothstep(75.,18.,length(cameraPosition-vIceWorld));
+  vec3 snow=grains*diffuse*(1.05+.23*streak.g)*(1.+.30*carve);
   float depthField=.55*drift.r+.29*scour.r+.09*streak.r+.07*streak.b+(grains.g-.38)*.44;
-  float iceK=smoothstep(.395,.65,depthField);
+  depthField+=.15*(streak.r-.5)+.13*(texture2D(iceNoise,windUV*vec2(.41,.77)).b-.5)+.10*(crA-.5);
+  float iceK=smoothstep(.472,.572,depthField);
   float ridge=4.*iceK*(1.-iceK);
   // 表面裂紋固定，冰下約十一公分的細紋依折射方向產生視差。
   vec2 iceUV=mIce*.23+(drift.gb-.5)*.055+vec2(.28,.17);
@@ -91,6 +97,7 @@ function iceSurfaceShader(sh,cut){
     vec3 packedSnow=texture2D(normalMap,grainUV).xyz*2.-1.;
     packedSnow.xy=mat2(.82,-.57,.57,.82)*(packedSnow.xy-.15)*normalScale;
     packedSnow.xy*=mix(.84,.11+.31*fracture+.25*frost,iceK);
+    packedSnow.xy+=vec2(.57,.82)*carve*.95*(1.-iceK);
     packedSnow.xy+=(scour.gb-.5)*.033+ridge*(streak.rb-.5)*.079;
     normal=perturbNormal2Arb(-vViewPosition,normal,packedSnow,faceDirection);
   #else
@@ -112,7 +119,7 @@ function iceSurfaceShader(sh,cut){
   reflectedLight.directDiffuse*=mix(1.,contact,.4);`);
 }
 mat.onBeforeCompile=sh=>iceSurfaceShader(sh,true);
-mat.customProgramCacheKey=()=> 'ice-world-sheet-v4';
+mat.customProgramCacheKey=()=> 'ice-world-sheet-v5';
 // 夜裡雪地反射月光與星光，呈藍灰色，不會全黑：依環境亮度補一點自發光
 mat.emissive=new T.Color(0x3a4a62); mat.emissiveIntensity=0;
 const g=new T.Group(); g.visible=false; W.scene.add(g);

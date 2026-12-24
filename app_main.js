@@ -1,4 +1,4 @@
-/*APPV:20261224220517*/
+/*APPV:20261224221502*/
 // A restored species may be known without a measured catch. Keep this state
 // separate from zero, from an undiscovered species and from a measured record.
 const CatchRecords=(()=>{
@@ -10125,7 +10125,7 @@ function plant(root,A,B,card,opt){
   /* 選出畫面扇形內的樹並依距離分級。扇形左右各放寬 14 度，轉頭時不會看到樹突然冒出來 */
   function update(eye,yaw,half,frac,show,lim=1e9){
     if(!show){for(const k in sets)sets[k].m.visible=false;card.visible=false;last=null;return;}
-    const t=tier(),big=n>6000,R=opt?.ring||(t==='low'?[0,22,60]:t==='mid'?(big?[13,38,90]:[15,46,120]):big?[20,56,135]:[25,74,195]);   // 樹特別多的峰林，距離等級收緊
+    const t=tier(),big=n>6000,R=opt?.ring?opt.ring.map(v=>v*(t==='low'?.42:t==='mid'?.72:1)):(t==='low'?[0,22,60]:t==='mid'?(big?[13,38,90]:[15,46,120]):big?[20,56,135]:[25,74,195]);   // 樹特別多的峰林，距離等級收緊
     const full=ready&&leaves();   // 葉片貼圖還沒到，近處也先用拍好的整樹圖
     if(last&&last.full===full&&Math.hypot(eye.x-last.x,eye.z-last.z)<1.2&&Math.abs(eye.y-last.y)<2&&Math.abs(Math.atan2(Math.sin(yaw-last.yaw),Math.cos(yaw-last.yaw)))<.07&&last.t===t&&last.f===frac&&last.lim===lim)return;
     last={full,x:eye.x,y:eye.y,z:eye.z,yaw,t,f:frac,lim};for(const k in sets)sets[k].n=0;let far=0;
@@ -10545,6 +10545,7 @@ function rockMaterial(kind,wonder,far=false,sheet=''){
       emi+=${kind==='lava'?'vec3(0.)':'uGlowC*vC4.a*vC4.a*(.30+1.5*clamp(.42-.8*wn.y,0.,1.))*(alb*1.7+.01)*uLight'}+uTideGlow*smoothstep(3.5,.1,vWP.y)*alb;
       ${kind==='cave'||kind==='spel'?'emi+=vec3(.003,.022,.028)*uWorm*alb*smoothstep(-226.,-236.,vWP.z)*smoothstep(-268.,-258.,vWP.z)*(1.-smoothstep(.02,.2,irr));':''}
       emi+=alb*vec3(.010,.014,.020)*uInside*smoothstep(.3,.0,irr);
+      ${kind==='basalt'?'emi+=alb*vec3(.16,.40,.42)*uLight*smoothstep(.42,.04,irr)*(.42+3.6*irr)*smoothstep(26.,1.,vWP.y)*(.62-.38*wn.y);   // 陽光照進洞口的海水，再從水面往上映的藍綠光':''}
       reflectedLight.directDiffuse+=emi;`)
     .replace('#include <tonemapping_fragment>',`#include <tonemapping_fragment>
 if(toneMappingExposure>=0.)gl_FragColor.rgb=mix(gl_FragColor.rgb,wHaze(gl_FragColor.rgb,vWP),${kind==='clad'?'mix(1.,smoothstep(.05,.55,irr),uInside)':inst||kind==='cave'||kind==='grotto'?'smoothstep(.05,.55,irr)':'1.'});`);
@@ -10762,6 +10763,14 @@ const palms=createPalms(T,{U,tex,range:()=>tier()==='low'?26:tier()==='mid'?45:7
 /* 溫暖海域的礁盤：每個秘境幾株 */
 const REEF={atoll:1500,arch:420,karst:420,grotto:300,basalt:200},corals=createCorals(T,W,{path:PATH,range:()=>tier()==='low'?[4,18]:tier()==='mid'?[7,28]:[10,42]});
 function growReef(s){const at=(x,z)=>[s.w.at[0]+s.dir*x,s.w.at[1]+s.dir*z];s.reef=1;s.corals=corals.plant(s,(x,z)=>{const p=at(x,z),v=cell(s,p[0],p[1],3);return v===null?0:v/255*20;},(x,z)=>{const p=at(x,z);return sd(p[0],p[1],s);},REEF[s.w.id]);}
+/* 玄武岩洞的洞頂是一根根六角柱的斷面，柱與柱之間難免有細縫：在柱子後面墊一層暗色岩體，縫裡就不會透出天空 */
+function sealRoof(s){
+  s.seal=1;const st=2,M=s.w.map,n=Math.floor(M[2]*.96/st),P=[],I=[],id=new Map(),x0=M[0]-n*st/2,z0=M[1]-n*st/2,at=(i,j)=>{const x=s.w.at[0]+s.dir*(x0+i*st),z=s.w.at[1]+s.dir*(z0+j*st),h=cell(s,x,z,2),o=cell(s,x,z,1);return h===null||h>235?0:o===null||(o/255)**2>.40?0:h/255*40;},H=[];
+  for(let j=0;j<=n;j++)for(let i=0;i<=n;i++)H.push(at(i,j));const roof=(p,q)=>p>=0&&q>=0&&p<=n&&q<=n&&H[q*(n+1)+p]>0,inn=(i,j)=>[-2,-1,0,1,2].some(a=>roof(i+a,j)&&roof(i+a,j-1)&&roof(i+a,j+1));   // 左右各多墊四公尺，蓋過洞壁上緣
+  const vert=(i,j)=>{const k=j*(n+1)+i;if(!id.has(k)){id.set(k,P.length/3);P.push(x0+i*st,16.9,z0+j*st);}return id.get(k);};   // 洞頂柱底約 14 到 16 公尺，墊在上面一點；柱頂遠高於此，從外面看不到
+  for(let j=1;j<n;j++)for(let i=1;i<n;i++)if(inn(i,j)&&inn(i+1,j)&&inn(i,j+1)&&inn(i+1,j+1)){const a=vert(i,j),b=vert(i+1,j),c1=vert(i,j+1),d=vert(i+1,j+1);I.push(a,b,c1,b,d,c1);}
+  if(!I.length)return;const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(P,3));g.setIndex(I);const m=new T.Mesh(g,new T.MeshBasicMaterial({color:0x040506,side:T.DoubleSide}));m.renderOrder=-1.9;m.name='RoofSeal';s.near.add(m);s.root.updateMatrixWorld(true);
+}
 /* 近海礁岩：沒有秘境地形，礁盤就在釣點四周的淺水 */
 let openReef=null;
 function nearReef(){
@@ -10858,6 +10867,7 @@ function update(dt,t){
   if(scan)for(const s of sites){if(!s.root.visible)continue;const o=s.w.at,D=s.dir,ord=m=>{const b=m.geometry?.boundingSphere;if(!b)return;const x=o[0]+D*b.center.x-eye.x,y=b.center.y-eye.y,z=o[1]+D*b.center.z-eye.z;m.renderOrder=-1.95+Math.min(900,Math.max(0,Math.hypot(x,y,z)-b.radius*.8))*2e-4;};
     for(const g of s.near.children)if(g.isGroup)for(const m of g.children)ord(m);else if(g.isMesh)ord(g);if(s.grove){const q=s.grove.sets;for(const k in q)q[k].m.renderOrder=-1.95+[8,34,80][+k[1]]*2e-4;s.trees.renderOrder=-1.95+.034;}s.far.traverse(m=>{if(m.isMesh)m.renderOrder=-1.95+Math.min(900,s.dist)*2e-4;});}
   camYawNow=camYaw;camHalfNow=camHalf;nearReef();
+  if(byId.basalt.nearOn&&byId.basalt.map&&!byId.basalt.seal)sealRoof(byId.basalt);
   for(const s of sites)if(s.nearOn){if(!s.reef&&s.map&&REEF[s.w.id])growReef(s);if(s.corals)s.corals.update(ge.set(s.dir*(eye.x-s.w.at[0]),eye.y,s.dir*(eye.z-s.w.at[1])),camYaw+(s.dir<0?Math.PI:0),camHalf);}
   if(scan)for(const s of sites)if(s.nearOn&&s.palms)s.palms.update(ge.set(s.dir*(eye.x-s.w.at[0]),eye.y,s.dir*(eye.z-s.w.at[1])));
   if(scan)for(const s of sites)if(s.nearOn&&s.spel){const hd=tier()==='low'?5:tier()==='mid'?8:12;for(const m of s.spel){const q=m.userData.spel;if(!q.lo)continue;const x=s.w.at[0]+s.dir*q.c.x,z=s.w.at[1]+s.dir*q.c.z,d=Math.hypot(x-eye.x,z-eye.z)-q.r*.6;const g=d<hd?q.hi:q.lo;if(m.geometry!==g)m.geometry=g;}}
@@ -15237,10 +15247,16 @@ function iceSurfaceShader(sh,cut){
   vec3 scour=texture2D(iceNoise,(windUV*vec2(.7,1.85)+drift.gb)/128.).rgb;
   vec3 streak=texture2D(iceNoise,(windUV*vec2(17.,33.)+scour.gb*5.8)/128.).rgb;
   vec2 grainUV=windUV*.83+scour.gb*.074;
-  vec3 grains=mapTexelToLinear(texture2D(map,grainUV)).rgb;
-  vec3 snow=grains*diffuse*(1.05+.23*streak.g);
+  // 雪面：同一張實拍雪地用兩種尺寸、兩個方向輪流出現，看不出一格一格重複；深色雜屑只留淡淡一點
+  vec3 grains=mapTexelToLinear(texture2D(map,grainUV)).rgb,grainB=mapTexelToLinear(texture2D(map,mat2(.31,-.95,.95,.31)*mIce*.27+.37)).rgb;
+  grains=mix(grains,grainB,smoothstep(.36,.62,scour.b));grains=max(grains,vec3(.50,.53,.57)*.82);
+  // 風雕雪脊：順風拉長的一道道硬雪，迎風面緩、背風面陡
+  vec2 ridgeUV=windUV*vec2(1.5,5.6)/128.+drift.gb*.016;float crA=texture2D(iceNoise,ridgeUV).g,crB=texture2D(iceNoise,ridgeUV+vec2(0.,.0062)).g,fine0=texture2D(iceNoise,ridgeUV*vec2(3.1,3.4)+.3).r,fine1=texture2D(iceNoise,ridgeUV*vec2(3.1,3.4)+vec2(.3,.3066)).r;
+  float carve=((crB-crA)+(fine1-fine0)*.38)*smoothstep(75.,18.,length(cameraPosition-vIceWorld));
+  vec3 snow=grains*diffuse*(1.05+.23*streak.g)*(1.+.30*carve);
   float depthField=.55*drift.r+.29*scour.r+.09*streak.r+.07*streak.b+(grains.g-.38)*.44;
-  float iceK=smoothstep(.395,.65,depthField);
+  depthField+=.15*(streak.r-.5)+.13*(texture2D(iceNoise,windUV*vec2(.41,.77)).b-.5)+.10*(crA-.5);
+  float iceK=smoothstep(.472,.572,depthField);
   float ridge=4.*iceK*(1.-iceK);
   // 表面裂紋固定，冰下約十一公分的細紋依折射方向產生視差。
   vec2 iceUV=mIce*.23+(drift.gb-.5)*.055+vec2(.28,.17);
@@ -15276,6 +15292,7 @@ function iceSurfaceShader(sh,cut){
     vec3 packedSnow=texture2D(normalMap,grainUV).xyz*2.-1.;
     packedSnow.xy=mat2(.82,-.57,.57,.82)*(packedSnow.xy-.15)*normalScale;
     packedSnow.xy*=mix(.84,.11+.31*fracture+.25*frost,iceK);
+    packedSnow.xy+=vec2(.57,.82)*carve*.95*(1.-iceK);
     packedSnow.xy+=(scour.gb-.5)*.033+ridge*(streak.rb-.5)*.079;
     normal=perturbNormal2Arb(-vViewPosition,normal,packedSnow,faceDirection);
   #else
@@ -15297,7 +15314,7 @@ function iceSurfaceShader(sh,cut){
   reflectedLight.directDiffuse*=mix(1.,contact,.4);`);
 }
 mat.onBeforeCompile=sh=>iceSurfaceShader(sh,true);
-mat.customProgramCacheKey=()=> 'ice-world-sheet-v4';
+mat.customProgramCacheKey=()=> 'ice-world-sheet-v5';
 // 夜裡雪地反射月光與星光，呈藍灰色，不會全黑：依環境亮度補一點自發光
 mat.emissive=new T.Color(0x3a4a62); mat.emissiveIntensity=0;
 const g=new T.Group(); g.visible=false; W.scene.add(g);
@@ -19086,7 +19103,7 @@ const PWA=(()=>{ let deferred=null, installed=matchMedia('(display-mode: standal
   window.addEventListener('appinstalled',()=>{ installed=true; deferred=null; });
 /* 自動偵測新版本：網頁內建這次部署的版本號，定時（開啟時、每 10 分鐘、切回畫面時）比對伺服器上的 version.json；
    有新版就在畫面上方跳出「有新版本」，玩家按下後清掉舊快取並重新載入（存檔在 localStorage，不受影響） */
-(()=>{ const APP_VER='20261224220517'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
+(()=>{ const APP_VER='20261224221502'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
   { const tag=document.createElement('div'); tag.id='verTag'; tag.textContent='版本 '+APP_VER.slice(4,8)+'-'+APP_VER.slice(8,12); tag.style.cssText='position:fixed;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 6px);z-index:95;font:11px system-ui;color:rgba(255,255,255,.45);pointer-events:none';
     document.body.appendChild(tag); const sb=document.getElementById('startBtn'); if(sb) sb.addEventListener('click',()=>setTimeout(()=>tag.remove(),400)); }   /* 標題畫面右下角顯示版本號：一眼就能確認手機上跑的是不是最新版 */
   const bar=document.createElement('div');bar.id='updateNotice'; bar.style.cssText='position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translateX(-50%);z-index:90;display:none;align-items:center;gap:10px;padding:9px 14px;border-radius:999px;background:rgba(20,30,48,.92);border:1px solid rgba(255,214,120,.6);color:#ffe3a3;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.45);font-family:sans-serif';
@@ -24967,7 +24984,7 @@ requestAnimationFrame(frame);
       return digest?url+'?v='+digest.slice(0,8):url;
     });
     // 所有素材走同一條排隊：眼前需要的先下載、失敗自動重試、下載過的長期存在手機（src/asset-net.js）
-    const mirror="https://cdn.jsdelivr.net/gh/onerkk/swamp-angler@f527c32a29c18fae5707a0a129e269fc989d7886/";
+    const mirror="https://cdn.jsdelivr.net/gh/onerkk/swamp-angler@aec99c247472191507993e4d4655ba44574f80df/";
     const net=window.__NET=createAssetNet(window,{revisions,mirror:/\.github\.io$/.test(location.hostname)?mirror:'',report:(kind,msg)=>window.__DIAG?.add?.(kind,msg)});
     let bootLoc='lake';try{bootLoc=SPOTS[JSON.parse(localStorage.getItem('swampAngler.v1')||'{}').spot]?.loc||'lake';}catch(_){}
     net.setLanes(path=>{const W=window.__W,G=window.__G,loc=window.__SEALOC?.()||G?.loc||bootLoc;
@@ -25004,4 +25021,4 @@ requestAnimationFrame(frame);
   catch(e){ console.error(e); showErr('這個瀏覽器無法啟動 WebGL 3D 畫面。<br><small>'+String(e&&e.message||e)+'</small>'); }
 })();
 
-/*ENDAPPV:20261224220517*/
+/*ENDAPPV:20261224221502*/
