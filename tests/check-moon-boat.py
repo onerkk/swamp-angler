@@ -39,7 +39,7 @@ MESH_CHECK = """
 () => {
   const G=__G,W=__W,T=THREE,rocks=[];
   W.scene.traverseVisible(o=>{
-    if(o.isMesh && o.name.startsWith('rock_moss_set_01_rock') &&
+    if(o.isMesh && o.name.startsWith('LakeRock') &&
        o.getWorldPosition(new T.Vector3()).distanceTo(new T.Vector3(-10.48,0,-51.53))<5.1) rocks.push(o);
   });
   rocks.sort((a,b)=>a.name.localeCompare(b.name));
@@ -187,7 +187,7 @@ def check(browser, url, opts):
         p.route(url+"index.html", lambda r: r.fulfill(path=opts.bundle/"index.html"))
     held, errors = [], []
     if not opts.before:
-        p.route(url+"rock_moss_set_01.glb*", lambda r: held.append(r))
+        p.route(url+"rock_lake.glb*", lambda r: held.append(r))
     p.on("pageerror", lambda e: errors.append(str(e)[:240]))
     p.goto(url+"index.html", wait_until="domcontentloaded")
     p.wait_for_function("!!window.__GAME_READY && !!window.tick", timeout=60000)
@@ -208,11 +208,11 @@ def check(browser, url, opts):
             __W.fishingPhysics.boxes.filter(b=>b.label==='月光灣礁石').length,__G.base.toArray()];
         }""")
         assert proxies == colliders == 6 and math.dist(position, [-9.93, 0, -49.53]) > 1
-        p.unroute(url+"rock_moss_set_01.glb*")
+        p.unroute(url+"rock_lake.glb*")
         for request in held:
             request.continue_()
         p.wait_for_function("""__W.scene.getObjectByName('MoonBayReef')
-            .getObjectByName('rock_moss_set_01_rock01')!==undefined""")
+            .getObjectByName('LakeRock1')!==undefined""")
         assert math.dist(position, ev("stepGame(5);__G.base.toArray()")) < .001
     p.mouse.move(390, 110)
     p.mouse.down()

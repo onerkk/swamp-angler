@@ -257,28 +257,26 @@ if(T.GLTFLoader){
           part.position.y+=(soil-b.min.y-.08)/c.scale.y;
         }
       }
-      if(/trunk|stump|branches|rock/.test(file)){
+      if(/trunk|stump|branches/.test(file)){
         c.updateMatrixWorld(true);const bb=new T.Box3().setFromObject(c),height=bb.max.y-bb.min.y;
-        const immersion=file.includes('branches')?.1+height*.2:file.includes('rock')?.22:Math.max(.42,height*.2);
+        const immersion=file.includes('branches')?.1+height*.2:Math.max(.42,height*.2);
         c.position.y+=Math.min(it[1],-immersion)-bb.min.y;
         c.traverse(m=>{if(!m.isMesh)return;const wet=mat=>{const k=mat.clone(),prev=k.onBeforeCompile;k.roughness=Math.max(.72,k.roughness||.8);
           k.onBeforeCompile=sh=>{if(prev)prev(sh);sh.vertexShader='varying float vWetY;\n'+sh.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\nvWetY=(modelMatrix*vec4(transformed,1.0)).y;');
             sh.fragmentShader='varying float vWetY;\n'+sh.fragmentShader.replace('#include <dithering_fragment>','gl_FragColor.rgb*=mix(.58,1.0,smoothstep(-.08,.24,vWetY));\n#include <dithering_fragment>');};k.customProgramCacheKey=()=> 'shore-wet';return k;};
           m.material=Array.isArray(m.material)?m.material.map(wet):wet(m.material);});
       }
-      W.scene.add(c);if(/trunk|stump|branches|rock/.test(file)){W.optics.add(c);W.submerged.add(c,{staticLake:true});} if(/trunk|stump|branches|rock/.test(file)) W.fishingPhysics.addObject(c,()=>c.visible,file.includes("rock")?"岸邊岩石":"倒木樹枝"); } });
+      W.scene.add(c);if(/trunk|stump|branches/.test(file)){W.optics.add(c);W.submerged.add(c,{staticLake:true});W.fishingPhysics.addObject(c,()=>c.visible,"倒木樹枝");} } });
   place('dead_tree_trunk_02.glb',[[-5.8,-.2,-9.5,.6,0,.05,1.1],[7.5,-.25,-16,-1.1,1.18,.25,1.0],[-13,-.15,-22,2.2,-.42,.55,1.35],[2,-.3,-26,.2,.9,-.7,.85]]);   // 同一根枯木：傾角、倒向、粗細都不同，不會看出是複製的
   place('tree_stump_01.glb',[[3.9,-.14,-7.6,1,0,0,1.0],[-8.2,-.12,-14,2,0,0,1.3],[10,-.18,-24,0,0,0,1.4],[-3,-.2,-30,1.2,0,0,1.5]]);
   place('tree_stump_02.glb',[[-3.4,-.12,-5.2,.4,0,0,.8],[12.5,-.12,-11,1.7,0,0,1.1],[5.5,-.15,-34,2.5,0,0,1.6]]);
   place('dry_branches_medium_01.glb',[[-1.6,.03,-13,.4,0,0,1.6],[4.6,.03,-19,1.2,0,0,1.8],[-4.0,.03,-20,2.6,0,0,1.5],[1.2,.03,-9,2.0,0,0,1.2]]);
-  place('rock_moss_set_01.glb',[[-7.2,-.25,-6,.5,0,0,.8],[-9.8,0,-10.6,2,0,0,.7],[10.2,-.2,-7,1,0,0,.75]]);
   place('fern_02.glb',[[-9.2,.36,-4.6,0,0,0,1.6],[-11.2,.42,-8.2,1,0,0,1.8],[-8.8,.28,-9.6,2,0,0,1.4],[12,.4,-6,1.5,0,0,1.6],[14,.45,-10,.3,0,0,1.7]]);
   // Draw a single set of instances per species. Use a repeatable seed per
   // asset so network timing cannot move entire stands when revisiting.
   const shoreBatch=(file,kind,count,seed)=>{
     load(file,g=>{
       const rnd=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
-      const rock=kind==='stone';
       const bundles=new Map(),tmp=new T.Object3D();
       for(let i=0;i<count;i++){
         const side=i%5,back=side===0;
@@ -287,9 +285,8 @@ if(T.GLTFLoader){
         if(Math.abs(x)<2.2)x+=x<0?-3:3;
         if(side===1)x=(rnd()<.5?-1:1)*(11.5+6*rnd())+1.05;
         const base=cove.shoreZ(x);
-        if(rock)z=base+.2+rnd()*2.38;
-        else z=back?5+rnd()*7:base+rnd()*3.4;
-        const y=groundY(x,z);if(y<(rock?-.1:.05))continue;
+        z=back?5+rnd()*7:base+rnd()*3.4;
+        const y=groundY(x,z);if(y<.05)continue;
         const model=g.scene.children[i%Math.min(g.scene.children.length,3)];
         if(!model)continue;
         if(!bundles.has(model)){
@@ -303,15 +300,15 @@ if(T.GLTFLoader){
           bundles.set(model,{w,h,mats:[],colors:[]});
         }
         const batch=bundles.get(model);
-        const size=rock?.33+rnd()**2*1.46:.34+rnd()*.51;
-        cove.shade(x,z,size*(rock?1.42:.86),rock?.72:.41);
+        const size=.34+rnd()*.51;
+        cove.shade(x,z,size*.86,.41);
         const sc=size/Math.max(.01,batch.h);
-        tmp.position.set(x,y-(rock?.47*size:.08*size+.02),z);
+        tmp.position.set(x,y-(.08*size+.02),z);
         tmp.scale.set(sc*(.85+rnd()*.42),sc,sc*(.86+rnd()*.34));
         tmp.rotation.set(0,rnd()*Math.PI*2,0);tmp.updateMatrix();
         batch.mats.push(tmp.matrix.clone());
         const k=.68+rnd()*.4;
-        batch.colors.push(rock?new T.Color(.69*k,.63*k,.53*k):new T.Color(.76*k,k,.72*k));
+        batch.colors.push(new T.Color(.76*k,k,.72*k));
       }
       for(const batch of bundles.values()){
         for(const im of instanceCopies(T,batch.w,batch.mats)){
@@ -333,12 +330,36 @@ if(T.GLTFLoader){
           batch.colors.forEach((c,i)=>im.setColorAt(i,c));
           im.receiveShadow=true;im.renderOrder=-2;im.userData.lake=true;im.userData.veg=true;
           im.visible=bank.visible;W.scene.add(im);W.drawVisibility?.add(im);
-          if(!rock&&W.reflHide)W.reflHide(im);
+          if(W.reflHide)W.reflHide(im);
         }
       }
     });
   };
-  shoreBatch('rock_moss_set_01.glb','stone',24,307);
+  /* 岸邊的石頭：和溶洞外牆同一種灰岩。三堆大石加上沿岸散落的碎石，大小照自然崩落的比例（少數大、多數小） */
+  loadRocks(T,'lake',s=>{
+    const dims=s.stones.map(o=>{const g=o.geometry;if(!g.boundingBox)g.computeBoundingBox();return g.boundingBox.getSize(new T.Vector3());});
+    const pile=[[0,0,2.5,4],[1.95,.55,1.75,1],[-1.65,.85,1.55,5],[.75,1.75,1.15,0],[-.95,-1.35,1.35,2],[2.75,-.75,.95,6],[-2.55,-.35,.8,3],[.95,-1.15,.62,1],[-.45,1.55,.5,6]];
+    for(const [px,pz,turn,k] of [[-7.2,-6,.5,.92],[-9.8,-10.6,2,.86],[10.2,-7,1,.88]]){
+      const g=new T.Group(),co=Math.cos(turn),si=Math.sin(turn);g.name='BankRocks';
+      pile.forEach(([dx,dz,w0,i],n)=>{const w=w0*k,x=px+dx*k*co+dz*k*si,z=pz-dx*k*si+dz*k*co,h=dims[i].y*w,soil=groundY(x,z),y=Math.max(soil+h*.24,h*(w>1.2?.10:-.10));
+        if(soil<y-h*.75&&w<1.2)return;
+        g.add(placeRock(T,s,i,[x,y,z],w,turn+n*2.1,(n%3-1)*.10,(n%2-.5)*.14));
+        if(soil<y-h*.45)g.add(placeRock(T,s,(i+3)%7,[x+.1*w,(soil+y-h*.5)*.5,z-.1*w],[w*1.35,Math.max(w,(y-soil)*1.9),w*1.35],n*1.3));   // 水深的地方：底下還有一顆，石頭不會懸在水裡
+        cove.shade(x,z,w*.62,.62);});
+      g.userData.lake=true;g.visible=!(W.isSea&&W.isSea());W.scene.add(g);W.optics.add(g);W.submerged.add(g,{staticLake:true,solid:true});W.fishingPhysics.addObject(g,()=>g.visible,'岸邊岩石');
+    }
+    let seed=307;const rnd=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296),mats=s.stones.map(()=>[]),tints=s.stones.map(()=>[]),tmp=new T.Object3D();
+    for(let i=0;i<46;i++){
+      let x=(rnd()-.5)*81;if(Math.abs(x)<2.2)x+=x<0?-3:3;if(i%5===1)x=(rnd()<.5?-1:1)*(11.5+6*rnd())+1.05;
+      const z=cove.shoreZ(x)+.2+rnd()*2.38,y=groundY(x,z);if(y<-.1)continue;
+      const w=.34+rnd()**3*2.5,t=i%7,h=dims[t].y*w,k=.80+rnd()*.34;cove.shade(x,z,w*.66,.72);
+      tmp.position.set(x,y+h*.20,z);tmp.scale.set(w*(.9+rnd()*.25),w*(.9+rnd()*.3),w*(.9+rnd()*.25));tmp.rotation.set((rnd()-.5)*.3,rnd()*6.283,(rnd()-.5)*.3,'YXZ');tmp.updateMatrix();
+      mats[t].push(tmp.matrix.clone());tints[t].push(new T.Color(k,k*.99,k*.97));
+    }
+    s.stones.forEach((o,t)=>{if(!mats[t].length)return;const im=new T.InstancedMesh(o.geometry,s.material,mats[t].length);mats[t].forEach((m,i)=>{im.setMatrixAt(i,m);im.setColorAt(i,tints[t][i]);});
+      im.name='Bank-stone';im.frustumCulled=false;im.castShadow=im.receiveShadow=true;im.renderOrder=-2;im.userData.lake=true;im.userData.veg=true;im.visible=bank.visible;W.scene.add(im);W.drawVisibility?.add(im);
+      let tries=0;const slim=()=>{const g=rockLevel(o.geometry,1);if(g!==o.geometry)im.geometry=g;else if(++tries<40)setTimeout(slim,1500);};slim();});   // 碎石用中間版就夠細
+  },error=>console.warn('Bank stones',error),mgr);
   shoreBatch('grass_medium_01.glb','grass',68,95);
   shoreBatch('grass_medium_02.glb','grass',50,196);
   place('shrub_02.glb',[[-13,0,-5,.5,0,0,1.25],[15,0,-8,1.05,0,0,1.1],[-6.5,0,10,.8,0,0,1.1],[8,0,11,2.2,0,0,1]]);

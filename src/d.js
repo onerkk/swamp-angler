@@ -685,7 +685,9 @@ function fadeOutWhenReady(){ let n=3, stable=0, last=''; const t0=performance.no
     const wait=!local&&W.photoReady&&!W.photoReady(G.hour)&&now-t0<10000;
     const settling=local?stable<3&&now-t0<1200:stable<14&&now-t0<7000;
   if(--n>0||wait||settling) requestAnimationFrame(step); else fadeEl.classList.remove('on'); }; requestAnimationFrame(step); }
-function goHome(){if(G.state==='home')return;if(G.state!=='idle'){toast('先收線再回家','warn');return;}if(!HOME.unlocked()){toast('完成主線第一章後才能整理小屋','warn');return;}persist();if(window.__DIAG)window.__DIAG.action('home','begin');G.state='travel';fadeEl.classList.add('on');Snd.paddle();
+/* 現在不能離開的原因：照實際狀態說。以前不管在做什麼都說「先收線」，景色還在載入、手上拿著魚時根本沒有線可以收 */
+function busyNote(what){const s=G.state;return s==='travel'?'景色還在準備，到了再'+what:s==='catch'?'先決定手上這條魚的去留再'+what:s==='tide'?'先回到岸上再'+what:s==='ending'?'等這段演出結束再'+what:'先收線再'+what;}
+function goHome(){if(G.state==='home')return;if(G.state!=='idle'){toast(busyNote('回家'),'warn');return;}if(!HOME.unlocked()){toast('完成主線第一章後才能整理小屋','warn');return;}persist();if(window.__DIAG)window.__DIAG.action('home','begin');G.state='travel';fadeEl.classList.add('on');Snd.paddle();
  setTimeout(()=>{try{if(window.__DIAG)window.__DIAG.scene('home','loading');Snd.setIndoor?.(true);window.__GHOST?.stopAudio?.();if(W.suspendEffects)W.suspendEffects();if(typeof KY!=='undefined')KY.v=KY.w=KY.thr=KY.turn=0;const homeAt=performance.now();HOME3D.enter();window.__DIAG?.event('home-setup',Math.round(performance.now()-homeAt)+'ms');G.state='home';document.body.classList.add('athome');fadeOutWhenReady();toast('回到老漁人的小屋','good',1400);if(window.__DIAG)window.__DIAG.action('home','first-frame');}catch(err){recoverHome(err);}},650);}
 function leaveHome(then){ if(G.state!=='home') return; G.state='travel'; fadeEl.classList.add('on');
   setTimeout(()=>{ HOME3D.exit();Snd.setIndoor?.(false); document.body.classList.remove('athome'); G.state='idle'; if(then){ fadeEl.classList.remove('on'); then(); } else if(G.spot!==0){ fadeEl.classList.remove('on'); goSpot(0); } else fadeOutWhenReady(); },650); }
@@ -925,7 +927,7 @@ function getTideScene(){return tideScene??=createTide(W,{soundOn:()=>Snd.isOn(),
   dex:(id,L)=>{ try{ const sp=SPECIES.find(s=>s.id===id); if(sp&&window.__STORY) window.__STORY.onCatch({sp},{zone:'tide',loc:'tide',per:period(G.hour)}); }catch(_){}  save.dex[id]=CatchRecords.add(save.dex[id],null,L); persist(); }});}
 window.__P_splash=(x,y,z)=>{ try{ P.splash(x,.02,z,8,.25); }catch(e){} };
 function goTide(){
-  if(G.state!=='idle'){toast('先收線再下灘','warn');return;}
+  if(G.state!=='idle'){toast(busyNote('下灘'),'warn');return;}
   if(!TIDE.low(G.hour)){toast('退潮後才能下灘','warn');return;}
   practice.finish();MDL.preload('tide');G.state='travel';fadeEl.classList.add('on');
   setTimeout(()=>{
@@ -1066,7 +1068,7 @@ const SCAPE=window.createSoundscape&&window.SpatialSound?window.createSoundscape
 if(SCAPE)window.SpatialSound.hook({block:(x,y,z)=>{if(y>22)return 0;const e=W.camera.matrixWorld.elements;return window.soundBlocked(e[12],e[14],x,z,WON.sd);}});
 { const s=SPOTS[save.spot]; G.spot=save.spot; G.base.set(s.pos[0],0,s.pos[1]); G.head=s.head; WL.setSpot(save.spot); SEA.setLoc(s.loc||'lake'); }
 function goSpot(i){ if(G.state==='home'){ leaveHome(()=>goSpot(i)); return; }   // 在小屋裡選了釣點：先出門再過去
-  if(G.state!=='idle'){ toast('先收線再移動','warn'); return; } { const lk=window.__STORY&&window.__STORY.lock(i); if(lk){ toast('🔒 '+lk,'warn',2400); return; } }
+  if(G.state!=='idle'){ toast(busyNote('移動'),'warn'); return; } { const lk=window.__STORY&&window.__STORY.lock(i); if(lk){ toast('🔒 '+lk,'warn',2400); return; } }
   // 上一行：所有入口共用的開放檢查
   const s=SPOTS[i]; stopVoyage(); if(i!==0)practice.finish();G.state='travel'; fadeEl.classList.add('on'); Snd.paddle(); setTimeout(()=>Snd.paddle(),380);
   setTimeout(()=>{ G.spot=i; G.base.set(s.pos[0],0,s.pos[1]); G.head=s.head;G.boatStation='fishing';G.angler=null;G.fishingYaw=0; G.yaw=G.yawT=0; save.spot=i; persist(); WL.setSpot(i); if((s.loc||'lake')!==SEA.loc()) SEA.setLoc(s.loc||'lake'); G.state='idle'; if(!holdScene()) fadeOutWhenReady(); toast('抵達'+s.name); if(s.id==='moon'&&!save.lagoonPg){ save.lagoonPg=1; persist(); setTimeout(()=>{ if(window.__STORY&&window.__STORY.page) window.__STORY.page('手記・附頁：月光灣的秘密','月光灣不是普通的湖灣。<br><br>灣底有一條很深的石縫，一路通到外海。平常潮水進不來，可是每逢月圓、大潮漲到最高的那幾夜，海水就會從石縫湧進灣裡。<br><br>那幾夜，我在這裡釣過小丑魚、藍色的刺尾鯛、拖著長絲的鰺……都是海裡才有的魚。月亮越圓，牠們越多。<br><br>霜汐說，她就是順著那條水道游進來的。<br><br>還有一件事，我只敢寫在這裡：有一年滿月的深夜，我看見一隻長著鹿角的海馬，比我的船還長，在月光下慢慢游過灣口。'); },1600); }; },750); }
@@ -1251,6 +1253,7 @@ function sceneMissing(){
   if(W.waterReady&&!W.waterReady()&&SEA.loc()!=='ice')need.push('水面');
   if(!WON.arrived(SPOTS[G.spot]?.id))need.push('地形與岩壁');
   if(!sea&&!SHORE.ready())need.push('岸邊樹林');
+  if(sea&&!SEA.reefReady())need.push('礁岩');
   return need;
 }
 /* 在湖邊時先把出海要用的船、天空、遠景存進手機，出發時就不用等。開啟「節省數據」時不預先下載 */

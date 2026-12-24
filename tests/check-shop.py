@@ -88,7 +88,7 @@ def face_cabinet(p):
     drag(-269)
 
 
-def swipe(cdp, hero, direction):
+def swipe(p, cdp, hero, direction):
     b = hero.bounding_box()
     for step in range(6):
         x = b["x"] + (.5 + direction*(step-2.5)*.06)*b["width"]
@@ -97,6 +97,7 @@ def swipe(cdp, hero, direction):
             "touchPoints": [{"x": x, "y": b["y"] + b["height"]*.5}],
         })
     cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    p.wait_for_timeout(600)   # Chromium swallows a tap that lands while the fling is still settling
 
 
 def selected(panel, expected):
@@ -138,9 +139,9 @@ def gallery(p, panel, shoot):
     hero = panel.locator(".shop-hero")
     img = hero.locator("img")
     touch = p.context.new_cdp_session(p)
-    swipe(touch, hero, -1)
+    swipe(p, touch, hero, -1)
     selected(panel, ids[0])
-    swipe(touch, hero, 1)
+    swipe(p, touch, hero, 1)
     selected(panel, ids[-1])
     panel.locator('[data-photo="5"].shop-thumb').tap()
     selected(panel, 5)
@@ -155,7 +156,7 @@ def gallery(p, panel, shoot):
     hero.tap()
     zoomed(True)
     old = img.bounding_box()
-    swipe(touch, hero, -1)
+    swipe(p, touch, hero, -1)
     selected(panel, 5)
     assert img.bounding_box()["x"] < old["x"]-5, "Zoomed photo did not pan"
     shoot("detail")
@@ -199,7 +200,20 @@ def check(browser, url, opts):
     """)
     p.goto(url+"index.html", wait_until="domcontentloaded", timeout=60000)
     p.wait_for_function("!!window.__GAME_READY && !!window.tick", timeout=60000)
-    p.evaluate("document.getElementById('startBtn').click();stepGame(10);__goHome()")
+    p.evaluate("document.getElementById('startBtn').click();stepGame(10)")
+    # The opening waits behind the curtain until the lake, trees and boat have
+    # arrived, and the game only accepts travel after that. Asking earlier must
+    # name the real reason instead of telling the player to reel in a line.
+    if p.evaluate("__G.state==='travel'"):
+        note = p.evaluate("__goHome();document.querySelector('.toast,#toast')?.textContent||document.body.innerText")
+        assert "先收線" not in note, note[-200:]
+    for _ in range(240):
+        if p.evaluate("__G.state") == "idle":
+            break
+        p.evaluate("stepGame(2)")
+        p.wait_for_timeout(250)
+    assert p.evaluate("__G.state") == "idle", "The lake never finished arriving"
+    p.evaluate("__goHome()")
     p.wait_for_function("__G.state==='home'", timeout=20000)
     for _ in range(6):
         p.evaluate("stepGame(10)")
@@ -248,8 +262,10 @@ def check(browser, url, opts):
               if (!cabinet?.visible) throw Error('Missing shop cabinet');
               const maps = [];
               cabinet.traverseVisible(o => {
-                const src = o.material?.map?.image?.currentSrc;
-                if (src && /shop[0-9]/.test(src)) maps.push(new URL(src).pathname);
+                // Game assets are decoded from the local store, so the element's own
+                // address is a blob. The loader keeps the file name beside it.
+                const im = o.material?.map?.image, name = im?.__assetURL;
+                if (name && im.naturalWidth && /^shop[0-9]/.test(name)) maps.push('/'+name.split('?')[0]);
               });
               return maps.sort();
             }""")

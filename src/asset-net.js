@@ -243,6 +243,7 @@ function assetLane(path,scope){
     if(/critters|relic|speleo/.test(p))return 2;
     return /_far\.glb$|\/tex\//.test(p)?1:1.5;
   }
+  if(p==='rock_reef.glb')return l==='sea'?.5:3;                                 // 礁灰岩：海上的礁岩釣點與環礁才用得到
   if(/^models\/lod\//.test(p))return 3;
   if(/^models\/(fish_|crust_)|^models\/(bluegill|crappie|lmbass|smbass|channel|flathead|gar|barra|grouper|tuna|marlin|ribbon|king_v2|trout|pike|tigershark|gwhite|dolphin|whale|whale2|gull|eagle|gator|flyfish)\.glb$/.test(p))return 2;
   if(/\.(mp3|ogg|m4a|hdr)$/.test(p))return 2;

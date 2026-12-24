@@ -23,9 +23,9 @@ ROOT = Path(__file__).resolve().parents[1]
 fixture = run_path(str(ROOT / 'tests/check-moon-boat.py'))
 CASES = ('normal', 'wasm', 'corrupt', 'decode-error', 'worker', 'blob', 'first-failure', 'lod', 'blocked', 'control')
 CRITICAL = {'models/arms.glb', 'models/canoe.glb', 'models/rod_real2.glb',
-            'models/mermaid_v2.glb', 'rock_moss_set_01.glb'}
+            'models/mermaid_v2.glb', 'rock_lake.glb'}
 HISTORICAL = ('index.html', 'app_main.js', 'vendor/DRACOLoader.js', 'vendor/GLTFLoader.js')
-LOD = {'models/lod/rock_moss_set_01_lod0.glb', 'models/lod/rock_moss_set_01_lod1.glb'}
+LOD = {'models/lod/rock_lake_lod0.glb', 'models/lod/rock_lake_lod1.glb'}
 KEY = 'swampAngler.v1'
 
 # Observe actual visible scene geometry, not just response codes or __GAME_READY.
@@ -37,7 +37,7 @@ PROBE = """() => {
   };
   reef.traverseVisible(m=>{
     if(!m.isMesh)return;
-    if(m.name.startsWith('rock_moss_set_01_rock')&&m.material.map?.image)out.rocks++;
+    if(m.name.startsWith('LakeRock')&&m.material.map?.image)out.rocks++;
     else{
       out.proxies++;
       // Check actual local vertices, since a scan-derived rock may reuse a
@@ -133,7 +133,12 @@ def check(browser, url, case, args):
             hits['rescue'] += 1
         if path in CRITICAL:
             hits[path] += 1
-            if case == 'blocked' or (case == 'first-failure' and hits[path] == 1):
+            # A dropped connection is retried for as long as the player waits, so
+            # only a definite refusal (a filtering proxy, a removed file) may
+            # bring in the uncompressed swimmer and the simple boat for good.
+            if case == 'blocked':
+                return r.fulfill(status=403, body='Filtered')
+            if case == 'first-failure' and hits[path] == 1:
                 return r.abort('connectionreset')
         return r.continue_()
 
@@ -150,8 +155,12 @@ def check(browser, url, case, args):
             ev('__G.hour=4.6;stepGame(2)')
             result = ev(PROBE)
             elapsed = monotonic()-start
+            if case == 'blocked' and page.locator('#arrival button').is_visible():
+                # The curtain waits for the real canoe, then offers to go ahead without it.
+                page.locator('#arrival button').click()
+                ev("__G.base.set(-10,0,-43.5);__G.head=.1;__G.pitch=__G.pitchT=.27;stepGame(2)")
             if case in ('control', 'blocked'):
-                if elapsed >= 5 and CRITICAL.issubset(hits) and (case=='control' or result['mer']):
+                if elapsed >= 5 and (case == 'control' or ev("__G.state==='idle'")) and CRITICAL.issubset(hits) and (case=='control' or result['mer']):
                     break
             elif (result['rocks'] == 6 and result['arms'] == 2 and result['wood']
                   and result['rod'] and result['mer']

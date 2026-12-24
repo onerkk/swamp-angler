@@ -272,6 +272,8 @@ function endingShots(E,c){
     if(c.mode!=='mermaid'&&lamp2.parent===S&&lamp2.visible&&hAlive.children[0]?.visible&&i!==12&&i!==13)window.__girlCtlE?.carry?.(lamp2,t,i===11?'L':'R');
   });
   let pending=0; const load=(u,f)=>{ if(cache[u]) return f(cache[u]); pending++; GL.load(u,g=>{ pending--; if(disposed)return; cache[u]=g; f(g); },undefined,()=>{ pending--; console.warn('ending model',u); }); };
+  /* 灰岩掃描：片中用自己的一份材質（主場景那份會把水下的部分交給水面繪製） */
+  let ownRocks=null;const rocks=f=>{ pending++; loadRocks(T,'lake',s=>{ pending--; if(!disposed)f(ownRocks||(ownRocks={stones:s.stones,material:rockSkin(s.material.clone(),'lake')})); },()=>{ pending--; }); };
   const keep=o=>{ S.add(o); made.push(o); return o; };
   // 角色穿過水面的部分要真的在水裡：水面以下交給水下層（越深越暗、被水面折射與反光蓋住），水線附近加上濕潤反光。必須在骨架綁好之後才掛，綁骨會換掉網格
   const wetActors=new Set();
@@ -308,7 +310,7 @@ function endingShots(E,c){
   // 堤防：三道穿透石砌堤身的鐵閘。中孔的閘葉、承重墩、橋面與欄杆分開受力。
   const DY={x:12,z:-99,len:34}, dyke=new T.Group();
   const breach=c.mode==='mermaid'?null:(()=>{
-    const fixed=new T.Group(), parts=[], seams=[], textures=[];
+    const fixed=new T.Group(), parts=[], seams=[], textures=[], rubble=[];
     dyke.add(fixed);
     dyke.position.set(DY.x,0,DY.z);
     dyke.rotation.y=-Math.atan2(DY.x,-DY.z);
@@ -451,16 +453,9 @@ function endingShots(E,c){
       box(fixed,stone,x,3.12,0,3.06,.4,3.12);
       box(fixed,coping,s*10.21,3.46,0,13.58,.28,3.58);
       rail(fixed,s*3.42,s*17);
-      // 消波塊與基礎碎石。
+      // 消波塊與基礎碎石：灰岩掃描，載入後擺上
       for(let j=0;j<21;j++){
-        const geo=new T.IcosahedronGeometry(.29+random()*.47,1),p=geo.attributes.position;
-        for(let k=0;k<p.count;k++){
-          const x=p.getX(k),y=p.getY(k),z=p.getZ(k),r=1+.16*Math.sin(x*6+y*9+z*13);
-          p.setXYZ(k,x*r,y*r,z*r);
-        }
-        geo.computeVertexNormals();
-        const b=mesh(fixed,geo,coping,s*(3.46+random()*4.5),-.06,1.77+random()*.75);
-        b.scale.y=.6+random()*.55;b.rotation.set(random(),random()*3,random());
+        rubble.push({r:.29+random()*.47,x:s*(3.46+random()*4.5),z:1.77+random()*.75,k:.6+random()*.55,rx:random(),ry:random()*3,rz:random()});
       }
       // 立墩先從水線附近剪裂，沿斜裂口向上擴展。
       const path=(y,a)=>Array.from({length:12},(_,j)=>{
@@ -482,6 +477,8 @@ function endingShots(E,c){
       }
     }
     combine(fixed);
+    rocks(own=>{
+      rubble.forEach((p,i)=>dyke.add(placeRock(T,own,i,[p.x,-.06,p.z],[p.r*2.5,p.r*2.5*(.7+p.k*.5),p.r*2.5],p.ry*2,p.rx*.4,p.rz*.4)));});
     const cuts=[-3.42,-2.1,-.72,.69,2.1,3.42];
     for(let i=0;i<5;i++){
       const l=cuts[i],r=cuts[i+1],mid=(l+r)*.5, g=new T.Group();
@@ -642,8 +639,8 @@ function endingShots(E,c){
   // 第三幕：月光灣的岩石與霜汐（玩家設定圖生成的 3D 模型），夜裡用自己的貼圖微微發光
   const BAY=new T.Vector3(-12,0,-44), merG=new T.Group(), merW=new T.Group(); merG.add(merW); merG.position.copy(BAY);
   // 只取石組裡的一顆石頭，半露出水面放在她身後，不要整組散在鏡頭前
-  load('rock_moss_set_01.glb',g=>{ const src=g.scene.getObjectByName('rock_moss_set_01_rock02'); if(!src) return; const r=src.clone(true); r.position.set(0,0,0); r.updateMatrixWorld(true);
-    const bb=new T.Box3().setFromObject(r), cc=bb.getCenter(new T.Vector3()); const w=new T.Group(); r.position.set(-cc.x,-.75,-cc.z); w.add(r); w.scale.setScalar(.75); w.position.set(-.94,-.13,-.78); r.traverse(m=>{ m.frustumCulled=false; }); merG.add(w); });
+  rocks(own=>{
+    for(const [i,x,y,z,w,ry] of [[4,-1.05,.02,-.95,1.75,.6],[1,.35,-.16,-1.45,1.25,2.2],[5,-2.05,-.14,-.25,.85,4.0]]){const m=placeRock(T,own,i,[x,y,z],w,ry);m.frustumCulled=false;merG.add(m);}});
   load('models/mermaid_v2.glb',g=>{ const o=g.scene.clone(true); o.traverse(x=>{ if(x.isMesh){ const mp=x.material&&x.material.map; x.frustumCulled=false;
       x.material=new T.MeshStandardMaterial({map:mp||null,roughness:.55,metalness:.05,emissive:new T.Color(0xffffff),emissiveMap:mp||null,emissiveIntensity:.078}); } });
     o.updateMatrixWorld(true); const b=new T.Box3().setFromObject(o), sz=b.getSize(new T.Vector3()); o.scale.setScalar(1.9/Math.max(sz.y,1e-6)); o.updateMatrixWorld(true);

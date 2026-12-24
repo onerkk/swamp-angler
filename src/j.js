@@ -66,15 +66,20 @@ if(window.__MDL){ window.__MDL.attachYacht(yacht,setHull,SPOTS); }
 /* Persistent visible reefs and hull collision; open ocean has no phantom reef. */
 function atReef(){return loc==='sea'&&SPOTS[G.spot].id==='reef';}   // 秘境有自己的地形，不放這組礁石
 const reefRoot=new T.Group(); reefRoot.visible=false; S.add(reefRoot);
-if(T.GLTFLoader) new T.GLTFLoader().load('rock_moss_set_01.glb',gl=>{
-  const rock=gl.scene.getObjectByName('rock_moss_set_01_rock04')||gl.scene;
-  for(const [x,z,h] of [[-7,-14,2.6],[5,-21,3.3],[-11,-29,2.2],[11,-36,3.8]]){
-    const g=new T.Group(),o=rock.clone(true); o.position.set(0,0,0); g.add(o); g.updateMatrixWorld(true);
-    let b=new T.Box3().setFromObject(g),sz=b.getSize(new T.Vector3()),ct=b.getCenter(new T.Vector3());
-    o.position.sub(ct); g.scale.setScalar(h/Math.max(.01,sz.y)); g.position.set(x,-h*.28,z); reefRoot.add(g);
-    W.fishingPhysics.addObject(g,atReef,'礁岩');W.optics.add(g);W.submerged.add(g);
-  }
-});
+/* 四組礁灰岩：到了礁岩釣點才下載。每組一顆主岩、兩三顆崩落的小岩，水下還有一層礁盤托著 */
+let reefAsk=0;
+function askReef(){
+  if(reefAsk||!T.GLTFLoader)return;reefAsk=1;
+  loadRocks(T,'reef',s=>{reefAsk=2;
+    for(const [x,z,w,i,ry] of [[-7,-14,3.5,1,.4],[5,-21,4.6,0,2.1],[-11,-29,3.1,5,3.6],[11,-36,5.2,2,5.0]]){
+      const g=new T.Group();g.name='ReefRocks';g.position.set(x,0,z);g.add(placeRock(T,s,i,[0,-.12,0],w,ry));
+      g.add(placeRock(T,s,i+3,[w*.62,-.30,w*.22],w*.42,ry+1.9,.08),placeRock(T,s,i+4,[-w*.50,-.36,w*.40],w*.34,ry+4.1,0,.10));
+      const base=new T.Group();base.position.copy(g.position);base.add(placeRock(T,s,i+2,[w*.05,-w*.52-.42,w*.05],[w*1.65,w*1.15,w*1.65],ry+.8));
+      reefRoot.add(g,base);W.fishingPhysics.addObject(g,atReef,'礁岩');
+      for(const q of [g,base]){W.optics.add(q);W.submerged.add(q,{solid:true});}
+    }
+  },()=>{reefAsk=0;});
+}
 const hullCollider=W.fishingPhysics.addBox({x:-HX,y:-.8,z:HZ0},{x:HX,y:1.7,z:HZ1},()=>yacht.visible,'船體');
 hullCollider.update=()=>{const b=hullCollider.boxes[0];b.min={x:-HX,y:-.8,z:HZ0};b.max={x:HX,y:yacht.userData.stations.fishing.deck,z:HZ1};b.frame={x:G.base.x,z:G.base.z,head:G.head};
 };
@@ -379,7 +384,7 @@ function recordPhoto(scene,target=photoTarget(scene)){
 
 let marineWakeT=0;
 function update(dt,t){
-  reefRoot.visible=atReef();
+  reefRoot.visible=atReef();if(reefRoot.visible)askReef();
   const wx=c.wx(), day=W.info.day;
   if(wx.r>.4) lastRain=60; else lastRain=Math.max(0,lastRain-dt);
   updEv(dt,t,wx,day); updChase(dt);
@@ -414,5 +419,5 @@ function update(dt,t){
     WAKE.update(dt,t,rowing?W.skiffWake:null);
   }
 }
-return {gulls:()=>ev.id==='flock'?flock.filter(m=>m.visible):[],yacht,recordPhoto,photoTarget,hullClear,hullOut,hullDims:()=>({HX,HZ0,HZ1}),setLoc,update,onHook,endChase,stolen:()=>{ const v=stolenF; stolenF=false; return v; },loc:()=>loc};
+return {reefReady:()=>!atReef()||reefAsk===2,gulls:()=>ev.id==='flock'?flock.filter(m=>m.visible):[],yacht,recordPhoto,photoTarget,hullClear,hullOut,hullDims:()=>({HX,HZ0,HZ1}),setLoc,update,onHook,endChase,stolen:()=>{ const v=stolenF; stolenF=false; return v; },loc:()=>loc};
 }

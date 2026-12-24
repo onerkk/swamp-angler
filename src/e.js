@@ -96,7 +96,6 @@ if(T.GLTFLoader){ const loader=new T.GLTFLoader();
     habitatRoot.add(wrap);habitatPhysics.addObject(wrap,()=>true,'水下沉木岩石');
   }});
   habitat('dry_branches_medium_01.glb',[[-1.8,-1.4,3.1,.8],[3,2,2.5,2.1]]);
-  habitat('rock_moss_set_01.glb',[[1.9,-2.2,2.3,1.5],[-3.2,1.5,2.8,.5],[-1.2,-5,3.8,2.3]]);
 }
 botMat.onBeforeCompile=s=>{ s.uniforms.uTime=W.U.uTime; s.uniforms.uCau=cau;
   s.vertexShader='varying vec3 vWp;\n'+s.vertexShader.replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvWp = (modelMatrix*vec4(transformed, 1.0)).xyz;');
@@ -122,11 +121,18 @@ const NW=640, weeds=new T.InstancedMesh(wg,weedMat,NW);
     e.set((Math.random()-.5)*.3,Math.random()*6.283,(Math.random()-.5)*.3); q.setFromEuler(e); p.set(x,bottomY(x,z)-.05,z); s.set(1,rand(.5,2.6),1);
     m4.compose(p,q,s); weeds.setMatrixAt(i,m4); const t=Math.random(); weeds.setColorAt(i,new T.Color().setRGB(lerp(.16,.34,t),lerp(.3,.5,t),lerp(.07,.14,t))); } }
 scene.add(weeds);
-// 石頭、沉木
-const rockMat=new T.MeshStandardMaterial({map:mud,color:0x8a8a78,roughness:.95});
-for(let i=0;i<12;i++){ const g=new T.IcosahedronGeometry(1,3), p=g.attributes.position; for(let k=0;k<p.count;k++){ const vx=p.getX(k), vy=p.getY(k), vz=p.getZ(k), f=.8+.35*fbm(vx*1.7+i,vz*1.7+vy,3); p.setXYZ(k,p.getX(k)*f,p.getY(k)*f*.7,p.getZ(k)*f); }
-  g.computeVertexNormals(); const m=new T.Mesh(g,rockMat), a=Math.random()*6.283, r=2.2+Math.random()*9, x=Math.cos(a)*r, z=Math.sin(a)*r;
-  m.scale.setScalar(rand(.2,.7)); m.position.set(x,bottomY(x,z)-m.scale.x*.25,z); m.rotation.y=Math.random()*6; scene.add(m); habitatPhysics.addObject(m,()=>true,'水下岩石'); }
+/* 水底的石頭：湖裡是湖岸同一種灰岩，海裡是礁灰岩；三堆大石加上散落的小石，第一次進水下鏡頭才載入 */
+const stoneRoots={lake:null,sea:null};
+function bedStones(sea){
+  const key=sea?'sea':'lake';for(const k in stoneRoots)if(stoneRoots[k])stoneRoots[k].visible=k===key;if(stoneRoots[key]||!T.GLTFLoader)return;
+  const root=stoneRoots[key]=new T.Group();root.name='BedStones-'+key;scene.add(root);
+  loadRocks(T,sea?'reef':'lake',s=>{
+    const own={stones:s.stones,material:rockSkin(s.material.clone(),s.kind)};own.material.envMapIntensity=.55;   // 主場景那份材質會把水下的部分交給水面繪製，這裡整個人在水裡，要用自己的一份
+    const list=[];for(const [x,z,w] of [[1.9,-2.2,1.5],[-3.2,1.5,1.8],[-1.4,-5,2.5]])for(const [dx,dz,k] of [[0,0,1],[.72,.30,.52],[-.55,.52,.40],[.18,-.70,.33],[.95,-.42,.22]])list.push([x+dx*w,z+dz*w,w*k]);
+    for(let i=0;i<20;i++){const a=i*2.4+rand(-.4,.4),r=2.2+Math.sqrt(i/20)*8.6;list.push([Math.cos(a)*r,Math.sin(a)*r,.18+Math.pow(Math.random(),2)*1.0]);}
+    list.forEach(([x,z,w],i)=>{const m=placeRock(T,own,i,[x,bottomY(x,z)+(sea?-.02:.10)*w,z],w,i*2.17,rand(-.12,.12),rand(-.12,.12));m.castShadow=m.receiveShadow=false;root.add(m);habitatPhysics.addObject(m,()=>root.visible,'水下岩石');});
+  },()=>{scene.remove(root);stoneRoots[key]=null;});
+}
 const barkTex=dataTex(64,128,(u,v,o)=>{ const n=fbm(u*14,v*3,3), k=.55+.6*n; o[0]=58*k; o[1]=46*k; o[2]=34*k; });
 // Scanned branches above replace the straight cylinder placeholder.
 
@@ -206,7 +212,7 @@ function end(){ on=false; clearShoal(); if(fish){ scene.remove(fish); fish=null;
 function update(dt){
   if(!on) return; tt+=dt; habitatPhysics.refresh();
   const L=Math.max(clamp(W.info.light,0,1.2),.62), day=W.info.day;   // 夜裡水下鏡頭保留月光亮度，才看得清楚魚
-  const sea=W.isSea&&W.isSea(); weeds.visible=!sea; plants.visible=!sea; { const bd=sea?BED.sea:BED.lake; if(botMat.map!==bd.map){ Object.assign(botMat,bd); botMat.needsUpdate=true; } } const mid=tmpC.copy(cDark).lerp(sea?cSea:cMid,clamp(L,0,1));
+  const sea=W.isSea&&W.isSea(); weeds.visible=!sea; plants.visible=!sea; bedStones(sea); { const bd=sea?BED.sea:BED.lake; if(botMat.map!==bd.map){ Object.assign(botMat,bd); botMat.needsUpdate=true; } } const mid=tmpC.copy(cDark).lerp(sea?cSea:cMid,clamp(L,0,1));
   fog.density+=((sea?.065:.115)-fog.density)*Math.min(1,dt*3); shoalTick(dt); surfU.uDen.value=fog.density; { const tt=performance.now()/1000; plantList.forEach(p=>{ p.w.rotation.z=Math.sin(tt*.7+p.ph)*.08; p.w.rotation.x=Math.cos(tt*.55+p.ph)*.06; }); }   // 能見度約 10 公尺，看得到魚從遠處游過來
   fog.color.copy(mid); bgU.uMid.value.copy(mid); bgU.uTop.value.copy(mid).multiplyScalar(2.4).add(cTint.clone().multiplyScalar(L*.6)); bgU.uBot.value.copy(mid).multiplyScalar(.35);
   surfU.uCol.value.copy(mid).multiplyScalar(5); surfU.uFog.value.copy(mid);

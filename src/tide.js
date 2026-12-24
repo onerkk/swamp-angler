@@ -97,24 +97,25 @@ function tideArmour(T,src,height,random,shade){
   }
   group.name='Intertidal revetment';
   for(const item of group.children)item.userData.extent.expandByScalar(3);
-  // Seat the feet in a belt of angular rock rather than a bare cut in the sand.
-  const rubble=new T.InstancedMesh(new T.DodecahedronGeometry(1),
-    new T.MeshStandardMaterial({roughness:.98,envMapIntensity:.14,flatShading:true}),1350);
-  for(let i=0;i<rubble.count;i++){
-    const x=(random()-.5)*170,z=tideBankToe(x)+Math.pow(random(),1.6)*8-1.15;
-    const radius=.08+Math.pow(random(),2)*.65;
-    sc.set(radius*1.23,radius*.68,radius*.9);
-    q.setFromEuler(axis.set(.3*random(),random()*6.28,.41*random()));
-    transform.compose(base.set(x,height(x,z)-radius*.13,z),q,sc);
-    rubble.setMatrixAt(i,transform);
-    rubble.setColorAt(i,tint.setRGB(.12,.106,.085).multiplyScalar(.24+random()*.96));
-    shade(x,z,radius*1.35,radius*1.24,.7);
-  }
-  rubble.name='Revetment toe';
-  rubble.userData.tideDistant=true;
-  rubble.userData.extent=new T.Box3(new T.Vector3(-90,-2,42),new T.Vector3(90,8,63));
-  group.add(rubble);
   return group;
+}
+
+/* 堤腳的碎石：灰岩掃描的最簡版（約 130 面，細節靠法線貼圖）。沿堤分三段，看不到的整段不畫 */
+function tideRubble(T,stones,height,random,shade,maps){
+  const out=[],mat=new T.MeshStandardMaterial({map:maps.map,normalMap:maps.normalMap,roughness:.98,envMapIntensity:.14}),tint=new T.Color(),q=new T.Quaternion(),e=new T.Euler(),v=new T.Vector3(),sc=new T.Vector3(),pose=new T.Matrix4();
+  for(let part=0;part<3;part++){
+    const section=new T.Group();section.name='Revetment toe';section.userData.extent=new T.Box3();out.push(section);
+    for(let k=0;k<4;k++){
+      const im=new T.InstancedMesh(stones[(part*2+k)%stones.length].geometry,mat,113);im.userData.tideDistant=true;im.frustumCulled=false;im.receiveShadow=true;section.add(im);
+      for(let i=0;i<im.count;i++){
+        const x=-85+(part+random())*170/3,z=tideBankToe(x)+Math.pow(random(),1.6)*8-1.15,w=.20+Math.pow(random(),2.2)*1.45;
+        q.setFromEuler(e.set((random()-.5)*.7,random()*6.28,(random()-.5)*.7));pose.compose(v.set(x,height(x,z)+w*.05,z),q,sc.set(w,w*(.9+.5*random()),w*(.85+.3*random())));
+        im.setMatrixAt(i,pose);im.setColorAt(i,tint.setRGB(1,.93,.82).multiplyScalar(.42+random()*.62));section.userData.extent.expandByPoint(v);shade(x,z,w*.66,w*.6,.7);
+      }
+    }
+    section.userData.extent.expandByScalar(1.5);
+  }
+  return out;
 }
 
 // Vertical bamboo, horizontal spars and droppers are sectioned into rafts,
@@ -355,6 +356,7 @@ gmat.envMapIntensity=.15;   /* 濕泥主要反射天空（陰天的大片灰白�
 const pud=new T.Mesh(new T.PlaneGeometry(200,200).rotateX(-Math.PI/2),new T.MeshStandardMaterial({color:0x9aa6a8,roughness:.04,metalness:.9,transparent:true,opacity:.75}));
 pud.position.y=-.105; pud.visible=false; S.add(pud);   /* 水改在地面著色器裡算（水邊柔和），這片平面不再顯示 */
 const sandBand={position:new T.Vector3()};
+let pebbles=null;   // 掃描石頭載入後換上
 // 泥面上的碎貝殼、小石頭：真的 3D 小物件（近看有厚度、有影子），只撒在鏡頭附近的範圍
 { const shellG=new T.SphereGeometry(1,10,6,0,Math.PI*2,0,Math.PI/2); shellG.scale(1,.32,.8);   // 半顆蛋殼形＝碎貝殼
   const stoneG=new T.IcosahedronGeometry(1,1); { const P=stoneG.attributes.position; for(let k=0;k<P.count;k++){ const f=.8+Math.random()*.35; P.setXYZ(k,P.getX(k)*f,P.getY(k)*f*.55,P.getZ(k)*f); } stoneG.computeVertexNormals(); }
@@ -367,7 +369,7 @@ const sandBand={position:new T.Vector3()};
   for(let i=0;i<NT;i++){ const x=(Math.random()-.5)*44, z=Math.random()*-46+22, r=.012+Math.pow(Math.random(),3)*.05;
     e.set(Math.random()*.4,Math.random()*6.28,Math.random()*.4); q.setFromEuler(e); v.set(x,gAt(x,z)+r*.1,z); sc.setScalar(r);
     m4.compose(v,q,sc); IT.setMatrixAt(i,m4); IT.setColorAt(i,col.setHex(ST[i%ST.length]).multiplyScalar(.85+Math.random()*.3)); }
-  S.add(IS); S.add(IT); }
+  S.add(IS); S.add(IT); pebbles=IT; }
 // 潮溝積水：表面有細細的流水波紋（不再是靜止的鏡子）
 pud.material.onBeforeCompile=sh=>{ sh.uniforms.uT={value:0}; pud.userData.sh=sh;
   sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vWQ;').replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvWQ=(modelMatrix*vec4(transformed,1.0)).xyz;');
@@ -479,6 +481,11 @@ const shoreClip=new T.Frustum(),shoreVP=new T.Matrix4();
         breakwater=tideArmour(T,gl.scene,gAt,Math.random,shadeShore);
         shoreAO.needsUpdate=true;
         S.add(breakwater);
+        GLL.load('models/tide/rubble.glb',small=>loadRocks(T,'lake',s=>{
+          const stones=[];small.scene.traverse(o=>{if(o.isMesh)stones.push(o);});if(!stones.length)return;
+          breakwater.add(...tideRubble(T,stones,gAt,Math.random,shadeShore,s.material));shoreAO.needsUpdate=true;
+          if(pebbles){pebbles.geometry=stones[5].geometry.clone().scale(2,2,2);pebbles.material=new T.MeshStandardMaterial({map:s.material.map,normalMap:s.material.normalMap,roughness:.85});pebbles.material.color.setScalar(3);}
+        }));
       }
       catch(e){console.warn('tetrapod',e);}
     });

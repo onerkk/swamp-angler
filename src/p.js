@@ -17,16 +17,15 @@ function installMoonReef(T,W,G,position){
   reef.name='MoonBayReef'; reef.userData.lake=true;
   reef.position.copy(position); reef.visible=(G.loc||'lake')==='lake';
   W.scene.add(reef);
-  /* Generated with tools/bake-moon-stones.cjs. Sampled from the six original scans (18 bearings × 9 inner rings and two poles). */
-  // Each pair is a radius in 1/40 units of half-extent and a diffuse level in 3/255.
-  // Same footprint at every stage, even before the Draco decoder arrives.
+  /* 由 tools/rocks/proxy.py 產生：從六顆灰岩掃描取樣（18 個方位 × 9 圈，加上下兩極）。
+     每一對字元是半徑（半寬的 1/40）和亮度（3/255）。掃描檔還沒下載好時先畫這個，輪廓、碰撞盒和掃描完全相同 */
   const packed=[
-    'ouyyBxDFvusvmoishwhvhvhvjtnupvsuvtyyywsuxuFuEpsrmsjshygtfrgwhvmuJAzousstqupzvvHsIuutnyjwirhufpfthuxrHoIwtnonnqpyvvFwGuxwozltkxmykpixvuwoFqFrztstqysxzzKwGuzwsyozozrztuwwzmGrDvABxypzpuwBwCTCLuDrxysuvsEBDqFpIlGxxuvwuznzpDzAxsMCKyFBzwAxGxMrLuIwKAwtvvuzpzqBpCFFGEDBCFAFBEABxyzABzBAzvxwwxwBuzrvuAFGCCBGyDxFwExBxDwAuBtCtzvBvAwCwByDADvD',
-    'vzuBsDrCqyrBrDrBsywzAvDrFyEyByzwwzuAuFtttBsHsDsGtCtBrytrAvzCyECsxgoomhljojliskuxuBuzpymultnrwzuEtFyGqviygBfygzhlsowhwmrsmxlvkymAsxtysCxCoqhpewdBdEgtqmAczgrxlylzkzmBsxuzvzAznvhseycBdDgApkKhFotBnulymxnwvwBwyuMvnvivevdzdAjBstYuUyyurupxpwqszxPqLpNorvkugvfzgzpyyAIBFrDBAyxyxxBxJzNxKzGxxxqumqltmyzABAABAzxpzxAzAyCyDBDwCABBzAyAwAvyxzAu',
-    'AxFsxluosrrlsmumxkzjBkBqzoxnwnwmxvAxFAIvwpqrnrlnmmrjAkJkLyDrysvntprqrnsmDtKtzoqtlrjnkonoylMlJmEpyrutqrpqprrsEsBgHvuxnujskpnqFsInEoClBttpqtpsqvtAzjxmEizuqulumtttMtGtDnCjEnyqutuuxxAtvlxjCkLzxzquswBuTuIrFoFlKsGrBwCvEqBmvmBpGnQoMBFBIAOqRmQuNwPwMjOBNsMqJlCkzjImJoLsHnGoGqFmIqInKsJoJoIqInHlGjIoIqBlBmDoEpEnFwFrBoBpDqDuCqCpCoCoBnAnAmzo',
-    'gubsasasasatbtdsgpiplsqtsuswqwlygtfsesbt8s8s9tatcshwkvCIAxEyHyJAGBxAlBfweuas8t8u9uatdsirBwytwvytBuCCtuuzuAkvfxar9waxawcvfsCvEtyswsxuzqBwstsssonvjzgwczaxcxfyzBEvGwCsxtzsEsBtuvtqsnGEnuCtfwhDjAlwFrEuGuFvDvEzOzKzAxusCwLtInxnyrBAqszpEuGqKuMRLJLxXHQCJxGxNyMoHpypAoDuEvDtDACECHEBGEIENBICHAHzIxJxBqDzEEEDBwzyzwyyzzzzABBBAyzyzAAAByBACxyx',
-    'yABDzAwAwyyCAEyxuwtutvuuxyzwCBEBFzGyDAsAsCrBsyvCxzzzxvvwvutwuyyAEzFuIyGuByqEmBkFmDwECCFxHvBAywuxxEAwHyDrKuIwsEmEjBiCrFEDGvGlGwCrBtDBHEHyCpEyHxGtqCmAizhBvACBCuBlAsywzxBtLvDpAtCoFrMzqCpAkxkzwyzyAwzowxxBxwDtICFuCpFsIxRywCvyrzpxAvAAAABCzzyyBuHBBuCyIyGzJyNwHEBBzyBvDDDBCEEBFCCzBAEIBByxzvCxGzKBIzCDCFDEBDBEBECDCGADzCzDyByAzCADCFFJFGBH',
-    'qAwBvEuCrCrFtFsGsCrEuJtFtCtGvEuDtFtDuAAvFAzCsErBtGsBsCtFpFoqtCwDBCHDJCDBxzyoFsJsCxxGrJmtnupBrJmwrxrtwwDrEpypurvoBlFqGywvrBkrlwpAvAqumynuqvwsCnunsnvpCnGoGtyxtvpAlqswyzoulvlwowtuHoujrmBlDsEBJxEzywuBnuurAxpsmtmwoyvwLtyoulGpBsxABDLBBByyyyCvCBsxoypxryzwLAAsCqHIDCyCzDCBCGyHyFEHCBuCsAtBxCGFDHCBExBCAByBABBGBFzEzFAGBGCGABBDDEDMDGFOEMBF'
+    'zCzuzrAtCvFDEyCyzzvAuCtDuGtytxvDwAwByzAuCqBsAyAEGFECyAuBrDqGsHsIsGtDuBxuztAnGsAxuwsuzvIHCzwBrBrvsruKtKtAspvvypFGFuwnqrqpxzHCGMBxyywGvsxyvFuDqmwBAxCwDtxzpqpowzICFtEsBtyMzBFICDwGqkwyxnAkGDAzrlssAEMFHmGiFFFNHHKBAsvqspuuvoAwMRIDwoyBHHRFOCHEBFByHBLvFxyrtprntnByFAMJDEGBJHIHGJBIzFAFCAGDJHFyAqxnyuABzyzCBGBGBCBCAFzHzIzFBGBDBACCCDCEAAyG',
+    'wypynunwtCyBCBCxAtAvCzEyDyDwDxBzAAwztwnsntnsoqwsHuHwEtGyKACtBvBuDyAzzxvyrqnwntrtvnArFwMwMDJrFqAsxtCyEvzvyvsmrumrmrvyyBxsByIwDoIuApxuvsytExzsxrtpqtwsxzuyspsrBtGuFvCqvuwqusttAnAozqBqwuExAtutqoprBzHtLxFrzrytxuupBoGpBnPuHwMsBpvvrpqvwzHAHtHxFtEzDxzyFwywArKwOxHuDtywsouvxwDvKvEqGvItFuDtBuytxwCxCytuuvrppnssusyBBuBtBvCtztyAuAvyvBtztyvx',
+    'zwwxywAwCBCxCwCvExDtCyCADEDDCFBFyxwvwypuuvyuxzxyurzyEqIrJyJxIxFsDyBxtwnqnpnvruwCproypCxxBtDqAwDqJuLqOEDpsxnrltoysAvvmulupxuoGyAoyqAqFnHCFDCyqtlolrprttxupymupvHuJlAjynBlGgGxzpxqvvnskmuuCsEwrsqtsvJnNqGpDlGiPpIwynxuzytyonGxPAOAxpunEqLGKwItHtMwYLPtEECuFtJKwpHAHHGECuBwEwFHFHFIGvIKIELHMFJzLzJJFIBGBGBDzCzyABCHBLBFBEDNCMBIAGAHADAEAFzw',
+    'wwtysstxzyECGIFJDIBEAEyzvstvrtrwrvsxtyowoqsoxkFxDpEtEFByzIyIwBxKqxqvrwrvpvpowyHDEtBqAuFBIFCvzHvEvGwDvEsEtxsqtyxfFkFuFBCFztDCFtECCuwywBAABzyAxByuCAylAqDqGFFGBvGFCpysioqzBuByuvtuJGLvCpsrtwxqwrsourBvujCpoqinqrutrvvvHtOrAquDtwvsqroqorpppouqDsxzvyutuwyyItQAAyAxyzsqormsmrmonoqpvsAnFwDyAxAxDtMxHxyxusrqonnqnrnqooporptpwqyrzoCtEAEBBwrs',
+    'vyBFBBAHzHxEwCvBvAwBwAvzuAvDxzyAzAzGAKIDIIMDKGHDGBCGEJEDEzFxFDBxCDCxCDCIECyCwyBBMHLBKDKDFABuBrCrErJzGDEDEDGBHxuHtGyCGCFCEBIyEuzuzozoBrIzBAzBCAMFzCvLuMCCFBEzDBGAGrAuByzoBsJyBtzEBCMABCzKzLGEHFGCFCJAJAEuFuDqFvMCDzBDGCQGFDIDJEMBODLFAzBIxCyBCEGEGEQMLIKGMEMDKCJCKDKCJEDFxBvCsDtBuFxEzDEFGEGEEDFDICEFEGCDBFAFyFwFuFuDuDwEyGyFAHCFBECFDFzF',
+    'iwlGmEnDpDqBpzmslvmxmylzjzhBgBgBhGiGkIjCoCqxqvsvAwIBJBEKxKvLwIoIlJhGgEkLiAgwoLpErIxEBBGvGJxBrIpCqGoIkHmMlKjGgAfxoDnGqIxHyxDsHHwJpDnApArFmHoHoJjAgBvQpEnCpHwExoExOLxDqxowquswuLuKtGqIwGAHtCpBrEzyCuJrRHBtuwsvsryyzGEKCBLEDKKDALwOwCCyHtQpOsKrCpAqCuFrMAABBFJvPFzCyxtsvwssssvqHBHwCqzmzmGwzvspuwwwwvoFpIqHrFqGoxnrpsssxztstrqsmsnunzoEoElw'
   ];
   const alphabet='0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_';
   const proxy=new T.Group();
@@ -53,7 +52,8 @@ function installMoonReef(T,W,G,position){
   })();
   const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.96,envMapIntensity:.52,
     map:detail,bumpMap:detail,bumpScale:.009});
-  // Local mesh bounds from rock_moss_set_01.glb, including node offsets.
+  // 六顆石頭各自的外框（碰撞盒）與用哪一顆掃描、轉幾個 90 度
+  const stones=[[3,1],[5,1],[1,2],[4,0],[0,3],[2,1]];
   const bounds=[
     [-3.914,-.6566,-3.8238,-1.6764,.8161,-.455],
     [-1.2731,-.4656,-3.7672,1.3823,.7964,-.5035],
@@ -73,7 +73,7 @@ function installMoonReef(T,W,G,position){
       points.push(Math.cos(a)*Math.sin(t)*radius,Math.cos(t)*radius,Math.sin(a)*Math.sin(t)*radius);
       const ring=Math.min(j,10-j)/10;
       uv.push(ring*Math.cos(a),ring*Math.sin(a));
-      tint.setRGB(light,light*.86,light*.60).convertSRGBToLinear().multiplyScalar(1.43);
+      tint.setRGB(light,light*.985,light*.93).convertSRGBToLinear().multiplyScalar(1.43);
       colors.push(tint.r,tint.g,tint.b);
     }
     for(let j=0;j<10;j++)for(let i=0;i<18;i++){
@@ -85,12 +85,9 @@ function installMoonReef(T,W,G,position){
     geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
     geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
     geo.setIndex(faces);
-    geo.center();
-    const size=geo.boundingBox.getSize(new T.Vector3());
-    geo.scale((X-x)/size.x,(Y-y)/size.y,(Z-z)/size.z);geo.computeVertexNormals();
-    const rock=new T.Mesh(geo,mat);
+    geo.computeVertexNormals();
+    const rock=fitRock(T,new T.Mesh(geo,mat),[x,y,z,X,Y,Z],stones[index][1]);
     rock.name='MoonBayStone'+index;
-    rock.position.set((X+x)/2,(Y+y)/2,(Z+z)/2);
     proxy.add(rock);
   }
   function place(model){
@@ -101,16 +98,17 @@ function installMoonReef(T,W,G,position){
   W.optics?.add(reef); W.submerged?.add(reef,{staticLake:true});
   const ph=W.fishingPhysics;
   const rocks=ph.addObject(reef,()=>reef.visible&&(G.loc||'lake')==='lake','月光灣礁石');
-  if(T.GLTFLoader) new T.GLTFLoader().load('rock_moss_set_01.glb',g=>{
-    if(!g?.scene?.getObjectByProperty('isMesh',true))return;
+  if(T.GLTFLoader) loadRocks(T,'lake',s=>{
+    const scan=new T.Group();
+    bounds.forEach((box,i)=>scan.add(fitRock(T,placeRock(T,s,stones[i][0],[0,0,0],1),box,stones[i][1])));
     W.submerged?.remove?.(reef); W.optics?.remove?.(reef);
     reef.remove(proxy);
     for(const rock of proxy.children)rock.geometry.dispose();
     detail.dispose(); mat.dispose();
-    place(g.scene);
+    place(scan);
     ph.measure(rocks);
-    W.optics?.add(reef); W.submerged?.add(reef,{staticLake:true});
-  },undefined,()=>{ /* Keep the six visible collision proxies on failure. */ });
+    W.optics?.add(reef); W.submerged?.add(reef,{staticLake:true,solid:true});
+  },()=>{ /* Keep the six visible collision proxies on failure. */ });
   return reef;
 }
 
@@ -212,6 +210,8 @@ body.voyaging:not(.navOpen) #moonSay{--mt:calc(max(var(--hudY,105px),env(safe-ar
     --ml:calc(max(12px,env(safe-area-inset-left,0px)) + 204px);--mr:calc(max(12px,env(safe-area-inset-right,0px)) + 130px);
     top:calc(env(safe-area-inset-top,0px) + 10px);bottom:auto
   }
+  /* 上方中間正顯示航行指引時，字幕讓到它下面 */
+  body.voyaging:not(.navOpen):has(#wxNav:not([hidden])) #moonSay{top:calc(env(safe-area-inset-top,0px) + 62px)}
 }
 body.fighting #moonSay{
   left:50%;top:calc(env(safe-area-inset-top,0px) + 52px);bottom:auto;transform:translateX(-50%);max-width:min(32em,80vw)

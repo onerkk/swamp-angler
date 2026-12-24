@@ -216,6 +216,15 @@
 
 - 2026-12-25 場景（第 3 段）：玄武岩洞洞頂細縫補好（`sealRoof`：柱後墊一層岩體）、洞內加水面反射的藍綠光；冰湖冰面改風雕雪脊、雪的邊界變清楚、雪面貼圖兩種尺寸輪流看不出重複（t.js，注意 three 的 CubeUV 片段把 r0、r1、v0、m0… 定義成巨集，著色器變數不能用這些名字）。
 
+- 2026-12-25 岩石全面換成實地掃描（第 4 段）：
+  - `src/rocks.js`＝全遊戲唯一的石頭來源：`loadRocks(T,'lake'|'reef',…)`（同一套只下載、上傳一次）、`placeRock`、`fitRock`（塞進指定外框，碰撞盒不變）、`rockField`（一大片、三級精細度、只送畫面扇形內）、`rockSkin`（水線水痕、藻、潮間帶黑帶、深處融進水色；給 `extra` 會加遠方霧色）。石頭寬度＝1。
+  - 素材：`tools/rocks/`（reef.py 從海岸掃描沿描好的輪廓切出七顆＋重烘貼圖；lake.py 七顆灰岩；textures.py、pack.mjs；proxy.py 產生月光灣替身的取樣）。輸出 rock_lake.glb、rock_reef.glb、models/lod/rock_*、models/tide/rubble.glb。
+  - 用到的地方：湖岸石堆與碎石（h.js）、月光灣六石（p.js，外框與舊的相同所以航道不變）、近海礁岩（j.js，到釣點才下載，`SEA.reefReady` 列入抵達條件）、環礁（wonders.js `placeRocks`，位置在 atoll.json 的 rocks）、水下鏡頭（e.js `bedStones`）、潮間帶堤腳（tide.js `tideRubble`）、結局（z.js）。演出與水下鏡頭要用 `material.clone()` 重新 `rockSkin`：主場景那份已交給水面繪製，水下部分會被丟掉。
+  - 小屋水族箱造景仍用 rock_moss_set_01（自己的貼圖）。
+  - 遠山霧色：時間或地點跳掉時立刻重畫（`drawHaze`），否則演出切鏡頭有半秒遠山會發白。
+  - 離開釣點被拒時照實說原因（`busyNote`）。橫向時霜汐字幕讓到航行指引下面。
+  - 測試：`tests/rocks.test.js`；`check-shop.py`、`check-moon-assets.py` 已改成配合現在的下載與抵達流程，全部通過。
+
 ## 待做（依序）
 1.（進行中：已做小屋陰影有變化才重算、小物不投影、戶外靜止時陰影 0.5 秒一次、換地點與新模型載入後預先編譯著色器 window.__warm）全面 FPS 優化（不減特效，優化不必要計算）：診斷顯示資源累積（lake→sea→ice→home 幾何 113→431、程式 238）、長任務來自著色器編譯與貼圖上傳、小屋陰影圖每秒 30 次、potted_plant 卵石 32k 三角形投影。下一段先做：靜態場景陰影改成有變化才更新、離開地點釋放幾何貼圖、預先編譯著色器、裝飾物不投影
 0.（已完成 god rays、TAA）畫面技術移植（參考 VictorZakharov/threejs-nanites，WebGPU 專案，只移植 WebGL 能做的）：

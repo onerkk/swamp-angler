@@ -52,9 +52,10 @@ const hazeScene=new T.Scene(),hazeCam=new T.Camera();
     vertexShader:'varying float vA;void main(){vA=uv.x;gl_Position=vec4(position.xy,0.,1.);}',
     fragmentShader:SH.common+'uniform float uSpread;varying float vA;void main(){float a=(vA-.5)*6.2831853;vec3 d=normalize(vec3(sin(a),.03,-cos(a)));vec3 h;if(uPhoto>.5){h=vec3(0.);for(int k=-4;k<=4;k++){float b=a+float(k)*.16*uSpread;h+=photoHaze(normalize(vec3(sin(b),.03,-cos(b))));}h/=9.;}else h=fogColor(d);gl_FragColor=vec4(sqrt(clamp(h,0.,1.)),1.);}'}));
   m.frustumCulled=false;hazeScene.add(m); }
-let hazeAt=-9;
+let hazeAt=-9,hazeHour=-9,hazeLoc='';
 function drawHaze(t,now){
-  if(now)hazeAt=-9;
+  /* 時間或地點突然跳掉（演出切鏡頭、出海、睡到晚上）：馬上重畫，不然遠山會有半秒還留著前一刻的亮度 */
+  if(now||Math.abs(G.hour-hazeHour)>.12||hazeLoc!==(G.loc||'lake')){hazeAt=-9;hazeHour=G.hour;hazeLoc=G.loc||'lake';}
   if(t-hazeAt<.6&&t>=hazeAt)return;hazeAt=t;hazeSpread.value=W.isSea()?0:1;
   const old=R.getRenderTarget(),auto=R.shadowMap.autoUpdate,need=R.shadowMap.needsUpdate;R.shadowMap.autoUpdate=R.shadowMap.needsUpdate=false;
   try{R.setRenderTarget(hazeRT);R.render(hazeScene,hazeCam);}catch(e){}finally{R.setRenderTarget(old);R.shadowMap.autoUpdate=auto;R.shadowMap.needsUpdate=need;}
@@ -526,7 +527,10 @@ let camYawNow=0,camHalfNow=1;
 function placeWreck(s,x,y,z,ry,tilt){new T.GLTFLoader().load(PATH+'wreck.glb',g=>{const o=g.scene,h=new T.Group();o.updateMatrixWorld(true);const b=new T.Box3().setFromObject(o),q=b.getSize(new T.Vector3()),k=b.getCenter(new T.Vector3());o.position.set(-k.x,-b.min.y,-k.z);h.add(o);h.scale.setScalar(27/Math.max(q.x,q.z));h.position.set(x,y,z);h.rotation.set(tilt[0],ry,tilt[1],'YXZ');h.name='Wreck';
     h.traverse(m=>{if(m.isMesh){m.renderOrder=-3;m.castShadow=true;m.receiveShadow=true;const M=m.material;M.envMapIntensity=.55;M.onBeforeCompile=sh=>{sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vPw;').replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvPw=(modelMatrix*vec4(transformed,1.)).xyz;');sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vPw;'+NOISE).replace('#include <map_fragment>','#include <map_fragment>\nfloat rot=f3(vPw*1.3);diffuseColor.rgb*=mix(vec3(.62,.60,.56),vec3(1.05),rot);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.045,.060,.022),smoothstep(2.2,.1,vPw.y+rot*1.4)*.85);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.40,.39,.34),smoothstep(.62,.75,f3(vPw*3.1+4.))*smoothstep(3.4,.6,vPw.y)*.6);');sh.uniforms.uNz=X.uNz;};M.customProgramCacheKey=()=>'wreck';}});
     s.near.add(h);s.wreck=h;s.root.updateMatrixWorld(true);W.fishingPhysics.addObject(h,()=>s.nearOn&&W.isSea(),'沉船');});}
-byId.atoll.w.dress={near(s,d){s.palms=palms.plant(s.near,d.palms);placeWreck(s,-92,-1.9,-122,.55,[.10,.33]);}};
+/* 環礁的礁岩：位置在 atoll.json（航行圖同一份），石頭是海岸礁灰岩的實地掃描（src/rocks.js） */
+function placeRocks(s,list){loadRocks(T,'reef',k=>{const mat=rockSkin(k.material.clone(),'reef',{uniforms:{uHaze:X.uHaze,uHazeK:X.uHazeK},head:HAZE,tail:'if(toneMappingExposure>=0.)gl_FragColor.rgb=wHaze(gl_FragColor.rgb,vRk);'});
+    s.rocks=rockField(T,W,s.near,k,list,{material:mat,range:()=>tier()==='low'?[7]:tier()==='mid'?[11]:[16]});s.root.updateMatrixWorld(true);},()=>{s.rocks={update(){}};setTimeout(()=>{s.rocks=null;placeRocks(s,list);},20000);});}   // 下載失敗：先讓玩家進場，過一會兒再試
+byId.atoll.w.dress={near(s,d){s.palms=palms.plant(s.near,d.palms);placeWreck(s,-92,-1.9,-122,.55,[.10,.33]);placeRocks(s,d.rocks);}};
 byId.karst.w.dress={near(s){placeWreck(s,-104,-2.6,-104,2.2,[-.16,.42]);}};
 
 /* ---------- 航行圖取樣（CPU） ---------- */
@@ -611,7 +615,7 @@ function update(dt,t){
     for(const g of s.near.children)if(g.isGroup)for(const m of g.children)ord(m);else if(g.isMesh)ord(g);if(s.grove){const q=s.grove.sets;for(const k in q)q[k].m.renderOrder=-1.95+[8,34,80][+k[1]]*2e-4;s.trees.renderOrder=-1.95+.034;}s.far.traverse(m=>{if(m.isMesh)m.renderOrder=-1.95+Math.min(900,s.dist)*2e-4;});}
   camYawNow=camYaw;camHalfNow=camHalf;nearReef();
   if(byId.basalt.nearOn&&byId.basalt.map&&!byId.basalt.seal)sealRoof(byId.basalt);
-  for(const s of sites)if(s.nearOn){if(!s.reef&&s.map&&REEF[s.w.id])growReef(s);if(s.corals)s.corals.update(ge.set(s.dir*(eye.x-s.w.at[0]),eye.y,s.dir*(eye.z-s.w.at[1])),camYaw+(s.dir<0?Math.PI:0),camHalf);}
+  for(const s of sites)if(s.nearOn){if(!s.reef&&s.map&&REEF[s.w.id])growReef(s);if(s.corals)s.corals.update(ge.set(s.dir*(eye.x-s.w.at[0]),eye.y,s.dir*(eye.z-s.w.at[1])),camYaw+(s.dir<0?Math.PI:0),camHalf);if(s.rocks)s.rocks.update(ge.set(s.dir*(eye.x-s.w.at[0]),eye.y,s.dir*(eye.z-s.w.at[1])),camYaw+(s.dir<0?Math.PI:0),camHalf);}
   if(scan)for(const s of sites)if(s.nearOn&&s.palms)s.palms.update(ge.set(s.dir*(eye.x-s.w.at[0]),eye.y,s.dir*(eye.z-s.w.at[1])));
   if(scan)for(const s of sites)if(s.nearOn&&s.spel){const hd=tier()==='low'?5:tier()==='mid'?8:12;for(const m of s.spel){const q=m.userData.spel;if(!q.lo)continue;const x=s.w.at[0]+s.dir*q.c.x,z=s.w.at[1]+s.dir*q.c.z,d=Math.hypot(x-eye.x,z-eye.z)-q.r*.6;const g=d<hd?q.hi:q.lo;if(m.geometry!==g)m.geometry=g;}}
   W.caveDeep=byId.cave.nearOn&&shade<.12&&sky<.06;
@@ -635,7 +639,7 @@ W.onReflection=on=>{for(const s of sites){if(!s.nearOn)continue;
     s.grove?.reflect(on);if(!s.st.farReady)continue;if(shade<.9||(s.w.kind==='cave'||s.w.kind==='grotto')&&s.dist<46)continue;   // 洞口前要用近景倒影，遠景沒有洞內，會透出山頂的樹
     s.near.visible=!on;s.far.visible=on;}};
 const api={update,sites,byId,sd,room,ceiling,openSky,slope,siteAt,pushHull,navigable,keepWet,reach,active:()=>active,shade:()=>shade,rockMaterial,tex,HAZE,NOISE,TRI,X,puffs,plantArrays,tier,treeMaterial,loadFar,loadNear,loadMap,
-  drawHaze,ready:s=>!!(s.st.nearReady&&s.map&&s.data&&dressed(s)),
+  drawHaze,ready:s=>!!(s.st.nearReady&&s.map&&s.data&&(!s.data.rocks||s.rocks)&&dressed(s)),
   /* 直接前往某個秘境：地形、航行圖、岩壁貼圖都到了才算抵達 */
   arrived(id){const s=byId[id];if(!s)return true;if(!s.st.near||!s.st.map||!s.st.far){loadFar(s);loadMap(s);loadNear(s);}
     return api.ready(s);},
