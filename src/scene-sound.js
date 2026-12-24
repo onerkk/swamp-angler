@@ -43,7 +43,7 @@ function create(env){
     const clock=ctx;
     e={size:0};cache.set(id,e);
     const guard=new AbortController(),timeout=setTimeout(()=>guard.abort(),9000);
-    e.promise=Promise.resolve().then(()=>env.fetch('sfx/scene/'+id+'.mp3?v=shore1',{signal:guard.signal}))
+    e.promise=Promise.resolve().then(()=>(env.__NET||env).fetch('sfx/scene/'+id+'.mp3?v=shore1',{signal:guard.signal}))
     .then(r=>{if(!r.ok)throw Error('sample');return r.arrayBuffer();})
     .then(raw=>clock.decodeAudioData(raw)).then(buf=>{
       if(!buf?.length||ctx!==clock)throw Error('empty');

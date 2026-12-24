@@ -122,6 +122,7 @@ def check(browser, url):
         }""",[side,top,bottom])
 
     page.locator("#startBtn").tap()
+    page.wait_for_function("__G.state==='idle'&&!__ARRIVAL.active()", timeout=60000)
     step(259, True)
     page.wait_for_timeout(500)
     assert page.locator("#moonTalk").is_visible()

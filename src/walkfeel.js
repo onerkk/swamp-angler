@@ -8,7 +8,7 @@
   const ac=()=>{ if(!AC){ try{ AC=new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} } if(AC&&AC.state==='suspended') AC.resume().catch(()=>{}); return AC; };
   const soundOn=()=>((window.__SAVE||{}).sound!==false);
   function load(){ if(loading) return; const a=ac(); if(!a) return; loading=true;
-    for(const k of ['wood','carpet','snow']) for(let i=0;i<5;i++) fetch('sfx/step_'+k+'_'+i+'.mp3').then(r=>r.arrayBuffer()).then(b=>new Promise((ok,no)=>a.decodeAudioData(b,ok,no))).then(buf=>{ BUF[k].push(buf); }).catch(()=>{}); }
+    for(const k of ['wood','carpet','snow']) for(let i=0;i<5;i++) assetFetch('sfx/step_'+k+'_'+i+'.mp3').then(r=>r.arrayBuffer()).then(b=>new Promise((ok,no)=>a.decodeAudioData(b,ok,no))).then(buf=>{ BUF[k].push(buf); }).catch(()=>{}); }
   let lastIdx=-1;
   function play(surface,vol){ const a=ac(); if(!a||!soundOn()) return; load(); const t=a.currentTime, list=BUF[surface]||BUF.wood;
     const g=a.createGain(); g.gain.value=vol*(.85+Math.random()*.25); g.connect(a.destination);

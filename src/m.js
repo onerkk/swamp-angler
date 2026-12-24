@@ -44,9 +44,10 @@ function warmTextures(g,f){ try{ if(BAKED.has(f)||!W.renderer||!W.renderer.initT
       const t=warmQ.shift(); if(!t){ clearInterval(warmTimer); warmTimer=0; return; } try{ W.renderer.initTexture(t); }catch(e){} },300); }catch(e){} }
 function load(f){
   if(files[f]?.g||files[f]?.loading||Date.now()<(files[f]?.retryAt||0))return;
-  const e=files[f]={g:null,loading:true};
+  const old=files[f],e=files[f]={g:null,loading:true};
   const ok=g=>{e.g=g;e.loading=false;warmTextures(g,f);(waiters[f]||[]).forEach(fn=>{try{fn(g);}catch(err){console.warn('real',f,err);}});delete waiters[f];};
-  loader.load(REAL_DIR+f+'.glb',ok,undefined,()=>{e.loading=false;e.retryAt=Date.now()+5000;});
+  // 有人在等的模型不能只試一次：以前船的模型失敗後沒有人再要一次，整場都是備用的方塊船
+  loader.load(REAL_DIR+f+'.glb',ok,undefined,()=>{e.loading=false;e.tries=(old?.tries||0)+1;e.retryAt=Date.now()+5000;if(waiters[f]?.length&&e.tries<8)setTimeout(()=>load(f),5200*e.tries);});
 }
 const ready=f=>files[f]&&files[f].g;
 function onReady(f,fn){ if(ready(f)) fn(files[f].g); else (waiters[f]=waiters[f]||[]).push(fn); }
@@ -605,5 +606,5 @@ const want=id=>{ if(RFISH[id]) load(RFISH[id][0]); };   // 圖鑑詳細頁要看
 function glowTick(){ const lt=W.info?W.info.light:1, k=Math.max(0,.6-lt); GLOW.forEach(n=>n.emissiveIntensity=.12+k*1.0); }
 // 水族箱在小屋裡沒有跑戶外的 update，自己逐隻驅動甲殼類的骨架
 const poseRig=(g,dt)=>{ let r=null; g.traverse(o=>{ if(!r&&o.userData&&o.userData.rig) r=o.userData.rig; }); if(r) poseFish(r,dt); };
-return {glowTick,preload,want,fish,swimmer,fishReady,fishUnavailable,attach,attachYacht,update,credits,poseRig};
+return {glowTick,preload,want,ready:f=>!!ready(f),fish,swimmer,fishReady,fishUnavailable,attach,attachYacht,update,credits,poseRig};
 }

@@ -184,6 +184,15 @@ button.chip{color:var(--fg);font-family:inherit;cursor:pointer}
 #uwTag{position:fixed;left:50%;top:calc(var(--hudY,150px) + 30px);transform:translateX(-50%) skewX(-12deg);display:flex;z-index:5;pointer-events:none;filter:drop-shadow(0 6px 14px rgba(0,0,0,.5))}
 #fade{position:fixed;top:0;right:0;bottom:0;left:0;background:#000;opacity:0;pointer-events:none;z-index:6;transition:opacity .16s}
 #fade.on{opacity:1}
+#fade.wait{z-index:140;pointer-events:auto;background:radial-gradient(120% 70% at 50% 78%,#143a45 0,#071a22 46%,#02090d 100%);display:grid;place-items:center}
+#arrival{width:min(300px,78vw);text-align:center;color:#eef6f4}
+#arrival[hidden]{display:none}
+#arrival b{display:block;font-size:22px;letter-spacing:.12em;font-weight:600;white-space:nowrap}
+#arrival p{margin:10px 0 16px;font-size:14px;opacity:.86;text-wrap:balance}
+#arrival i{display:block;height:4px;border-radius:4px;background:rgba(255,255,255,.14);overflow:hidden}
+#arrival u{display:block;height:100%;background:linear-gradient(90deg,#4fb6a6,#ffd596);transform-origin:0 50%;transform:scaleX(0);transition:transform .25s linear}
+#arrival small{display:block;min-height:3em;margin-top:12px;font-size:12px;line-height:1.5;opacity:.7;text-wrap:balance}
+#arrival button{min-height:44px;margin-top:6px}
 .xpg{margin-left:auto;white-space:nowrap;color:var(--accent);font-weight:800}
 .tabs{display:flex;gap:6px;margin:10px 0 6px}
 .tab{flex:1;height:36px;border-radius:10px;border:1px solid var(--stroke);background:rgba(255,255,255,.06);color:var(--fg);font-family:inherit;font-size:14px;font-weight:700;cursor:pointer}

@@ -52,9 +52,9 @@ const Snd=(()=>{
     if(window.AnglerVoice)window.AnglerVoice.notice=text=>toast(text,'warn',2400);
     window.MoonScore?.attach(ctx,scoreBus,()=>on); if(indoor) setTimeout(()=>{ if(indoor) musicStart(); },0);
     // 真實錄音音效（OpenGameArt「Fisheefects」，CC0）：捲線器、水花；載入失敗就沿用合成音
-    ['reel','splash'].forEach(k=>fetch('sfx_'+k+'.mp3').then(r=>r.arrayBuffer()).then(b=>ctx.decodeAudioData(b)).then(buf=>{ SMP[k]=buf; }).catch(()=>{}));
+    ['reel','splash'].forEach(k=>assetFetch('sfx_'+k+'.mp3').then(r=>r.arrayBuffer()).then(b=>ctx.decodeAudioData(b)).then(buf=>{ SMP[k]=buf; }).catch(()=>{}));
     /* 實錄音效（sfx/名稱_編號.mp3）：同一種聲音有幾個不同的錄音，每次隨機挑一個並微調音高，不會每次都一模一樣。還沒載到或沒有錄音的，退回合成聲 */
-    for(const k in SVAR) for(let i=0;i<SVAR[k];i++) fetch('sfx/'+k+'_'+i+'.mp3').then(r=>r.arrayBuffer()).then(b=>ctx.decodeAudioData(b)).then(buf=>{ SMP[k+'_'+i]=buf; }).catch(()=>{});
+    for(const k in SVAR) for(let i=0;i<SVAR[k];i++) assetFetch('sfx/'+k+'_'+i+'.mp3').then(r=>r.arrayBuffer()).then(b=>ctx.decodeAudioData(b)).then(buf=>{ SMP[k+'_'+i]=buf; }).catch(()=>{});
     nb=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate); const d=nb.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
     const amb=(rate,type,f,q,g0,lf,lg)=>{ const s=ctx.createBufferSource(); s.buffer=nb; s.loop=true; s.playbackRate.value=rate;
       const fl=ctx.createBiquadFilter(); fl.type=type; fl.frequency.value=f; fl.Q.value=q; const g=ctx.createGain(); g.gain.value=g0;
@@ -1058,7 +1058,7 @@ function goSpot(i){ if(G.state==='home'){ leaveHome(()=>goSpot(i)); return; }   
   if(G.state!=='idle'){ toast('先收線再移動','warn'); return; } { const lk=window.__STORY&&window.__STORY.lock(i); if(lk){ toast('🔒 '+lk,'warn',2400); return; } }
   // 上一行：所有入口共用的開放檢查
   const s=SPOTS[i]; stopVoyage(); if(i!==0)practice.finish();G.state='travel'; fadeEl.classList.add('on'); Snd.paddle(); setTimeout(()=>Snd.paddle(),380);
-  setTimeout(()=>{ G.spot=i; G.base.set(s.pos[0],0,s.pos[1]); G.head=s.head;G.boatStation='fishing';G.angler=null;G.fishingYaw=0; G.yaw=G.yawT=0; save.spot=i; persist(); WL.setSpot(i); if((s.loc||'lake')!==SEA.loc()) SEA.setLoc(s.loc||'lake'); fadeOutWhenReady(); G.state='idle'; toast('抵達'+s.name); if(s.id==='moon'&&!save.lagoonPg){ save.lagoonPg=1; persist(); setTimeout(()=>{ if(window.__STORY&&window.__STORY.page) window.__STORY.page('手記・附頁：月光灣的秘密','月光灣不是普通的湖灣。<br><br>灣底有一條很深的石縫，一路通到外海。平常潮水進不來，可是每逢月圓、大潮漲到最高的那幾夜，海水就會從石縫湧進灣裡。<br><br>那幾夜，我在這裡釣過小丑魚、藍色的刺尾鯛、拖著長絲的鰺……都是海裡才有的魚。月亮越圓，牠們越多。<br><br>霜汐說，她就是順著那條水道游進來的。<br><br>還有一件事，我只敢寫在這裡：有一年滿月的深夜，我看見一隻長著鹿角的海馬，比我的船還長，在月光下慢慢游過灣口。'); },1600); }; },750); }
+  setTimeout(()=>{ G.spot=i; G.base.set(s.pos[0],0,s.pos[1]); G.head=s.head;G.boatStation='fishing';G.angler=null;G.fishingYaw=0; G.yaw=G.yawT=0; save.spot=i; persist(); WL.setSpot(i); if((s.loc||'lake')!==SEA.loc()) SEA.setLoc(s.loc||'lake'); G.state='idle'; if(!holdScene()) fadeOutWhenReady(); toast('抵達'+s.name); if(s.id==='moon'&&!save.lagoonPg){ save.lagoonPg=1; persist(); setTimeout(()=>{ if(window.__STORY&&window.__STORY.page) window.__STORY.page('手記・附頁：月光灣的秘密','月光灣不是普通的湖灣。<br><br>灣底有一條很深的石縫，一路通到外海。平常潮水進不來，可是每逢月圓、大潮漲到最高的那幾夜，海水就會從石縫湧進灣裡。<br><br>那幾夜，我在這裡釣過小丑魚、藍色的刺尾鯛、拖著長絲的鰺……都是海裡才有的魚。月亮越圓，牠們越多。<br><br>霜汐說，她就是順著那條水道游進來的。<br><br>還有一件事，我只敢寫在這裡：有一年滿月的深夜，我看見一隻長著鹿角的海馬，比我的船還長，在月光下慢慢游過灣口。'); },1600); }; },750); }
 const KY={v:0,w:0,thr:0,turn:0,ptr:null,x0:0,y0:0,zone:-1};
 const joy=$('joy'), joyK=$('joyK');
 function joyMove(e){ if(e.pointerId!==KY.ptr) return; let dx=(e.clientX-KY.x0)/45, dy=(e.clientY-KY.y0)/45; const L=Math.hypot(dx,dy); if(L>1){ dx/=L; dy/=L; }
@@ -1230,6 +1230,28 @@ function updateKayak(dt){
   const sync=()=>document.body.classList.toggle('sheetOn',PANELS.some(e=>!e.classList.contains('hidden')));
   const mo=new MutationObserver(sync); PANELS.forEach(e=>mo.observe(e,{attributes:true,attributeFilter:['class']})); sync(); }
 const fadeEl=$('fade'), uwTag=$('uwTag');
+/* 抵達某個地點前，非有不可的東西：缺一樣就還不算到。黑幕會等它們，不再露出備用的方塊船或假天空（src/arrival.js） */
+function sceneMissing(){
+  const need=[],sea=SEA.loc()==='sea';
+  if(HOME3D.active()||TIDE.active()||G.state==='home')return need;
+  if(sea&&!SEA.yacht.userData.hull)need.push('釣魚艇');
+  if(!sea&&SPOTS[G.spot]?.kayak&&!WL.boatReal())need.push('木船');
+  if(W.photoReady&&!W.photoReady(G.hour))need.push('天空');
+  if(W.waterReady&&!W.waterReady()&&SEA.loc()!=='ice')need.push('水面');
+  if(!WON.arrived(SPOTS[G.spot]?.id))need.push('地形與岩壁');
+  return need;
+}
+/* 在湖邊時先把出海要用的船、天空、遠景存進手機，出發時就不用等。開啟「節省數據」時不預先下載 */
+function stockUp(){
+  const net=window.__NET;setTimeout(stockUp,90000);
+  if(!net||navigator.connection?.saveData||document.hidden||SEA.loc()!=='lake'||net.pending(2).items)return;
+  net.prefetch(['models/yacht.glb',...W.photoFilesFor('sea',G.hour),...W.photoFilesFor('sea',G.hour+3),...WON.farFiles()]).catch(()=>{});
+}
+const arrival=createArrival(window,{fade:fadeEl,net:window.__NET,missing:sceneMissing,reveal:()=>fadeOutWhenReady(),
+  leave:{ok:()=>true,label:()=>SEA.loc()==='lake'?'先進場，畫面會陸續補上':'先回湖邊',
+    go:()=>{ if(SEA.loc()==='lake'){fadeEl.classList.remove('on');G.state='idle';}else{G.state='idle';goSpot(0);} }}});window.__ARRIVAL=arrival;
+/* 缺東西時停在「移動中」，到齊才讓玩家操作 */
+function holdScene(){ window.__NET?.pump(); if(arrival.hold(SPOTS[G.spot].name,()=>{ if(G.state==='travel')G.state='idle'; })){ G.state='travel'; return true; } return false; }
 // 診斷：替幾個可能很重的動作計時，長任務就能指名是誰（存檔、換釣點、場景釋放、避障路徑、小屋進出）
 if(window.__DIAG&&window.__DIAG.timed){ const D=window.__DIAG; persist=D.timed('存檔',persist); startRetrieve=D.timed('收線路徑',startRetrieve); goSpot=D.timed('換釣點',goSpot);
   for(const [o,k,n] of [[WL,'setSpot','載入釣點場景'],[WL,'setZone','載入水域'],[W,'suspendEffects','釋放場景顯示資源'],[PH,'route','避障路徑'],[HOME3D,'enter','進小屋'],[HOME3D,'exit','離開小屋']]) if(o&&typeof o[k]==='function') o[k]=D.timed(n,o[k]); }
@@ -1801,11 +1823,13 @@ function frame(now){
     }
     if(entering&&!graphicsRecovery.paused()){
       entering=false;
+      if(G.state==='idle')holdScene();
       window.__entry?.finish();
     }
     if(initialFrame){
       initialFrame=false;
       W.entryWork.setActive(true);
+      setTimeout(stockUp,14000);setTimeout(()=>window.__NET?.sweep(),40000);
     }
     if(HOME3D.active()){
       if(!homeWarmAt)homeWarmAt=now;
@@ -1838,11 +1862,18 @@ requestAnimationFrame(frame);
     const revisions=/*FISH_REVISIONS*/{};
     THREE.DefaultLoadingManager.setURLModifier(url=>{
       const digest=revisions[url];
-      return digest?url+'?v='+digest:url;
+      return digest?url+'?v='+digest.slice(0,8):url;
     });
+    // 所有素材走同一條排隊：眼前需要的先下載、失敗自動重試、下載過的長期存在手機（src/asset-net.js）
+    const net=window.__NET=createAssetNet(window,{revisions,report:(kind,msg)=>window.__DIAG?.add?.(kind,msg)});
+    let bootLoc='lake';try{bootLoc=SPOTS[JSON.parse(localStorage.getItem('swampAngler.v1')||'{}').spot]?.loc||'lake';}catch(_){}
+    net.setLanes(path=>{const W=window.__W,G=window.__G,loc=window.__SEALOC?.()||G?.loc||bootLoc;
+      const now=W?.photoFiles&&G?W.photoFiles(G.hour):null;
+      return assetLane(path,{loc,site:window.__WON?.focus?.(),arrive:window.__ARRIVAL?.active()?SPOTS[G?.spot]?.id:null,sky:now&&(p=>now.includes(p))});});
+    installAssetNet(THREE,net,window);
     // 大部分模型都經過 Draco 幾何壓縮（體積約剩 1/4）：每個 GLTF 載入器自動接上同一個 Draco 解壓器
     let resourceSave={};try{resourceSave=JSON.parse(localStorage.getItem('swampAngler.v1')||'{}');}catch(_){}const previous=readDiagnosticJournal();const recovery=!!(previous&&!previous.clean&&Date.now()-previous.at<600000&&((previous.started&&previous.visible!==false)||previous.recovery));window.__resourcePolicy=deviceResourcePolicy(navigator.userAgent,resourceSave.gfx||'auto',recovery);window.__imageBudget=createImageBudget(window.__resourcePolicy);installImageBudget(THREE,window.__imageBudget);
-    if(THREE.DRACOLoader&&THREE.GLTFLoader){ const dl=new THREE.DRACOLoader();dl.setWorkerLimit(1); dl.setDecoderPath('vendor/draco/'); dl.preload();
+    if(THREE.DRACOLoader&&THREE.GLTFLoader){ const dl=new THREE.DRACOLoader();dl.setWorkerLimit((navigator.hardwareConcurrency||4)>=6?2:1); dl.setDecoderPath('vendor/draco/'); dl.preload();
       const parse=THREE.GLTFLoader.prototype.parse;
       THREE.GLTFLoader.prototype.parse=function(...args){if(!this.dracoLoader)this.setDRACOLoader(dl);return parse.apply(this,args);};
     }

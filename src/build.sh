@@ -2,7 +2,7 @@
 # 組裝 index.html，並替這次部署蓋上同一個版本號：網頁內 APP_VER、version.json、sw.js 的快取版本
 set -e
 cd "$(dirname "$0")"
-JS="catch-records.js conditions.js timing-probe.js walkfeel.js variants.js resource-budget.js lod.js batching.js draw-visibility.js crust.js effect-budget.js aquarium-display.js aquarium.js assist.js home-interactions.js home-runtime.js screenshot.js frame-timing.js graphics.js presentation.js physics.js landing.js shop.js water.js optics.js submerged.js godrays.js taa.js wake.js surface-life.js finishes.js material-lighting.js marine.js yacht-layout.js boat-angler.js boat-camera.js boat-motion.js radiance.js b.js mer.js human.js c.js e.js f.js grove.js wonders.js explore.js sealife.js g.js lakeshore.js h.js i.js j.js k.js l.js m.js stars.js n.js o.js p.js q.js r.js s.js t.js u.js score.js story-stage.js v.js mermaid-reward.js mergift.js poster.js hall.js w.js x.js y.js z.js voice-script.js catch-voice.js voice.js fish-foley.js scene-sound.js tut.js sch.js tide.js d.js"
+JS="catch-records.js conditions.js timing-probe.js walkfeel.js variants.js asset-net.js arrival.js resource-budget.js lod.js batching.js draw-visibility.js crust.js effect-budget.js aquarium-display.js aquarium.js assist.js home-interactions.js home-runtime.js screenshot.js frame-timing.js graphics.js presentation.js physics.js landing.js shop.js water.js optics.js submerged.js godrays.js taa.js wake.js surface-life.js finishes.js material-lighting.js marine.js yacht-layout.js boat-angler.js boat-camera.js boat-motion.js radiance.js b.js mer.js human.js c.js e.js f.js grove.js wonders.js explore.js sealife.js g.js lakeshore.js h.js i.js j.js k.js l.js m.js stars.js n.js o.js p.js q.js r.js s.js t.js u.js score.js story-stage.js v.js mermaid-reward.js mergift.js poster.js hall.js w.js x.js y.js z.js voice-script.js catch-voice.js voice.js fish-foley.js scene-sound.js tut.js sch.js tide.js d.js"
 bundle=$(mktemp)
 trap 'rm -f "$bundle"' EXIT
 cat $JS > "$bundle"
@@ -45,12 +45,20 @@ try:
     with open('assets.json') as f: unchanged=json.load(f)==out
 except (OSError,ValueError):
     unchanged=False
-# URL-version direct GLB loads too. Only changed files need downloading again.
+# Every asset is addressed by content. Only changed files need downloading again.
 with open('app_main.js') as f: bundle=f.read()
 marker='/*FISH_REVISIONS*/{}'
 assert bundle.count(marker)==1
 with open('app_main.js','w') as f:
-    stamps={name:digest for name,digest in out.items() if name.startswith('models/') and name.count('/')==1 and name.endswith('.glb')}
+    # 內容指紋（前 8 碼）＋檔案大小（36 進位）：素材依指紋長期存在手機，更新版本只重抓有變的檔案；大小用來顯示下載進度
+    def b36(n):
+        s=''
+        while n: n,r=divmod(n,36); s='0123456789abcdefghijklmnopqrstuvwxyz'[r]+s
+        return s or '0'
+    more=['vendor/draco/draco_decoder.js','vendor/draco/draco_decoder.wasm','vendor/draco/draco_wasm_wrapper.js']
+    more+=sorted('models/wonders/'+f for f in os.listdir('models/wonders') if f.endswith('.json'))
+    names=dict(out); names.update({f:hashlib.md5(open(f,'rb').read()).hexdigest() for f in more})
+    stamps={name:digest[:8]+b36(os.path.getsize(name)) for name,digest in names.items()}
     f.write(bundle.replace(marker,json.dumps(stamps,sort_keys=True,separators=(',',':'))))
 if not unchanged:
     with open('assets.json','w') as f: json.dump(out,f,separators=(',',':'))

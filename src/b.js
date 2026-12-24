@@ -1026,7 +1026,8 @@ let reefBedTex=null;
 bedTex.wrapS=bedTex.wrapT=T.RepeatWrapping; bedTex.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
 const WU = Object.assign({}, U, {uLakeBed:{value:bedTex}, uRip:{value:rip}, uRipCount:{value:0}, uDeep:{value:new T.Vector3(0.010,0.019,0.011)}, uScatter:{value:new T.Vector3(0.018,0.045,0.026)}, uWave:{value:1.0},
   uWaveTex:{value:flatTex(128,128,0)},uIsleTex:{value:flatTex(255,255,255)},uIsle:{value:new T.Vector4(0,0,0,0)},uIsleGlow:{value:V()},uIsleBed:{value:new T.Vector4(.6,.55,.42,1)},uLamp:{value:new T.Vector4(0,0,0,0)},uGlowTide:{value:0} });
-for(const [k,file] of [['uWaveTex','water.webp']])new T.TextureLoader().load('models/wonders/tex/'+file,t=>{t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());WU[k].value=t;});
+let waterRelief=false;
+for(const [k,file] of [['uWaveTex','water.webp']])new T.TextureLoader().load('models/wonders/tex/'+file,t=>{t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());WU[k].value=t;waterRelief=true;});
 const waterMat = new T.ShaderMaterial({uniforms:WU, vertexShader:SH.waterVS, fragmentShader:SH.common+SH.waterFS, extensions:{derivatives:true}, depthWrite:false});
 // The near grid owns everything inside 139 m. Leave a narrow overlap
 // for the exact radial test instead of rasterising two full water surfaces.
@@ -1367,5 +1368,5 @@ function setWind(x,z,s){ const calm=seaMode?-.34:0; U.uWind.value.set(x,z,s+(cal
 const WT={d:new T.Vector3(.010,.019,.011),s:new T.Vector3(.018,.045,.026)};
 function setWaterTint(d,s){ WT.d.set(d[0],d[1],d[2]); WT.s.set(s[0],s[1],s[2]); }
 function tintTick(dt){ const k=Math.min(1,dt*.6); WU.uDeep.value.lerp(WT.d,k); WU.uScatter.value.lerp(WT.s,k); }
-return Object.assign(api,{ WU,setShelter,setCover,sunLight,hemi,drawVisibility,storyStage, syncOutdoorCamera,godRays,raysOn,setEffects,prepareScene,updateEnvironment,resetGraphics,suspendEffects,invalidateEnvironment,interiorReflection,radiance,qualityTextures,setWaterDetail,optics,setShadows,submerged,setWaterTint, tintTick, setIce, setRefl, reflHide:o=>reflHide.push(o), setSea, isSea:()=>seaMode, setPhotoHook, setPhotoActive, setWind, setWeather, renderer, scene, camera, player, head, U, EYE_Y, shoreR, lakeRadius:shoreR0, setTime, update, addRipple, swell, resize, setPR, getPR:()=>pr, setHeldCatch:o=>{heldCatch=o;}, render, info });
+return Object.assign(api,{ WU,waterReady:()=>waterRelief,setShelter,setCover,sunLight,hemi,drawVisibility,storyStage, syncOutdoorCamera,godRays,raysOn,setEffects,prepareScene,updateEnvironment,resetGraphics,suspendEffects,invalidateEnvironment,interiorReflection,radiance,qualityTextures,setWaterDetail,optics,setShadows,submerged,setWaterTint, tintTick, setIce, setRefl, reflHide:o=>reflHide.push(o), setSea, isSea:()=>seaMode, setPhotoHook, setPhotoActive, setWind, setWeather, renderer, scene, camera, player, head, U, EYE_Y, shoreR, lakeRadius:shoreR0, setTime, update, addRipple, swell, resize, setPR, getPR:()=>pr, setHeldCatch:o=>{heldCatch=o;}, render, info });
 }

@@ -227,22 +227,41 @@
 
 		}
 
+		// 解壓縮程式先由頁面下載好（會自動重試），再交給背景執行緒。以前由背景執行緒自己下載並限時 12～15 秒，
+		// 網路慢就逾時，而且整場不再重試：船、岩體、樹全部消失。
 		_initDecoder() {
 
 			if ( this.decoderPending ) return this.decoderPending;
-			const decoder = file => new URL( this.decoderPath + file, document.baseURI ).href;
-			const js = { src: decoder( 'draco_decoder.js' ), config: { type: 'js' } };
-			this.decoderPending = ( async () => {
-				if ( typeof WebAssembly !== 'object' || this.decoderConfig.type === 'js' ) return js;
-				try {
-					const binary = await timed( this._loadLibrary( 'draco_decoder.wasm', 'arraybuffer' ), 12000 );
-					if ( WebAssembly.validate( binary ) ) {
-						return { src: decoder( 'draco_wasm_wrapper.js' ), config: { ...this.decoderConfig, wasmBinary: binary } };
-					}
-				} catch ( error ) { /* The JS decoder works without WASM. */ }
-				return js;
+			const build = async ( file, config ) => {
+
+				const code = await this._loadLibrary( file, 'text' );
+				return { src: URL.createObjectURL( new Blob( [ code ], { type: 'text/javascript' } ) ), config };
+
+			};
+			const pending = ( async () => {
+
+				if ( typeof WebAssembly === 'object' && this.decoderConfig.type !== 'js' ) {
+
+					try {
+
+						const [ binary, spec ] = await Promise.all( [ this._loadLibrary( 'draco_decoder.wasm', 'arraybuffer' ), build( 'draco_wasm_wrapper.js', this.decoderConfig ) ] );
+						if ( WebAssembly.validate( binary ) ) {
+
+							spec.config = { ...this.decoderConfig, wasmBinary: binary };
+							return spec;
+
+						}
+
+					} catch ( error ) { /* The JS decoder works without WASM. */ }
+
+				}
+
+				return build( 'draco_decoder.js', { type: 'js' } );
+
 			} )();
-			return this.decoderPending;
+			this.decoderPending = pending;
+			pending.catch( () => { if ( this.decoderPending === pending ) this.decoderPending = null; } );
+			return pending;
 
 		}
 
@@ -269,7 +288,8 @@
 				worker.onerror = e => { e.preventDefault(); fail( new Error( e.message || 'Draco worker failed' ) ); };
 				worker.arm = () => {
 					clearTimeout( watchdog );
-					if ( worker._taskLoad ) watchdog = setTimeout( () => fail( new Error( 'Draco worker stalled' ) ), 25000 );
+					// 畫面在背景時執行緒會被暫停，那不是當掉
+					if ( worker._taskLoad ) watchdog = setTimeout( () => document.hidden ? worker.arm() : fail( new Error( 'Draco worker stalled' ) ), 40000 );
 				};
 				worker.onmessage = ( { data } ) => {
 					if ( data.type === 'ready' ) return resolve();
@@ -279,7 +299,7 @@
 					if ( data.type === 'decode' ) job.resolve( data );
 					else job.reject( new Error( data.error || 'Draco geometry failed' ) );
 				};
-				worker.postMessage( { type: 'init', ...spec } );
+				worker.postMessage( { type: 'init', src: spec.src, config: spec.config } );
 			} );
 			try {
 				await timed( ready, 15000 );
@@ -299,10 +319,13 @@
 				this.starting = this._startWorker( spec ).catch( error => {
 					// A WASM wrapper failure need not move hundreds of jobs onto the UI thread.
 					if ( spec.config.type === 'js' || error.name === 'SecurityError' ) throw error;
-					const src = new URL( 'draco_decoder.js', spec.src ).href;
-					return this._startWorker( { src, config: { type: 'js' } } );
+					return this._loadLibrary( 'draco_decoder.js', 'text' ).then( code => this._startWorker( { src: URL.createObjectURL( new Blob( [ code ], { type: 'text/javascript' } ) ), config: { type: 'js' } } ) );
 				} ).catch( () => {
-					if ( ! this.workerPool.length ) this.localOnly = true;
+					// 只暫時改在主執行緒解壓縮，過一會兒再試背景執行緒
+					if ( ! this.workerPool.length ) {
+						this.localOnly = true;
+						setTimeout( () => { this.localOnly = false; }, 60000 );
+					}
 				} ).finally( () => { this.starting = null; } );
 			}
 			if ( ! this.workerPool.length ) await this.starting;
@@ -321,13 +344,16 @@
 		async _localDecode( buffer, taskConfig ) {
 
 			if ( ! localModule ) {
-				const script = document.createElement( 'script' );
-				script.src = this.decoderPath + 'draco_decoder.js';
-				localModule = timed( new Promise( ( resolve, reject ) => {
+				localModule = this._loadLibrary( 'draco_decoder.js', 'text' ).then( code => timed( new Promise( ( resolve, reject ) => {
+
+					const script = document.createElement( 'script' ), src = script.src = URL.createObjectURL( new Blob( [ code ], { type: 'text/javascript' } ) );
 					script.onerror = () => reject( new Error( 'Draco JS unavailable' ) );
-					script.onload = () => resolve( openModule( { type: 'js' } ) );
+					script.onload = () => { script.remove(); URL.revokeObjectURL( src ); resolve( openModule( { type: 'js' } ) ); };
 					document.head.appendChild( script );
-				} ), 20000 ).catch( error => { localModule = null; throw error; } ).finally( () => script.remove() );
+
+				} ), 20000 ) );
+				localModule.catch( () => { localModule = null; } );
+
 			}
 			const { draco } = await localModule;
 			const job = localQueue.then( async () => {

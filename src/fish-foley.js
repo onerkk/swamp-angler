@@ -23,7 +23,7 @@ function create(env){
     if(pending)return pending;
     const ac=ctx, cancel=typeof AbortController==='function'?new AbortController():null;
     const timeout=cancel&&setTimeout(()=>cancel.abort(),12000);
-    pending=Promise.resolve().then(()=>env.fetch('sfx/fish/reeds.mp3?v=1',{signal:cancel?.signal}))
+    pending=Promise.resolve().then(()=>(env.__NET||env).fetch('sfx/fish/reeds.mp3?v=1',{signal:cancel?.signal}))
       .then(r=>{if(!r.ok)throw Error('no fish bank');return r.arrayBuffer();})
       .then(a=>ac.decodeAudioData(a)).then(b=>{
         if(!(b.duration>=19.77&&b.duration<20))throw Error('incomplete fish bank');

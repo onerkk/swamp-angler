@@ -5,11 +5,11 @@
 const WONDERS=[
  {id:'cave',name:'龍宮溶洞',loc:'lake',at:[-50,-146],map:[0,-78,256],reach:120,kind:'cave',view:[-2,34,0],zone:'deep',bed:[.36,.34,.24,1.5],
   real:'越南豐芽洞・紐西蘭懷托摩',where:'搭船才能進入的地下河',scene:'鐘乳石、天窗光束、螢火蟲洞頂',bedSound:'cave'},
- {id:'arch',name:'天門海拱',loc:'sea',at:[-390,440],map:[0,0,384],reach:190,kind:'chalk',view:[86,-104,3.0],zone:'reef',bed:[.74,.72,.62,.8],
+ {id:'arch',name:'天門海拱',loc:'sea',at:[-390,440],map:[0,0,384],reach:190,kind:'chalk',view:[86,-104,3.0],face:-171,zone:'reef',bed:[.74,.72,.62,.8],
   real:'法國埃特勒塔・英國杜德爾門',where:'白堊岩海岸',scene:'可以開船穿過的天然石拱與尖岩',bedSound:'seabirds'},
  {id:'grotto',name:'藍洞',loc:'sea',turn:-1,at:[300,520],map:[0,-10,192],reach:110,kind:'grotto',view:[1,74,0],zone:'reef',bed:[.70,.74,.70,.55],glow:[.02,.42,1.0],
   real:'義大利卡布里島藍洞',where:'石灰岩海蝕洞',scene:'陽光從水下洞口折射，整座洞發出藍光',bedSound:'seacave'},
- {id:'karst',name:'千峰海灣',loc:'sea',at:[700,130],map:[-5,-32,448],reach:215,kind:'lime',view:[-20,-206,3.05],zone:'reef',bed:[.55,.55,.42,1.25],water:[.02,.20,.20],
+ {id:'karst',name:'千峰海灣',loc:'sea',at:[700,130],map:[-5,-32,448],reach:215,kind:'lime',view:[-20,-206,3.05],face:-158,zone:'reef',bed:[.55,.55,.42,1.25],water:[.02,.20,.20],
   real:'越南下龍灣',where:'被海水淹沒的喀斯特峰林',scene:'從海面拔起的石灰岩峰與穿山水道',bedSound:'shore'},
  {id:'basalt',name:'萬柱玄武',loc:'sea',turn:-1,at:[-770,70],map:[2,-4,288],reach:150,kind:'basalt',view:[-3,74,0],zone:'reef',bed:[.22,.23,.23,.9],
   real:'澎湖桶盤嶼・蘇格蘭芬加爾洞',where:'冷卻收縮的熔岩柱',scene:'六角石柱、柱體海蝕洞與入海石階',bedSound:'seacave'},
@@ -19,11 +19,13 @@ const WONDERS=[
   real:'冰島傑古沙龍・南極半島',where:'冰河崩落的冰山群',scene:'藍冰拱門、企鵝，夜裡有極光',bedSound:'bergs'},
  {id:'volcano',name:'赤焰火山',loc:'sea',turn:-1,at:[790,900],map:[0,0,512],reach:235,kind:'lava',view:[96,254,.32],zone:'blue',bed:[.10,.09,.085,1.2],glow:[1.0,.23,.03],
   real:'夏威夷基拉韋厄・義大利斯特龍博利',where:'仍在成長的火山島',scene:'熔岩河流進海裡、蒸氣與火山灰',bedSound:'lava'},
- {id:'atoll',single:true,name:'翡翠環礁',loc:'sea',at:[90,1230],map:[0,0,512],reach:215,kind:'sand',view:[34,-206,2.98],zone:'reef',bed:[.93,.88,.72,.62],water:[.015,.26,.30],calm:.5,
+ {id:'atoll',single:true,name:'翡翠環礁',loc:'sea',at:[90,1230],map:[0,0,512],reach:215,kind:'sand',view:[34,-206,2.98],face:-138,zone:'reef',bed:[.93,.88,.72,.62],water:[.015,.26,.30],calm:.5,
   real:'貝里斯大藍洞・馬爾地夫',where:'珊瑚圍成的潟湖',scene:'白沙洲、椰林、深藍巨洞與海龜',bedSound:'shore'}
 ];
+/* 海上釣位面向船的左舷：下錨時船身橫擺，抵達後第一眼就是那片景色，不是空的海面 */
+const wonderHead=w=>{if(w.loc!=='sea')return w.view[2];if(w.face!=null)return Math.PI/2-w.face*Math.PI/180;const k=w.turn||1,q=w.map,dx=(q[0]-w.view[0])*k,dz=(q[1]-w.view[1])*k;return Math.PI/2-Math.atan2(dx,-dz);};
 for(const w of WONDERS)SPOTS.push({id:w.id,name:w.name,sub:w.scene,wonder:true,base:w.zone,loc:w.loc==='sea'?'sea':undefined,
-  pos:[w.at[0]+(w.turn||1)*w.view[0],w.at[1]+(w.turn||1)*w.view[1]],head:w.view[2]+(w.turn===-1?Math.PI:0),eye:w.loc==='sea'?3.2:1.0,kayak:w.loc!=='sea',yacht:w.loc==='sea',lv:w.loc==='sea'?8:3,
+  pos:[w.at[0]+(w.turn||1)*w.view[0],w.at[1]+(w.turn||1)*w.view[1]],head:wonderHead(w),eye:w.loc==='sea'?3.2:1.0,kayak:w.loc!=='sea',yacht:w.loc==='sea',lv:w.loc==='sea'?8:3,
   aff:(SPOTS.find(s=>s.id===w.zone)||{}).aff||{},size:1.12,rare:.45});
 
 function createWonders(W,P,c){
@@ -408,7 +410,8 @@ const aurora=(()=>{ // 極光：三道沿弧線飄動的光幕，掛在鏡頭周
   grp.visible=false;S.add(grp);return{grp,mat};})();
 
 /* ---------- 載入與遠近切換 ---------- */
-const gltf=(url,ok,bad)=>new T.GLTFLoader().load(PATH+url+'?v='+(window.__APP_BUILD||'1'),ok,undefined,bad);
+const gltf=(url,ok,bad)=>new T.GLTFLoader().load(PATH+url,ok,undefined,bad);
+const net=window.__NET,getJSON=url=>net?net.json(url):fetch(url).then(r=>r.ok?r.json():Promise.reject(Error('擺設')));
 const sites=WONDERS.map(w=>{
   const root=new T.Group();root.position.set(w.at[0],0,w.at[1]);const dir=w.turn||1;if(dir<0)root.rotation.y=Math.PI;root.name='Wonder-'+w.id;root.visible=false;S.add(root);
   const near=new T.Group(),far=new T.Group(),fx=new T.Group();near.visible=fx.visible=false;root.add(near,far,fx);
@@ -417,11 +420,11 @@ const sites=WONDERS.map(w=>{
 });
 const byId=Object.fromEntries(sites.map(s=>[s.w.id,s]));
 function loadFar(s){if(s.st.far)return;s.st.far=1;gltf(s.w.id+(s.w.single?'_near.glb':'_far.glb'),g=>{g.scene.traverse(m=>{if(m.isMesh){const q=new T.Mesh(dressGeometry(m.geometry),rockMaterial(s.w.kind,s.w,true));q.userData.farRock=true;q.renderOrder=-3;s.far.add(q);}});s.st.farReady=1;s.w.dress?.far?.(s);},()=>{s.st.far=0;s.retry=G.t+8;});}
-function loadMap(s){if(s.st.map)return;s.st.map=1;const im=new Image();im.onload=()=>{
+function loadMap(s){if(s.st.map)return;s.st.map=1;const im=new Image();let own='';im.onload=()=>{if(own)URL.revokeObjectURL(own);
     const cv=document.createElement('canvas');cv.width=im.width;cv.height=im.height;const g=cv.getContext('2d',{willReadFrequently:true});g.drawImage(im,0,0);const d=g.getImageData(0,0,im.width,im.height).data,N=im.height,a=new Uint8Array(N*N*3);
     for(let y=0;y<N;y++)for(let x=0;x<N;x++){const i=(y*im.width+x)*4,j=(y*im.width+x+N)*4,k=(y*N+x)*3;a[k]=d[i];a[k+1]=d[i+2];a[k+2]=d[j];}   // 岸距、天光、洞頂
     s.map={N,a};const t=s.tex=new T.Texture(im);t.flipY=false;t.generateMipmaps=false;t.minFilter=t.magFilter=T.LinearFilter;t.needsUpdate=true;for(const own of[rockMaterial(s.w.kind,s.w).userData.own,rockMaterial(s.w.kind,s.w,true).userData.own]){own.uMap.value=t;own.uMapAt.value.set(s.cx,s.cz,s.dir/s.w.map[2],1);}};
-  im.onerror=()=>{s.st.map=0;s.retry=G.t+8;};im.src=PATH+s.w.id+'.png';}
+  im.onerror=()=>{s.st.map=0;s.retry=G.t+8;};const src=PATH+s.w.id+'.png';if(net)net.blob(src).then(b=>{im.src=own=URL.createObjectURL(b);},im.onerror);else im.src=src;}
 /* 樹蔭：依每棵樹的位置把樹下的岩面與草地壓暗，樹才會「站」在地上 */
 function canopyShade(g,A){
   const p=g.attributes.position,q=g.attributes.aCol,C=5,H=new Map();for(let i=0;i<A.length;i+=4){const k=Math.floor(A[i]/C)*8191+Math.floor(A[i+2]/C);let l=H.get(k);if(!l)H.set(k,l=[]);l.push(i);}
@@ -437,7 +440,7 @@ function loadNear(s){if(s.st.near)return;s.st.near=1;const fail=()=>{s.st.near=s
     s.w.dress?.near?.(s,d);
   };
   // 先拿擺設（含可見集合與樹的位置），再切岩壁
-  fetch(PATH+s.w.id+'.json').then(r=>r.ok?r.json():Promise.reject(Error('擺設'))).then(d=>{const first=!s.data;s.data=d;if(first)dressUp(d);
+  getJSON(PATH+s.w.id+'.json').then(d=>{const first=!s.data;s.data=d;if(first)dressUp(d);
     gltf(s.w.id+'_near.glb',g=>{let geo=null;g.scene.traverse(m=>{if(m.isMesh)geo=dressGeometry(m.geometry);});
       if(!geo)return;if(s.treeA&&geo.attributes.aCol)canopyShade(geo,s.treeA);s.near.add(chunks(geo,rockMaterial(s.w.kind,s.w),s.w.id==='cave'?7:5,d.pvs));
       if(s.w.id==='cave'){s.fx.add(glowworms(s,geo));s.fx.add(lightShaft(28,-151,25,5.0));s.fx.add(lightShaft(-15,-45,16,1.7));}
@@ -526,10 +529,11 @@ function update(dt,t){
   slowT-=dt;const scan=slowT<=0;if(scan)slowT=.35;
   W.camera.getWorldDirection(gd3);const camYaw=Math.atan2(-gd3.x,-gd3.z),pitch=Math.abs(gd3.y),camHalf=pitch>.72?3:Math.atan(Math.tan(W.camera.fov*Math.PI/360)*W.camera.aspect)/Math.max(.35,1-pitch*1.1);
   let best=null,bd=1e9;
+  if(scan)sites.sort((a,b)=>a.dist-b.dist);   // 近的先下載
   for(const s of sites){
     const here=on&&(s.w.loc==='sea')===sea;s.root.visible=here&&(s.st.farReady||s.st.nearReady)?true:false;if(!here)continue;
     const dx=Math.max(0,Math.abs(bx-s.cx)-s.half*.72),dz=Math.max(0,Math.abs(bz-s.cz)-s.half*.72);s.dist=Math.hypot(dx,dz);if(s.dist<bd){bd=s.dist;best=s;}
-    if(scan&&t>s.retry){loadFar(s);if(s.dist<430||s.w.id==='volcano')loadMap(s);if(s.dist<300)loadNear(s);}
+    if(scan&&t>s.retry){loadFar(s);if(s.dist<430||s.w.id==='volcano')loadMap(s);if(s.dist<300||G.autoSail===s.w.id)loadNear(s);}
     const wantNear=s.st.nearReady&&s.dist<(s.nearOn?250:215)*(tier()==='low'?.75:1);s.nearOn=wantNear;
     s.near.visible=wantNear;s.far.visible=!!s.st.farReady&&!wantNear;s.fx.visible=!!s.data&&s.dist<520;
     if(s.trees)s.grove.update(ge.set(s.dir*(eye.x-s.w.at[0]),eye.y,s.dir*(eye.z-s.w.at[1])),camYaw+(s.dir<0?Math.PI:0),camHalf,(tier()==='low'?.4:tier()==='mid'?.72:1)*(s.dist>260?.6:1),s.dist<900);
@@ -573,8 +577,14 @@ W.onReflection=on=>{for(const s of sites){if(!s.nearOn||!s.st.farReady)continue;
     s.near.visible=!on;s.far.visible=on;}};
 const api={update,sites,byId,sd,ceiling,openSky,slope,siteAt,pushHull,navigable,keepWet,reach,active:()=>active,shade:()=>shade,rockMaterial,tex,HAZE,X,puffs,treeMaterial,loadFar,loadNear,loadMap,
   drawHaze,ready:s=>!!(s.st.nearReady&&s.map&&s.data),
+  /* 直接前往某個秘境：地形、航行圖、岩壁貼圖都到了才算抵達 */
+  arrived(id){const s=byId[id];if(!s)return true;if(!s.st.near||!s.st.map||!s.st.far){loadFar(s);loadMap(s);loadNear(s);}
+    if(!api.ready(s))return false;const o=rockMaterial(s.w.kind,s.w).userData.own;return ['uA','uN','uB','uM','uG','uH'].every(k=>!o[k]?.value||!!o[k].value.image);},
   /* 算不算「到了」：進入範圍，或就在入口航標旁。發現、海域名稱都用這一條 */
   at:(s,x=G.base.x,z=G.base.z)=>s.dist<30||Math.hypot(s.w.at[0]+s.dir*s.w.view[0]-x,s.w.at[1]+s.dir*s.w.view[1]-z)<48,
+  farFiles:()=>WONDERS.filter(w=>w.loc==='sea').map(w=>PATH+w.id+(w.single?'_near.glb':'_far.glb')),
+  /* 眼前的目的地：素材排隊時優先 */
+  focus:()=>G.autoSail||(sites.reduce((a,s)=>s.dist<(a?a.dist:380)?s:a,null)?.w.id??null),
   near:()=>sites.filter(s=>s.root.visible).sort((a,b)=>a.dist-b.dist)[0]||null,view:null};
 return api;
 }

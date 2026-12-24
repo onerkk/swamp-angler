@@ -107,3 +107,11 @@ test('立體樹與可見集合的資料齊全',()=>{
   const cnt=(x,z)=>{let n=0;const o=at(x,z);assert.ok(b[o]&1,x+','+z+' 沒有可見清單');for(let k=1;k<=V.nx*V.nz;k++)if(b[o+(k>>3)]>>(k&7)&1)n++;return n;};
   const out=cnt(0,44);for(const p of[[-1,4],[-11,-44],[5,-98],[24,-138]]){const n=cnt(...p);assert.ok(n>=4&&n<V.nx*V.nz*.5,p+' 看得到 '+n);}assert.ok(out>12);
 });
+
+test('anchoring at a wonder faces it, and its terrain is part of the arrival gate',()=>{
+  const src=fs.readFileSync(path.join(root,'src/wonders.js'),'utf8'),d=fs.readFileSync(path.join(root,'src/d.js'),'utf8');
+  const SPOTS=[{id:'deep'},{id:'blue'},{id:'reef'}],W=new Function('SPOTS',src.slice(src.indexOf('const WONDERS=['),src.indexOf('function createWonders('))+';return WONDERS;')(SPOTS);
+  for(const w of W){if(w.loc!=='sea')continue;const s=SPOTS.find(q=>q.id===w.id),k=w.turn||1,az=Math.PI/2-s.head,cx=w.at[0]+k*w.map[0]-s.pos[0],cz=w.at[1]+k*w.map[1]-s.pos[1],l=Math.hypot(cx,cz);
+    assert.ok((Math.sin(az)*cx-Math.cos(az)*cz)/l>.7,w.id+' looks at open sea');}
+  assert.match(d,/WON\.arrived\(SPOTS\[G\.spot\]\?\.id\)/);
+});

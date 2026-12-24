@@ -1,4 +1,4 @@
-/*APPV:20261224130651*/
+/*APPV:20261224145115*/
 // A restored species may be known without a measured catch. Keep this state
 // separate from zero, from an undiscovered species and from a measured record.
 const CatchRecords=(()=>{
@@ -147,7 +147,7 @@ if(typeof module!=='undefined'&&module.exports)module.exports={localWindSpeed,wi
   const ac=()=>{ if(!AC){ try{ AC=new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} } if(AC&&AC.state==='suspended') AC.resume().catch(()=>{}); return AC; };
   const soundOn=()=>((window.__SAVE||{}).sound!==false);
   function load(){ if(loading) return; const a=ac(); if(!a) return; loading=true;
-    for(const k of ['wood','carpet','snow']) for(let i=0;i<5;i++) fetch('sfx/step_'+k+'_'+i+'.mp3').then(r=>r.arrayBuffer()).then(b=>new Promise((ok,no)=>a.decodeAudioData(b,ok,no))).then(buf=>{ BUF[k].push(buf); }).catch(()=>{}); }
+    for(const k of ['wood','carpet','snow']) for(let i=0;i<5;i++) assetFetch('sfx/step_'+k+'_'+i+'.mp3').then(r=>r.arrayBuffer()).then(b=>new Promise((ok,no)=>a.decodeAudioData(b,ok,no))).then(buf=>{ BUF[k].push(buf); }).catch(()=>{}); }
   let lastIdx=-1;
   function play(surface,vol){ const a=ac(); if(!a||!soundOn()) return; load(); const t=a.currentTime, list=BUF[surface]||BUF.wood;
     const g=a.createGain(); g.gain.value=vol*(.85+Math.random()*.25); g.connect(a.destination);
@@ -209,6 +209,263 @@ if(typeof module!=='undefined'&&module.exports)module.exports={localWindSpeed,wi
   const dots=spId=>{ const o=(S().vars||{})[spId]; return o?VARS.filter(v=>o[v.id]>0).map(v=>v.icon).join(''):''; };
   window.__VAR={VARS,BY,roll,record,count,countOf,fullSets,tint,untint,dexRow,dots};
 })();
+/* ===== 素材下載管理 =====
+   以前每個模組各自下載：出海時二十幾種魚、景觀、船、天空照片同時搶頻寬，網路一慢，最重要的船和天空反而最後才到；
+   失敗的檔案沒有人重試，GitHub Pages 每次部署又會讓所有檔案的快取失效，玩家每次更新都要整套重抓。
+   現在所有素材都經過這裡：
+   1. 依「眼前需要」排先後（車道 0 最急），急件來了，還沒下載多少的慢件先讓路。
+   2. 斷線、停滯、伺服器忙碌會一直重試；只有檔案真的不存在才回報失敗。
+   3. 下載好的檔案依內容指紋存進手機，更新版本後只重抓有變的檔案。 */
+function createAssetNet(host,options={}){
+const {revisions={},cacheName='swamp-angler-assets',limit=8,stall=20000,report=()=>{}}=options;
+const setT=(f,ms)=>host.setTimeout(f,ms),clearT=t=>host.clearTimeout(t),clock=()=>host.performance?host.performance.now():Date.now();
+const LAZY=2;            // 這個車道以後的檔案不是眼前要看的
+const jobs=new Map(),queue=[],running=new Set();
+const stats={requests:0,cached:0,downloaded:0,bytes:0,retries:0,stalls:0,yielded:0,failed:0,lastError:''};
+let seq=0,paused=false,laneOf=()=>1,slots=limit,lookups=0;const lookQ=[];
+
+/* ---------- 網址 ---------- */
+function pathOf(url){
+  const u=String(url||'');if(!u||/^(data|blob|file|about):/i.test(u))return'';
+  let p=u.split('#')[0].split('?')[0];
+  if(/^https?:/i.test(p)){const base=host.document&&host.document.baseURI?String(host.document.baseURI).split('#')[0].split('?')[0].replace(/[^/]*$/,''):'';if(!base||!p.startsWith(base))return'';p=p.slice(base.length);}
+  return p.replace(/^\.\//,'');
+}
+// 指紋表：前 8 碼是內容指紋，後面是檔案大小（36 進位），大小只用來估算進度
+const tag=p=>{const v=revisions[p];return v?{digest:v.slice(0,8),size:parseInt(v.slice(8),36)||0}:null;};
+const target=p=>{const t=tag(p);return t?p+'?v='+t.digest:p;};
+const handles=url=>!!pathOf(url)&&typeof host.fetch==='function'&&typeof host.Blob==='function';
+
+/* ---------- 手機上的長期存放 ---------- */
+let storeP=null;
+const within=(p,ms,other)=>new Promise(ok=>{const t=setT(()=>ok(other),ms);Promise.resolve(p).then(v=>{clearT(t);ok(v);},()=>{clearT(t);ok(other);});});
+function store(){
+  if(storeP)return storeP;
+  storeP=(async()=>{try{return host.caches?await within(host.caches.open(cacheName),2500,null):null;}catch(_){return null;}})();
+  return storeP;
+}
+/* 開機時先列一次存了哪些檔案：沒存的直接下載，不必每個檔案都去翻一次 */
+let shelfP=null;
+const shelf=()=>shelfP||(shelfP=(async()=>{const c=await store();if(!c)return new Set();const l=await within(c.keys(),4000,[]);return new Set(l.map(r=>String(r.url||r)));})());
+const href=p=>new URL(target(p),host.document&&host.document.baseURI||undefined).href;
+async function recall(p){
+  if(!tag(p))return null;
+  try{const c=await store();if(!c||!(await shelf()).has(href(p)))return null;const r=await within(c.match(target(p)),4000,null);if(!r)return null;const b=await within(r.blob(),8000,null);return b&&b.size?b:null;}catch(_){return null;}
+}
+/* 一次只寫一個檔案，不和解壓縮、畫面搶資源 */
+let writing=Promise.resolve();
+const keep=(p,blob)=>writing=writing.then(()=>write(p,blob));
+async function write(p,blob){
+  const t=tag(p);if(!t||t.size&&blob.size!==t.size)return;      // 網站剛更新、拿到的是別版檔案：照用，但不存在這個指紋底下
+  try{const c=await store();if(c){await c.put(target(p),new host.Response(blob,{headers:{'Content-Type':blob.type||'application/octet-stream','Content-Length':String(blob.size)}}));(await shelf()).add(href(p));}}catch(e){stats.storeError=String(e&&e.name||e);}
+}
+// 存著的檔案解不開（寫入時被中斷、儲存空間損壞）：丟掉，下一次重新下載
+async function forget(url){try{const c=await store();if(c){(await shelf()).delete(href(pathOf(url)));await c.delete(target(pathOf(url)));}}catch(_){}}
+// 清掉舊版留下的檔案。只動自己這一格，同網域其他應用的資料不碰。
+async function sweep(){
+  try{const c=await store();if(!c)return 0;let n=0;
+    const alive=new Set(Object.keys(revisions).map(p=>new URL(target(p),host.document.baseURI).href));
+    for(const r of await c.keys())if(!alive.has(String(r.url||r))){await c.delete(r);n++;}
+    return n;}catch(_){return 0;}
+}
+
+/* ---------- 下載一次 ---------- */
+class HTTPError extends Error{constructor(status,after){super('HTTP '+status);this.status=status;this.after=after;}}
+async function attempt(job){
+  const ctl=job.ctl=new host.AbortController();let timer,dead=false;
+  const arm=()=>{clearT(timer);timer=setT(()=>{
+      // 畫面在背景時瀏覽器會暫停連線，回來再重新計時
+      if(host.document&&host.document.hidden){arm();return;}
+      dead=true;stats.stalls++;ctl.abort();},stall);};
+  arm();
+  // 斷線或讓路之後從中斷的地方接著下載。伺服器上的檔案若已換版，If-Range 會讓它改回完整的新檔
+  const from=job.parts&&job.etag?job.loaded:0;
+  try{
+    const r=await host.fetch(target(job.path),{signal:ctl.signal,cache:from?'no-store':job.tries>1?'reload':'default',credentials:'same-origin',priority:job.now<=0?'high':'low',
+      ...(from?{headers:{Range:'bytes='+from+'-','If-Range':job.etag}}:{})});
+    if(r.status===416){job.parts=null;job.loaded=0;throw new Error('續傳位置不符');}
+    if(!r.ok)throw new HTTPError(r.status,Number(r.headers&&r.headers.get&&r.headers.get('retry-after'))||0);
+    const type=(r.headers&&r.headers.get&&r.headers.get('content-type')||'').split(';')[0];
+    // 公共 Wi-Fi 的登入頁、代理伺服器的錯誤頁會用 200 回一份網頁
+    if(/text\/html/i.test(type)&&!/\.html?$/i.test(job.path))throw new Error('收到網頁而不是素材');
+    const encoded=r.headers&&r.headers.get&&r.headers.get('content-encoding'),length=encoded?0:Number(r.headers&&r.headers.get&&r.headers.get('content-length'))||0;
+    const resumed=from&&r.status===206;if(!resumed){job.parts=[];job.loaded=0;}
+    const tagged=r.headers&&r.headers.get&&r.headers.get('etag')||'';job.etag=length&&/^"/.test(tagged)?tagged:'';   // 壓縮過的內容不能接續
+    if(length)job.total=job.loaded+length;
+    let blob;
+    if(r.body&&r.body.getReader){
+      const reader=r.body.getReader(),parts=job.parts;arm();
+      for(;;){const {done,value}=await reader.read();if(done)break;arm();parts.push(value);job.loaded+=value.byteLength;for(const w of job.waiters)if(w.progress)w.progress(job.loaded,job.total);}
+      if(length&&job.loaded!==job.total)throw new Error('下載不完整');
+      blob=new host.Blob(parts,{type});job.parts=null;
+    }else blob=await r.blob();
+    if(!blob.size)throw new Error('空檔案');
+    return blob;
+  }catch(e){if(dead)throw new Error('下載停滯');throw e;}
+  finally{clearT(timer);job.ctl=null;}
+}
+
+/* ---------- 排隊 ---------- */
+const lane=job=>{let v=Infinity;for(const w of job.waiters)v=Math.min(v,w.lane==null?laneOf(job.path):w.lane);return v===Infinity?9:v;};
+function settle(job,error,blob){
+  jobs.delete(job.path);
+  for(const w of job.waiters.splice(0)){try{error?w.fail(error):w.done(blob);}catch(e){report('asset-callback',job.path+' '+(e&&e.message||e));}}
+  pump();
+}
+function pump(){
+  if(paused||!queue.length)return;
+  for(let i=queue.length;i--;)if(!queue[i].waiters.length)jobs.delete(queue.splice(i,1)[0].path);   // 沒有人要了
+  for(const j of queue)j.now=lane(j);
+  queue.sort((a,b)=>a.now-b.now||a.seq-b.seq);
+  let urgent=0,soon=0,lazy=0;for(const j of running){j.now=lane(j);if(j.now<=0)urgent++;else if(j.now<LAZY)soon++;else lazy++;}
+  const want=queue.filter(j=>j.now<=0).length;
+  // 眼前必要的東西在等：其他全部讓出頻寬。下載到一半的先停，之後從中斷處接著下載；快好的就讓它做完
+  if(want)for(const j of [...running])if(j.now>0&&j.ctl&&!j.yield&&(j.etag||!j.loaded)&&j.loaded<.8*(j.total||1e9)){j.yield=true;stats.yielded++;j.ctl.abort();}
+  while(queue.length){
+    const j=queue[0];if(running.size>=slots&&!(j.now<=0&&urgent<6))break;      // 名額滿了，急件還是可以立刻開始
+    if(j.now>0&&urgent>0)break;                    // 急件還沒到齊前，其他先不開始
+    if(j.now>=LAZY&&soon>0&&lazy>=2)break;          // 眼前的景色還沒到齊，魚和音效只留兩條
+    queue.shift();if(j.now<=0)urgent++;else if(j.now<LAZY)soon++;else lazy++;
+    run(j);
+  }
+}
+async function run(job){
+  running.add(job);job.tries++;
+  try{
+    const blob=await attempt(job);running.delete(job);stats.downloaded++;stats.bytes+=blob.size;job.done=true;keep(job.path,blob);
+    if(slots<limit)slots++;
+    settle(job,null,blob);
+  }catch(e){
+    running.delete(job);if(!job.etag){job.parts=null;job.loaded=0;}
+    if(job.yield){job.yield=false;job.tries--;queue.push(job);pump();return;}
+    if(!job.waiters.length){jobs.delete(job.path);pump();return;}
+    const status=e&&e.status||0,gone=status>=400&&status<500&&![408,425,429].includes(status);
+    stats.lastError=job.path+' '+(e&&e.message||e);
+    if(gone&&job.tries>=3){stats.failed++;report('asset-missing',stats.lastError);settle(job,e);return;}
+    stats.retries++;if(job.tries===3)report('asset-slow',stats.lastError);
+    if(status===429||status>=500)slots=Math.max(2,slots>>1);
+    const wait=Math.max((e&&e.after||0)*1000,Math.min(15000,600*Math.pow(2,job.tries-1)));
+    const again=()=>{if(!job.sleep)return;clearT(job.sleep);job.sleep=null;job.seq=++seq;queue.push(job);pump();};
+    job.wake=again;job.sleep=setT(again,wait);
+    pump();
+  }
+}
+// 網路恢復、從背景回來：不等倒數，立刻重試
+function wakeAll(){for(const j of jobs.values())if(j.sleep&&j.wake)j.wake();}
+if(host.addEventListener)host.addEventListener('online',wakeAll);
+if(host.document&&host.document.addEventListener)host.document.addEventListener('visibilitychange',()=>{if(!host.document.hidden)wakeAll();});
+
+function nextLookup(){while(lookups<12&&lookQ.length){lookups++;let k=0;if(lookQ.length>1){let best=Infinity;lookQ.forEach((q,i)=>{const v=lane(q);if(v<best){best=v;k=i;}});}const j=lookQ.splice(k,1)[0];recall(j.path).then(b=>{lookups--;nextLookup();
+    if(jobs.get(j.path)!==j)return;if(b){stats.cached++;j.done=true;settle(j,null,b);return;}
+    if(!j.waiters.length){jobs.delete(j.path);return;}j.seq=++seq;queue.push(j);pump();});}}
+function blob(url,opt={}){
+  const p=pathOf(url);stats.requests++;
+  return new Promise((done,fail)=>{
+    let j=jobs.get(p);const w={done,fail,progress:opt.progress,lane:opt.lane};
+    if(opt.signal){if(opt.signal.aborted){fail(new Error('aborted'));return;}opt.signal.addEventListener('abort',()=>{const o=jobs.get(p);if(o){const i=o.waiters.indexOf(w);if(i>=0)o.waiters.splice(i,1);if(!o.waiters.length&&o.ctl)o.ctl.abort();}fail(Object.assign(new Error('aborted'),{name:'AbortError'}));},{once:true});}
+    if(!j){j={path:p,waiters:[],tries:0,loaded:0,total:(tag(p)||{size:0}).size,seq:++seq};jobs.set(p,j);j.waiters.push(w);lookQ.push(j);nextLookup();}
+    else{j.waiters.push(w);if(j.sleep==null)pump();}
+  });
+}
+const buffer=async(url,opt)=>{const b=await blob(url,opt);return b.arrayBuffer?b.arrayBuffer():new host.Response(b).arrayBuffer();};
+const text=async(url,opt)=>{const b=await blob(url,opt);return b.text?b.text():new host.Response(b).text();};
+const json=async(url,opt)=>JSON.parse(await text(url,opt));
+// 給原本用 fetch 的音效、語音模組：介面一樣，走同一條排隊
+const fetchLike=async(url,opt={})=>{if(!handles(url))return host.fetch(url,opt);const b=await blob(url,{signal:opt.signal,lane:opt.lane});const r=new host.Response(b,{status:200,headers:{'Content-Type':b.type||'application/octet-stream'}});try{Object.defineProperty(r,'url',{value:new URL(target(pathOf(url)),host.document.baseURI).href});}catch(_){}return r;};
+/* 先存進手機、還不解碼：在湖邊閒著時先把出海要用的抓好 */
+async function prefetch(list){let n=0;for(const p of list){const t=tag(p);if(!t||jobs.has(p))continue;const c=await store();if(!c)return n;try{if((await shelf()).has(href(p)))continue;await blob(p,{lane:3});n++;}catch(_){}}return n;}
+/* 眼前必要的檔案還差多少 */
+function pending(max=0){let items=0,loaded=0,total=0;const waiting=[];for(const j of jobs.values()){if(lane(j)>max)continue;items++;loaded+=Math.min(j.loaded,j.total||j.loaded);total+=j.total||j.loaded;waiting.push(j.path);}return{items,loaded,total,waiting,retrying:[...jobs.values()].some(j=>j.sleep&&lane(j)<=max)};}
+return{handles,pathOf,target,blob,buffer,text,json,fetch:fetchLike,prefetch,pending,sweep,forget,pump,stats,
+  setLanes(fn){laneOf=fn;pump();},pause(v){paused=!!v;if(!v)pump();},
+  snapshot:()=>({...stats,queue:queue.length,running:[...running].map(j=>j.path),slots})};
+}
+
+/* 接上 three.js 的載入器：FileLoader（模型、HDR、解壓縮程式）與 ImageLoader（貼圖） */
+function installAssetNet(T,net,host=globalThis){
+  if(!net||T.__assetNet)return;T.__assetNet=true;
+  const file=T.FileLoader.prototype.load,image=T.ImageLoader.prototype.load;
+  const full=(l,url)=>l.manager.resolveURL((l.path!==undefined?l.path:'')+(url===undefined?'':url));
+  T.FileLoader.prototype.load=function(url,ok,progress,fail){
+    const u=full(this,url);if(!net.handles(u))return file.call(this,url,ok,progress,fail);
+    const m=this.manager,type=this.responseType||'text',kind=type==='arraybuffer'?'buffer':type==='json'?'json':type==='blob'?'blob':'text';
+    m.itemStart(u);
+    net[kind](u,{progress:progress&&((loaded,total)=>progress({lengthComputable:total>0,loaded,total}))}).then(
+      data=>{try{if(ok)ok(data);}finally{m.itemEnd(u);}},
+      e=>{if(fail)fail(e);else console.error(e);m.itemError(u);m.itemEnd(u);}).catch(e=>console.error(e));
+    return undefined;
+  };
+  T.ImageLoader.prototype.load=function(url,ok,progress,fail){
+    const u=full(this,url);if(!net.handles(u))return image.call(this,url,ok,progress,fail);
+    const m=this.manager,im=host.document.createElementNS('http://www.w3.org/1999/xhtml','img');
+    m.itemStart(u);im.__assetURL=net.pathOf(u).split('/').pop();
+    const bad=e=>{if(fail)fail(e);m.itemError(u);m.itemEnd(u);};let again=true;
+    const show=()=>net.blob(u).then(b=>{const o=host.URL.createObjectURL(b);
+      im.onload=()=>{im.onload=im.onerror=null;host.URL.revokeObjectURL(o);try{if(ok)ok(im);}finally{m.itemEnd(u);}};
+      im.onerror=()=>{host.URL.revokeObjectURL(o);if(again){again=false;net.forget(u).then(show);}else bad(new Error('圖片無法解碼 '+u));};im.src=o;},bad);show();
+    return im;
+  };
+}
+
+/* 哪些檔案是眼前要看的。scope：{loc 地點, site 秘境 id, sky(路徑) 是否為現在這個時段的天空照片} */
+function assetLane(path,scope){
+  const p=path,l=scope.loc||'lake';
+  if(/^voices\//.test(p))return 0;                                              // 角色正要開口，不能排在貼圖後面
+  if(/^vendor\//.test(p))return 0;                                             // 解壓縮程式：所有模型都要等它
+  if(/^models\/wonders\/tex\/water\.webp$|^models\/(human|arms|rod_real2)/.test(p))return 0;
+  if(p==='models/yacht.glb')return l==='sea'?0:3;
+  if(p==='models/canoe.glb')return l==='sea'||l==='ice'?3:0;
+  if(/^[^/]*_(band|full)\.jpg$/.test(p))return scope.sky?(scope.sky(p)?0:2):p.startsWith(l+'_')?0:2;
+  if(/^models\/wonders\//.test(p)){
+    if(scope.arrive&&(p.startsWith('models/wonders/'+scope.arrive+'.')||p.startsWith('models/wonders/'+scope.arrive+'_near')||scope.arrive===scope.site&&/\/tex\/[^/]+$/.test(p)))return 0;
+    if(scope.site&&p.startsWith('models/wonders/'+scope.site))return l==='sea'||scope.site==='cave'?.5:1;
+    if(/critters|relic|speleo/.test(p))return 2;
+    return /_far\.glb$|\/tex\//.test(p)?1:1.5;
+  }
+  if(/^models\/lod\//.test(p))return 3;
+  if(/^models\/(fish_|crust_)|^models\/(bluegill|crappie|lmbass|smbass|channel|flathead|gar|barra|grouper|tuna|marlin|ribbon|king_v2|trout|pike|tigershark|gwhite|dolphin|whale|whale2|gull|eagle|gator|flyfish)\.glb$/.test(p))return 2;
+  if(/\.(mp3|ogg|m4a|hdr)$/.test(p))return 2;
+  if(/^(shop|media\/|music\/)/.test(p))return 2;
+  return 1;
+}
+/* 音效走同一條排隊，排在畫面之後 */
+const assetFetch=(url,opt)=>typeof window!=='undefined'&&window.__NET?window.__NET.fetch(url,opt):fetch(url,opt);
+if(typeof module!=='undefined'&&module.exports)module.exports={assetFetch,createAssetNet,installAssetNet,assetLane};
+/* ===== 抵達畫面 =====
+   船、天空、水面都是真的之後才拉開黑幕。以前最多等 10 秒就放行，網路慢時會看到備用的方塊船和程式算的假天空。
+   等待時顯示正在下載什麼、還差多少；網路一直不穩時可以先回湖邊，不會被困在黑幕裡。 */
+function createArrival(host,{fade,net,missing,reveal,leave}){
+const doc=host.document,el=doc.createElement('div');el.id='arrival';el.hidden=true;
+el.innerHTML='<b></b><p role="status"></p><i role="progressbar" aria-label="下載進度"><u></u></i><small></small><button type="button" class="btn" hidden></button>';
+fade.appendChild(el);
+const [title,note,bar,fill,size,button]=['b','p','i','u','small','button'].map(q=>el.querySelector(q));
+let timer=0,name='',since=0,moved=0,last='',peak=0,done=null,floor=0;
+const MB=n=>(n/1048576).toFixed(1);
+function stop(){if(timer)host.clearInterval(timer);timer=0;el.hidden=true;fade.classList.remove('wait');button.hidden=true;}
+function finish(){const f=done;done=null;stop();reveal();if(f)f();}
+function tick(){
+  if(!done)return;
+  const need=missing();if(!need.length){finish();return;}
+  const now=host.performance.now(),p=net?net.pending(0):{items:0,loaded:0,total:0};
+  // 已經完成的檔案不會再出現在待下載清單：用看過的最大總量當分母，進度只會往前
+  peak=Math.max(peak,p.total);const got=Math.max(floor,peak?1-(p.total-p.loaded)/peak:0);floor=Math.min(.99,got);
+  const key=p.items+'/'+p.loaded;if(key!==last){last=key;moved=now;}
+  if(now-since<450)return;                       // 很快就好的時候不閃一下
+  el.hidden=false;fade.classList.add('wait');title.textContent='前往'+name;
+  note.textContent=p.items?'正在下載'+need.join('、'):'正在布置'+need.join('、');
+  fill.style.transform='scaleX('+floor.toFixed(3)+')';bar.setAttribute('aria-valuenow',Math.round(floor*100));
+  size.textContent=host.navigator.onLine===false?'目前沒有網路，連上後會自動繼續'
+    :now-moved>9000?'網路不穩，正在自動重試':peak?'已下載 '+MB(peak-(p.total-p.loaded))+' / '+MB(peak)+' MB':'';
+  if(leave&&now-since>20000&&leave.ok()){button.hidden=false;button.textContent=leave.label();}
+}
+button.addEventListener('click',()=>{if(!done)return;done=null;stop();leave.go();});
+return{
+  /* 還缺東西就接手黑幕並回傳 true；齊了回傳 false，照原本的方式拉開 */
+  hold(place,after){if(!missing().length)return false;name=place;done=after||(()=>{});since=moved=host.performance.now();last='';peak=0;floor=0;fade.classList.add('on');
+    if(timer)host.clearInterval(timer);timer=host.setInterval(tick,200);tick();return true;},
+  active:()=>!!done,tick};
+}
+if(typeof module!=='undefined'&&module.exports)module.exports={createArrival};
 /* Bound decoded source images before they become GPU textures. Keep HDR/data textures intact. */
 function deviceResourcePolicy(agent='',mode='auto',recovery=false){const mobile=/iPhone|iPad|iPod|Android/i.test(agent);return{mobile,recovery,textureEdge:recovery?512:mobile&&mode!=='high'?1024:2048,panoramaEdge:recovery?2048:mobile&&mode!=='high'?4096:8192,anisotropy:mobile?4:16};}
 function budgetImageSize(width,height,policy){const edge=width/Math.max(1,height)>4?policy.panoramaEdge:policy.textureEdge,k=Math.min(1,edge/Math.max(width,height));return{width:Math.max(1,Math.round(width*k)),height:Math.max(1,Math.round(height*k))};}
@@ -224,59 +481,40 @@ function installImageBudget(T,budget){for(const name of['ImageLoader','ImageBitm
 function createTextureVariants(T,loader){const textures=new Map(),sources=new Map();return function(file,rx=1,ry=1,rotation=0){const key=[file,rx,ry,rotation].join('|');if(textures.has(key))return textures.get(key);let source=sources.get(file);if(!source){source={variants:[],ready:false};sources.set(file,source);source.texture=loader.load(file,loaded=>{source.ready=true;source.texture=loaded;for(const t of source.variants){t.image=loaded.image;t.needsUpdate=true;}});}const t=source.texture.clone();source.variants.push(t);t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(rx,ry);t.rotation=rotation;t.anisotropy=4;textures.set(key,t);return t;};}
 if(typeof module!=='undefined'&&module.exports)module.exports={deviceResourcePolicy,budgetImageSize,createImageBudget,installImageBudget,createTextureVariants};
 
-// A transient reset must not strand the player's equipment or the Moon Bay
-// scene until the next session. Keep the existing loader and its request
-// coalescing. Apply this before LOD, so a retry never re-fetches optional LODs.
+// 下載的先後與重試由 asset-net 負責。這裡處理「檔案到了，解壓縮或解析卻失敗」（背景執行緒被系統收掉、記憶體一時不足）：
+// 每一個模型都會重來，一次意外不會變成整場缺一艘船。放在遠近細節（LOD）外層之前安裝。
 function installSceneRecovery(T,host=window){
- const main=new Set(['models/arms.glb','models/rod_real2.glb','models/canoe.glb',
-   'rock_moss_set_01.glb','models/mermaid_v2.glb']);
  const proto=T.GLTFLoader?.prototype;
  if(!proto||proto.__sceneRecovery)return;
- const load=proto.load;
+ const load=proto.load,delays=[600,2500,9000];
  proto.__sceneRecovery=true;
  proto.load=function(url,done,progress,failed){
-   if(!main.has(url)||typeof done!=='function')return load.call(this,url,done,progress,failed);
+   if(typeof done!=='function')return load.call(this,url,done,progress,failed);
    const loader=this;
-   let finished=false,attempt=0,current=0,timeout,retry;
-   const resume=()=>{if(!finished&&!current)request();};
-   function stop(){
-     finished=true;
-     host.clearTimeout(timeout);host.clearTimeout(retry);
-     host.removeEventListener('online',resume);
-   }
+   let handed=false,attempt=0,current=0;
    function request(){
-     host.clearTimeout(retry);
-     host.removeEventListener('online',resume);
      const run=current=++attempt;
-     const path=run===1?url:loader.manager.resolveURL(url);
-     const target=run===1?url:path+(path.includes('?')?'&':'?')+'retry='+run;
      function fail(error){
-       if(finished||run!==current)return;
-       host.clearTimeout(timeout);current=0;
-       if(attempt>=3){
-         stop();
+       // 交出去之後才發生的錯誤屬於使用端，不能重複安裝同一個模型
+       if(handed||run!==current)return;
+       current=0;
+       const gone=error?.status>=400&&error.status<500;
+       if(gone||attempt>delays.length){
+         handed=true;
          if(failed)failed(error);else console.warn('Scene model unavailable',url,error);
          return;
        }
-       host.addEventListener('online',resume);
-       if(host.navigator.onLine!==false)retry=host.setTimeout(resume,run===1?400:1600);
+       if(attempt>1)host.__NET?.forget(url);          // 連續兩次解不開：可能是存著的檔案壞了，重新下載
+       host.setTimeout(request,delays[attempt-1]);
      }
-     function arm(){
-       host.clearTimeout(timeout);
-       timeout=host.setTimeout(()=>fail(new Error('Model stalled: '+url)),30000);
-     }
-     arm();
-     return load.call(loader,target,g=>{
-       if(finished)return;
-       // A stalled request can still finish before its retry. Commit only once.
-       if(!g?.scene?.getObjectByProperty('isMesh',true)){
+     return load.call(loader,url,g=>{
+       if(handed||run!==current)return;
+       if(!g?.scene?.getObjectByProperty('isMesh',true)&&attempt<=delays.length){
          fail(new Error('Model has no mesh: '+url));return;
        }
-       stop();done(g);
-     },evt=>{
-       if(finished||run!==current)return;
-       arm();if(progress)progress(evt);
-     },fail);
+       handed=true;
+       try{done(g);}catch(error){console.error('模型安裝失敗',url,error);if(failed)failed(error);}
+     },progress,fail);
    }
    return request();
  };
@@ -5393,7 +5631,8 @@ let reefBedTex=null;
 bedTex.wrapS=bedTex.wrapT=T.RepeatWrapping; bedTex.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
 const WU = Object.assign({}, U, {uLakeBed:{value:bedTex}, uRip:{value:rip}, uRipCount:{value:0}, uDeep:{value:new T.Vector3(0.010,0.019,0.011)}, uScatter:{value:new T.Vector3(0.018,0.045,0.026)}, uWave:{value:1.0},
   uWaveTex:{value:flatTex(128,128,0)},uIsleTex:{value:flatTex(255,255,255)},uIsle:{value:new T.Vector4(0,0,0,0)},uIsleGlow:{value:V()},uIsleBed:{value:new T.Vector4(.6,.55,.42,1)},uLamp:{value:new T.Vector4(0,0,0,0)},uGlowTide:{value:0} });
-for(const [k,file] of [['uWaveTex','water.webp']])new T.TextureLoader().load('models/wonders/tex/'+file,t=>{t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());WU[k].value=t;});
+let waterRelief=false;
+for(const [k,file] of [['uWaveTex','water.webp']])new T.TextureLoader().load('models/wonders/tex/'+file,t=>{t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());WU[k].value=t;waterRelief=true;});
 const waterMat = new T.ShaderMaterial({uniforms:WU, vertexShader:SH.waterVS, fragmentShader:SH.common+SH.waterFS, extensions:{derivatives:true}, depthWrite:false});
 // The near grid owns everything inside 139 m. Leave a narrow overlap
 // for the exact radial test instead of rasterising two full water surfaces.
@@ -5734,7 +5973,7 @@ function setWind(x,z,s){ const calm=seaMode?-.34:0; U.uWind.value.set(x,z,s+(cal
 const WT={d:new T.Vector3(.010,.019,.011),s:new T.Vector3(.018,.045,.026)};
 function setWaterTint(d,s){ WT.d.set(d[0],d[1],d[2]); WT.s.set(s[0],s[1],s[2]); }
 function tintTick(dt){ const k=Math.min(1,dt*.6); WU.uDeep.value.lerp(WT.d,k); WU.uScatter.value.lerp(WT.s,k); }
-return Object.assign(api,{ WU,setShelter,setCover,sunLight,hemi,drawVisibility,storyStage, syncOutdoorCamera,godRays,raysOn,setEffects,prepareScene,updateEnvironment,resetGraphics,suspendEffects,invalidateEnvironment,interiorReflection,radiance,qualityTextures,setWaterDetail,optics,setShadows,submerged,setWaterTint, tintTick, setIce, setRefl, reflHide:o=>reflHide.push(o), setSea, isSea:()=>seaMode, setPhotoHook, setPhotoActive, setWind, setWeather, renderer, scene, camera, player, head, U, EYE_Y, shoreR, lakeRadius:shoreR0, setTime, update, addRipple, swell, resize, setPR, getPR:()=>pr, setHeldCatch:o=>{heldCatch=o;}, render, info });
+return Object.assign(api,{ WU,waterReady:()=>waterRelief,setShelter,setCover,sunLight,hemi,drawVisibility,storyStage, syncOutdoorCamera,godRays,raysOn,setEffects,prepareScene,updateEnvironment,resetGraphics,suspendEffects,invalidateEnvironment,interiorReflection,radiance,qualityTextures,setWaterDetail,optics,setShadows,submerged,setWaterTint, tintTick, setIce, setRefl, reflHide:o=>reflHide.push(o), setSea, isSea:()=>seaMode, setPhotoHook, setPhotoActive, setWind, setWeather, renderer, scene, camera, player, head, U, EYE_Y, shoreR, lakeRadius:shoreR0, setTime, update, addRipple, swell, resize, setPR, getPR:()=>pr, setHeldCatch:o=>{heldCatch=o;}, render, info });
 }
 // 劇情用同一條秒數時間軸。依台詞標點停頓，用字音節奏控制開口與圓唇。
 function actorSpeech(role){
@@ -9340,7 +9579,7 @@ if(T.GLTFLoader) new T.GLTFLoader().load('models/canoe.glb',g=>{ const o=g.scene
   boat.add(w,cap);canoeLighting=lighting;
   boardingHull.material.map.dispose();
   for(const m of [boardingHull,boardingMask]){m.geometry.dispose();m.material.dispose();}
-  boardingHull=boardingMask=null;
+  boardingHull=boardingMask=null;boat.userData.real=true;
 });
 /* First-person paddle */
 {
@@ -9645,7 +9884,7 @@ function update(dt,t){
   sT-=dt; if(sT<=0){ sT=rand(3,9); if(!window.SceneSound?.wildlife()&&cur.r<.5&&!onIce()&&!W.isSea()&&!document.body.classList.contains('underwater')){ const per=ctx.period(); if(per==='night'||per==='dusk') Snd.frog(); else Snd.bird(); } }
 }
 return {
-  update, paddle, padOn:()=>padOn, padGrip, obstacles:OBST, setZone(i){ zoneI=i; wantSpot(i); }, zoneId:()=>SPOTS[zoneI].base||SPOTS[zoneI].id,zoneIndex:()=>zoneI, setSpot(i){ spotI=i; zoneI=i; wantSpot(i); gs={mode:'off'}; gator.visible=false; tapB.classList.add('hidden'); },
+  update, paddle, boatReal:()=>!!boat.userData.real, padOn:()=>padOn, padGrip, obstacles:OBST, setZone(i){ zoneI=i; wantSpot(i); }, zoneId:()=>SPOTS[zoneI].base||SPOTS[zoneI].id,zoneIndex:()=>zoneI, setSpot(i){ spotI=i; zoneI=i; wantSpot(i); gs={mode:'off'}; gator.visible=false; tapB.classList.add('hidden'); },
   raid:dist=>{ if(gs.mode==='off'&&raidOk()){ spawnRaid(dist); return true; } return false; }, gatorMode:()=>gs.mode,
   spotAff:id=>sp().aff[id]||1, sizeB:()=>sp().size, rareB:()=>sp().rare+.15*cur.f,
   wxAff(id){ let m=1; if(cur.r>.5&&['lmbass','smbass','channel','bowfin'].includes(id)) m*=1.3; if(cur.c>.5&&['lmbass','smbass'].includes(id)) m*=1.15; return m; },
@@ -9734,11 +9973,11 @@ return{plant,mat};
 const WONDERS=[
  {id:'cave',name:'龍宮溶洞',loc:'lake',at:[-50,-146],map:[0,-78,256],reach:120,kind:'cave',view:[-2,34,0],zone:'deep',bed:[.36,.34,.24,1.5],
   real:'越南豐芽洞・紐西蘭懷托摩',where:'搭船才能進入的地下河',scene:'鐘乳石、天窗光束、螢火蟲洞頂',bedSound:'cave'},
- {id:'arch',name:'天門海拱',loc:'sea',at:[-390,440],map:[0,0,384],reach:190,kind:'chalk',view:[86,-104,3.0],zone:'reef',bed:[.74,.72,.62,.8],
+ {id:'arch',name:'天門海拱',loc:'sea',at:[-390,440],map:[0,0,384],reach:190,kind:'chalk',view:[86,-104,3.0],face:-171,zone:'reef',bed:[.74,.72,.62,.8],
   real:'法國埃特勒塔・英國杜德爾門',where:'白堊岩海岸',scene:'可以開船穿過的天然石拱與尖岩',bedSound:'seabirds'},
  {id:'grotto',name:'藍洞',loc:'sea',turn:-1,at:[300,520],map:[0,-10,192],reach:110,kind:'grotto',view:[1,74,0],zone:'reef',bed:[.70,.74,.70,.55],glow:[.02,.42,1.0],
   real:'義大利卡布里島藍洞',where:'石灰岩海蝕洞',scene:'陽光從水下洞口折射，整座洞發出藍光',bedSound:'seacave'},
- {id:'karst',name:'千峰海灣',loc:'sea',at:[700,130],map:[-5,-32,448],reach:215,kind:'lime',view:[-20,-206,3.05],zone:'reef',bed:[.55,.55,.42,1.25],water:[.02,.20,.20],
+ {id:'karst',name:'千峰海灣',loc:'sea',at:[700,130],map:[-5,-32,448],reach:215,kind:'lime',view:[-20,-206,3.05],face:-158,zone:'reef',bed:[.55,.55,.42,1.25],water:[.02,.20,.20],
   real:'越南下龍灣',where:'被海水淹沒的喀斯特峰林',scene:'從海面拔起的石灰岩峰與穿山水道',bedSound:'shore'},
  {id:'basalt',name:'萬柱玄武',loc:'sea',turn:-1,at:[-770,70],map:[2,-4,288],reach:150,kind:'basalt',view:[-3,74,0],zone:'reef',bed:[.22,.23,.23,.9],
   real:'澎湖桶盤嶼・蘇格蘭芬加爾洞',where:'冷卻收縮的熔岩柱',scene:'六角石柱、柱體海蝕洞與入海石階',bedSound:'seacave'},
@@ -9748,11 +9987,13 @@ const WONDERS=[
   real:'冰島傑古沙龍・南極半島',where:'冰河崩落的冰山群',scene:'藍冰拱門、企鵝，夜裡有極光',bedSound:'bergs'},
  {id:'volcano',name:'赤焰火山',loc:'sea',turn:-1,at:[790,900],map:[0,0,512],reach:235,kind:'lava',view:[96,254,.32],zone:'blue',bed:[.10,.09,.085,1.2],glow:[1.0,.23,.03],
   real:'夏威夷基拉韋厄・義大利斯特龍博利',where:'仍在成長的火山島',scene:'熔岩河流進海裡、蒸氣與火山灰',bedSound:'lava'},
- {id:'atoll',single:true,name:'翡翠環礁',loc:'sea',at:[90,1230],map:[0,0,512],reach:215,kind:'sand',view:[34,-206,2.98],zone:'reef',bed:[.93,.88,.72,.62],water:[.015,.26,.30],calm:.5,
+ {id:'atoll',single:true,name:'翡翠環礁',loc:'sea',at:[90,1230],map:[0,0,512],reach:215,kind:'sand',view:[34,-206,2.98],face:-138,zone:'reef',bed:[.93,.88,.72,.62],water:[.015,.26,.30],calm:.5,
   real:'貝里斯大藍洞・馬爾地夫',where:'珊瑚圍成的潟湖',scene:'白沙洲、椰林、深藍巨洞與海龜',bedSound:'shore'}
 ];
+/* 海上釣位面向船的左舷：下錨時船身橫擺，抵達後第一眼就是那片景色，不是空的海面 */
+const wonderHead=w=>{if(w.loc!=='sea')return w.view[2];if(w.face!=null)return Math.PI/2-w.face*Math.PI/180;const k=w.turn||1,q=w.map,dx=(q[0]-w.view[0])*k,dz=(q[1]-w.view[1])*k;return Math.PI/2-Math.atan2(dx,-dz);};
 for(const w of WONDERS)SPOTS.push({id:w.id,name:w.name,sub:w.scene,wonder:true,base:w.zone,loc:w.loc==='sea'?'sea':undefined,
-  pos:[w.at[0]+(w.turn||1)*w.view[0],w.at[1]+(w.turn||1)*w.view[1]],head:w.view[2]+(w.turn===-1?Math.PI:0),eye:w.loc==='sea'?3.2:1.0,kayak:w.loc!=='sea',yacht:w.loc==='sea',lv:w.loc==='sea'?8:3,
+  pos:[w.at[0]+(w.turn||1)*w.view[0],w.at[1]+(w.turn||1)*w.view[1]],head:wonderHead(w),eye:w.loc==='sea'?3.2:1.0,kayak:w.loc!=='sea',yacht:w.loc==='sea',lv:w.loc==='sea'?8:3,
   aff:(SPOTS.find(s=>s.id===w.zone)||{}).aff||{},size:1.12,rare:.45});
 
 function createWonders(W,P,c){
@@ -10137,7 +10378,8 @@ const aurora=(()=>{ // 極光：三道沿弧線飄動的光幕，掛在鏡頭周
   grp.visible=false;S.add(grp);return{grp,mat};})();
 
 /* ---------- 載入與遠近切換 ---------- */
-const gltf=(url,ok,bad)=>new T.GLTFLoader().load(PATH+url+'?v='+(window.__APP_BUILD||'1'),ok,undefined,bad);
+const gltf=(url,ok,bad)=>new T.GLTFLoader().load(PATH+url,ok,undefined,bad);
+const net=window.__NET,getJSON=url=>net?net.json(url):fetch(url).then(r=>r.ok?r.json():Promise.reject(Error('擺設')));
 const sites=WONDERS.map(w=>{
   const root=new T.Group();root.position.set(w.at[0],0,w.at[1]);const dir=w.turn||1;if(dir<0)root.rotation.y=Math.PI;root.name='Wonder-'+w.id;root.visible=false;S.add(root);
   const near=new T.Group(),far=new T.Group(),fx=new T.Group();near.visible=fx.visible=false;root.add(near,far,fx);
@@ -10146,11 +10388,11 @@ const sites=WONDERS.map(w=>{
 });
 const byId=Object.fromEntries(sites.map(s=>[s.w.id,s]));
 function loadFar(s){if(s.st.far)return;s.st.far=1;gltf(s.w.id+(s.w.single?'_near.glb':'_far.glb'),g=>{g.scene.traverse(m=>{if(m.isMesh){const q=new T.Mesh(dressGeometry(m.geometry),rockMaterial(s.w.kind,s.w,true));q.userData.farRock=true;q.renderOrder=-3;s.far.add(q);}});s.st.farReady=1;s.w.dress?.far?.(s);},()=>{s.st.far=0;s.retry=G.t+8;});}
-function loadMap(s){if(s.st.map)return;s.st.map=1;const im=new Image();im.onload=()=>{
+function loadMap(s){if(s.st.map)return;s.st.map=1;const im=new Image();let own='';im.onload=()=>{if(own)URL.revokeObjectURL(own);
     const cv=document.createElement('canvas');cv.width=im.width;cv.height=im.height;const g=cv.getContext('2d',{willReadFrequently:true});g.drawImage(im,0,0);const d=g.getImageData(0,0,im.width,im.height).data,N=im.height,a=new Uint8Array(N*N*3);
     for(let y=0;y<N;y++)for(let x=0;x<N;x++){const i=(y*im.width+x)*4,j=(y*im.width+x+N)*4,k=(y*N+x)*3;a[k]=d[i];a[k+1]=d[i+2];a[k+2]=d[j];}   // 岸距、天光、洞頂
     s.map={N,a};const t=s.tex=new T.Texture(im);t.flipY=false;t.generateMipmaps=false;t.minFilter=t.magFilter=T.LinearFilter;t.needsUpdate=true;for(const own of[rockMaterial(s.w.kind,s.w).userData.own,rockMaterial(s.w.kind,s.w,true).userData.own]){own.uMap.value=t;own.uMapAt.value.set(s.cx,s.cz,s.dir/s.w.map[2],1);}};
-  im.onerror=()=>{s.st.map=0;s.retry=G.t+8;};im.src=PATH+s.w.id+'.png';}
+  im.onerror=()=>{s.st.map=0;s.retry=G.t+8;};const src=PATH+s.w.id+'.png';if(net)net.blob(src).then(b=>{im.src=own=URL.createObjectURL(b);},im.onerror);else im.src=src;}
 /* 樹蔭：依每棵樹的位置把樹下的岩面與草地壓暗，樹才會「站」在地上 */
 function canopyShade(g,A){
   const p=g.attributes.position,q=g.attributes.aCol,C=5,H=new Map();for(let i=0;i<A.length;i+=4){const k=Math.floor(A[i]/C)*8191+Math.floor(A[i+2]/C);let l=H.get(k);if(!l)H.set(k,l=[]);l.push(i);}
@@ -10166,7 +10408,7 @@ function loadNear(s){if(s.st.near)return;s.st.near=1;const fail=()=>{s.st.near=s
     s.w.dress?.near?.(s,d);
   };
   // 先拿擺設（含可見集合與樹的位置），再切岩壁
-  fetch(PATH+s.w.id+'.json').then(r=>r.ok?r.json():Promise.reject(Error('擺設'))).then(d=>{const first=!s.data;s.data=d;if(first)dressUp(d);
+  getJSON(PATH+s.w.id+'.json').then(d=>{const first=!s.data;s.data=d;if(first)dressUp(d);
     gltf(s.w.id+'_near.glb',g=>{let geo=null;g.scene.traverse(m=>{if(m.isMesh)geo=dressGeometry(m.geometry);});
       if(!geo)return;if(s.treeA&&geo.attributes.aCol)canopyShade(geo,s.treeA);s.near.add(chunks(geo,rockMaterial(s.w.kind,s.w),s.w.id==='cave'?7:5,d.pvs));
       if(s.w.id==='cave'){s.fx.add(glowworms(s,geo));s.fx.add(lightShaft(28,-151,25,5.0));s.fx.add(lightShaft(-15,-45,16,1.7));}
@@ -10255,10 +10497,11 @@ function update(dt,t){
   slowT-=dt;const scan=slowT<=0;if(scan)slowT=.35;
   W.camera.getWorldDirection(gd3);const camYaw=Math.atan2(-gd3.x,-gd3.z),pitch=Math.abs(gd3.y),camHalf=pitch>.72?3:Math.atan(Math.tan(W.camera.fov*Math.PI/360)*W.camera.aspect)/Math.max(.35,1-pitch*1.1);
   let best=null,bd=1e9;
+  if(scan)sites.sort((a,b)=>a.dist-b.dist);   // 近的先下載
   for(const s of sites){
     const here=on&&(s.w.loc==='sea')===sea;s.root.visible=here&&(s.st.farReady||s.st.nearReady)?true:false;if(!here)continue;
     const dx=Math.max(0,Math.abs(bx-s.cx)-s.half*.72),dz=Math.max(0,Math.abs(bz-s.cz)-s.half*.72);s.dist=Math.hypot(dx,dz);if(s.dist<bd){bd=s.dist;best=s;}
-    if(scan&&t>s.retry){loadFar(s);if(s.dist<430||s.w.id==='volcano')loadMap(s);if(s.dist<300)loadNear(s);}
+    if(scan&&t>s.retry){loadFar(s);if(s.dist<430||s.w.id==='volcano')loadMap(s);if(s.dist<300||G.autoSail===s.w.id)loadNear(s);}
     const wantNear=s.st.nearReady&&s.dist<(s.nearOn?250:215)*(tier()==='low'?.75:1);s.nearOn=wantNear;
     s.near.visible=wantNear;s.far.visible=!!s.st.farReady&&!wantNear;s.fx.visible=!!s.data&&s.dist<520;
     if(s.trees)s.grove.update(ge.set(s.dir*(eye.x-s.w.at[0]),eye.y,s.dir*(eye.z-s.w.at[1])),camYaw+(s.dir<0?Math.PI:0),camHalf,(tier()==='low'?.4:tier()==='mid'?.72:1)*(s.dist>260?.6:1),s.dist<900);
@@ -10302,8 +10545,14 @@ W.onReflection=on=>{for(const s of sites){if(!s.nearOn||!s.st.farReady)continue;
     s.near.visible=!on;s.far.visible=on;}};
 const api={update,sites,byId,sd,ceiling,openSky,slope,siteAt,pushHull,navigable,keepWet,reach,active:()=>active,shade:()=>shade,rockMaterial,tex,HAZE,X,puffs,treeMaterial,loadFar,loadNear,loadMap,
   drawHaze,ready:s=>!!(s.st.nearReady&&s.map&&s.data),
+  /* 直接前往某個秘境：地形、航行圖、岩壁貼圖都到了才算抵達 */
+  arrived(id){const s=byId[id];if(!s)return true;if(!s.st.near||!s.st.map||!s.st.far){loadFar(s);loadMap(s);loadNear(s);}
+    if(!api.ready(s))return false;const o=rockMaterial(s.w.kind,s.w).userData.own;return ['uA','uN','uB','uM','uG','uH'].every(k=>!o[k]?.value||!!o[k].value.image);},
   /* 算不算「到了」：進入範圍，或就在入口航標旁。發現、海域名稱都用這一條 */
   at:(s,x=G.base.x,z=G.base.z)=>s.dist<30||Math.hypot(s.w.at[0]+s.dir*s.w.view[0]-x,s.w.at[1]+s.dir*s.w.view[1]-z)<48,
+  farFiles:()=>WONDERS.filter(w=>w.loc==='sea').map(w=>PATH+w.id+(w.single?'_near.glb':'_far.glb')),
+  /* 眼前的目的地：素材排隊時優先 */
+  focus:()=>G.autoSail||(sites.reduce((a,s)=>s.dist<(a?a.dist:380)?s:a,null)?.w.id??null),
   near:()=>sites.filter(s=>s.root.visible).sort((a,b)=>a.dist-b.dist)[0]||null,view:null};
 return api;
 }
@@ -10399,26 +10648,29 @@ function drawNav(t){
   if(t<navAt)return;navAt=t+.12;const show=G.voyaging&&G.state==='idle'&&(G.loc==='sea'||SPOTS[G.spot].kayak);const w=show?guide():null;if(!w){nav.hidden=true;return;}
   const p=world(w),dx=p[0]-G.base.x,dz=p[1]-G.base.z,d=Math.hypot(dx,dz);if(d<46&&w0.seen[w.id]){if(target===w.id){target=null;G.autoSail=null;}nav.hidden=true;return;}
   nav.hidden=false;const a=Math.atan2(-dx,-dz)-G.head;nav.querySelector('#wxNeedle').setAttribute('transform',`rotate(${(-a*180/Math.PI).toFixed(0)} 20 20)`);
-  nav.querySelector('b').textContent=w0.seen[w.id]||target===w.id?w.name:'未知的景象';nav.querySelector('small').textContent=(d>950?(d/1000).toFixed(1)+' km':d<60?'就在眼前':Math.round(d/10)*10+' m')+(G.autoSail?'　自動巡航':'');
+  nav.querySelector('b').textContent=w0.seen[w.id]||target===w.id?w.name:'未知的景象';nav.querySelector('small').textContent=(d>950?(d/1000).toFixed(1)+' km':d<60?'就在眼前':Math.round(d/10)*10+' m')+(G.autoSail?'　自動巡航':'')+(site_(w));
 }
+function site_(w){const s=WON.byId[w.id];return s&&s.st.near&&s.dist<430&&!WON.ready(s)?'　景色下載中':'';}
 nav.addEventListener('click',()=>{c.Snd.click?.();openAtlas('map');});
 /* 自動巡航：沿航標前進，岩壁靠近時自己繞開；碰搖桿就交還給玩家 */
 function autopilot(KY,dt){
   if(!G.autoSail)return null;const w=WONDERS.find(q=>q.id===G.autoSail);if(!w||Math.abs(KY.thr)>.12||Math.abs(KY.turn)>.12||G.state!=='idle'){G.autoSail=null;return null;}
   const p=world(w),dx=p[0]-G.base.x,dz=p[1]-G.base.z,d=Math.hypot(dx,dz);if(d<14){G.autoSail=null;c.toast('⚓ 抵達'+w.name,'good',2400);return{thr:0,turn:0};}
+  // 景色還在下載：在外海放慢等它，不要開到一片空海面
+  const site=WON.byId[w.id];if(site&&!WON.ready(site)&&site.dist<230)return{thr:0,turn:0};
   let a=Math.atan2(-dx,-dz),best=0,bs=-1e9;for(let k=-6;k<=6;k++){const h=a+k*.26,sx=-Math.sin(h),sz=-Math.cos(h);let free=60;for(let r=6;r<60;r+=6)if(WON.sd(G.base.x+sx*r,G.base.z+sz*r)<4.5){free=r;break;}const sc=Math.min(free,d)-Math.abs(k)*3.2;if(sc>bs){bs=sc;best=h;}}
   const e=Math.atan2(Math.sin(best-G.head),Math.cos(best-G.head));return{thr:clamp(d/60,.28,1)*(Math.abs(e)>.8?.35:1),turn:clamp(-e*1.7,-1,1)};
 }
 
 /* ---------- 發現 ---------- */
-let cardT=0;
+let cardT=0,cardFor='';
 /* 主畫面按鈕要不要收起來：只由這裡決定（發現卡、開箱、海圖任何一個開著就收） */
 const quiet=()=>document.body.classList.toggle('wxQuiet',!!(cardT>0||show||!atlas.hidden));
 const thumb=id=>'models/wonders/view/'+id+'.webp';
 function discover(w){
   w0.seen[w.id]=Date.now();persist();const n=Object.keys(w0.seen).length;c.addXP(300);save.coins+=1200;c.setCoins();
   card.innerHTML=`<div class="in"><div class="k">發現秘境　${n} / ${WONDERS.length}</div><h2>${w.name}</h2><div class="r">靈感來自　${w.real}</div><p>${WONDER_FACT[w.id]}</p><div class="bt"><button class="wxb p" data-k="tour">環景欣賞</button><button class="wxb" data-k="ok">繼續航行</button></div></div>`;
-  card.hidden=false;requestAnimationFrame(()=>{if(cardT>0)card.classList.add('on');});cardT=16;quiet();c.Snd.fanfare?c.Snd.fanfare():c.Snd.coin();
+  card.hidden=false;requestAnimationFrame(()=>{if(cardT>0)card.classList.add('on');});cardT=16;cardFor=w.id;quiet();c.Snd.fanfare?c.Snd.fanfare():c.Snd.coin();
   setTimeout(()=>c.toast('🧭 新秘境　🪙1200　經驗 +300','good',2600),900);if(target===w.id){target=null;}
 }
 function closeCard(){cardT=0;card.classList.remove('on');quiet();setTimeout(()=>{if(!cardT)card.hidden=true;},900);}
@@ -10563,7 +10815,7 @@ atlas.addEventListener('click',e=>{
 let slow=0,lx=null,lz=0;
 function update(dt,t){
   if(!atlas.hidden&&G.state!=='idle'&&G.state!=='home')closeAtlas();
-  drawNav(t);burst.tick(dt);if(cardT>0&&(cardT-=dt)<=0)closeCard();
+  drawNav(t);burst.tick(dt);if(cardT>0&&((cardT-=dt)<=0||WON.near()?.w.id!==cardFor))closeCard();
   if(lx!==null&&G.voyaging){const d=Math.hypot(G.base.x-lx,G.base.z-lz);if(d<3)w0.dist+=d;}lx=G.base.x;lz=G.base.z;
   slow-=dt;const live=G.state==='idle'&&!tour&&!show;
   if(slow<=0){slow=.5;const s=WON.near();
@@ -11350,7 +11602,7 @@ function panoLoad(url,onLoad,onErr){
   if(typeof createImageBitmap!=='function'||typeof fetch!=='function') return tl.load(url,onLoad,undefined,onErr);
   const t=new T.Texture(); t.format=T.RGBFormat; try{ mgr.itemStart(url); }catch(_){}
   const end=()=>{ try{ mgr.itemEnd(url); }catch(_){} };
-  fetch(url).then(r=>{ if(!r.ok) throw new Error('http '+r.status); return r.blob(); })
+  (window.__NET?window.__NET.blob(url):fetch(url).then(r=>{ if(!r.ok) throw new Error('http '+r.status); return r.blob(); }))
     .then(b=>createImageBitmap(b,{imageOrientation:'flipY',premultiplyAlpha:'none',colorSpaceConversion:'none'}))
     .then(bm=>{ let im=bm; try{ if(window.__imageBudget&&window.__imageBudget.resize){ im=window.__imageBudget.resize(bm); if(im!==bm&&bm.close) bm.close(); } }catch(_){ im=bm; }
       try{ im.__assetURL=String(url).split('/').pop(); }catch(_){}
@@ -11435,7 +11687,11 @@ if(Number.isFinite(initialHour)){
   loadKey(a);loadKey(b);
 }
 /* 目前這個地點、這個時段要用的實拍照片是不是都載好了（換地點時黑幕等這個） */
-W.photoReady=h=>{ try{ const [a,b]=sched(h), A=tex[SET+'_'+a], B=tex[SET+'_'+b]; return !!(A&&A.ready&&B&&B.ready); }catch(e){ return true; } };
+/* 現在這個時段的天空照片（素材排隊時算急件） */
+W.photoFiles=h=>{ const [a,b]=sched(h),pre=SETS[SET].pre; return [a,b].flatMap(k=>[pre+k+'_band.jpg',pre+k+'_full.jpg']); };
+/* 某個地點、某個時段會用到的照片：還在湖邊時先存好出海要用的 */
+W.photoFilesFor=(set,h)=>{ const [a,b]=sched(h),pre=SETS[set]?.pre; return pre==null?[]:[...new Set([a,b])].flatMap(k=>[pre+k+'_band.jpg',pre+k+'_full.jpg']); };
+W.photoReady=h=>{ try{ const [a,b]=sched(h); loadKey(a); loadKey(b); const A=tex[SET+'_'+a], B=tex[SET+'_'+b]; return !!(A&&A.ready&&B&&B.ready); }catch(e){ return true; } };
 W.setPhotoHook((h,wx)=>{
   // Thin surface film accumulates during rain, evaporates more slowly once the sun returns.
   const now=U.uTime.value, dt=clamp(now-lastWetTime,0,.25);lastWetTime=now;
@@ -12727,9 +12983,10 @@ function warmTextures(g,f){ try{ if(BAKED.has(f)||!W.renderer||!W.renderer.initT
       const t=warmQ.shift(); if(!t){ clearInterval(warmTimer); warmTimer=0; return; } try{ W.renderer.initTexture(t); }catch(e){} },300); }catch(e){} }
 function load(f){
   if(files[f]?.g||files[f]?.loading||Date.now()<(files[f]?.retryAt||0))return;
-  const e=files[f]={g:null,loading:true};
+  const old=files[f],e=files[f]={g:null,loading:true};
   const ok=g=>{e.g=g;e.loading=false;warmTextures(g,f);(waiters[f]||[]).forEach(fn=>{try{fn(g);}catch(err){console.warn('real',f,err);}});delete waiters[f];};
-  loader.load(REAL_DIR+f+'.glb',ok,undefined,()=>{e.loading=false;e.retryAt=Date.now()+5000;});
+  // 有人在等的模型不能只試一次：以前船的模型失敗後沒有人再要一次，整場都是備用的方塊船
+  loader.load(REAL_DIR+f+'.glb',ok,undefined,()=>{e.loading=false;e.tries=(old?.tries||0)+1;e.retryAt=Date.now()+5000;if(waiters[f]?.length&&e.tries<8)setTimeout(()=>load(f),5200*e.tries);});
 }
 const ready=f=>files[f]&&files[f].g;
 function onReady(f,fn){ if(ready(f)) fn(files[f].g); else (waiters[f]=waiters[f]||[]).push(fn); }
@@ -13288,7 +13545,7 @@ const want=id=>{ if(RFISH[id]) load(RFISH[id][0]); };   // 圖鑑詳細頁要看
 function glowTick(){ const lt=W.info?W.info.light:1, k=Math.max(0,.6-lt); GLOW.forEach(n=>n.emissiveIntensity=.12+k*1.0); }
 // 水族箱在小屋裡沒有跑戶外的 update，自己逐隻驅動甲殼類的骨架
 const poseRig=(g,dt)=>{ let r=null; g.traverse(o=>{ if(!r&&o.userData&&o.userData.rig) r=o.userData.rig; }); if(r) poseFish(r,dt); };
-return {glowTick,preload,want,fish,swimmer,fishReady,fishUnavailable,attach,attachYacht,update,credits,poseRig};
+return {glowTick,preload,want,ready:f=>!!ready(f),fish,swimmer,fishReady,fishUnavailable,attach,attachYacht,update,credits,poseRig};
 }
 /* 耶魯亮星星表 BSC5（Hoffleit & Warren, NASA ADC / CDS V/50），星等≤6.0 */
 const STAR_B64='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';
@@ -14970,6 +15227,7 @@ function createDiag(W,c){
   else if(f.avg&&f.avg<50){if(cpu<frameMs*.55)lines.push('判定：GPU 瓶頸（CPU 每幀只用 '+cpu+'ms，幀長 '+frameMs+'ms）。GPU 吃不完像素：優先降主畫面解析度，其次倒影解析度，再來陰影圖');else{const top=Object.entries(stages).sort((a,b)=>b[1]-a[1])[0];lines.push('判定：CPU 瓶頸，最重階段 '+(top?top[0]+' '+top[1]+'ms':'?')+'（simulation=魚與物理，actors=角色動畫，render=繪製提交）');}}else lines.push(f.avg?'判定：幀率正常（'+f.avg+'）':'判定：尚無幀率資料，請在遊戲中停留 10 秒再按');
   lines.push('卡頓：近 10 秒 '+dist.over33+' 幀超過 33ms、'+dist.over100+' 幀超過 100ms（p50 '+dist.p50+' / p95 '+dist.p95+'ms）；近 60 秒長任務 '+longs.filter(l=>Date.now()-l.at<60000).length+' 次'+(longs.length?'，最近：'+longs.slice(-3).map(l=>l.ms+'ms '+l.why).join('；'):''));
   lines.push('最重物件：'+heavy());
+  if(window.__NET){const n=window.__NET.snapshot();lines.push('素材下載：完成 '+n.downloaded+' 件 '+(n.bytes/1048576).toFixed(1)+'MB、手機已存 '+n.cached+' 件、重試 '+n.retries+'、停滯 '+n.stalls+'、失敗 '+n.failed+'；排隊 '+n.queue+'、進行中 '+(n.running.slice(0,4).join('、')||'無')+(n.lastError?'；最後錯誤 '+n.lastError:'')+(n.storeError?'；存檔 '+n.storeError:''));}
   // 場景切換前後的資源數量：切出去再切回來若一直往上長，就是沒釋放（越玩越卡、閃退的來源）
   if(trend.length>1)lines.push('資源趨勢（場景:階段 幾何/貼圖/程式/記憶體MB）：'+trend.slice(-8).map(x=>x.key+' '+x.g+'/'+x.t+'/'+x.p+'/'+x.heap).join(' → ')+'；目前 '+(W.renderer.info.memory?.geometries||0)+'/'+(W.renderer.info.memory?.textures||0)+'/'+(W.renderer.info.programs?.length||0));
   const mem=performance.memory?('JS 記憶體 '+Math.round(performance.memory.usedJSHeapSize/1048576)+'MB／上限 '+Math.round(performance.memory.jsHeapSizeLimit/1048576)+'MB'):'JS 記憶體 不可量測';lines.push(mem+'｜裝置記憶體 '+(navigator.deviceMemory||'?')+'GB｜核心 '+(navigator.hardwareConcurrency||'?')+'｜顯示中斷 '+gpuLost+' 次');
@@ -18488,7 +18746,7 @@ const PWA=(()=>{ let deferred=null, installed=matchMedia('(display-mode: standal
   window.addEventListener('appinstalled',()=>{ installed=true; deferred=null; });
 /* 自動偵測新版本：網頁內建這次部署的版本號，定時（開啟時、每 10 分鐘、切回畫面時）比對伺服器上的 version.json；
    有新版就在畫面上方跳出「有新版本」，玩家按下後清掉舊快取並重新載入（存檔在 localStorage，不受影響） */
-(()=>{ const APP_VER='20261224130651'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
+(()=>{ const APP_VER='20261224145115'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
   { const tag=document.createElement('div'); tag.id='verTag'; tag.textContent='版本 '+APP_VER.slice(4,8)+'-'+APP_VER.slice(8,12); tag.style.cssText='position:fixed;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 6px);z-index:95;font:11px system-ui;color:rgba(255,255,255,.45);pointer-events:none';
     document.body.appendChild(tag); const sb=document.getElementById('startBtn'); if(sb) sb.addEventListener('click',()=>setTimeout(()=>tag.remove(),400)); }   /* 標題畫面右下角顯示版本號：一眼就能確認手機上跑的是不是最新版 */
   const bar=document.createElement('div');bar.id='updateNotice'; bar.style.cssText='position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translateX(-50%);z-index:90;display:none;align-items:center;gap:10px;padding:9px 14px;border-radius:999px;background:rgba(20,30,48,.92);border:1px solid rgba(255,214,120,.6);color:#ffe3a3;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.45);font-family:sans-serif';
@@ -20084,7 +20342,7 @@ function create(env){
     if(pending)return pending;
     const ac=ctx, cancel=typeof AbortController==='function'?new AbortController():null;
     const timeout=cancel&&setTimeout(()=>cancel.abort(),12000);
-    pending=Promise.resolve().then(()=>env.fetch('sfx/fish/reeds.mp3?v=1',{signal:cancel?.signal}))
+    pending=Promise.resolve().then(()=>(env.__NET||env).fetch('sfx/fish/reeds.mp3?v=1',{signal:cancel?.signal}))
       .then(r=>{if(!r.ok)throw Error('no fish bank');return r.arrayBuffer();})
       .then(a=>ac.decodeAudioData(a)).then(b=>{
         if(!(b.duration>=19.77&&b.duration<20))throw Error('incomplete fish bank');
@@ -20265,7 +20523,7 @@ function create(env){
     const clock=ctx;
     e={size:0};cache.set(id,e);
     const guard=new AbortController(),timeout=setTimeout(()=>guard.abort(),9000);
-    e.promise=Promise.resolve().then(()=>env.fetch('sfx/scene/'+id+'.mp3?v=shore1',{signal:guard.signal}))
+    e.promise=Promise.resolve().then(()=>(env.__NET||env).fetch('sfx/scene/'+id+'.mp3?v=shore1',{signal:guard.signal}))
     .then(r=>{if(!r.ok)throw Error('sample');return r.arrayBuffer();})
     .then(raw=>clock.decodeAudioData(raw)).then(buf=>{
       if(!buf?.length||ctx!==clock)throw Error('empty');
@@ -22195,9 +22453,9 @@ const Snd=(()=>{
     if(window.AnglerVoice)window.AnglerVoice.notice=text=>toast(text,'warn',2400);
     window.MoonScore?.attach(ctx,scoreBus,()=>on); if(indoor) setTimeout(()=>{ if(indoor) musicStart(); },0);
     // 真實錄音音效（OpenGameArt「Fisheefects」，CC0）：捲線器、水花；載入失敗就沿用合成音
-    ['reel','splash'].forEach(k=>fetch('sfx_'+k+'.mp3').then(r=>r.arrayBuffer()).then(b=>ctx.decodeAudioData(b)).then(buf=>{ SMP[k]=buf; }).catch(()=>{}));
+    ['reel','splash'].forEach(k=>assetFetch('sfx_'+k+'.mp3').then(r=>r.arrayBuffer()).then(b=>ctx.decodeAudioData(b)).then(buf=>{ SMP[k]=buf; }).catch(()=>{}));
     /* 實錄音效（sfx/名稱_編號.mp3）：同一種聲音有幾個不同的錄音，每次隨機挑一個並微調音高，不會每次都一模一樣。還沒載到或沒有錄音的，退回合成聲 */
-    for(const k in SVAR) for(let i=0;i<SVAR[k];i++) fetch('sfx/'+k+'_'+i+'.mp3').then(r=>r.arrayBuffer()).then(b=>ctx.decodeAudioData(b)).then(buf=>{ SMP[k+'_'+i]=buf; }).catch(()=>{});
+    for(const k in SVAR) for(let i=0;i<SVAR[k];i++) assetFetch('sfx/'+k+'_'+i+'.mp3').then(r=>r.arrayBuffer()).then(b=>ctx.decodeAudioData(b)).then(buf=>{ SMP[k+'_'+i]=buf; }).catch(()=>{});
     nb=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate); const d=nb.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
     const amb=(rate,type,f,q,g0,lf,lg)=>{ const s=ctx.createBufferSource(); s.buffer=nb; s.loop=true; s.playbackRate.value=rate;
       const fl=ctx.createBiquadFilter(); fl.type=type; fl.frequency.value=f; fl.Q.value=q; const g=ctx.createGain(); g.gain.value=g0;
@@ -23201,7 +23459,7 @@ function goSpot(i){ if(G.state==='home'){ leaveHome(()=>goSpot(i)); return; }   
   if(G.state!=='idle'){ toast('先收線再移動','warn'); return; } { const lk=window.__STORY&&window.__STORY.lock(i); if(lk){ toast('🔒 '+lk,'warn',2400); return; } }
   // 上一行：所有入口共用的開放檢查
   const s=SPOTS[i]; stopVoyage(); if(i!==0)practice.finish();G.state='travel'; fadeEl.classList.add('on'); Snd.paddle(); setTimeout(()=>Snd.paddle(),380);
-  setTimeout(()=>{ G.spot=i; G.base.set(s.pos[0],0,s.pos[1]); G.head=s.head;G.boatStation='fishing';G.angler=null;G.fishingYaw=0; G.yaw=G.yawT=0; save.spot=i; persist(); WL.setSpot(i); if((s.loc||'lake')!==SEA.loc()) SEA.setLoc(s.loc||'lake'); fadeOutWhenReady(); G.state='idle'; toast('抵達'+s.name); if(s.id==='moon'&&!save.lagoonPg){ save.lagoonPg=1; persist(); setTimeout(()=>{ if(window.__STORY&&window.__STORY.page) window.__STORY.page('手記・附頁：月光灣的秘密','月光灣不是普通的湖灣。<br><br>灣底有一條很深的石縫，一路通到外海。平常潮水進不來，可是每逢月圓、大潮漲到最高的那幾夜，海水就會從石縫湧進灣裡。<br><br>那幾夜，我在這裡釣過小丑魚、藍色的刺尾鯛、拖著長絲的鰺……都是海裡才有的魚。月亮越圓，牠們越多。<br><br>霜汐說，她就是順著那條水道游進來的。<br><br>還有一件事，我只敢寫在這裡：有一年滿月的深夜，我看見一隻長著鹿角的海馬，比我的船還長，在月光下慢慢游過灣口。'); },1600); }; },750); }
+  setTimeout(()=>{ G.spot=i; G.base.set(s.pos[0],0,s.pos[1]); G.head=s.head;G.boatStation='fishing';G.angler=null;G.fishingYaw=0; G.yaw=G.yawT=0; save.spot=i; persist(); WL.setSpot(i); if((s.loc||'lake')!==SEA.loc()) SEA.setLoc(s.loc||'lake'); G.state='idle'; if(!holdScene()) fadeOutWhenReady(); toast('抵達'+s.name); if(s.id==='moon'&&!save.lagoonPg){ save.lagoonPg=1; persist(); setTimeout(()=>{ if(window.__STORY&&window.__STORY.page) window.__STORY.page('手記・附頁：月光灣的秘密','月光灣不是普通的湖灣。<br><br>灣底有一條很深的石縫，一路通到外海。平常潮水進不來，可是每逢月圓、大潮漲到最高的那幾夜，海水就會從石縫湧進灣裡。<br><br>那幾夜，我在這裡釣過小丑魚、藍色的刺尾鯛、拖著長絲的鰺……都是海裡才有的魚。月亮越圓，牠們越多。<br><br>霜汐說，她就是順著那條水道游進來的。<br><br>還有一件事，我只敢寫在這裡：有一年滿月的深夜，我看見一隻長著鹿角的海馬，比我的船還長，在月光下慢慢游過灣口。'); },1600); }; },750); }
 const KY={v:0,w:0,thr:0,turn:0,ptr:null,x0:0,y0:0,zone:-1};
 const joy=$('joy'), joyK=$('joyK');
 function joyMove(e){ if(e.pointerId!==KY.ptr) return; let dx=(e.clientX-KY.x0)/45, dy=(e.clientY-KY.y0)/45; const L=Math.hypot(dx,dy); if(L>1){ dx/=L; dy/=L; }
@@ -23373,6 +23631,28 @@ function updateKayak(dt){
   const sync=()=>document.body.classList.toggle('sheetOn',PANELS.some(e=>!e.classList.contains('hidden')));
   const mo=new MutationObserver(sync); PANELS.forEach(e=>mo.observe(e,{attributes:true,attributeFilter:['class']})); sync(); }
 const fadeEl=$('fade'), uwTag=$('uwTag');
+/* 抵達某個地點前，非有不可的東西：缺一樣就還不算到。黑幕會等它們，不再露出備用的方塊船或假天空（src/arrival.js） */
+function sceneMissing(){
+  const need=[],sea=SEA.loc()==='sea';
+  if(HOME3D.active()||TIDE.active()||G.state==='home')return need;
+  if(sea&&!SEA.yacht.userData.hull)need.push('釣魚艇');
+  if(!sea&&SPOTS[G.spot]?.kayak&&!WL.boatReal())need.push('木船');
+  if(W.photoReady&&!W.photoReady(G.hour))need.push('天空');
+  if(W.waterReady&&!W.waterReady()&&SEA.loc()!=='ice')need.push('水面');
+  if(!WON.arrived(SPOTS[G.spot]?.id))need.push('地形與岩壁');
+  return need;
+}
+/* 在湖邊時先把出海要用的船、天空、遠景存進手機，出發時就不用等。開啟「節省數據」時不預先下載 */
+function stockUp(){
+  const net=window.__NET;setTimeout(stockUp,90000);
+  if(!net||navigator.connection?.saveData||document.hidden||SEA.loc()!=='lake'||net.pending(2).items)return;
+  net.prefetch(['models/yacht.glb',...W.photoFilesFor('sea',G.hour),...W.photoFilesFor('sea',G.hour+3),...WON.farFiles()]).catch(()=>{});
+}
+const arrival=createArrival(window,{fade:fadeEl,net:window.__NET,missing:sceneMissing,reveal:()=>fadeOutWhenReady(),
+  leave:{ok:()=>true,label:()=>SEA.loc()==='lake'?'先進場，畫面會陸續補上':'先回湖邊',
+    go:()=>{ if(SEA.loc()==='lake'){fadeEl.classList.remove('on');G.state='idle';}else{G.state='idle';goSpot(0);} }}});window.__ARRIVAL=arrival;
+/* 缺東西時停在「移動中」，到齊才讓玩家操作 */
+function holdScene(){ window.__NET?.pump(); if(arrival.hold(SPOTS[G.spot].name,()=>{ if(G.state==='travel')G.state='idle'; })){ G.state='travel'; return true; } return false; }
 // 診斷：替幾個可能很重的動作計時，長任務就能指名是誰（存檔、換釣點、場景釋放、避障路徑、小屋進出）
 if(window.__DIAG&&window.__DIAG.timed){ const D=window.__DIAG; persist=D.timed('存檔',persist); startRetrieve=D.timed('收線路徑',startRetrieve); goSpot=D.timed('換釣點',goSpot);
   for(const [o,k,n] of [[WL,'setSpot','載入釣點場景'],[WL,'setZone','載入水域'],[W,'suspendEffects','釋放場景顯示資源'],[PH,'route','避障路徑'],[HOME3D,'enter','進小屋'],[HOME3D,'exit','離開小屋']]) if(o&&typeof o[k]==='function') o[k]=D.timed(n,o[k]); }
@@ -23944,11 +24224,13 @@ function frame(now){
     }
     if(entering&&!graphicsRecovery.paused()){
       entering=false;
+      if(G.state==='idle')holdScene();
       window.__entry?.finish();
     }
     if(initialFrame){
       initialFrame=false;
       W.entryWork.setActive(true);
+      setTimeout(stockUp,14000);setTimeout(()=>window.__NET?.sweep(),40000);
     }
     if(HOME3D.active()){
       if(!homeWarmAt)homeWarmAt=now;
@@ -23978,14 +24260,21 @@ requestAnimationFrame(frame);
     wrap(THREE.FileLoader.prototype); wrap(THREE.ImageLoader.prototype);
     // An updated mesh may reverse the old file's forward axis. Pin the
     // model to its content revision across direct loads and the fish loader.
-    const revisions={"models/arms.glb":"9d7c27944d6f","models/barra.glb":"8b59c2a8ebce","models/bluegill.glb":"8da0b875bd1f","models/canoe.glb":"03acbee07caf","models/channel.glb":"d87f69aed849","models/crappie.glb":"9cdb01f7ce7c","models/crust_lobster.glb":"9de49575bef5","models/crust_prawn.glb":"d8576cfdc836","models/dolphin.glb":"e59618c3fa0c","models/eagle.glb":"91a42fdbbd0c","models/fish_amber.glb":"21c40a8bd04d","models/fish_amberjack.glb":"51d738875f49","models/fish_angelfish.glb":"c91b817e48f6","models/fish_arapaima.glb":"b9c1e626aa09","models/fish_barracuda.glb":"431cc80a2efe","models/fish_bigeye.glb":"42e76d3b1d51","models/fish_blackcarp.glb":"65e2e4372471","models/fish_blenny.glb":"d264a0025a82","models/fish_bluetang.glb":"25b5feeb46a3","models/fish_bowfin.glb":"8e99de34ee1e","models/fish_burbot.glb":"5703e25adba2","models/fish_carp.glb":"f26bd394c73f","models/fish_char.glb":"acb225bb5ef2","models/fish_clarias.glb":"d9a6ffc92d66","models/fish_clownfish.glb":"086c03d21462","models/fish_cobia.glb":"64d37f7599e7","models/fish_copperband.glb":"32263b3ae05e","models/fish_crucian.glb":"79fe6879ab40","models/fish_eel.glb":"0256fe6b8b8d","models/fish_emperor.glb":"2851eb3bc0c6","models/fish_fiddler.glb":"dc33d48703a4","models/fish_ghost.glb":"6c4a7bcf9a7e","models/fish_ghostcrab.glb":"6cffe16edd48","models/fish_golden.glb":"fb4822f431fa","models/fish_gomphina.glb":"30e99326502b","models/fish_grasscarp.glb":"b6d1300421b2","models/fish_grouper2.glb":"f1ca926f1919","models/fish_gt.glb":"907f521d20a9","models/fish_halibut.glb":"4701d7f86f8c","models/fish_hardclam.glb":"fb48b6d4db8b","models/fish_hermit.glb":"4477f9af0897","models/fish_knifejaw.glb":"0da8bb91ca90","models/fish_laketrout.glb":"f213025bbc6d","models/fish_mahi.glb":"868c8ccc3b13","models/fish_mandarin.glb":"ec903d656ba5","models/fish_maori.glb":"3297a4030d7a","models/fish_mekong.glb":"a1091d9085b3","models/fish_moonkoi.glb":"5b8ca6ce5a74","models/fish_mudskip.glb":"071d1e244a5f","models/fish_parrot.glb":"c6eda365fbf1","models/fish_peacock.glb":"2adaee84c426","models/fish_porgy.glb":"9733a97b9ac7","models/fish_puffer.glb":"8c0b265810b4","models/fish_rabbit.glb":"3906d8cbe864","models/fish_ragworm.glb":"223b1d790709","models/fish_razor.glb":"9857f1248039","models/fish_reba.glb":"577e9f895eb9","models/fish_redbream.glb":"c94f5a2eaae4","models/fish_sail.glb":"5ae6e47cb8e5","models/fish_sawara.glb":"774c3afeb9a2","models/fish_scat.glb":"481715ed04c4","models/fish_seabeast.glb":"0e4dfbf131c0","models/fish_seahorse.glb":"ac2e1e6d54d8","models/fish_silvercarp.glb":"49aec30e4032","models/fish_skipjack.glb":"89e7c946e394","models/fish_snakehead.glb":"097cb65abe9a","models/fish_spgar.glb":"c1b0c7c920f5","models/fish_stingray.glb":"f0611ff4a947","models/fish_sunfish.glb":"8465f6f645ab","models/fish_swordfish.glb":"97ab05c9468b","models/fish_taimen.glb":"9894c34f7907","models/fish_tarpon.glb":"8141af2843a2","models/fish_tellin.glb":"53073ae26b39","models/fish_threadfin.glb":"ec9a75350f27","models/fish_tilapia.glb":"de91bf1feff9","models/fish_wahoo.glb":"d2dbd4b35826","models/fish_whitefish.glb":"ac9858347fd7","models/fish_wrasse.glb":"09a898407ce2","models/fish_yellowfin.glb":"23fb2ad7e4e7","models/fish_yperch.glb":"687a419ea42a","models/flathead.glb":"7577825a813f","models/flyfish.glb":"cc1c9cf4964d","models/gar.glb":"2be0e80bd70a","models/gator.glb":"2d70a0a6ea56","models/ghost.glb":"bb263e770071","models/ghost_alive.glb":"7242ed2254b9","models/girl.glb":"38d36b89cdcc","models/girl_v2.glb":"c0d9b2adba02","models/grouper.glb":"39eea11c5110","models/gull.glb":"e0eeb9d685fc","models/gwhite.glb":"313297f816f0","models/king_v2.glb":"279ea81055ad","models/koi.glb":"ec585a2092a3","models/lantern.glb":"9e85f36ef847","models/lin_v1.glb":"29781177ae96","models/lmbass.glb":"8c2e496f80cd","models/lure_crank.glb":"94f23415f3fc","models/lure_minnow.glb":"bcd970a337a2","models/lure_spoon.glb":"1a860a853e65","models/marlin.glb":"4f0d17374588","models/mermaid3d.glb":"dd764d965e43","models/mermaid5.glb":"9727352f803c","models/mermaid_v2.glb":"6e95979096b2","models/moon_rescue.glb":"843158bc5575","models/old_v2.glb":"3c037b9f75ae","models/oldman.glb":"903a39ee1f5a","models/pike.glb":"c0544c8d1f5b","models/ribbon.glb":"e0daa8ae3b45","models/rod_real2.glb":"9aea3d3ea004","models/seaking.glb":"242ba8fc0260","models/smbass.glb":"ca5cdd649d45","models/tigershark.glb":"f62d6404d34d","models/trout.glb":"e05160c103d4","models/tuna.glb":"33e3142eb74b","models/whale.glb":"1871e039ebcf","models/whale2.glb":"791320df95bf","models/yacht.glb":"b85713eedcbd"};
+    const revisions={"dead_tree_trunk_02.glb":"c8f759dep1mw","dock_diff.jpg":"5d7c9e70cun1","dock_nor.jpg":"119541f6elw0","dock_rough.jpg":"4ca50b074otu","dry_branches_medium_01.glb":"92227363jvcc","end_paper.jpg":"ecbeea8118qh","end_piano.mp3":"42715090n287","end_theme.mp3":"cef3729en287","env_dawn.hdr":"40b64a8f18y7m","env_dawn_band.jpg":"25d743b5sl6s","env_dawn_full.jpg":"b5ae20bf6c5x","env_day.hdr":"6d02ecfc18y7m","env_day_band.jpg":"c317feda1he0y","env_day_full.jpg":"cd6758cc99aq","env_mask.png":"4bdfdb4e99h","env_night.hdr":"e417882518y7m","env_night_band.jpg":"4535a94c19a9w","env_night_full.jpg":"1ad0a11f9e37","fern_02.glb":"46331ecb6q2o","fir_sapling_medium.glb":"52266e10sjbg","gasp.mp3":"2c78a6073jn","ghost_alive_face.jpg":"383e2e8121d4","ghost_face.jpg":"10a11ff02fbd","girl_face.jpg":"9d9c4a77406g","grass_medium_01.glb":"dcfb92debu6s","grass_medium_02.glb":"251357ef3lec","ice_Color.jpg":"16cb5f573fhc","ice_Rough.jpg":"bb44be592keu","ice_dawn.hdr":"aedfb19dt95c","ice_dawn_band.jpg":"0855a95874v8","ice_dawn_full.jpg":"755961522eac","ice_day.hdr":"9119dedbshx1","ice_day_band.jpg":"3a02f8a3a0qv","ice_day_full.jpg":"e8c933225qkk","ice_mask.png":"8f489dc74ic","ice_night.hdr":"aedfb19dt95c","ice_night_band.jpg":"0855a95874v8","ice_night_full.jpg":"755961522eac","ice_nor.jpg":"29d3e356166s","icon-192.png":"5aa6adeaksl","icon-512.png":"3efd5faf3jr7","icon-maskable-192.png":"58d9dbb8d65","icon-maskable-512.png":"c5b84668288w","item_hairpin.glb":"d226e4c09o3s","item_metal_jug.glb":"bc94d9818a4s","item_old_tyre.glb":"0ff7443bcvuw","item_pocket_watch.glb":"e67f89fd9q0g","item_rubber_boots.glb":"3975a9e4bpvk","item_seadogs_compass.glb":"db49d3f3g5jk","item_treasure_chest.glb":"d7ca90a4olik","king_face.jpg":"041020e35hvk","lin_face_alive.jpg":"748365ea4a3u","lin_face_ghost.jpg":"5abdcd4f5gxk","media/mergift/mg01.jpg":"b4627ef735vt","media/mergift/mg02.jpg":"a317ef512dxb","media/mergift/mg03.jpg":"4b557abb30zq","media/mergift/mg04.jpg":"03c935462o6d","media/mergift/mg05.jpg":"273d456a2r88","media/mergift/mg06.jpg":"442a618f3ddu","media/mergift/mg07.jpg":"89ef13853gmb","media/mergift/mg08.jpg":"baa102e33722","media/mermaid_reward_poster.jpg":"0ba292b69kg","media/wetland-bass-share.jpg":"ce0c71fa6ft5","mer_a2.jpg":"159712af346v","mer_b2.jpg":"f36e8b5a2yxf","mer_back2.png":"cf88337cg75y","mer_face2.jpg":"115059e33tfa","mer_front2.png":"ee4914fagium","mer_paint.jpg":"0085ba8f8u6j","mermaid5_face.jpg":"115059e33tfa","mermaid_a.jpg":"159712af346v","mermaid_b.jpg":"f36e8b5a2yxf","mermaid_back.png":"cf88337cg75y","mermaid_front.png":"ee4914fagium","models/aquarium/clean_pebbles_Diffuse_2k.jpg":"6fa01d201swvp","models/aquarium/clean_pebbles_Rough_2k.jpg":"949910481jz8x","models/aquarium/clean_pebbles_nor_gl_2k.jpg":"87c1fd462wen9","models/aquarium/coral_gravel_Diffuse_2k.jpg":"57885d191x7e3","models/aquarium/coral_gravel_Rough_2k.jpg":"afc985de195gl","models/aquarium/coral_gravel_nor_gl_2k.jpg":"538ae04132jqo","models/aquarium/rock_moss_set_01_Diffuse_2k.jpg":"d3e1292cdx3b","models/aquarium/rock_moss_set_01_Rough_2k.jpg":"f7b3045b6apv","models/aquarium/rock_moss_set_01_nor_gl_2k.jpg":"88be6d9ci0vx","models/arms.glb":"9d7c2794405o","models/barra.glb":"8b59c2a85q8s","models/bluegill.glb":"8da0b875kj4k","models/canoe.glb":"03acbee0j720","models/channel.glb":"d87f69ae9o4w","models/crappie.glb":"9cdb01f7kzwo","models/crust_lobster.glb":"9de49575e9yc","models/crust_prawn.glb":"d8576cfddoik","models/dolphin.glb":"e59618c3eiys","models/eagle.glb":"91a42fdb9f0w","models/fish_amber.glb":"21c40a8bgv0o","models/fish_amberjack.glb":"51d738875m1w","models/fish_angelfish.glb":"c91b817e1a93g","models/fish_arapaima.glb":"b9c1e62612ibs","models/fish_barracuda.glb":"431cc80a7to8","models/fish_bigeye.glb":"42e76d3b5td4","models/fish_blackcarp.glb":"65e2e437g2mk","models/fish_blenny.glb":"d264a002dknw","models/fish_bluetang.glb":"25b5feebaph4","models/fish_bowfin.glb":"8e99de346s1w","models/fish_burbot.glb":"5703e25alxf0","models/fish_carp.glb":"f26bd394h80k","models/fish_char.glb":"acb225bbl2k8","models/fish_clarias.glb":"d9a6ffc9hnbs","models/fish_clownfish.glb":"086c03d2ayh0","models/fish_cobia.glb":"64d37f75aaqo","models/fish_copperband.glb":"32263b3ab6q0","models/fish_crucian.glb":"79fe6879h328","models/fish_eel.glb":"0256fe6be50o","models/fish_emperor.glb":"2851eb3bmgsc","models/fish_fiddler.glb":"dc33d487997c","models/fish_ghost.glb":"6c4a7bcfpurc","models/fish_ghostcrab.glb":"6cffe16e83ko","models/fish_golden.glb":"fb4822f4rtt8","models/fish_gomphina.glb":"30e9932630ps","models/fish_grasscarp.glb":"b6d13004d76k","models/fish_grouper2.glb":"f1ca926flbak","models/fish_gt.glb":"907f521dgbas","models/fish_halibut.glb":"4701d7f86jew","models/fish_hardclam.glb":"fb48b6d43vyg","models/fish_hermit.glb":"4477f9afbehs","models/fish_knifejaw.glb":"0da8bb915a8g","models/fish_laketrout.glb":"f213025bajng","models/fish_mahi.glb":"868c8cccbnlo","models/fish_mandarin.glb":"ec903d65n9qk","models/fish_maori.glb":"3297a403nm3o","models/fish_mekong.glb":"a1091d909tuw","models/fish_moonkoi.glb":"5b8ca6cer1ro","models/fish_mudskip.glb":"071d1e24529o","models/fish_parrot.glb":"c6eda365lga0","models/fish_peacock.glb":"2adaee84b6jg","models/fish_porgy.glb":"9733a97bix80","models/fish_puffer.glb":"8c0b2658ibsw","models/fish_rabbit.glb":"3906d8cbnolc","models/fish_ragworm.glb":"223b1d794pzg","models/fish_razor.glb":"9857f1242la0","models/fish_reba.glb":"577e9f89bdtw","models/fish_redbream.glb":"c94f5a2emd04","models/fish_sail.glb":"5ae6e47c9f34","models/fish_sawara.glb":"774c3afelaeg","models/fish_scat.glb":"481715edonvw","models/fish_seabeast.glb":"0e4dfbf1fon0","models/fish_seahorse.glb":"ac2e1e6d9as0","models/fish_silvercarp.glb":"49aec30ecbrg","models/fish_skipjack.glb":"89e7c946gm3s","models/fish_snakehead.glb":"097cb65ak6xs","models/fish_spgar.glb":"c1b0c7c99674","models/fish_stingray.glb":"f0611ff45aks","models/fish_sunfish.glb":"8465f6f63cg4","models/fish_swordfish.glb":"97ab05c9ajy0","models/fish_taimen.glb":"9894c34fa9rg","models/fish_tarpon.glb":"8141af28h4yg","models/fish_tellin.glb":"53073ae23aw8","models/fish_threadfin.glb":"ec9a7535lpw0","models/fish_tilapia.glb":"de91bf1fadok","models/fish_wahoo.glb":"d2dbd4b3kr80","models/fish_whitefish.glb":"ac985834kl1o","models/fish_wrasse.glb":"09a89840ai3g","models/fish_yellowfin.glb":"23fb2ad7gi5g","models/fish_yperch.glb":"687a419eah80","models/flathead.glb":"7577825a8pjg","models/flyfish.glb":"cc1c9cf453fc","models/gar.glb":"2be0e80bbgv0","models/gator.glb":"2d70a0a64ugo","models/ghost.glb":"bb263e77abas","models/ghost_alive.glb":"7242ed229ebo","models/girl.glb":"38d36b89854g","models/girl_v2.glb":"c0d9b2ad5vr0","models/grouper.glb":"39eea11cng6o","models/gull.glb":"e0eeb9d621gg","models/gwhite.glb":"313297f8g07s","models/home/Ottoman_01.glb":"1d03c49e3i34","models/home/Rockingchair_01.glb":"2b6b555b3hgg","models/home/bark_brown_02_Diffuse.jpg":"cdb7a28f1oa7","models/home/bark_brown_02_Rough.jpg":"12d0d35ew5c","models/home/bark_brown_02_nor_gl.jpg":"bff4b5c41uth","models/home/barrel_stove.glb":"4d0da8b63ldc","models/home/binoculars.glb":"fcaa89404yuc","models/home/book_encyclopedia_set_01.glb":"a4a4ea7d6s44","models/home/brass_pan_01.glb":"29e2521234i4","models/home/bronze_shark_statue.glb":"3a9fdb7e3tbk","models/home/bronze_whale_statue.glb":"55d096714400","models/home/burned_ground_01_Diffuse.jpg":"f54b9eb527ea","models/home/burned_ground_01_Rough.jpg":"6d118bd7oyo","models/home/burned_ground_01_nor_gl.jpg":"5d1105461bl2","models/home/castle_brick_07_Diffuse.jpg":"2ab282481hi2","models/home/castle_brick_07_Rough.jpg":"91bc1fce1765","models/home/castle_brick_07_nor_gl.jpg":"8e3e63981iab","models/home/clean_pebbles_Diffuse.jpg":"2d391599136c","models/home/clean_pebbles_Rough.jpg":"41097ac7v4f","models/home/clean_pebbles_nor_gl.jpg":"0eb35d4b2fb2","models/home/coffee_table_round_01.glb":"6c4e8f183m5k","models/home/coral_gravel_Diffuse.jpg":"738f0d541rgt","models/home/coral_gravel_Rough.jpg":"759a76c91fz2","models/home/coral_gravel_nor_gl.jpg":"f750c7691931","models/home/dark_wood_diff.jpg":"b999c4972qvl","models/home/dark_wood_nor.jpg":"c06619807rl","models/home/dark_wood_rough.jpg":"645a88dcojm","models/home/fabric_pattern_07_Diffuse.jpg":"c430d58d24jd","models/home/fabric_pattern_07_Rough.jpg":"99f970271du2","models/home/fabric_pattern_07_nor_gl.jpg":"4a000eba16iu","models/home/fishermans_hat.glb":"4a21077b3yoc","models/home/folding_wooden_stool.glb":"129b44a34ad8","models/home/hanging_industrial_lamp.glb":"2176cb345p1c","models/home/hanging_picture_frame_01.glb":"e2faca991wlk","models/home/hanging_picture_frame_02.glb":"98cdf94838yw","models/home/industrial_wall_lamp.glb":"11cefc6e52k4","models/home/lantern_chandelier_01.glb":"5ece1a2dfg60","models/home/life_jacket.glb":"13c3a0444aqs","models/home/lifebuoy.glb":"784346834vzg","models/home/mantel_clock_01.glb":"fea2473136qg","models/home/metal_toolbox.glb":"37ca22004uf0","models/home/modified_thermos.glb":"c66d39954l6c","models/home/nettle_plant.glb":"4f5e7b466r04","models/home/planter_box_01.glb":"f42870ba4zr0","models/home/planter_box_02.glb":"930651f75e5g","models/home/plastic_crate_01.glb":"1e53e3dc6www","models/home/portable_searchlight.glb":"7f9d9cb75294","models/home/pot_enamel_01.glb":"6cc5168834qo","models/home/potted_plant_01.glb":"2eb6c04bknig","models/home/roof_planks_diff.jpg":"1a7b069c1y8g","models/home/roof_planks_nor.jpg":"a2178417by7","models/home/roof_planks_rough.jpg":"da7e431c8ir","models/home/side_table_01.glb":"018800f42z24","models/home/sofa_02.glb":"39d442263v1s","models/home/sofa_03.glb":"b31505825jdw","models/home/throw_pillows_01.glb":"2b198ea63vsw","models/home/treasure_chest.glb":"b6b538ed7mdk","models/home/vintage_cabinet_01.glb":"d1088955aa60","models/home/vintage_oil_lamp.glb":"0e1630424dzs","models/home/wicker_basket_01.glb":"7c9143b15yy4","models/home/wine_barrel_01.glb":"c1e7d2c653uo","models/home/wood_floor_deck_diff.jpg":"8351abf13oye","models/home/wood_floor_deck_nor.jpg":"308fdd21p41","models/home/wood_floor_deck_rough.jpg":"3a942b8cu19","models/home/wood_plank_wall_diff.jpg":"6e1fcc9d1xfy","models/home/wood_plank_wall_nor.jpg":"43182199siy","models/home/wood_plank_wall_rough.jpg":"807d97c6cpb","models/home/wooden_bookshelf_worn.glb":"0eda89de4nec","models/home/wooden_bucket_01.glb":"b5ac38384dzc","models/home/wooden_crate_01.glb":"b8cc7a4c4cew","models/home/wooden_crate_02.glb":"0351766d4ilk","models/home/wooden_lantern_01.glb":"0382e5b04vls","models/king_v2.glb":"279ea810dce0","models/koi.glb":"ec585a2051n4","models/lantern.glb":"9e85f36e9ty0","models/lin_v1.glb":"297811776ntk","models/lmbass.glb":"8c2e496fa57w","models/lod/dead_tree_trunk_02_lod0.glb":"ed49b5392l7s","models/lod/dead_tree_trunk_02_lod1.glb":"1cfe50741218","models/lod/dry_branches_medium_01_lod0.glb":"f9a0561cp0c","models/lod/dry_branches_medium_01_lod1.glb":"320c9d42big","models/lod/fern_02_lod0.glb":"223ab767p94","models/lod/fern_02_lod1.glb":"223ab767p94","models/lod/fir_sapling_medium_lod0.glb":"e86fb53158uk","models/lod/fir_sapling_medium_lod1.glb":"93339b761qxg","models/lod/fishermans_hat_lod0.glb":"b68d622ag3c","models/lod/fishermans_hat_lod1.glb":"53c1f1637r4","models/lod/grass_medium_01_lod0.glb":"1456049d3dw0","models/lod/grass_medium_01_lod1.glb":"b00e63733dvk","models/lod/grass_medium_02_lod0.glb":"b7ea8599sy0","models/lod/grass_medium_02_lod1.glb":"19183f22gmk","models/lod/lifebuoy_lod0.glb":"f9742abde70","models/lod/lifebuoy_lod1.glb":"4706af3c6jk","models/lod/metal_toolbox_lod0.glb":"87dfcae5ry8","models/lod/metal_toolbox_lod1.glb":"62f0a728gz0","models/lod/nettle_plant_lod0.glb":"588bd2281iss","models/lod/nettle_plant_lod1.glb":"cc756fedt5g","models/lod/plastic_crate_01_lod0.glb":"9cf995c517w8","models/lod/plastic_crate_01_lod1.glb":"cac0b4e216t8","models/lod/rock_moss_set_01_lod0.glb":"40ded7252fik","models/lod/rock_moss_set_01_lod1.glb":"83f7bb041sw8","models/lod/shrub_02_lod0.glb":"6eb935e81qw4","models/lod/shrub_02_lod1.glb":"802f736fvfc","models/lod/shrub_03_lod0.glb":"50794f51mrk","models/lod/shrub_03_lod1.glb":"25ceea25d28","models/lod/tree_stump_01_lod0.glb":"3e5689e71di0","models/lod/tree_stump_01_lod1.glb":"85469abdk74","models/lod/tree_stump_02_lod0.glb":"c0542bfd1wqs","models/lod/tree_stump_02_lod1.glb":"5552fec0svo","models/lod/wine_barrel_01_lod0.glb":"ce601f1cqnw","models/lod/wine_barrel_01_lod1.glb":"e2b277abkg4","models/lod/wooden_bucket_01_lod0.glb":"41c05bf4cbo","models/lod/wooden_bucket_01_lod1.glb":"05c5587e7l4","models/lod/yacht_lod0.glb":"de2844f5b6pw","models/lod/yacht_lod1.glb":"4cc0eb997upo","models/lure_crank.glb":"94f234156prw","models/lure_minnow.glb":"bcd970a35rxg","models/lure_spoon.glb":"1a860a854f5c","models/marlin.glb":"4f0d17376q8o","models/mermaid3d.glb":"dd764d96844o","models/mermaid5.glb":"9727352f84eo","models/mermaid_v2.glb":"6e9597909v00","models/moon_rescue.glb":"843158bcx7b0","models/old_v2.glb":"3c037b9f9yns","models/oldman.glb":"903a39eeails","models/pike.glb":"c0544c8dakyo","models/ribbon.glb":"e0daa8ae50r4","models/rod_real2.glb":"97928af6l88o","models/seaking.glb":"242ba8fccesw","models/smbass.glb":"ca5cdd649jx4","models/story/hoist.glb":"022f984a47sc","models/story/inlet.glb":"7f85377dcaa8","models/story/quay.glb":"4c2e608enhlk","models/tide/crab/fid_bottom.png":"92047bb9182xz","models/tide/crab/fid_cara.webp":"d2ef315a39he","models/tide/crab/fid_leg.webp":"b819dc18uvu","models/tide/crab/fid_major.webp":"ded7d71713ew","models/tide/crab/fid_minor.webp":"f28db301uia","models/tide/crab/ghost_bottom.png":"fa3ca35f14bfh","models/tide/crab/ghost_cara.webp":"47fc93d636gc","models/tide/crab/ghost_claw.webp":"104d911c10ka","models/tide/crab/ghost_leg.webp":"f9daa959uh8","models/tide/crab/her_clawB.webp":"8c187f961sv0","models/tide/crab/her_clawS.webp":"943ad0e91h6u","models/tide/crab/her_front.webp":"2ea66ddf35ae","models/tide/crab/her_leg.webp":"4ad2b8dcwhc","models/tide/crab/her_shell.webp":"eaa5ef9223ga","models/tide/crab/mud2_dor.webp":"eee305ee3hxg","models/tide/crab/mud2_head.webp":"a2f605bd2ufm","models/tide/crab/mud2_pec.webp":"ffcb07082972","models/tide/crab/mud2_side.webp":"9ed0b6fa1l84","models/tide/crab/mud2_top.webp":"6d61b23716ii","models/tide/crab/mud_side.webp":"29e4335118hu","models/tide/crab/mud_top.webp":"469259dez94","models/tide/crab/worm.webp":"fbe831321672","models/tide/mud_diff.jpg":"09117a899dt4","models/tide/mud_nor.jpg":"f1a41f81dxn0","models/tide/rowboat_green.glb":"3836ca2a1013o","models/tide/sampan_blue.glb":"3180e74acn84","models/tide/sand_diff.jpg":"80efcd36at0y","models/tide/sand_nor.jpg":"2d351b64g0c9","models/tide/shell_gomphina.png":"7185717383fu","models/tide/shell_hardclam.png":"f9af1d1b8u4i","models/tide/shell_razor.png":"d97293de6j3a","models/tide/shell_tellin.png":"e9d784fa6io8","models/tide/tetrapod.glb":"8eaab8745qjw","models/tigershark.glb":"f62d6404alxs","models/trout.glb":"e05160c17rwc","models/tuna.glb":"33e3142ed2fs","models/whale.glb":"1871e0394iqo","models/whale2.glb":"791320df6rps","models/wonders/arch.json":"bb54d2cf231","models/wonders/arch.png":"174fff241p54","models/wonders/arch_far.glb":"ed7eefd61s58","models/wonders/arch_near.glb":"0f954787j8uw","models/wonders/atoll.json":"9313b8b32i9","models/wonders/atoll.png":"57aceb421fij","models/wonders/atoll_near.glb":"e5e110122wr4","models/wonders/basalt.json":"aae7f6e11ip","models/wonders/basalt.png":"a1a823d81p4k","models/wonders/basalt_far.glb":"2f37b4161bxk","models/wonders/basalt_near.glb":"ed9aa753fp90","models/wonders/berg.json":"1c534a01i4","models/wonders/berg.png":"17ddd4b12z07","models/wonders/berg_far.glb":"3650eadc1sso","models/wonders/berg_near.glb":"38eb7fdadx2o","models/wonders/cave.json":"050b42c82g36","models/wonders/cave.png":"17ccc37e2nv0","models/wonders/cave_far.glb":"d51c965f1us8","models/wonders/cave_near.glb":"3947f46f14ytc","models/wonders/critters.glb":"5697df5f1a58","models/wonders/fjord.json":"d36234f11n6y","models/wonders/fjord.png":"ccb1ae0726lh","models/wonders/fjord_far.glb":"9c7a827f28v8","models/wonders/fjord_near.glb":"c0a31a14fjx4","models/wonders/grotto.json":"b7e67b59e6h","models/wonders/grotto.png":"e96600552fw6","models/wonders/grotto_far.glb":"3df9074616ns","models/wonders/grotto_near.glb":"c65ec06ff4k0","models/wonders/karst.json":"3cab2c9a4i97","models/wonders/karst.png":"1c14b2ab4huu","models/wonders/karst_far.glb":"6c80466d2jfs","models/wonders/karst_near.glb":"4299790cq6a4","models/wonders/relic/censer.glb":"d1c565c5b4rk","models/wonders/relic/censer.webp":"0ce8920c7ve","models/wonders/relic/compass.webp":"06adbad49hy","models/wonders/relic/fangyi.glb":"778a1f55k378","models/wonders/relic/fangyi.webp":"ce51a2e2f54","models/wonders/relic/guardian.glb":"d4fe41c8fyi4","models/wonders/relic/guardian.webp":"21ddb2a5a66","models/wonders/relic/kylix.glb":"221c31178p20","models/wonders/relic/kylix.webp":"209d42cb5fs","models/wonders/relic/lambis.glb":"e915da31dwos","models/wonders/relic/lambis.webp":"fb87f8b99v8","models/wonders/relic/meteor.glb":"baeb5f5b7yi0","models/wonders/relic/meteor.webp":"9b727b865s4","models/wonders/relic/vase.glb":"fba5801e7v8s","models/wonders/relic/vase.webp":"75edcb0a7u0","models/wonders/relic/watch.webp":"bc58cde77ko","models/wonders/speleo.glb":"a1bd7d921rak","models/wonders/tex/bark_d.jpg":"e4bd67ce17m9","models/wonders/tex/basalt_d.jpg":"f024a99a2bfo","models/wonders/tex/basalt_n.jpg":"3b3b5aa85dz0","models/wonders/tex/cave_d.jpg":"570091ff5vf3","models/wonders/tex/cave_n.jpg":"47582da55bzp","models/wonders/tex/chalk_d.jpg":"2d2418334mly","models/wonders/tex/chalk_n.jpg":"3371a20d3ehi","models/wonders/tex/gneiss_d.jpg":"d461f04552il","models/wonders/tex/gneiss_n.jpg":"587ec2686hhh","models/wonders/tex/grass_d.jpg":"b5743c394qqv","models/wonders/tex/grass_n.jpg":"7d1799325ek8","models/wonders/tex/lava_d.jpg":"7495fb091zu6","models/wonders/tex/lava_n.jpg":"f52bdded56dg","models/wonders/tex/leaf_d.webp":"f3b7ef793y0e","models/wonders/tex/leaf_n.webp":"30ec9eea8n50","models/wonders/tex/lime_d.jpg":"ee1899cc5nmf","models/wonders/tex/lime_n.jpg":"a162a96558ga","models/wonders/tex/manta.webp":"39cc9b9ddk2","models/wonders/tex/s/basalt_d.jpg":"68a657185bf","models/wonders/tex/s/cave_d.jpg":"a825a46abvv","models/wonders/tex/s/chalk_d.jpg":"512d9baec83","models/wonders/tex/s/gneiss_d.jpg":"fed0b7c5bob","models/wonders/tex/s/grass_d.jpg":"6b15fced9t3","models/wonders/tex/s/lava_d.jpg":"8611816e57d","models/wonders/tex/s/lime_d.jpg":"790f5f21ddy","models/wonders/tex/s/sand_d.jpg":"cdeeab01a9n","models/wonders/tex/s/snow_d.jpg":"4c19672554x","models/wonders/tex/sand_d.jpg":"02c4300c5hia","models/wonders/tex/sand_n.jpg":"b528df7d65hl","models/wonders/tex/snow_d.jpg":"d9e6c0c12rmu","models/wonders/tex/snow_n.jpg":"7109081c61jr","models/wonders/tex/trees.webp":"31e8fac4618w","models/wonders/tex/trees_n.webp":"99417461576a","models/wonders/tex/turtle.webp":"e9b53aad6zey","models/wonders/tex/water.webp":"7b456612cbc4","models/wonders/trees.glb":"8858aaa738xs","models/wonders/view/arch.webp":"d2679617qfw","models/wonders/view/atoll.webp":"384f2f15is6","models/wonders/view/basalt.webp":"f70a4e0anqo","models/wonders/view/berg.webp":"2c422db9fpy","models/wonders/view/cave.webp":"b9dbab3epzc","models/wonders/view/fjord.webp":"6af1ec52uxe","models/wonders/view/grotto.webp":"35dd2d68skc","models/wonders/view/karst.webp":"56087a26yng","models/wonders/view/volcano.webp":"d8dba1b44ei","models/wonders/volcano.json":"ef0903befu","models/wonders/volcano.png":"255ce3d423x2","models/wonders/volcano_far.glb":"b610ef2c1pto","models/wonders/volcano_near.glb":"a6a7fd5fcrc0","models/wonders/wreck.glb":"baba2b94rafw","models/yacht.glb":"0337ba8c180kg","moon.jpg":"da8274ac2zb0","mud_diff.jpg":"53408483pvah","mud_nor.jpg":"3698df51vuns","mud_rough.jpg":"3896f151dt64","music/breach.mp3":"ae03743e8e8o","music/credits.mp3":"e8a7e3b6916p","music/current.mp3":"68caf565c9up","music/dawn.mp3":"a27733e876am","music/home.mp3":"0ae025d58yum","music/invitation.mp3":"5f790902arss","music/king.mp3":"947577817gsm","music/letter.mp3":"e61bd2f689yo","music/memory.mp3":"2f8aea63eo6o","music/pardon.mp3":"86cfc68f5dco","music/prologue.mp3":"c15b179281eq","music/reunion.mp3":"ec377d067rop","music/scale.mp3":"f3f7b00b8dgn","music/storm.mp3":"68c9834aacmn","music/title.mp3":"fdcf640326mn","old_face.jpg":"1d88615a7ad8","poster_qr.png":"349f994819z","rock_moss_set_01.glb":"1c6a831ffiqk","scream_a.mp3":"db9b5f169um","scream_b.mp3":"53819cc23jn","scream_c.mp3":"5a9d61d93dv","scream_main.mp3":"fdddc2dcbfx","sea_dawn.hdr":"fc6a40e718y7m","sea_dawn_band.jpg":"06cf7d90fwae","sea_dawn_full.jpg":"e347301c36b1","sea_day.hdr":"ef27100c18y7m","sea_day_band.jpg":"190b51b4gs7l","sea_day_full.jpg":"33a3354a3l8p","sea_mask.png":"223609b622","sea_night.hdr":"1464514a18y7m","sea_night_band.jpg":"2c7162f412sf4","sea_night_full.jpg":"ba9c6d4d4o9f","sfx/coin_0.mp3":"f964c68a72l","sfx/coin_1.mp3":"788aeec136l","sfx/creak_0.mp3":"52f542015l9","sfx/creak_1.mp3":"faa173c96vx","sfx/creak_2.mp3":"7d87dcae36l","sfx/fish/reeds.mp3":"9d57fc485418","sfx/scene/birds.mp3":"26a256782vvw","sfx/scene/crickets.mp3":"58d6e8501rfw","sfx/scene/depart.mp3":"ccfe2f493qk","sfx/scene/door.mp3":"4b58a6ef698","sfx/scene/frog1.mp3":"caae468f86k","sfx/scene/frog2.mp3":"149c031a4rw","sfx/scene/journal.mp3":"036f843b1ik","sfx/scene/lapping.mp3":"a785b1bd2hd8","sfx/scene/latch.mp3":"73d49a675t8","sfx/scene/leaf1.mp3":"1a4fd99f4rw","sfx/scene/leaf2.mp3":"74bbcfec2zw","sfx/scene/leaf3.mp3":"cec9bf231yk","sfx/scene/lid.mp3":"dc530efd1yk","sfx/scene/light.mp3":"47ca241f2zw","sfx/scene/paddle1.mp3":"a283ff6c5t8","sfx/scene/paddle2.mp3":"c62eb2157l8","sfx/scene/rain.mp3":"35725a811tyk","sfx/scene/rocker.mp3":"266775a92zw","sfx/scene/shut.mp3":"0c31c2f71nw","sfx/scene/surge1.mp3":"b554446bo18","sfx/scene/surge2.mp3":"d3c2782bfl8","sfx/scene/thunder.mp3":"35f449c610bw","sfx/scene/timber.mp3":"7d13a478gmk","sfx/scene/w_bergs.mp3":"b839c9d833m9","sfx/scene/w_calve.mp3":"71d712b712qf","sfx/scene/w_cave.mp3":"106f384c4zi6","sfx/scene/w_chest.mp3":"715f75cbghb","sfx/scene/w_drop1.mp3":"9cef59fc92a","sfx/scene/w_drop2.mp3":"be6bb91d92a","sfx/scene/w_drop3.mp3":"a509b84e92a","sfx/scene/w_drop4.mp3":"4bed5a7d92a","sfx/scene/w_falls.mp3":"28b930761jzj","sfx/scene/w_lava.mp3":"633a69172xbv","sfx/scene/w_penguins.mp3":"8fa9bedf1wej","sfx/scene/w_seabirds.mp3":"0562733b4zi6","sfx/scene/w_seacave.mp3":"1e57176b5o6c","sfx/scene/w_shore.mp3":"c66be90a5o6c","sfx/step_carpet_0.mp3":"013982fc1hg","sfx/step_carpet_1.mp3":"d0017d911bn","sfx/step_carpet_2.mp3":"d0017d911bn","sfx/step_carpet_3.mp3":"397f27981bn","sfx/step_carpet_4.mp3":"397f27981bn","sfx/step_snow_0.mp3":"fe42ddf12rw","sfx/step_snow_1.mp3":"e025f1ef2rw","sfx/step_snow_2.mp3":"c245bb0b2rw","sfx/step_snow_3.mp3":"41e240452rw","sfx/step_snow_4.mp3":"370aeaa42rw","sfx/step_wood_0.mp3":"d2b2f02324o","sfx/step_wood_1.mp3":"008eb7e41yv","sfx/step_wood_2.mp3":"09bb02f91yv","sfx/step_wood_3.mp3":"1a5b012d1yv","sfx/step_wood_4.mp3":"f7ac09f71yv","sfx_reel.mp3":"c7acfc5b1k1a","sfx_splash.mp3":"a60364deejy","shop1.jpg":"a7ebdaad144g","shop2.jpg":"03a2ebdfvy4","shop3.jpg":"397ac43b1b1p","shop4.jpg":"a2d3d2a013tu","shop5.jpg":"71e0a6ad15ej","shop6.jpg":"3f93af1d11wt","shop7.jpg":"e3718be817dw","shop8.jpg":"fd161ea61h1c","shop9.jpg":"90a3e37d1b6b","shrub_02.glb":"d95cf8eda714","shrub_03.glb":"176a45317q4s","sky_ovc_heavy.jpg":"bfeeccc028rv","sky_ovc_light.jpg":"2298ffc72247","snow_Diffuse.jpg":"49e8dbd2phg","snow_Rough.jpg":"87962c0acx4","snow_nor_gl.jpg":"9578bcc21ej6","tide_ghostcrab.png":"3b8126666cdu","tide_gomphina.png":"3bbcd6d37ru8","tide_hardclam.png":"557e1c168jbx","tide_mud.jpg":"745ca7658zg5","tide_ragworm.png":"d8aa47081tdb","tide_razor.png":"b96d0e6b1owh","tide_sand.jpg":"59764435ad15","tide_tellin.png":"bc61450967qo","tree_stump_01.glb":"0d214a1enh20","tree_stump_02.glb":"60aabf5aon0w","vendor/draco/draco_decoder.js":"36602bd6g645","vendor/draco/draco_decoder.wasm":"07458752616x","vendor/draco/draco_wasm_wrapper.js":"92166c0f15d0","voices/bay-0.mp3":"bc351cc7o2k","voices/bay-1.mp3":"2e356c48v7w","voices/bay-10.mp3":"9c41cb68qvw","voices/bay-11.mp3":"5b882602mb8","voices/bay-12.mp3":"44178f31fsk","voices/bay-13.mp3":"e833e441ock","voices/bay-14.mp3":"ab17c4ecmfw","voices/bay-2.mp3":"dfd27556kd8","voices/bay-3.mp3":"e5a14bfet58","voices/bay-4.mp3":"40d96075wd8","voices/bay-5.mp3":"57c819d1kxw","voices/bay-6.mp3":"6139024bsdw","voices/bay-7.mp3":"a00c5adfuhw","voices/bay-8.mp3":"356a4e9dobw","voices/bay-9.mp3":"689d3959qjw","voices/book-0.mp3":"0c9c460e4jz8","voices/book-1.mp3":"6f607c2c58lw","voices/book-2.mp3":"29b053cc4q98","voices/book-3.mp3":"3223e56e4d7w","voices/book-4.mp3":"3ea6be2d56uk","voices/book-5.mp3":"cc532fe45z58","voices/book-6.mp3":"94e83be13lf8","voices/book-7.mp3":"a030aa234ljw","voices/book-8.mp3":"488d762866bw","voices/book-9.mp3":"88e077563qj8","voices/boss-arapaima.mp3":"9e64651e1yn8","voices/boss-flat.mp3":"7dc2bf4b1osk","voices/boss-gar.mp3":"b0abd6e12298","voices/boss-grouper.mp3":"621d3b9b1bv8","voices/boss-gt.mp3":"b6a656ec1dt8","voices/boss-gw.mp3":"8395173e1n58","voices/boss-king.mp3":"583f2c421anw","voices/boss-marlin.mp3":"bf511a881rb8","voices/boss-mekong.mp3":"c48e00591knw","voices/boss-oldblue.mp3":"8f8dd0d82dgk","voices/boss-sword.mp3":"4aa18ed31hok","voices/boss-taimen.mp3":"33b61bdd1e98","voices/boss-tarpon.mp3":"1fd7a3681hjw","voices/boss-tuna.mp3":"b3352f2b1k18","voices/chapter-c1.mp3":"bb1dc6801xj8","voices/chapter-c2.mp3":"d567bcd81g1w","voices/chapter-c3.mp3":"29b338711kh8","voices/chapter-c4.mp3":"ff3dcf801f58","voices/chapter-c5.mp3":"73e3fe5411jw","voices/chapter-c6.mp3":"5f7ae47d1hnw","voices/chapter-c7.mp3":"28244b571ip8","voices/chapter-e1.mp3":"514d24fc217w","voices/chapter-e2.mp3":"43e8041f1qjw","voices/chapter-e3.mp3":"1a6952d3292k","voices/chapter-e4.mp3":"edb1e50f18gk","voices/chapter-e5.mp3":"b1228bef1buk","voices/chapter-ice.mp3":"334cc88b1ylw","voices/chapter-lantern.mp3":"e24e7f68j5w","voices/ending-0.mp3":"c6f46a1enpw","voices/ending-1.mp3":"e23c4bfdlvw","voices/ending-10.mp3":"f078bd04p18","voices/ending-11.mp3":"621c06c6rqk","voices/ending-12.mp3":"11c52a14usk","voices/ending-13.mp3":"1f95381asqk","voices/ending-14.mp3":"c7a142f8q5w","voices/ending-15.mp3":"17f6c1c7obw","voices/ending-16.mp3":"223c3e1dukk","voices/ending-17.mp3":"783e9d8czgk","voices/ending-18.mp3":"26b90d1016v8","voices/ending-19.mp3":"c29e1d8cjwk","voices/ending-2.mp3":"0954afb2n2k","voices/ending-20.mp3":"92169cbdo8k","voices/ending-21.mp3":"2112ca14zmk","voices/ending-22.mp3":"ef280497wx8","voices/ending-23.mp3":"49b1fe7f98k","voices/ending-24.mp3":"0b022fc8it8","voices/ending-25.mp3":"c0365d36nyk","voices/ending-26.mp3":"4b5d6461qqk","voices/ending-27.mp3":"c060dd888mk","voices/ending-28.mp3":"a038930fquk","voices/ending-29.mp3":"95a27b37wtw","voices/ending-3.mp3":"bc88f3f6q0k","voices/ending-30.mp3":"6dbff341l8k","voices/ending-31.mp3":"32075c6f7mk","voices/ending-32.mp3":"c5298e62oj8","voices/ending-33.mp3":"c514a8dfwyk","voices/ending-34.mp3":"101f78e7uzw","voices/ending-35.mp3":"978da754isk","voices/ending-36.mp3":"1cb5cc84in8","voices/ending-37.mp3":"3a02e135hrw","voices/ending-38.mp3":"85877ce7u0k","voices/ending-39.mp3":"8ce479d4nbw","voices/ending-4.mp3":"53ef5ccckhw","voices/ending-40.mp3":"308bf83cwmk","voices/ending-41.mp3":"4837e697g6k","voices/ending-42.mp3":"212b0ed4muk","voices/ending-43.mp3":"21febf62f1w","voices/ending-44.mp3":"e3f44eceth8","voices/ending-45.mp3":"edaa7521i0k","voices/ending-46.mp3":"245f7935c6k","voices/ending-5.mp3":"5c974583rvw","voices/ending-6.mp3":"17f62a1fqj8","voices/ending-7.mp3":"48338ba5nqk","voices/ending-8.mp3":"0025debfjvw","voices/ending-9.mp3":"882d35f1nqk","voices/fish-bluegill-1.mp3":"befaacf29nw","voices/fish-boss-1.mp3":"7164c573ht8","voices/fish-boss-2.mp3":"c55df5b9kek","voices/fish-catch-1.mp3":"9b313d09bp8","voices/fish-catch-2.mp3":"5a3c4a56a98","voices/fish-catch-3.mp3":"1aa49843a98","voices/fish-catch-4.mp3":"99f91acea3w","voices/fish-catch-5.mp3":"9cd20ba8c18","voices/fish-catch-6.mp3":"70be65d1a7w","voices/fish-fantasy-1.mp3":"a9a6f6b0jnw","voices/fish-fantasy-2.mp3":"53746436euk","voices/fish-first-1.mp3":"f0c330feh98","voices/fish-fresh-1.mp3":"335935c5dyk","voices/fish-fresh-2.mp3":"e12e7f7ffrw","voices/fish-fresh-3.mp3":"fa289205hzw","voices/fish-hook-1.mp3":"5ba50642bvw","voices/fish-ice-1.mp3":"a999e4f8jnw","voices/fish-king-1.mp3":"e9fb87f7gbw","voices/fish-king-2.mp3":"79f6f02cffw","voices/fish-lobster-1.mp3":"22feba9bbvw","voices/fish-long-1.mp3":"0299256fi6k","voices/fish-marlin-1.mp3":"fe837680c18","voices/fish-metre-1.mp3":"aad18ce0frw","voices/fish-prawn-1.mp3":"7fde1b10dik","voices/fish-protected-1.mp3":"e4e03b98crw","voices/fish-protected-2.mp3":"251ed306bvw","voices/fish-puffer-1.mp3":"24ab194cbak","voices/fish-quest-1.mp3":"9d01ac86bp8","voices/fish-quest-2.mp3":"b0610f52hik","voices/fish-rare-1.mp3":"c9d1399dfyk","voices/fish-rare-2.mp3":"1af4d003d2k","voices/fish-rare-3.mp3":"d3dd99bfenw","voices/fish-record-1.mp3":"687d950ecmk","voices/fish-record-2.mp3":"e94f353fh2k","voices/fish-record-3.mp3":"38ad7d4d9nw","voices/fish-release-1.mp3":"ae8765f892k","voices/fish-release-2.mp3":"ba35ee50bbw","voices/fish-release-3.mp3":"677c09b69nw","voices/fish-release-4.mp3":"293bc3728mk","voices/fish-runs-1.mp3":"3e4693bfi6k","voices/fish-shark-1.mp3":"32c98533gbw","voices/fish-story-1.mp3":"3e75c83ee98","voices/fish-story-2.mp3":"94250c28cmk","voices/fish-streak-1.mp3":"999c87afgbw","voices/fish-tilapia-1.mp3":"5fc71a3cct8","voices/fish-tuna-1.mp3":"e77ac51bazw","voices/fish-variant-1.mp3":"8d2a9d47f7w","voices/fish-variant-2.mp3":"8079bde0dt8","voices/gift-1.mp3":"c531d889e0k","voices/gift-10.mp3":"7404cce3osk","voices/gift-11.mp3":"98c49a46jd8","voices/gift-12.mp3":"8839cb8bkf8","voices/gift-13.mp3":"3ecef3aer58","voices/gift-14.mp3":"c62a4d0bp2k","voices/gift-15.mp3":"98aec366k58","voices/gift-2.mp3":"ed447368p5w","voices/gift-3.mp3":"7c8c897erpw","voices/gift-4.mp3":"fc767b82mn8","voices/gift-5.mp3":"055c2c12prw","voices/gift-6.mp3":"0459f817m58","voices/gift-7.mp3":"2b073d43pl8","voices/gift-8.mp3":"1617375cv58","voices/gift-9.mp3":"5eb0713bs9w","voices/gift-again.mp3":"5b1279e7fpw","voices/intro-0.mp3":"7a89e65and8","voices/intro-1.mp3":"8031520fwrw","voices/intro-2.mp3":"9f03f140quk","voices/intro-3.mp3":"62269b72nl8","voices/intro-4.mp3":"6fc759baofw","voices/intro-5.mp3":"cfdf76a8rqk","voices/invite-0.mp3":"477adb9estw","voices/invite-1.mp3":"765d4296kpw","voices/invite-2.mp3":"71ccf35fjqk","voices/invite-3.mp3":"c488521b8f8","voices/invite-4.mp3":"38c0290fj38","voices/lantern-0.mp3":"03ab1c437l8","voices/lantern-1.mp3":"f90b70d1c3w","voices/lantern-2.mp3":"31b6edcaip8","voices/lantern-3.mp3":"bbcc12bdip8","voices/lantern-4.mp3":"9e9bad95jdw","voices/letter-old.mp3":"141968142wbw","voices/letter-player.mp3":"289c521dkrw","voices/mer-0.mp3":"2f211745hhw","voices/mer-1.mp3":"d7bcc8f3eyk","voices/mer-2.mp3":"ebfb7b5femk","voices/mer-3.mp3":"c1abbf9ai78","voices/mer-4.mp3":"9db5aa75g0k","voices/mer-5.mp3":"55228f7ajj8","voices/mer-6.mp3":"7e6b49feiqk","voices/moon-0.mp3":"54cdaaf24bz8","voices/moon-1.mp3":"97fdf2f62d7w","voices/moon-2.mp3":"dd04c1722ob8","voices/moon-3.mp3":"216e7b1e2etw","voices/moon-4.mp3":"e58f128c1zak","voices/moon-5.mp3":"ef57a573208k","voices/moon-6.mp3":"c61d3aa73jpw","voices/moon-7.mp3":"6c76c717485w","voices/page-c1.mp3":"b158ebc2369w","voices/page-c2.mp3":"e094d06e32ek","voices/page-c3.mp3":"0bb5ef1b3e3w","voices/page-c4.mp3":"b75591213lyk","voices/page-c5.mp3":"db4ef8d44s6k","voices/page-c6.mp3":"c3f9d72f2ijw","voices/page-c7.mp3":"ce1352e93b58","voices/page-e1.mp3":"bac8a52f1dyk","voices/page-e2.mp3":"d68b70551wx8","voices/page-e3.mp3":"5c8b06af1euk","voices/page-e4.mp3":"b3c630f91jl8","voices/page-e5.mp3":"0e5480351xt8","voices/page-ice.mp3":"638425223fz8","voices/page-lantern.mp3":"14392d514j18","wail.mp3":"14144548iol"};
     THREE.DefaultLoadingManager.setURLModifier(url=>{
       const digest=revisions[url];
-      return digest?url+'?v='+digest:url;
+      return digest?url+'?v='+digest.slice(0,8):url;
     });
+    // 所有素材走同一條排隊：眼前需要的先下載、失敗自動重試、下載過的長期存在手機（src/asset-net.js）
+    const net=window.__NET=createAssetNet(window,{revisions,report:(kind,msg)=>window.__DIAG?.add?.(kind,msg)});
+    let bootLoc='lake';try{bootLoc=SPOTS[JSON.parse(localStorage.getItem('swampAngler.v1')||'{}').spot]?.loc||'lake';}catch(_){}
+    net.setLanes(path=>{const W=window.__W,G=window.__G,loc=window.__SEALOC?.()||G?.loc||bootLoc;
+      const now=W?.photoFiles&&G?W.photoFiles(G.hour):null;
+      return assetLane(path,{loc,site:window.__WON?.focus?.(),arrive:window.__ARRIVAL?.active()?SPOTS[G?.spot]?.id:null,sky:now&&(p=>now.includes(p))});});
+    installAssetNet(THREE,net,window);
     // 大部分模型都經過 Draco 幾何壓縮（體積約剩 1/4）：每個 GLTF 載入器自動接上同一個 Draco 解壓器
     let resourceSave={};try{resourceSave=JSON.parse(localStorage.getItem('swampAngler.v1')||'{}');}catch(_){}const previous=readDiagnosticJournal();const recovery=!!(previous&&!previous.clean&&Date.now()-previous.at<600000&&((previous.started&&previous.visible!==false)||previous.recovery));window.__resourcePolicy=deviceResourcePolicy(navigator.userAgent,resourceSave.gfx||'auto',recovery);window.__imageBudget=createImageBudget(window.__resourcePolicy);installImageBudget(THREE,window.__imageBudget);
-    if(THREE.DRACOLoader&&THREE.GLTFLoader){ const dl=new THREE.DRACOLoader();dl.setWorkerLimit(1); dl.setDecoderPath('vendor/draco/'); dl.preload();
+    if(THREE.DRACOLoader&&THREE.GLTFLoader){ const dl=new THREE.DRACOLoader();dl.setWorkerLimit((navigator.hardwareConcurrency||4)>=6?2:1); dl.setDecoderPath('vendor/draco/'); dl.preload();
       const parse=THREE.GLTFLoader.prototype.parse;
       THREE.GLTFLoader.prototype.parse=function(...args){if(!this.dracoLoader)this.setDRACOLoader(dl);return parse.apply(this,args);};
     }
@@ -24013,4 +24302,4 @@ requestAnimationFrame(frame);
   catch(e){ console.error(e); showErr('這個瀏覽器無法啟動 WebGL 3D 畫面。<br><small>'+String(e&&e.message||e)+'</small>'); }
 })();
 
-/*ENDAPPV:20261224130651*/
+/*ENDAPPV:20261224145115*/

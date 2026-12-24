@@ -90,26 +90,29 @@ function drawNav(t){
   if(t<navAt)return;navAt=t+.12;const show=G.voyaging&&G.state==='idle'&&(G.loc==='sea'||SPOTS[G.spot].kayak);const w=show?guide():null;if(!w){nav.hidden=true;return;}
   const p=world(w),dx=p[0]-G.base.x,dz=p[1]-G.base.z,d=Math.hypot(dx,dz);if(d<46&&w0.seen[w.id]){if(target===w.id){target=null;G.autoSail=null;}nav.hidden=true;return;}
   nav.hidden=false;const a=Math.atan2(-dx,-dz)-G.head;nav.querySelector('#wxNeedle').setAttribute('transform',`rotate(${(-a*180/Math.PI).toFixed(0)} 20 20)`);
-  nav.querySelector('b').textContent=w0.seen[w.id]||target===w.id?w.name:'未知的景象';nav.querySelector('small').textContent=(d>950?(d/1000).toFixed(1)+' km':d<60?'就在眼前':Math.round(d/10)*10+' m')+(G.autoSail?'　自動巡航':'');
+  nav.querySelector('b').textContent=w0.seen[w.id]||target===w.id?w.name:'未知的景象';nav.querySelector('small').textContent=(d>950?(d/1000).toFixed(1)+' km':d<60?'就在眼前':Math.round(d/10)*10+' m')+(G.autoSail?'　自動巡航':'')+(site_(w));
 }
+function site_(w){const s=WON.byId[w.id];return s&&s.st.near&&s.dist<430&&!WON.ready(s)?'　景色下載中':'';}
 nav.addEventListener('click',()=>{c.Snd.click?.();openAtlas('map');});
 /* 自動巡航：沿航標前進，岩壁靠近時自己繞開；碰搖桿就交還給玩家 */
 function autopilot(KY,dt){
   if(!G.autoSail)return null;const w=WONDERS.find(q=>q.id===G.autoSail);if(!w||Math.abs(KY.thr)>.12||Math.abs(KY.turn)>.12||G.state!=='idle'){G.autoSail=null;return null;}
   const p=world(w),dx=p[0]-G.base.x,dz=p[1]-G.base.z,d=Math.hypot(dx,dz);if(d<14){G.autoSail=null;c.toast('⚓ 抵達'+w.name,'good',2400);return{thr:0,turn:0};}
+  // 景色還在下載：在外海放慢等它，不要開到一片空海面
+  const site=WON.byId[w.id];if(site&&!WON.ready(site)&&site.dist<230)return{thr:0,turn:0};
   let a=Math.atan2(-dx,-dz),best=0,bs=-1e9;for(let k=-6;k<=6;k++){const h=a+k*.26,sx=-Math.sin(h),sz=-Math.cos(h);let free=60;for(let r=6;r<60;r+=6)if(WON.sd(G.base.x+sx*r,G.base.z+sz*r)<4.5){free=r;break;}const sc=Math.min(free,d)-Math.abs(k)*3.2;if(sc>bs){bs=sc;best=h;}}
   const e=Math.atan2(Math.sin(best-G.head),Math.cos(best-G.head));return{thr:clamp(d/60,.28,1)*(Math.abs(e)>.8?.35:1),turn:clamp(-e*1.7,-1,1)};
 }
 
 /* ---------- 發現 ---------- */
-let cardT=0;
+let cardT=0,cardFor='';
 /* 主畫面按鈕要不要收起來：只由這裡決定（發現卡、開箱、海圖任何一個開著就收） */
 const quiet=()=>document.body.classList.toggle('wxQuiet',!!(cardT>0||show||!atlas.hidden));
 const thumb=id=>'models/wonders/view/'+id+'.webp';
 function discover(w){
   w0.seen[w.id]=Date.now();persist();const n=Object.keys(w0.seen).length;c.addXP(300);save.coins+=1200;c.setCoins();
   card.innerHTML=`<div class="in"><div class="k">發現秘境　${n} / ${WONDERS.length}</div><h2>${w.name}</h2><div class="r">靈感來自　${w.real}</div><p>${WONDER_FACT[w.id]}</p><div class="bt"><button class="wxb p" data-k="tour">環景欣賞</button><button class="wxb" data-k="ok">繼續航行</button></div></div>`;
-  card.hidden=false;requestAnimationFrame(()=>{if(cardT>0)card.classList.add('on');});cardT=16;quiet();c.Snd.fanfare?c.Snd.fanfare():c.Snd.coin();
+  card.hidden=false;requestAnimationFrame(()=>{if(cardT>0)card.classList.add('on');});cardT=16;cardFor=w.id;quiet();c.Snd.fanfare?c.Snd.fanfare():c.Snd.coin();
   setTimeout(()=>c.toast('🧭 新秘境　🪙1200　經驗 +300','good',2600),900);if(target===w.id){target=null;}
 }
 function closeCard(){cardT=0;card.classList.remove('on');quiet();setTimeout(()=>{if(!cardT)card.hidden=true;},900);}
@@ -254,7 +257,7 @@ atlas.addEventListener('click',e=>{
 let slow=0,lx=null,lz=0;
 function update(dt,t){
   if(!atlas.hidden&&G.state!=='idle'&&G.state!=='home')closeAtlas();
-  drawNav(t);burst.tick(dt);if(cardT>0&&(cardT-=dt)<=0)closeCard();
+  drawNav(t);burst.tick(dt);if(cardT>0&&((cardT-=dt)<=0||WON.near()?.w.id!==cardFor))closeCard();
   if(lx!==null&&G.voyaging){const d=Math.hypot(G.base.x-lx,G.base.z-lz);if(d<3)w0.dist+=d;}lx=G.base.x;lz=G.base.z;
   slow-=dt;const live=G.state==='idle'&&!tour&&!show;
   if(slow<=0){slow=.5;const s=WON.near();

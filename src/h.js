@@ -44,7 +44,7 @@ function panoLoad(url,onLoad,onErr){
   if(typeof createImageBitmap!=='function'||typeof fetch!=='function') return tl.load(url,onLoad,undefined,onErr);
   const t=new T.Texture(); t.format=T.RGBFormat; try{ mgr.itemStart(url); }catch(_){}
   const end=()=>{ try{ mgr.itemEnd(url); }catch(_){} };
-  fetch(url).then(r=>{ if(!r.ok) throw new Error('http '+r.status); return r.blob(); })
+  (window.__NET?window.__NET.blob(url):fetch(url).then(r=>{ if(!r.ok) throw new Error('http '+r.status); return r.blob(); }))
     .then(b=>createImageBitmap(b,{imageOrientation:'flipY',premultiplyAlpha:'none',colorSpaceConversion:'none'}))
     .then(bm=>{ let im=bm; try{ if(window.__imageBudget&&window.__imageBudget.resize){ im=window.__imageBudget.resize(bm); if(im!==bm&&bm.close) bm.close(); } }catch(_){ im=bm; }
       try{ im.__assetURL=String(url).split('/').pop(); }catch(_){}
@@ -129,7 +129,11 @@ if(Number.isFinite(initialHour)){
   loadKey(a);loadKey(b);
 }
 /* 目前這個地點、這個時段要用的實拍照片是不是都載好了（換地點時黑幕等這個） */
-W.photoReady=h=>{ try{ const [a,b]=sched(h), A=tex[SET+'_'+a], B=tex[SET+'_'+b]; return !!(A&&A.ready&&B&&B.ready); }catch(e){ return true; } };
+/* 現在這個時段的天空照片（素材排隊時算急件） */
+W.photoFiles=h=>{ const [a,b]=sched(h),pre=SETS[SET].pre; return [a,b].flatMap(k=>[pre+k+'_band.jpg',pre+k+'_full.jpg']); };
+/* 某個地點、某個時段會用到的照片：還在湖邊時先存好出海要用的 */
+W.photoFilesFor=(set,h)=>{ const [a,b]=sched(h),pre=SETS[set]?.pre; return pre==null?[]:[...new Set([a,b])].flatMap(k=>[pre+k+'_band.jpg',pre+k+'_full.jpg']); };
+W.photoReady=h=>{ try{ const [a,b]=sched(h); loadKey(a); loadKey(b); const A=tex[SET+'_'+a], B=tex[SET+'_'+b]; return !!(A&&A.ready&&B&&B.ready); }catch(e){ return true; } };
 W.setPhotoHook((h,wx)=>{
   // Thin surface film accumulates during rain, evaporates more slowly once the sun returns.
   const now=U.uTime.value, dt=clamp(now-lastWetTime,0,.25);lastWetTime=now;
