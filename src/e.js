@@ -307,7 +307,7 @@ function spotOK(i){ const s=SPOTS[i], why=window.__STORY?window.__STORY.lock(i):
   return !why&&!((s.kayak&&!save.kayak)||(s.yacht&&!save.yacht)); }
 // 這種魚可以去哪裡釣：回傳地點文字；目前去不了任何一個出沒釣點就回傳 null
 function whereOf(sp){ const L=sp.loc||'lake';
-  const ok=SPOTS.map((s,i)=>i).filter(i=>spotOK(i)&&((SPOTS[i].loc||'lake')===L||(L==='both'&&SPOTS[i].loc!=='ice')||(SPOTS[i].loc==='ice'&&sp.ice))&&(!sp.spots||sp.spots.includes(SPOTS[i].id)));
+  const ok=SPOTS.map((s,i)=>i).filter(i=>!SPOTS[i].wonder&&spotOK(i)&&((SPOTS[i].loc||'lake')===L||(L==='both'&&SPOTS[i].loc!=='ice')||(SPOTS[i].loc==='ice'&&sp.ice))&&(!sp.spots||sp.spots.includes(SPOTS[i].id)));
   if(!ok.length) return null; if(sp.spots) return ok.map(i=>SPOTS[i].name).join('、');
   return L==='sea'?'海上':L==='ice'?'冰湖':'濕地任一處'; }
 function newQuest(ex){
@@ -474,7 +474,9 @@ function render(){
           :row('🔒 ？？？的漁船','完成主線第六章「月潮」後，霜汐會告訴你它在哪裡','<span class="lk">第六章後</span>'); }
     { const tl=window.__TIDE, hh=(window.__G&&window.__G.hour)||0, low=tl&&tl.low(hh), nx=tl?tl.nextLow(hh):0;   // 潮間帶：退潮時才能去
       h+=row('🦀 蚵仔寮潮間帶',low?'退潮中！看泥面痕跡，挖文蛤、赤嘴蛤、竹蟶、海瓜子、沙蟹':'滿潮中，下次退潮 '+String(Math.floor(nx%24)).padStart(2,'0')+':'+(nx%1?'30':'00'),low?'<button class="sbtn pri" data-a="tide">下灘</button>':'<span class="lk">等退潮</span>'); }
-    h+=SPOTS.map((s,i)=>{ const why=window.__STORY?window.__STORY.lock(i):null, lock=window.__STORY?!!why:(save.lv<s.lv||(s.req==='mer1'&&!(save.mer&&save.mer.n>=1))), need=(s.kayak&&!save.kayak)||(s.yacht&&!save.yacht), here=!atHomeNow()&&c.curSpot()===i;
+    { const xp=window.__XPL&&window.__XPL.stats();   // 秘境另有海圖，釣點列表只放原本的水域
+      if(xp) h+=row('🧭 秘境海圖',`大海與湖岸藏著 ${WONDERS.length} 處世界奇景。已發現 ${xp.seen} 處，古代密寶 ${xp.relic}/9`,'<button class="sbtn pri" data-a="chart">打開</button>'); }
+    h+=SPOTS.map((s,i)=>{ if(s.wonder&&c.curSpot()!==i) return ''; const why=window.__STORY?window.__STORY.lock(i):null, lock=window.__STORY?!!why:(save.lv<s.lv||(s.req==='mer1'&&!(save.mer&&save.mer.n>=1))), need=(s.kayak&&!save.kayak)||(s.yacht&&!save.yacht), here=!atHomeNow()&&c.curSpot()===i;
       const btn=here?'<span class="eqd">目前位置</span>':lock?`<span class="lk">${why||(s.req?'需要美人魚的認可':'Lv '+s.lv+' 解鎖')}</span>`:need?`<span class="lk">${s.yacht?'需要遊艇':'需要獨木舟'}</span>`:`<button class="sbtn pri" data-a="go" data-v="${i}">${s.yacht?'出海':atHomeNow()?'出門':s.kayak?'划過去':'回碼頭'}</button>`;
       return row(lock?'🔒 '+(s.req?'？？？':s.name):(s.yacht?'🛥️ ':s.kayak?'🛶 ':s.loc==='ice'?'❄️ ':'🪵 ')+s.name,lock?(s.req?'只在月光下才看得見的地方':'跟著老漁人的手記前進，就會找到這裡'):s.sub,btn); }).join('');
   }
@@ -487,7 +489,7 @@ const TIME_N={dawn:'清晨',day:'白天',dusk:'傍晚',night:'夜晚'}, STAT_N=[
 const SPECIAL_N={golden:'傳說魚：極少出現，月光灣機率較高',moonkoi:'傳說魚：只在月光灣的特殊夜晚現身',king:'終章 Boss：深淵之王'};
 function dexWhere(sp){ const L=sp.loc||'lake';
   if(L==='tide')return {area:'蚵仔寮泥灘・潮間帶',best:[]};
-  const ok=SPOTS.filter(s=>(s.loc||'lake')===L||(s.loc==='ice'&&sp.ice));
+  const ok=SPOTS.filter(s=>!s.wonder&&((s.loc||'lake')===L||(s.loc==='ice'&&sp.ice)));
   const best=ok.filter(s=>(s.aff[sp.id]||0)>=1.3).sort((a,b)=>b.aff[sp.id]-a.aff[sp.id]).map(s=>s.name);
   const area=L==='both'?'濕地湖區、海上':L==='sea'?'海上（需要漁船）':L==='ice'?'冰湖':'濕地湖區'+(sp.ice?'、冰湖':'');
   if(sp.spots){ const only=SPOTS.filter(s=>sp.spots.includes(s.id)).map(s=>s.name); return {area:'只在'+only.join('、')+'出現',best:[]}; }   // 釣點專屬魚種
@@ -695,6 +697,7 @@ shB.addEventListener('click',e=>{
     if(save.coins<need.coins){ toast('金幣不夠','bad'); return; } if((m.scale||0)<need.scale||(m.bone||0)<need.bone||(m.pearl||0)<need.pearl){ toast('修船素材不夠','bad'); return; }
     save.coins-=need.coins; m.scale-=need.scale; m.bone-=need.bone; m.pearl-=need.pearl; save.yacht=true; persist(); setCoins(); Snd.coin(); toast('🛥️ 老漁人的漁船修好了！可以出海了','good',3000); }
   else if(a==='go'){ close(); c.goSpot(+v); return; }
+  else if(a==='chart'){ close(); window.__XPL&&window.__XPL.openAtlas('map'); return; }
   else if(a==='tide'){ close(); if(window.__goTide) window.__goTide(); return; }
   else if(a==='home'){ close(); if(window.__goHome) window.__goHome(); return; }
   else if(a==='time'){ setHour(PRESETS[+v][0]); toast(PRESETS[+v][1]); }

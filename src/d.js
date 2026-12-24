@@ -295,6 +295,7 @@ function snagTick(dt){
     else G.snagEase=0;
   }
 }
+const shoreLimit=(x,z)=>WON.navigable(x,z)||WON.navigable(G.base.x,G.base.z)?1e6:W.shoreR(Math.atan2(x,-z));   // 溶洞水道穿過湖岸線
 function startCharge(){ if(SPOTS[G.spot].yacht&&G.boatStation==='helm'){switchBoatStation();return;} if(G.scareT>0){ toast('驚魂未定，等一下再拋竿…','warn',1400); return; } if(G.voyaging)stopVoyage(); G.state='charge'; G.power=0; G.chargeT=0; G.aimYawCast=G.yawT; }
 function cast(){
   G.practiceCast=practice.active();
@@ -305,8 +306,9 @@ function cast(){
   const wind=WL.wind(),steady=G.practiceCast||easy();
   G.flight=FishingPhysics.castPlan(dist,steady?{x:0,z:0,speed:0}:wind,!!G.baitUsed?.lure);
   x+=G.flight.dx;z+=G.flight.dz;
-  for(let k=0;k<14;k++){ const r=Math.hypot(x,z), maxR=W.shoreR(Math.atan2(x,-z))-6; if(r<=maxR) break; x=bx+(x-bx)*.9; z=bz+(z-bz)*.9; }
+  for(let k=0;k<14;k++){ const r=Math.hypot(x,z), maxR=shoreLimit(x,z)-6; if(r<=maxR) break; x=bx+(x-bx)*.9; z=bz+(z-bz)*.9; }
   if(G.spot===0&&z>-4.5) z=-4.5;
+  { const spot=WON.keepWet({x:bx,z:bz},{x,z}); x=spot.x; z=spot.z; }   // 秘境的岩壁會擋住釣組，落點收回水面
   G.to.set(x,0,z); G.castDist=Math.max(3,Math.hypot(x-bx,z-bz)); if(G.castDist<dist*.95){
     const scale=G.castDist/dist;G.flight.dx*=scale;G.flight.dz*=scale;
     G.flight.time=Math.sqrt(.82+.083*G.castDist);
@@ -984,7 +986,7 @@ const UW={
 const tvSea=new THREE.Vector3();
 window.__MDL=createModels(W); const MDL=window.__MDL,RESIDENTS=createSurfaceResidents(W,P,MDL);
 // 打開設定、商店等面板或新手指引時，鱷魚與女鬼都不會發動（玩家沒在看湖面）
-const uiBusy=()=>{ const sh=document.getElementById('sheet'); return practice.active()||G.fd?.practice&&G.state==='fight'||(sh&&!sh.classList.contains('hidden'))||!$('shopUI').classList.contains('hidden')||!!document.getElementById('tutOv'); };
+const uiBusy=()=>{ const sh=document.getElementById('sheet'); return practice.active()||G.fd?.practice&&G.state==='fight'||(sh&&!sh.classList.contains('hidden'))||!$('shopUI').classList.contains('hidden')||!!document.getElementById('tutOv')||!!window.__XPL?.busy(); };
 const WL=createWild(W,P,Snd,save,toast,vib,{period:()=>period(G.hour),base:()=>G.base,head:()=>G.head,
   state:()=>uiBusy()?'menu':G.state, loc:()=>G.loc||'lake', kayak:()=>({on:!!SPOTS[G.spot].kayak,v:Math.abs(KY.v),yaw:G.head}),
   onBite:(pos)=>{ if(easy()) return; faceThreat(pos,{dur:2.6,pitch:-.25}); if(G.state==='wait'||G.state==='bite'){ G.state='lost'; G.stT=0; G.snapped=true; }   // 鱷魚咬船：斷線、連擊歸零、驚魂未定
@@ -997,7 +999,7 @@ const FUN=createFun(W,P,AT,{G,save,persist,toast,Snd,vib,RAR,setCoins,D,SPN:SPEC
 const SEA=createSea(W,P,AT,{G,save,persist,toast,Snd,vib,setCoins,period:()=>period(G.hour),wx:()=>WL.wx(),underwater:()=>UW.active()});
 const KK=createThrill(W,P,AT,{G,toast,Snd,vib,underwater:()=>UW.active(),hullDims:()=>SEA.hullDims(),hullClear:(p,m)=>SEA.hullClear(p,m),hullOut:(p,o)=>SEA.hullOut(p,o)}); window.__KK=KK;
 G.saveRef=save;
-window.__STORY=createStory({save,persist,toast,Snd,vib,goSpot:i=>goSpot(i),curSpot:()=>G.spot,practice:practice.active,idle:()=>G.state==='idle'&&!G.voyaging&&!uiBusy(),W,G,pan:(on,tick)=>{
+const cinePan=(on,tick)=>{
     if(on&&!G.cinePan) G.cineLens=W.camera.fov;
     G.cinePan=on;G.cineTick=on?tick:null;
     if(!on&&G.cineLens){
@@ -1005,7 +1007,8 @@ window.__STORY=createStory({save,persist,toast,Snd,vib,goSpot:i=>goSpot(i),curSp
       W.player.rotation.set(0,G.head+(G.fishingYaw||0)+G.yaw,0);W.head.rotation.set(G.viewPitch||0,0,0);
       G.cineLens=null;G.yawT=0;
     }
-  },addXP:x=>META.addXP(x),setCoins:()=>setCoins(),syncHUD:()=>META.syncHUD()});
+  };
+window.__STORY=createStory({save,persist,toast,Snd,vib,goSpot:i=>goSpot(i),curSpot:()=>G.spot,practice:practice.active,idle:()=>G.state==='idle'&&!G.voyaging&&!uiBusy(),W,G,pan:cinePan,addXP:x=>META.addXP(x),setCoins:()=>setCoins(),syncHUD:()=>META.syncHUD()});
 const SKY=createNightSky(W,G); window.__SKY=SKY;
 /* Adaptive profiles change resolution, reflection, shadow and effect budgets together. */
 window.__gfxCap=()=>{const w=Math.max(1,window.innerWidth),h=Math.max(1,window.innerHeight),limit=W.renderer.capabilities.maxTextureSize||4096;const px=window.__resourcePolicy?.mobile?2200000:12000000;
@@ -1045,6 +1048,11 @@ const MIST=createMorningMist(W,{hour:()=>G.hour,wx:()=>WL.wx(),sea:()=>G.loc==='
 const LURE=createLure(W,P,{G,toast,Snd,mood:()=>{ const p=period(G.hour), wx=WL.wx(); return (p==='dawn'||p==='dusk'?1.25:p==='day'?.85:.8)*(wx.c>.5?1.12:1)*(G.loc==='ice'?.8:1); },uwOn:()=>save.uw!==false,reelSpd:()=>META.gear().reel.spd,onChase:()=>{ if(!G.fd) prepFish(); if(!G.fd||G.fd.item) return null; const f=P.getFish(G.fd.sp); if(f) seeThrough(f.group); return f?{group:f.group,uni:f.uni,L:G.fd.L}:null; }}); window.__G=G;
 window.__MOON=createMoonBay(W,{G,save,persist,toast,Snd,vib,hour:()=>((G.hour%24)+24)%24,zoneId:()=>WL.zoneId?WL.zoneId():'',period:()=>period(G.hour),giveRod:()=>{ const i=GEAR.rod.findIndex(r=>r.req==='moon'); if(i>=0&&save.gear.rod.indexOf(i)<0){ save.gear.rod.push(i); persist(); } }});
 window.__TAL=createTalents({save,persist,toast,Snd,vib,setCoins,addXP:x=>META.addXP(x),loc:()=>G.loc||'lake',zoneId:()=>WL.zoneId?WL.zoneId():'',period:()=>period(G.hour)}); window.__SEA=SEA;
+const WON=createWonders(W,P,{G,save,persist,toast:(...a)=>toast(...a),Snd,ambience:v=>window.SceneSound?.wonder?.(v),drop:(v,pan)=>window.SceneSound?.play?.('drop',v,pan)});window.__WON=WON;PH.reach=WON.reach;
+/* 秘境：探索、寶箱、海圖與生態。XPL 只透過這組介面碰主程式 */
+const XPL=createExplore(W,P,WON,{G,save,persist:()=>persist(),toast,Snd,vib,setCoins,addXP:x=>META.addXP(x),pan:cinePan,goSpot:i=>goSpot(i),voyageStop:()=>stopVoyage(),
+  startVoyage:()=>{ const s=SPOTS[G.spot]; if(G.voyaging)return; if(s.yacht&&G.boatStation!=='helm')switchBoatStation(); else if(!G.voyaging)beginVoyage(); },sound:id=>window.SceneSound?.play?.(id)}); window.__XPL=XPL;
+const LIFE=createSeaLife(W,P,WON,{G,toast,met:XPL.met,treasureNear:XPL.treasureNear,puff:k=>window.FishFoley&&Snd.fish('drip'),splash:v=>Snd.splash(v)}); window.__LIFE=LIFE;
 { const s=SPOTS[save.spot]; G.spot=save.spot; G.base.set(s.pos[0],0,s.pos[1]); G.head=s.head; WL.setSpot(save.spot); SEA.setLoc(s.loc||'lake'); }
 function goSpot(i){ if(G.state==='home'){ leaveHome(()=>goSpot(i)); return; }   // 在小屋裡選了釣點：先出門再過去
   if(G.state!=='idle'){ toast('先收線再移動','warn'); return; } { const lk=window.__STORY&&window.__STORY.lock(i); if(lk){ toast('🔒 '+lk,'warn',2400); return; } }
@@ -1059,12 +1067,16 @@ joy.addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation();
 joy.addEventListener('pointermove',joyMove);
 const joyEnd=e=>{ if(e.pointerId!==KY.ptr) return; KY.ptr=null; KY.thr=0; KY.turn=0; joyK.style.transform=''; };
 joy.addEventListener('pointerup',joyEnd); joy.addEventListener('pointercancel',joyEnd);joy.addEventListener('lostpointercapture',joyEnd);
-function zoneOf(x,z){ let best=G.spot, bd=22; for(let i=1;i<SPOTS.length;i++){ const s=SPOTS[i]; if(!s.kayak) continue; if(s.req==='mer1'&&!(save.mer&&save.mer.n>=1)) continue; const d=Math.hypot(x-s.pos[0],z-s.pos[1]); if(d<bd){ bd=d; best=i; } } return best; }
+function zoneOf(x,z){
+  // 靠近秘境就算在那個水域；離開後回到出發的釣點
+  { const near=WON.near(); if(near&&WON.at(near,x,z)&&(near.w.loc!=='lake'||WON.siteAt(x,z)===near)){ const k=SPOTS.findIndex(s=>s.id===near.w.id); if(k>=0) return k; } }
+  if(SPOTS[G.spot].yacht) return SPOTS[G.spot].wonder?SPOTS.findIndex(s=>s.id==='blue'):G.spot;
+  let best=G.spot, bd=22; for(let i=1;i<SPOTS.length;i++){ const s=SPOTS[i]; if(!s.kayak) continue; if(s.req==='mer1'&&!(save.mer&&save.mer.n>=1)) continue; const d=Math.hypot(x-s.pos[0],z-s.pos[1]); if(d<bd){ bd=d; best=i; } } return best; }
 // 握槳時把竿子降低、竿尖朝前放倒在船裡（pk＝握槳程度 0～1）
 function stowRod(pk){ P.rodGroup.position.set(0,-.55*pk,.1*pk); P.rodGroup.rotation.x=-.75*pk; }
 const chase=createBoatCamera(T,W.camera,PH);
 const boatView=$('boatView'),boatCenter=$('boatCenter'),boatMenu=$('boatMenu');
-const boatStationButton=$('boatStation'),voyageBar=$('voyageBar'),viewLabel=boatView.querySelector('span');
+const boatChart=$('boatChart'),boatStationButton=$('boatStation'),voyageBar=$('voyageBar'),viewLabel=boatView.querySelector('span');
 let readoutAt=0;
 function showBoatMenu(open){
   document.body.classList.toggle('navOpen',open);
@@ -1097,7 +1109,7 @@ function stopVoyage(){
   if(G.boatExterior)exterior(false);
   showBoatMenu(false);
   document.body.classList.remove('voyaging');
-  voyageBar.hidden=boatStationButton.hidden=boatView.hidden=boatCenter.hidden=true;
+  voyageBar.hidden=boatStationButton.hidden=boatView.hidden=boatChart.hidden=boatCenter.hidden=true;
   if(G.boatStation==='helm')G.boatStation='fishing';
 }
 function switchBoatStation(){
@@ -1140,6 +1152,7 @@ bindBoatButton(boatView,()=>{
   if(G.voyaging)exterior(!G.boatExterior);else beginVoyage();
 });
 bindBoatButton(boatMenu,()=>showBoatMenu(!document.body.classList.contains('navOpen')));
+bindBoatButton(boatChart,()=>XPL.openAtlas('map'));
 bindBoatButton(boatCenter,()=>{chase.center();boatCenter.hidden=true;});
 function navReadout(s,zone){
   const centered=!G.boatExterior||!chase.free();
@@ -1162,16 +1175,18 @@ function updateKayak(dt){
     G.boatV=G.boatW=G.boatDrive=0;
     Snd.engine(false,0,0);return;
   }
-  if(HOME3D.active()){ if(G.voyaging)stopVoyage();boatStationButton.hidden=boatView.hidden=true;joy.classList.remove('hidden'); Snd.engine(false,0,0); return; }
+  if(HOME3D.active()){ if(G.voyaging)stopVoyage();boatStationButton.hidden=boatView.hidden=boatChart.hidden=true;joy.classList.remove('hidden'); Snd.engine(false,0,0); return; }
   const s=SPOTS[G.spot], onIce=s.loc==='ice', can=(s.kayak||onIce||(s.yacht&&G.boatStation==='helm'))&&G.state==='idle'&&!document.body.classList.contains('catching');
   { const lb=joy.querySelector('span'); if(lb){ const t=onIce?'走動':s.yacht?'駕駛':'划船'; if(lb.textContent!==t){lb.textContent=t;joy.setAttribute('aria-label',t+'搖桿');} } }
   joy.classList.toggle('hidden',!can);
-  const z=s.kayak?zoneOf(G.base.x,G.base.z):G.spot; if(z!==KY.zone){ KY.zone=z; WL.setZone(z); }
+  const z=s.kayak||s.yacht?zoneOf(G.base.x,G.base.z):G.spot; if(z!==KY.zone){ KY.zone=z; WL.setZone(z); }
   if(G.voyaging&&(!can||onIce))stopVoyage();
   boatStationButton.hidden=!(s.yacht&&G.state==='idle'&&G.boatStation!=='helm');
   boatView.hidden=!(can&&!onIce);
+  boatChart.hidden=!((s.kayak||s.yacht)&&G.state==='idle');
   let thr=KY.thr, turn=KY.turn;
   if(keys.KeyW) thr=1; if(keys.KeyS) thr=onIce?-.6:-1; if(keys.KeyA) turn=-1; if(keys.KeyD) turn=1;
+  { const auto=can&&XPL.autopilot({thr,turn},dt); if(auto){ thr=auto.thr; turn=auto.turn; } if(XPL.touring()||G.cineTick){ thr=0; turn=0; } }
   if(!can){ thr=0; turn=0; if(s.yacht){KY.v=0;KY.w=0;} }
   if(s.kayak&&can&&!G.voyaging&&(Math.abs(thr)>.08||Math.abs(turn)>.08))beginVoyage();
   if(G.voyaging)navReadout(s,z);
@@ -1195,7 +1210,7 @@ function updateKayak(dt){
   let nx=G.base.x,nz=G.base.z;
   if(!idle){
     nx-=Math.sin(heading)*KY.v*dt; nz-=Math.cos(heading)*KY.v*dt;
-    const r=Math.hypot(nx,nz), Rm=W.shoreR(Math.atan2(nx,-nz))-5; if(r>Rm){ nx*=Rm/r; nz*=Rm/r; KY.v*=-.2; }
+    const r=Math.hypot(nx,nz), Rm=shoreLimit(nx,nz)-5; if(r>Rm){ nx*=Rm/r; nz*=Rm/r; KY.v*=-.2; }
     if(G.loc!=='sea'&&Math.abs(nx)<2.2&&nz>-4.6&&nz<7){ if(2.2-Math.abs(nx)<nz+4.6){ nx=nx<0?-2.2:2.2; } else nz=-4.6; KY.v*=.3; }
   }
   const moved=moveBoatHull(PH,G.base,G.head,heading,nx,nz,s.yacht,s.yacht?SEA.hullDims():null,true);
@@ -1205,6 +1220,7 @@ function updateKayak(dt){
   G.boatW=dt>0?(G.head-moved.head)/dt:0;
   G.head=moved.head;
   KY.v*=moved.speedScale;
+  { const bump=WON.pushHull(G.base,G.head,!!s.yacht); if(bump.hit>.001){ G.head+=bump.turn; KY.v*=Math.max(.2,1-bump.hit*2.4); KY.w*=.8; if(bump.hit>.06&&G.t>(G.bumpT||0)){ G.bumpT=G.t+1.1; const k=Math.min(1,Math.abs(KY.v)/(s.yacht?8:2)); G.gShake=Math.max(G.gShake||0,.25+.7*k); Snd.bite&&Snd.creak?.(); vib(30); P.splash(G.base.x-Math.sin(G.head)*2,W.swell(G.base.x,G.base.z,G.t),G.base.z-Math.cos(G.head)*2,Math.round(8+20*k),.6+.6*k); } } }
   if(Math.abs(thr)>.1&&dragPtr===null) G.yawT+=(0-G.yawT)*Math.min(1,dt*1.5);
   G.boatV=KY.v; // Use post-collision velocity for the wake and speedometer.
 }
@@ -1300,12 +1316,13 @@ function updateFight(dt){
   const run=f.run?fs.spd*ST.spd*stamF*1.5*(G.held?.35:1)*(dive?.4:1)*(fd.boss?(fd.boss.spd||1)*(1-.03*talR('calm'))*(1-ttlF('boss')):1):(G.held?0:.05);   /* Boss 的衝刺速度倍率：衝得越快越容易把線放光，捲線器的速度與線量就變得重要 */
   f.d=Math.max(0,f.d+(run-reel)*dt);
   f.theta=clamp(f.theta+f.latDir*fs.agi*ST.lat*.16*stamF*dt*(G.held?.7:1),-.85,.85);
-  let az=f.az0+f.theta; { fishPos(tv,0); const r=Math.hypot(tv.x,tv.z), Rm=W.shoreR(Math.atan2(tv.x,-tv.z))-3; if(r>Rm) f.d=Math.max(2,f.d-(r-Rm)); }
+  let az=f.az0+f.theta; { fishPos(tv,0); const r=Math.hypot(tv.x,tv.z), Rm=shoreLimit(tv.x,tv.z)-3; if(r>Rm) f.d=Math.max(2,f.d-(r-Rm)); }
   if(G.loc!=='ice'){
     const old=f.pos.clone(), want=new T.Vector3((G.angler||G.base).x-Math.sin(az)*f.d,f.pos.y,(G.angler||G.base).z-Math.cos(az)*f.d);
     // Lateral rod pressure changes the fish's path, not merely the tension number.
     want.x+=Math.cos(az)*G.rodSide*dt*1.6; want.z-=Math.sin(az)*G.rodSide*dt*1.6;
-    if(G.loc!=='sea'){ const Rm=W.shoreR(Math.atan2(want.x,-want.z))-3,r=Math.hypot(want.x,want.z); if(r>Rm){want.x*=Rm/r;want.z*=Rm/r;} }
+    WON.keepWet(G.angler||G.base,want,.7);
+    if(G.loc!=='sea'){ const Rm=shoreLimit(want.x,want.z)-3,r=Math.hypot(want.x,want.z); if(r>Rm){want.x*=Rm/r;want.z*=Rm/r;} }
     if((G.loc||'lake')==='lake'&&W.coveShoreZ&&old.z<69&&want.z<69){
       const zs=W.coveShoreZ(want.x)-1.6;
       if(want.z>zs&&old.z<zs+3)want.z=zs;
@@ -1655,7 +1672,7 @@ function update(dt,elapsed=dt){
   if(st!=='fight'&&st!=='wait'&&st!=='lure') { if(st!=='bite') P.shadow.material.opacity=Math.max(0,P.shadow.material.opacity-dt); }
   const showing=st==='land'||st==='catch';
   practice.update(G.state,G.snag);
-  P.updateFx(dt,info.light); UW.update(dt); WL.update(dt,G.t); AT.update(dt,G.t); FUN.update(dt,elapsed); SEA.update(dt,G.t); KK.update(dt,G.t); MDL.update(dt); SCH.update(dt,G.t);
+  P.updateFx(dt,info.light); UW.update(dt); WL.update(dt,G.t); AT.update(dt,G.t); FUN.update(dt,elapsed); SEA.update(dt,G.t); WON.update(dt,G.t); LIFE.update(dt,G.t); XPL.update(dt,G.t); KK.update(dt,G.t); MDL.update(dt); SCH.update(dt,G.t);
   { const z=WL.zoneId?WL.zoneId():'dock'; if(z!==G.wzone&&G.loc!=='sea'){ G.wzone=z; const T2={dock:[[.010,.019,.011],[.018,.045,.026]],lily:[[.010,.026,.010],[.028,.07,.028]],wood:[[.020,.019,.009],[.05,.044,.02]],deep:[[.006,.015,.017],[.012,.034,.04]],moon:[[.007,.017,.02],[.016,.04,.05]]}[z]; if(T2&&W.setWaterTint) W.setWaterTint(T2[0],T2[1]); } if(W.tintTick) W.tintTick(dt); } try{ fightFx(dt); }catch(e){} try{ ambUpdate(dt); }catch(e){ console.warn('amb',e); } updMag(); if(G.spook>0){ const was=G.spook; G.spook=Math.max(0,G.spook-dt*.03);
     // 警戒退下來時，嚇跑的魚群從外側游回剛才的落水點附近
     if(was>=.15&&G.spook<.15&&G.spookAt&&(G.loc==='lake'||G.loc==='sea')){ if(SCH.comeBack(G.spookAt.x,G.spookAt.z)) toast('🐟 剛才嚇跑的魚慢慢游回來了，可以再試試','good',2200); G.spookAt=null; } } if(!save.lookTip&&W.info.day<.15&&G.state==='idle'&&G.t>20){ save.lookTip=1; persist(); toast('🌌 上下拖曳畫面可以抬頭看星空','good',3500); }
@@ -1672,8 +1689,8 @@ function update(dt,elapsed=dt){
     ARMS.update(!G.boatExterior&&!UW.active()&&G.state!=='ending'&&!landscapeCatch,G.state,G.power,dt,G.drillK>.01?{k:G.drillK,grip:(sd,o)=>ICE.grip(sd,o)}:{k:WL.padOn(),grip:WL.padGrip}); } SKY.update(dt,((G.hour%24)+24)%24); MIST.update(dt); ICE.update(dt);
   { const z=WL.zoneId?WL.zoneId():'', tgt=G.loc==='ice'?[.03,.08,.12]:G.loc==='sea'?(z==='reef'?[.02,.2,.25]:[.01,.08,.2]):[.04,.13,.15], v=SEE_U.value, k=Math.min(1,dt*1.5);   // 水下物體混入的水色依地點
     v.set(v.x+(tgt[0]-v.x)*k,v.y+(tgt[1]-v.y)*k,v.z+(tgt[2]-v.z)*k); }
-  { const zr=WL.zoneId&&WL.zoneId()==='reef'?1:0, k=Math.min(1,dt*.8); W.U.uReef.value+=(zr-W.U.uReef.value)*k;
-    const sc=W.U.uSeaCol.value; if(zr) sc.lerp(tvSea.set(.02,.30,.40),k); else sc.lerp(tvSea.set(.008,.065,.115),k); }
+  { const inWonder=SPOTS[WL.zoneIndex()].wonder, zr=WL.zoneId&&WL.zoneId()==='reef'&&!inWonder?1:0, k=Math.min(1,dt*.8); W.U.uReef.value+=(zr-W.U.uReef.value)*k;
+    const sc=W.U.uSeaCol.value; if(inWonder);else if(zr) sc.lerp(tvSea.set(.02,.30,.40),k); else sc.lerp(tvSea.set(.008,.065,.115),k); }
   if(G.look){ if(G.t>G.look.until){ G.yawT=clamp(G.look.prev,-.95,.95); G.look=null; }
     else { let a=Math.atan2(-(G.look.x-(G.angler||G.base).x),-(G.look.z-(G.angler||G.base).z))-G.head-(G.fishingYaw||0); while(a-G.yaw>Math.PI) a-=Math.PI*2; while(a-G.yaw<-Math.PI) a+=Math.PI*2; G.yawT=a; if(G.look.snap){ G.yaw=a; G.look.snap=false; } } }
   G.yaw+=(G.yawT-G.yaw)*Math.min(1,dt*(G.look?9:st==='fight'?2.5:6)); W.player.rotation.y=G.head+(G.fishingYaw||0)+G.yaw;

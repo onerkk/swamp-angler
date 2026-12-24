@@ -176,6 +176,7 @@ const merN=()=>(S.mer&&S.mer.n)||0;
 // 依釣點自動產生「專屬魚種全收集」成就：新增魚種或釣點時會自動跟著更新
 const spotAch=()=>SPOTS.map(s=>{ const ids=P.SPECIES.filter(sp=>sp.spots&&sp.spots.includes(s.id)).map(sp=>sp.id); if(!ids.length) return null;
   return ['spot_'+s.id,s.name+'行家','收集'+s.name+'的全部專屬魚種（'+ids.length+' 種）',()=>[ids.filter(id=>S.dex&&S.dex[id]).length,ids.length],600*ids.length]; }).filter(Boolean);
+const XP=()=>window.__XPL?window.__XPL.stats():{seen:0,relic:0,chest:0,gold:0,tour:0,km:0,met:{}};
 const ACH=[
  ['first','第一條魚','釣到第一條魚',()=>[S.total||0,1],100],
  ['gram1','鱷口脫險','划獨木舟撞開鬧場的鱷魚',()=>[S.gatorRam||0,1],600],
@@ -197,6 +198,22 @@ const ACH=[
  ['var80','變異博物館','圖鑑裡收集 80 格變異個體',()=>[VR()?VR().count():0,80],50000],
  ['varGold1','一輩子一次','釣到黃金個體',()=>[VR()?VR().countOf('gold'):0,1],6000],
  ['varGold10','點石成金','10 種魚釣到黃金個體',()=>[VR()?VR().countOf('gold'):0,10],40000],
+ ['won1','第一眼','發現第一處秘境',()=>[XP().seen,1],1500],
+ ['won5','繞過半個世界','發現 5 處秘境',()=>[XP().seen,5],8000],
+ ['won9','世界的盡頭','發現全部 9 處秘境',()=>[XP().seen,9],40000],
+ ['wonTour3','停下來看看','在 3 處秘境看完環景',()=>[XP().tour,3],3000],
+ ['wonTour9','看遍人間','在 9 處秘境看完環景',()=>[XP().tour,9],16000],
+ ['chest1','木箱裡有什麼','打開第一個寶箱',()=>[XP().chest,1],600],
+ ['chest15','尋寶人','打開 15 個寶箱',()=>[XP().chest,15],7000],
+ ['chest60','沉船收藏家','打開 60 個寶箱',()=>[XP().chest,60],30000],
+ ['gold5','王室的訪客','打開 5 個王室金箱',()=>[XP().gold,5],10000],
+ ['relic1','來自過去的東西','尋獲第一件古代密寶',()=>[XP().relic,1],3000],
+ ['relic9','九寶歸位','集齊 9 件古代密寶',()=>[XP().relic,9],60000],
+ ['sail10','航海日誌','在水上航行 10 公里',()=>[Math.floor(XP().km),10],3000],
+ ['sail60','老船長','在水上航行 60 公里',()=>[Math.floor(XP().km),60],15000],
+ ['turtle1','海龜的朋友','讓海龜帶你去找寶藏',()=>[XP().met.guide||0,1],3500],
+ ['manta1','會飛的影子','親眼看見鬼蝠魟躍出海面',()=>[XP().met.mantaLeap||0,1],5000],
+ ['penguin1','冰上的鄰居','在極光冰洋遇見企鵝',()=>[XP().met.penguin?1:0,1],2500],
  ['varSet1','三色齊全','同一種魚的白化、黑化、黃金全部釣到',()=>[VR()?VR().fullSets():0,1],12000],
  ['varSet10','三色圖鑑','10 種魚三色齊全',()=>[VR()?VR().fullSets():0,10],80000],
  ['big10','十公斤巨物','釣到 10 公斤以上的魚',()=>[maxW(),10],1500],

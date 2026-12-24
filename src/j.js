@@ -64,7 +64,7 @@ function hullOut(p,o){ const b=base(); if(!yacht.visible){ o.set(p.x-b.x,0,p.z-b
 
 if(window.__MDL){ window.__MDL.attachYacht(yacht,setHull,SPOTS); }
 /* Persistent visible reefs and hull collision; open ocean has no phantom reef. */
-function atReef(){return loc==='sea'&&SPOTS[G.spot].id==='reef';}
+function atReef(){return loc==='sea'&&SPOTS[G.spot].id==='reef';}   // 秘境有自己的地形，不放這組礁石
 const reefRoot=new T.Group(); reefRoot.visible=false; S.add(reefRoot);
 if(T.GLTFLoader) new T.GLTFLoader().load('rock_moss_set_01.glb',gl=>{
   const rock=gl.scene.getObjectByName('rock_moss_set_01_rock04')||gl.scene;
@@ -379,7 +379,7 @@ function update(dt,t){
   if(wx.r>.4) lastRain=60; else lastRain=Math.max(0,lastRain-dt);
   updEv(dt,t,wx,day); updChase(dt);
   if((marineWakeT-=dt)<=0){marineWakeT=.45;for(const root of [whale,sfin,...dolphins.map(o=>o.g)]){if(!root.visible)continue;const water=W.swell(root.position.x,root.position.z,t),b=marineBodyBounds(T,root).applyMatrix4(root.matrixWorld);if(b.min.y<water&&b.max.y>water){W.addRipple(root.position.x,root.position.z,root===whale?1.2:.35);foam(root.position.x,root.position.z,root===whale?1.8:.3,root===whale?3.5:.9,1.5);}}}
-  lakeT-=dt; if(lakeT<=0){ lakeT=.25; const sea=(G.loc||loc)!=='lake'; S.children.forEach(o=>{ if(o.userData&&o.userData.lake){ const want=!sea; if(o.visible!==want) o.visible=want; } }); }
+  lakeT-=dt; if(lakeT<=0){ lakeT=.25; const sea=(G.loc||loc)!=='lake'; S.children.forEach(o=>{ if(o.userData&&o.userData.lake){ const want=!sea&&(!W.caveDeep||!!o.userData.cave); if(o.visible!==want) o.visible=want; } }); }
   if(yacht.visible){
     const b=base(),v=G.boatV||0,k=Math.min(1,Math.abs(v)/22),plane=k*k*(3-2*k);
     const motion=hullMotion(yacht.userData.buoyancy??={},W.swell,b.x,b.z,G.head,t,dt,plane,false);
@@ -388,7 +388,7 @@ function update(dt,t){
       maskYachtDeck(T,yacht);
       scoutLighting=createHullLighting(T,yacht,yacht,true);
     }
-    scoutLighting?.(G.boatExterior,Math.min(1,W.U.uNight.value*2));
+    scoutLighting?.(G.boatExterior,Math.max(W.caveDark||0,Math.min(1,W.U.uNight.value*2)));
     const hull=yacht.userData.hull||fallbackHull;
     let slamK=0;
     if(motion.impact>.15&&!motion.hit){

@@ -1,4 +1,5 @@
 const assert=require('node:assert/strict');
+const stub=require('./wonder-stub.cjs');
 const test=require('node:test');
 const fs=require('node:fs'),vm=require('node:vm');
 const T=require('../vendor/three.min.js'),{staticGLB}=require('./native-glb.cjs');
@@ -65,7 +66,7 @@ test('idle 056° screenshot pose is corrected by the actual game update, even on
     d.slice(d.indexOf('function updateKayak('),d.indexOf('\n}',d.indexOf('function updateKayak('))+2)+';updateKayak',
     {W,PH,G,SPOTS,KY,stepBoatMotion,moveBoatHull,keys:{},zoneOf:()=>moon,
      HOME3D:{active:()=>false},document:{body:{classList:{contains:()=>false}}},
-     joy:{querySelector:()=>null,classList:{toggle:noop}},boatStationButton:{},boatView:{},
+     joy:{querySelector:()=>null,classList:{toggle:noop}},boatStationButton:{},boatView:{},...stub({shoreR:()=>180}),
      AT:{},Snd:{engine:noop},WL:{paddle:noop,padOn:()=>0},clamp:Math.min,stowRod:noop});
   tick(1/30);
   const safe=G.base.clone();

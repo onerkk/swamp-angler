@@ -15,6 +15,21 @@
 | leaf1、leaf2、leaf3、journal、shut | Kenney 的 [RPG Audio](https://kenney.nl/assets/rpg-audio)，book_flip_1 至 3、book_open、book_close |
 | door、depart、latch、lid、light、rocker | 同組的 door_open_1、door_close_2、metal_latch 疊合 creak_1、book_place_1、metal_click、creak_3。使用 [CC0 封裝版](https://github.com/Boyquotes/kenney-rpg-audio-for-godot) |
 
+### 秘境海域（2026-12-24，14 段，檔名以 w_ 開頭）
+
+都取自 [Freesound](https://freesound.org/) 標示 CC0 的錄音。「授權頁」欄標「已看」的是逐一打開該錄音頁確認過 CC0；「篩選」的是從網站「只列 CC0」的搜尋結果取得，還沒逐頁複核。
+
+| 遊戲片段 | 原始錄音 | 授權頁 |
+| --- | --- | --- |
+| w_chest | [271377](https://freesound.org/s/271377/)，rodincoil，十九世紀木箱開啟 | 已看 |
+| w_shore | [490340](https://freesound.org/s/490340/)，muse88，OCEAN_NEAR | 已看 |
+| w_cave、w_bergs、w_lava、w_seabirds | [804853](https://freesound.org/s/804853/)、[342448](https://freesound.org/s/342448/)、[883450](https://freesound.org/s/883450/)、[587956](https://freesound.org/s/587956/) | 已看 |
+| w_falls | [530170](https://freesound.org/s/530170/) | 篩選 |
+| w_calve | [271008](https://freesound.org/s/271008/) | 篩選 |
+| w_penguins | [150873](https://freesound.org/s/150873/) | 篩選 |
+| w_seacave | [196717](https://freesound.org/s/196717/) | 篩選 |
+| w_drop1 至 w_drop4 | [663021](https://freesound.org/s/663021/) 分段剪出 | 篩選 |
+
 ## 混音與驗證
 
 - 自然環境錄音去除次低頻、調整音量，循環段將首尾做等功率交疊。動作音裁去空白、淡入淡出，最後輸出 24 kHz 單聲道 64 kbps。部分物件聲用相近材質重組，例如以木材受力和低雷模擬水門崩落。

@@ -9,7 +9,7 @@ function createBoatCamera(T,camera,physics){
   const clear=b=>b.label!=='船體'&&b.label!=='睡蓮葉';
   let dragging=false,span=0,startZoom=1;
   let yaw=0,tilt=0,zoom=1,heading=0,arm=0,above=0,lift=0;
-  let azimuth=0,elevation=0,requestedZoom=1,active=false;
+  let azimuth=0,elevation=0,requestedZoom=1,active=false,squeeze=1;
   const limits={};
   // Fit the projected near and far corners independently. The minimum
   // distance varies substantially between stern-on and beam-on in portrait.
@@ -107,6 +107,10 @@ function createBoatCamera(T,camera,physics){
     arm=need>=arm?need:arm+(need-arm)*smooth(5.5);
     const radius=Math.cos(angle)*arm;
     eye.set(origin.x+radius*s,origin.y+arm*Math.sin(angle),origin.z+radius*c);
+    // Sea caves and cliffs: shorten the arm at the rock instead of tilting over it.
+    const room=physics?.reach?physics.reach(origin,eye):1;
+    squeeze=Math.min(room,active?squeeze+(1-squeeze)*smooth(1.8):1);
+    if(squeeze<.999)eye.lerpVectors(origin,eye,squeeze);
     // Keep the game player and angler where the physics simulation put them.
     // Only the camera travels. Resolve the final parent transform each frame.
     camera.parent.updateWorldMatrix(true,false);
