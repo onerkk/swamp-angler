@@ -2,12 +2,10 @@
    spatial filter. No timer is allowed to outlive a flashback or a room. */
 (function(){
 'use strict';
-const variants={leaf:3,paddle:2,surge:2,frog:2,w_drop:4};
-// 秘境環境聲：名稱 → [音檔, 音量]。離得越近越大，由 WON 每幀給 0～1 的強度
-const places={cave:['w_cave',.30],seacave:['w_seacave',.26],falls:['w_falls',.34],bergs:['w_bergs',.24],lava:['w_lava',.30],seabirds:['w_seabirds',.15],penguins:['w_penguins',.20],shore:['w_shore',.15]};
+const variants={leaf:3,paddle:2,surge:2,frog:2};
 const levels={journal:.40,shut:.32,leaf:.38,door:.45,depart:.34,lid:.29,latch:.38,
-  frog:.128,rocker:.23,light:.33,timber:.31,paddle:.36,surge:.31,thunder:.44,w_drop:.30,w_chest:.55,w_calve:.42};
-const beds=['lapping','birds','crickets','rain',...Object.values(places).map(p=>p[0])];
+  frog:.128,rocker:.23,light:.33,timber:.31,paddle:.36,surge:.31,thunder:.44,w_chest:.55};
+const beds=['lapping','birds','crickets','rain'];
 const damp=(x,a,b)=>Math.max(a,Math.min(b,x));
 function mix(loc,per,rain,wind,dock,submerged){
   const r=damp(rain||0,0,1),w=damp(wind||0,0,1),lake=loc==='lake',sea=loc==='sea';
@@ -23,8 +21,6 @@ function create(env){
   let ctx,output,air,enabled,room=false,film=null,prev=null,next=0,surfAt=0,frogAt=0;
   let epoch=0,nbytes=0;
   const cache=new Map(),layers=new Map(),shots=new Set(),last={},count={};
-  let place={},calveAt=0;
-  function wonder(v){place=v||{};if((v?.bergs||0)>.35&&ctx&&!film&&!room){if(!calveAt)calveAt=ctx.currentTime+12+Math.random()*20;if(ctx.currentTime>calveAt){calveAt=ctx.currentTime+38+Math.random()*50;play('w_calve',.5+Math.random()*.5,Math.random()*1.4-.7);}}else calveAt=0;}
   const ok=()=>!!ctx&&enabled()&&!env.document?.hidden;
   const gain=(node,v,tc)=>node.gain.setTargetAtTime(v,ctx.currentTime,tc);
   function trim(){
@@ -122,10 +118,10 @@ function create(env){
       loc=film.sea?'sea':'lake';period=film.per;wind=film.storm ? .9:.34;
       rain=film.storm?1:0;dock=false;below=false;
     }
+    // 平常的世界聲音由 soundscape.js 放在真實位置上；這裡只管回憶過場與道具聲
+    if(!film&&env.Soundscape){blend(null);frogAt=surfAt=0;return;}
     const values=mix(loc,period,rain,wind,dock,below);
     if(film){values.birds*=.48;values.crickets*=.48;values.lapping*=.79;}
-    if(!film&&!below){let cover=0;for(const k in places){const v=place[k]||0,[id,level]=places[k];values[id]=v*level;cover=Math.max(cover,k==='cave'||k==='seacave'?v:k==='falls'?v*.6:v*.3);}
-      if(cover>0){values.birds*=1-cover;values.crickets*=1-cover;values.lapping*=1-.45*cover;}}
     blend(values);
     if(values.rain>.02)warm('thunder');
     if(loc==='lake'&&!below&&!film&&values.crickets>.007){
@@ -172,7 +168,7 @@ function create(env){
     if(ok())warm('journal','leaf1','door');
     env.document?.addEventListener?.('visibilitychange',sync);
   }
-  return {wonder,attach,play,update,indoor,shot,endFilm,warm,sync,
+  return {filming:()=>!!film,attach,play,update,indoor,shot,endFilm,warm,sync,
     wildlife:()=>layers.has('birds')||layers.has('crickets')||!!film,
     rain:()=>layers.has('rain')};
 }

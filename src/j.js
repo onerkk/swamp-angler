@@ -133,7 +133,7 @@ const foams=[]; for(let i=0;i<4;i++){ const m=new T.Mesh(new T.PlaneGeometry(1,1
 function foam(x,z,r0,r1,dur){ const f=foams.find(q=>q.t>=q.dur)||foams[0]; Object.assign(f,{t:0,dur,r0,r1}); f.m.position.set(x,W.swell(x,z,G.t)+.02,z); f.m.rotation.y=Math.random()*6.28; f.m.visible=true; }
 function updFoam(dt){ for(const f of foams){ if(f.t>=f.dur){ f.m.visible=false; continue; } f.t+=dt;f.m.position.y=W.swell(f.m.position.x,f.m.position.z,G.t)+.02; const k=f.t/f.dur, r=f.r0+(f.r1-f.r0)*(1-Math.pow(1-k,2)); f.m.scale.set(r*2,1,r*2); f.m.material.opacity=.9*(1-k); } }
 // 噴氣：一道往上衝、被風吹斜、慢慢散開的白霧柱
-function blow(x,z){const water=W.swell(x,z,G.t); for(let k=0;k<6;k++) setTimeout(()=>{ SPRAY.emit(x,water+.35,z,110,.55,13,.25,1.9); MIST.emit(x,water+.6+k*.6,z,26,.6,6.5,.35,3.6); },k*70); c.Snd.splash&&c.Snd.splash(.5); }
+function blow(x,z){const water=W.swell(x,z,G.t); for(let k=0;k<6;k++) setTimeout(()=>{ SPRAY.emit(x,water+.35,z,110,.55,13,.25,1.9); MIST.emit(x,water+.6+k*.6,z,26,.6,6.5,.35,3.6); },k*70); if(!c.Snd.world?.('blow',{x,y:1,z},{gain:.85,ref:16,max:320,rate:.82,echo:.8})) c.Snd.splash?.(.5,{x,z}); }
 // 巨大落水：放射狀水牆、四散水滴、白霧、泡沫圈、海面漣漪、船身震動
 function crash(x,z,big){ SPRAY.emit(x,.5,z,big?520:260,big?9:6,big?13:9,big?4:2.5,2.4); SPRAY.emit(x,.5,z,big?200:90,3,big?20:13,1.5,2.8);
   MIST.emit(x,.8,z,big?160:80,3.2,big?3.2:2,big?4:2.5,3.6); foam(x,z,big?3:2,big?22:12,big?9:6); foam(x,z,1,big?12:7,big?6:4);
@@ -270,7 +270,7 @@ function updEv(dt,t,wx,day){
         P.splash(g.position.x,water,g.position.z,entering?21:12,entering?.94:.6);
         W.addRipple(g.position.x,g.position.z,entering?.56:.34);
         foam(g.position.x,g.position.z,.3,entering?1.6:1.1,1.45);
-        if(entering&&g.position.distanceToSquared(cw)<625)c.Snd.splash(.27);
+        if(entering&&g.position.distanceToSquared(cw)<625){const p=g.position;c.Snd.splash(.6,p);if(Math.random()<.5)c.Snd.world?.('blow',{x:p.x,y:.3,z:p.z},{gain:.26,ref:7,rate:1.5,gap:.5});}
       }
     }
   }
@@ -314,7 +314,7 @@ function updEv(dt,t,wx,day){
         const tail=whale.localToWorld(tv3.set(0,0,-5.8));
         if(tail.y>water&&Math.random()<dt*18)SPRAY.emit(tail.x,tail.y-.2,tail.z,6,.65,.4,1.5,1.25);
         if(tt>27&&tail.y<water&&d.stage===6){
-          d.stage=7;W.addRipple(tail.x,tail.z,1.2);foam(tail.x,tail.z,1,5,3);c.Snd.splash(.65);
+          d.stage=7;W.addRipple(tail.x,tail.z,1.2);foam(tail.x,tail.z,1,5,3);c.Snd.splash(.9,tail);
         }
       }
     }else if(tt>=31.5)whale.visible=false;
@@ -414,5 +414,5 @@ function update(dt,t){
     WAKE.update(dt,t,rowing?W.skiffWake:null);
   }
 }
-return {yacht,recordPhoto,photoTarget,hullClear,hullOut,hullDims:()=>({HX,HZ0,HZ1}),setLoc,update,onHook,endChase,stolen:()=>{ const v=stolenF; stolenF=false; return v; },loc:()=>loc};
+return {gulls:()=>ev.id==='flock'?flock.filter(m=>m.visible):[],yacht,recordPhoto,photoTarget,hullClear,hullOut,hullDims:()=>({HX,HZ0,HZ1}),setLoc,update,onHook,endChase,stolen:()=>{ const v=stolenF; stolenF=false; return v; },loc:()=>loc};
 }

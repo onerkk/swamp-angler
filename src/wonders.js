@@ -4,23 +4,23 @@
    at：世界座標（局部原點）；turn:-1 表示轉 180 度，讓正面朝北、迎著太陽；map：航行圖中心與邊長；view：快速航行抵達的位置與朝向。 */
 const WONDERS=[
  {id:'cave',name:'龍宮溶洞',loc:'lake',at:[-50,-146],map:[0,-78,256],reach:120,kind:'cave',view:[-2,34,0],zone:'deep',bed:[.36,.34,.24,1.5],
-  real:'越南豐芽洞・紐西蘭懷托摩',where:'搭船才能進入的地下河',scene:'鐘乳石、天窗光束、螢火蟲洞頂',bedSound:'cave'},
+  real:'越南豐芽洞・紐西蘭懷托摩',where:'搭船才能進入的地下河',scene:'鐘乳石、天窗光束、螢火蟲洞頂'},
  {id:'arch',name:'天門海拱',loc:'sea',at:[-390,440],map:[0,0,384],reach:190,kind:'chalk',view:[86,-104,3.0],face:-171,zone:'reef',bed:[.74,.72,.62,.8],
-  real:'法國埃特勒塔・英國杜德爾門',where:'白堊岩海岸',scene:'可以開船穿過的天然石拱與尖岩',bedSound:'seabirds'},
+  real:'法國埃特勒塔・英國杜德爾門',where:'白堊岩海岸',scene:'可以開船穿過的天然石拱與尖岩'},
  {id:'grotto',name:'藍洞',loc:'sea',turn:-1,at:[300,520],map:[0,-10,192],reach:110,kind:'grotto',view:[1,74,0],zone:'reef',bed:[.70,.74,.70,.55],glow:[.02,.42,1.0],
-  real:'義大利卡布里島藍洞',where:'石灰岩海蝕洞',scene:'陽光從水下洞口折射，整座洞發出藍光',bedSound:'seacave'},
+  real:'義大利卡布里島藍洞',where:'石灰岩海蝕洞',scene:'陽光從水下洞口折射，整座洞發出藍光'},
  {id:'karst',name:'千峰海灣',loc:'sea',at:[700,130],map:[-5,-32,448],reach:215,kind:'lime',view:[-20,-206,3.05],face:-158,zone:'reef',bed:[.55,.55,.42,1.25],water:[.02,.20,.20],
-  real:'越南下龍灣',where:'被海水淹沒的喀斯特峰林',scene:'從海面拔起的石灰岩峰與穿山水道',bedSound:'shore'},
+  real:'越南下龍灣',where:'被海水淹沒的喀斯特峰林',scene:'從海面拔起的石灰岩峰與穿山水道'},
  {id:'basalt',name:'萬柱玄武',loc:'sea',turn:-1,at:[-770,70],map:[2,-4,288],reach:150,kind:'basalt',view:[-3,74,0],zone:'reef',bed:[.22,.23,.23,.9],
-  real:'澎湖桶盤嶼・蘇格蘭芬加爾洞',where:'冷卻收縮的熔岩柱',scene:'六角石柱、柱體海蝕洞與入海石階',bedSound:'seacave'},
+  real:'澎湖桶盤嶼・蘇格蘭芬加爾洞',where:'冷卻收縮的熔岩柱',scene:'六角石柱、柱體海蝕洞與入海石階'},
  {id:'fjord',name:'白練峽灣',loc:'sea',turn:-1,at:[-640,1290],map:[0,-40,640],reach:300,kind:'gneiss',view:[14,236,.03],zone:'blue',bed:[.20,.24,.22,1.6],water:[.012,.075,.085],calm:.72,
-  real:'挪威蓋朗厄爾峽灣',where:'冰河切出來的 U 形谷',scene:'兩百公尺岩壁與九道瀑布',bedSound:'falls'},
+  real:'挪威蓋朗厄爾峽灣',where:'冰河切出來的 U 形谷',scene:'兩百公尺岩壁與九道瀑布'},
  {id:'berg',name:'極光冰洋',loc:'sea',at:[360,-980],map:[0,-18,416],reach:210,kind:'ice',view:[2,158,.02],zone:'blue',bed:[.34,.68,.80,.7],water:[.010,.085,.125],calm:.45,
-  real:'冰島傑古沙龍・南極半島',where:'冰河崩落的冰山群',scene:'藍冰拱門、企鵝，夜裡有極光',bedSound:'bergs'},
+  real:'冰島傑古沙龍・南極半島',where:'冰河崩落的冰山群',scene:'藍冰拱門、企鵝，夜裡有極光'},
  {id:'volcano',name:'赤焰火山',loc:'sea',turn:-1,at:[790,900],map:[0,0,512],reach:235,kind:'lava',view:[96,254,.32],zone:'blue',bed:[.10,.09,.085,1.2],glow:[1.0,.23,.03],
-  real:'夏威夷基拉韋厄・義大利斯特龍博利',where:'仍在成長的火山島',scene:'熔岩河流進海裡、蒸氣與火山灰',bedSound:'lava'},
+  real:'夏威夷基拉韋厄・義大利斯特龍博利',where:'仍在成長的火山島',scene:'熔岩河流進海裡、蒸氣與火山灰'},
  {id:'atoll',single:true,name:'翡翠環礁',loc:'sea',at:[90,1230],map:[0,0,512],reach:215,kind:'sand',view:[34,-206,2.98],face:-138,zone:'reef',bed:[.93,.88,.72,.62],water:[.015,.26,.30],calm:.5,
-  real:'貝里斯大藍洞・馬爾地夫',where:'珊瑚圍成的潟湖',scene:'白沙洲、椰林、深藍巨洞與海龜',bedSound:'shore'}
+  real:'貝里斯大藍洞・馬爾地夫',where:'珊瑚圍成的潟湖',scene:'白沙洲、椰林、深藍巨洞與海龜'}
 ];
 /* 海上釣位面向船的左舷：下錨時船身橫擺，抵達後第一眼就是那片景色，不是空的海面 */
 const wonderHead=w=>{if(w.loc!=='sea')return w.view[2];if(w.face!=null)return Math.PI/2-w.face*Math.PI/180;const k=w.turn||1,q=w.map,dx=(q[0]-w.view[0])*k,dz=(q[1]-w.view[1])*k;return Math.PI/2-Math.atan2(dx,-dz);};
@@ -616,10 +616,8 @@ function update(dt,t){
   // 藍眼淚：溫暖海域的無月或多雲夜晚
   {const warm=on&&sea?(byId.berg.dist<500||byId.fjord.dist<200?0:1):0;const k=warm*sstep(.7,1,U.uNight.value)*(1-.55*(U.uMoonK?.value||0));WU.uGlowTide.value+=(k*.85-WU.uGlowTide.value)*Math.min(1,dt*.5);}
   // 洞頂滴水、瀑布落點的漣漪
-  ringT-=dt;if(ringT<=0&&active){ringT=.35+Math.random()*1.1;if(sky<.35){const a=Math.random()*6.28,r=2+Math.random()*9,x=bx+Math.cos(a)*r,z=bz+Math.sin(a)*r;if(sd(x,z)>.4){W.addRipple(x,z,.22);c.drop?.(clamp(1-r/12,.1,1),Math.cos(a-G.head));}}}
-  c.ambience?.(ambience(sky));
+  ringT-=dt;if(ringT<=0&&active){ringT=.35+Math.random()*1.1;if(sky<.35){const a=Math.random()*6.28,r=2+Math.random()*9,x=bx+Math.cos(a)*r,z=bz+Math.sin(a)*r;if(sd(x,z)>.4){W.addRipple(x,z,.22);c.drop?.(clamp(1-r/12,.1,1),x,z);}}}
 }
-function ambience(sky){const o={};if(G.loc==='ice')return o;for(const s of sites){if(!s.root.visible)continue;const k=sstep(230,20,s.dist);if(k<=0)continue;let v=k;if(s.w.id==='fjord'&&s.falls){let d=1e9;for(const e of s.falls)d=Math.min(d,Math.hypot(s.dir*e[0]+s.w.at[0]-G.base.x,s.dir*e[2]+s.w.at[1]-G.base.z));v=k*(.12+.88*sstep(210,16,d));}if(s.w.id==='cave'||s.w.id==='grotto')v=sstep(.75,.25,sky);if(s.w.id==='basalt')v=k*(.3+.7*sstep(.8,.3,sky));if(s.w.id==='volcano')v=sstep(150,0,s.dist);o[s.w.bedSound]=Math.max(o[s.w.bedSound]||0,v);if(s.w.id==='berg')o.penguins=sstep(70,12,Math.hypot(G.base.x-s.w.at[0]-30,G.base.z-s.w.at[1]-50))*.8;}return o;}
 /* 倒影用簡化地形；在洞裡必須用近景，否則洞壁不會映在水上 */
 W.onReflection=on=>{for(const s of sites){if(!s.nearOn)continue;
     // 水面倒影本來就被波紋打散：鐘乳石、樹用最精簡的一級

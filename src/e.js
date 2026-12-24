@@ -418,6 +418,7 @@ function render(){
     shT.textContent='設定';
     const audioOn=Snd.isOn(),volume=Number.isFinite(save.voiceVol)?Math.min(100,Math.max(0,save.voiceVol)):88;
     h+=row('音效','音樂、環境聲、語音總開關',`<button class="sbtn${audioOn?' pri':''}" data-a="tg" data-v="sound">${audioOn?'開':'關'}</button>`);
+    h+=row('環繞聲','聽得出瀑布、海鷗、浪在前後左右哪一邊。戴耳機選「耳機」；用手機喇叭外放選「喇叭」，左右會更清楚',`<button class="sbtn pri" data-a="tg" data-v="hrtf">${save.hrtf!==false?'耳機':'喇叭'}</button>`);
     h+=`<section id="voicePanel" aria-label="語音設定">
        <label class="vrow"><strong>劇情與角色語音</strong><input id="voiceOn" type="checkbox" role="switch" ${save.voice!==false?'checked':''}></label>
        <label class="vrow">收魚與放生短句<input id="voiceCatch" type="checkbox" role="switch" ${save.voiceCatch!==false?'checked':''}></label>
@@ -701,7 +702,7 @@ shB.addEventListener('click',e=>{
   else if(a==='tide'){ close(); if(window.__goTide) window.__goTide(); return; }
   else if(a==='home'){ close(); if(window.__goHome) window.__goHome(); return; }
   else if(a==='time'){ setHour(PRESETS[+v][0]); toast(PRESETS[+v][1]); }
-  else if(a==='tg'){ if(v==='sound'){ Snd.set(!Snd.isOn()); save.sound=Snd.isOn(); } else if(v==='imm'){ save.imm=!save.imm; document.body.classList.toggle('immersive',save.imm); } else if(v==='scare'){ save.noScare=!save.noScare; } else if(v==='fps'){save.fps=save.fps===false;if(window.__setFPSVisible)window.__setFPSVisible(save.fps);} else save[v]=!(save[v]!==false); persist(); }
+  else if(a==='tg'){ if(v==='sound'){ Snd.set(!Snd.isOn()); save.sound=Snd.isOn(); } else if(v==='hrtf'){ save.hrtf=save.hrtf===false; window.SpatialSound?.headphones(save.hrtf); } else if(v==='imm'){ save.imm=!save.imm; document.body.classList.toggle('immersive',save.imm); } else if(v==='scare'){ save.noScare=!save.noScare; } else if(v==='fps'){save.fps=save.fps===false;if(window.__setFPSVisible)window.__setFPSVisible(save.fps);} else save[v]=!(save[v]!==false); persist(); }
   else if(a==='diff'){ save.diff=v; persist(); toast('釣魚難度：'+DIFF[v].n); }
   else if(a==='shop'){ if(window.__SHOP) window.__SHOP(); return; }
   else if(a==='cloud'){ if(v==='in') window.__CLOUD.login(); else if(v==='rescue') window.__CLOUD.rescue(); else if(v==='sync') window.__CLOUD.syncNow(); else if(v==='comp') window.__CLOUD.compensate(); else if(v==='copy') window.__CLOUD.copyMain(); else window.__CLOUD.logout(); }

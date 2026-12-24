@@ -224,7 +224,7 @@ function update(dt,t){
     if(tt<1.2){ const e=sstep(0,1,tt/1.2); y=-.9+1.2*e; rx=.5-.7*e; } else if(tt<1.8){ y=.3+Math.sin((tt-1.2)*8)*.03; rx=-.2+Math.sin((tt-1.2)*6)*.08; } else { const e=sstep(0,1,(tt-1.8)/.4); y=.3-1.3*e; rx=-.2+1.5*e; }
     teaseRig?.swim(.3+.56*Math.sin(Math.PI*tt/2.4));
     fluke.position.set(tease.x,y+W.swell(tease.x,tease.z,t0),tease.z); fluke.rotation.set(rx,tease.ry,0,'YXZ');
-    if(tt>2.0&&!tease.hit){ tease.hit=true; P.splash(tease.x,0,tease.z,60,1.6); W.addRipple(tease.x,tease.z,1.1); ring(tease.x,tease.z,2.5); Snd.splash(1.4); teaseN++;
+    if(tt>2.0&&!tease.hit){ tease.hit=true; P.splash(tease.x,0,tease.z,60,1.6); W.addRipple(tease.x,tease.z,1.1); ring(tease.x,tease.z,2.5); Snd.splash(1.4,tease); teaseN++;
       if(ctx.toast) ctx.toast(teaseN===1?'……剛剛那是什麼的尾巴？':'又是那條發光的尾巴……傳說也許是真的','warn',2600); }
     if(tt>2.4){ fluke.visible=false; tease=null; } }
   // 落葉

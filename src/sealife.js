@@ -79,7 +79,7 @@ function turtle(s,dt,t){
   const speed=Math.abs(G.boatV||0),b=steer(s,dt);s.t-=dt;s.air-=dt;
   // 換氣：慢慢上浮、頭探出水面、吐氣、再潛下去
   if(s.air<=0&&s.mode!=='breathe'){s.mode='breathe';s.bt=0;s.breath=false;}
-  if(s.mode==='breathe'){s.bt+=dt;s.wantDepth=s.bt<6.5?.02:1.2;if(!s.breath&&s.pos.y>W.swell(s.pos.x,s.pos.z,t)-.10&&s.bt>1.5){s.breath=true;const hx=s.pos.x+Math.sin(s.head)*.7*s.size,hz=s.pos.z+Math.cos(s.head)*.7*s.size;P.splash(hx,W.swell(hx,hz,t),hz,5,.24);W.addRipple(hx,hz,.34);if(b<26)c.puff?.(clamp(1-b/28,.1,1));}if(s.bt>9){s.mode='cruise';s.air=rand(26,60);s.wantDepth=rand(.45,1.3);}}
+  if(s.mode==='breathe'){s.bt+=dt;s.wantDepth=s.bt<6.5?.02:1.2;if(!s.breath&&s.pos.y>W.swell(s.pos.x,s.pos.z,t)-.10&&s.bt>1.5){s.breath=true;const hx=s.pos.x+Math.sin(s.head)*.7*s.size,hz=s.pos.z+Math.cos(s.head)*.7*s.size;P.splash(hx,W.swell(hx,hz,t),hz,5,.24);W.addRipple(hx,hz,.34);if(b<26)c.puff?.(clamp(1-b/28,.1,1),hx,hz);}if(s.bt>9){s.mode='cruise';s.air=rand(26,60);s.wantDepth=rand(.45,1.3);}}
   else if(s.guide){ // 帶路
     const dx=s.guide.x-s.pos.x,dz=s.guide.z-s.pos.z,d=Math.hypot(dx,dz);s.want=Math.atan2(dx,dz);s.wantDepth=.32;s.spd+=((b>16?.25:1.25)-s.spd)*Math.min(1,dt);
     if(d<6||(s.guideT-=dt)<0){if(d<6)c.toast('🐢 海龜停了下來——寶藏就在附近！','good',3200);s.guide=null;s.along=-60;s.t=1;}
@@ -101,8 +101,8 @@ function manta(s,dt,t){
   const b=steer(s,dt);s.t-=dt;s.air-=dt;
   if(s.mode==='leap'){ // 躍出海面：拋物線飛出、翻身、拍回水面
     s.lt+=dt;const k=s.lt/1.55,y=-1.7+13.2*k*(1-k)*1.0;const water=W.swell(s.pos.x,s.pos.z,t),was=s.pos.y;s.pos.y=water+y;s.spd=5.2;s.pitch=-Math.atan2(13.2*(1-2*k)/1.55,7.5);s.roll=2.4*sstep(.35,1,k);
-    if(was<water&&s.pos.y>=water){c.splash?.(1.2);P.splash(s.pos.x,water,s.pos.z,60,1.7);W.addRipple(s.pos.x,s.pos.z,1.4);}
-    if(k>.5&&s.pos.y<water&&!s.landed){s.landed=true;c.splash?.(2);P.splash(s.pos.x,water,s.pos.z,110,2.2);for(let i=0;i<3;i++)W.addRipple(s.pos.x+rand(-1,1),s.pos.z+rand(-1,1),1.8);if(P.foamBurst)P.foamBurst(s.pos.x,s.pos.z,14,1.2);if(b<45)c.met?.('mantaLeap');}
+    if(was<water&&s.pos.y>=water){c.splash?.(1.2,s.pos);P.splash(s.pos.x,water,s.pos.z,60,1.7);W.addRipple(s.pos.x,s.pos.z,1.4);}
+    if(k>.5&&s.pos.y<water&&!s.landed){s.landed=true;c.splash?.(2,s.pos);P.splash(s.pos.x,water,s.pos.z,110,2.2);for(let i=0;i<3;i++)W.addRipple(s.pos.x+rand(-1,1),s.pos.z+rand(-1,1),1.8);if(P.foamBurst)P.foamBurst(s.pos.x,s.pos.z,14,1.2);if(b<45)c.met?.('mantaLeap');}
     if(k>=1){s.mode='cruise';s.air=rand(40,90);s.depth=1.7;s.landed=false;s.roll=0;}
   }else{
     s.spd+=(1.45-s.spd)*Math.min(1,dt*.5);if(s.t<0){s.t=rand(5,12);s.wantDepth=rand(.8,2.3);s.want=b>42?Math.atan2(G.base.x-s.pos.x,G.base.z-s.pos.z)+rand(-.4,.4):s.head+rand(-.8,.8);}
@@ -125,5 +125,5 @@ function update(dt,t){
   const birds=site&&['arch','karst','basalt','grotto','berg'].includes(site.w.id)&&U.uDay.value>.12&&WON.shade()>.5;
   for(const f of flock){f.g.visible=!!birds;if(!birds)continue;f.a+=f.w*dt;const rr=f.r*(1+.18*Math.sin(f.a*1.7+f.p)),cx=G.base.x+(site.cx-G.base.x)*.45,cz=G.base.z+(site.cz-G.base.z)*.45,x=cx+Math.cos(f.a)*rr,z=cz+Math.sin(f.a)*rr*.8,y=f.h+6+3*Math.sin(t*.35+f.p);const s=Math.sign(f.w);f.g.position.set(x,y,z);f.g.rotation.set(0,Math.atan2(-Math.sin(f.a)*s,Math.cos(f.a)*s*.8),s*(.30+.12*Math.sin(t*.6+f.p)));if(f.rig)f.rig.tempo=.35+.8*Math.max(0,Math.sin(t*.5+f.p*2));}
 }
-return{update,swimmers,colony:()=>colony};
+return{update,swimmers,colony:()=>colony,gulls:()=>flock.filter(f=>f.g.visible).map(f=>f.g)};
 }

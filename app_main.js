@@ -1,4 +1,4 @@
-/*APPV:20261224192836*/
+/*APPV:20261224205202*/
 // A restored species may be known without a measured catch. Keep this state
 // separate from zero, from an undiscovered species and from a measured record.
 const CatchRecords=(()=>{
@@ -9177,6 +9177,7 @@ function render(){
     shT.textContent='設定';
     const audioOn=Snd.isOn(),volume=Number.isFinite(save.voiceVol)?Math.min(100,Math.max(0,save.voiceVol)):88;
     h+=row('音效','音樂、環境聲、語音總開關',`<button class="sbtn${audioOn?' pri':''}" data-a="tg" data-v="sound">${audioOn?'開':'關'}</button>`);
+    h+=row('環繞聲','聽得出瀑布、海鷗、浪在前後左右哪一邊。戴耳機選「耳機」；用手機喇叭外放選「喇叭」，左右會更清楚',`<button class="sbtn pri" data-a="tg" data-v="hrtf">${save.hrtf!==false?'耳機':'喇叭'}</button>`);
     h+=`<section id="voicePanel" aria-label="語音設定">
        <label class="vrow"><strong>劇情與角色語音</strong><input id="voiceOn" type="checkbox" role="switch" ${save.voice!==false?'checked':''}></label>
        <label class="vrow">收魚與放生短句<input id="voiceCatch" type="checkbox" role="switch" ${save.voiceCatch!==false?'checked':''}></label>
@@ -9460,7 +9461,7 @@ shB.addEventListener('click',e=>{
   else if(a==='tide'){ close(); if(window.__goTide) window.__goTide(); return; }
   else if(a==='home'){ close(); if(window.__goHome) window.__goHome(); return; }
   else if(a==='time'){ setHour(PRESETS[+v][0]); toast(PRESETS[+v][1]); }
-  else if(a==='tg'){ if(v==='sound'){ Snd.set(!Snd.isOn()); save.sound=Snd.isOn(); } else if(v==='imm'){ save.imm=!save.imm; document.body.classList.toggle('immersive',save.imm); } else if(v==='scare'){ save.noScare=!save.noScare; } else if(v==='fps'){save.fps=save.fps===false;if(window.__setFPSVisible)window.__setFPSVisible(save.fps);} else save[v]=!(save[v]!==false); persist(); }
+  else if(a==='tg'){ if(v==='sound'){ Snd.set(!Snd.isOn()); save.sound=Snd.isOn(); } else if(v==='hrtf'){ save.hrtf=save.hrtf===false; window.SpatialSound?.headphones(save.hrtf); } else if(v==='imm'){ save.imm=!save.imm; document.body.classList.toggle('immersive',save.imm); } else if(v==='scare'){ save.noScare=!save.noScare; } else if(v==='fps'){save.fps=save.fps===false;if(window.__setFPSVisible)window.__setFPSVisible(save.fps);} else save[v]=!(save[v]!==false); persist(); }
   else if(a==='diff'){ save.diff=v; persist(); toast('釣魚難度：'+DIFF[v].n); }
   else if(a==='shop'){ if(window.__SHOP) window.__SHOP(); return; }
   else if(a==='cloud'){ if(v==='in') window.__CLOUD.login(); else if(v==='rescue') window.__CLOUD.rescue(); else if(v==='sync') window.__CLOUD.syncNow(); else if(v==='comp') window.__CLOUD.compensate(); else if(v==='copy') window.__CLOUD.copyMain(); else window.__CLOUD.logout(); }
@@ -9799,7 +9800,7 @@ function placeGator(p,yaw,dt){
 function spawnPass(){ const s=sp(), bx=s.pos[0], bz=s.pos[1], sg=Math.random()<.5?1:-1;
   gS.copy(fwd(s.head-.75*sg,tv)).multiplyScalar(rand(24,32)).add(tv2.set(bx,0,bz)); inShore(gS,bx,bz,4);
   gE.copy(fwd(s.head+.75*sg,tv)).multiplyScalar(rand(24,32)).add(tv2.set(bx,0,bz)); inShore(gE,bx,bz,4);
-  gs={mode:'pass',t:0,dur:gS.distanceTo(gE)/.55}; gP.copy(gS); if(gS.distanceTo(tv2.set(bx,0,bz))<26) Snd.gator(); }
+  gs={mode:'pass',t:0,dur:gS.distanceTo(gE)/.55}; gP.copy(gS); if(gS.distanceTo(tv2.set(bx,0,bz))<26) Snd.gator(gS); }
 /* ===== 鱷魚鬧場：直接衝向玩家；獨木舟可以撞開，碼頭上連拍水面嚇走 ===== */
 const tapB=document.createElement('button'); tapB.id='gatorTap'; tapB.className='hidden'; tapB.textContent='🪵 拍水'; document.body.appendChild(tapB);
 const tcss=document.createElement('style'); tcss.textContent='#gatorTap{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 190px);transform:translateX(-50%);z-index:7;padding:14px 26px;border-radius:999px;border:2px solid #ffb4a0;background:#c0392b;color:#fff;font-size:18px;font-weight:900;box-shadow:0 0 24px rgba(255,80,60,.7);animation:gtp .5s ease-in-out infinite alternate}#gatorTap.hidden{display:none}@keyframes gtp{to{transform:translateX(-50%) scale(1.08)}}';
@@ -9808,7 +9809,7 @@ let taps=0; tapB.addEventListener('pointerdown',e=>{ e.preventDefault(); if(gs.m
 function raidOk(){ const s=sp(); return !(ctx.loc&&ctx.loc()!=='lake')&&ctx.state&&['idle','wait'].indexOf(ctx.state())>=0&&!s.yacht; }
 function spawnRaid(dist){ const b=ctx.base(), s=sp(), side=Math.random()<.5?1:-1, a=ctx.head()+side*rand(.25,.7), D=dist||16;
   gP.set(b.x-Math.sin(a)*D,0,b.z-Math.cos(a)*D); inShore(gP,b.x,b.z,4); gs={mode:'raid',t:0,d:16}; taps=0;
-  Snd.gator(); vib([80,60,80,60,120]); W.addRipple(gP.x,gP.z,1.2);
+  Snd.gator(gP); vib([80,60,80,60,120]); W.addRipple(gP.x,gP.z,1.2);
   if(!save.gatorTip){ save.gatorTip=1; setTimeout(()=>toast(s.kayak?'🛶 划船撞開牠！':'🪵 快拍水嚇走牠！','warn',2600),900); }   // 只在第一次遇到時提示一次   // 不用文字宣告，只靠叫聲、震動、水紋讓玩家自己察覺
   if(!s.kayak) tapB.classList.remove('hidden'); }
 function gatorFlee(why){ const b=ctx.base(); tapB.classList.add('hidden'); gs={mode:'flee',t:0,dir:tv3.subVectors(gP,b).setY(0).normalize().clone(),why};
@@ -9838,7 +9839,7 @@ function updateGator(dt){
   if(chaseDelay>0){ chaseDelay-=dt; if(chaseDelay<=0){ chaseDelay=-1; const fp=chaseGet(), s=sp();
       tv.set(fp.x-s.pos[0],0,fp.z-s.pos[1]).normalize(); const side=Math.random()<.5?1:-1;
       gP.set(fp.x+tv.x*12+tv.z*side*5,0,fp.z+tv.z*12-tv.x*side*5); inShore(gP,fp.x,fp.z,3);
-      gs={mode:'chase',d:99}; toast('⚠️ 鱷魚盯上你的魚了！快收線！','bad',2400); Snd.gator(); vib([60,60,60]); } }
+      gs={mode:'chase',d:99}; toast('⚠️ 鱷魚盯上你的魚了！快收線！','bad',2400); Snd.gator(gP); vib([60,60,60]); } }
 }
 
 /* ---------- 老鷹 ---------- */
@@ -9863,8 +9864,8 @@ function updateEagle(dt,t){
       eC.copy(fwd(s.head+rand(-.5,.5),tv)).multiplyScalar(rand(35,55)).add(base); ea={mode:'circle',t:0,life:rand(12,20),R:rand(22,32),ang:rand(0,6.283),dive:Math.random()<.65,yell:false}; } } return; }
   const prev=tv.copy(eP); ea.t+=dt; let flap=0;
   if(ea.mode==='circle'){ ea.ang+=dt*.28; eP.set(eC.x+Math.cos(ea.ang)*ea.R,26+Math.sin(ea.t*.5)*2,eC.z+Math.sin(ea.ang)*ea.R); flap=Math.sin(ea.t*.35)>.55?1:0;
-    if(!ea.yell&&ea.t>3){ ea.yell=true; Snd.eagle(); }
-    if(ea.t>ea.life){ if(ea.dive){ e0.copy(eP); eT.copy(fwd(s.head+rand(-.35,.35),eV)).multiplyScalar(rand(14,28)).add(base); eT.y=.15; ea={mode:'dive',t:0}; Snd.eagle(); }
+    if(!ea.yell&&ea.t>3){ ea.yell=true; Snd.eagle(eP); }
+    if(ea.t>ea.life){ if(ea.dive){ e0.copy(eP); eT.copy(fwd(s.head+rand(-.35,.35),eV)).multiplyScalar(rand(14,28)).add(base); eT.y=.15; ea={mode:'dive',t:0}; Snd.eagle(eP); }
       else { e0.copy(eP); e1.copy(eP).add(eV.set(eP.x-base.x,0,eP.z-base.z).normalize().multiplyScalar(260)); e1.y=60; ea={mode:'exit',t:0}; } } }
   else if(ea.mode==='dive'){
     const k=Math.min(1,ea.t/3.2);
@@ -9874,7 +9875,7 @@ function updateEagle(dt,t){
     eP.copy(e0).lerp(eT,k);eP.y=contact+(e0.y-contact)*(1-k*k*(3-2*k));
     flap=-1;
     if(k>=1){
-      P.splash(eT.x,contact-.15,eT.z,12,.48); W.addRipple(eT.x,eT.z,.46);Snd.splash(.48);
+      P.splash(eT.x,contact-.15,eT.z,12,.48); W.addRipple(eT.x,eT.z,.46);Snd.splash(.48,eT);
       e1.subVectors(eT,e0).setY(0).normalize().multiplyScalar(48).add(eP);
       e0.copy(eP);e1.y=28;ea={mode:'climb',t:0};
     }
@@ -9906,7 +9907,7 @@ const onIce=()=>window.__G&&window.__G.loc==='ice', SNOWN={drizzle:['小雪','�
 const wxName=k=>onIce()&&SNOWN[k]?SNOWN[k][0]:WXT[k].n, wxEmo=k=>onIce()&&SNOWN[k]?SNOWN[k][1]:WXT[k].i;
 const cur={c:WXT[wxType].c,r:WXT[wxType].r,f:WXT[wxType].f,w:WXT[wxType].w};
 let windAng=Math.random()*6.283, windNow=1, wt=0;
-let thT=rand(20,40), flash=0, sT=rand(3,8), lastIcon='';
+let thT=rand(20,40), flash=0, lastIcon='';
 const windNeedle=document.getElementById('windDir'), viewDir=new T.Vector3();
 const windText=document.getElementById('wxI'), launchInfo=document.getElementById('launchInfo');
 let viewTick=0;
@@ -9938,8 +9939,8 @@ function updateWeather(dt){
   wt+=dt; cur.w+=(tg.w-cur.w)*k; windAng+=dt*.012*Math.sin(wt*.05);
   windNow=localWindSpeed(cur.w*(1+tg.g*(Math.sin(wt*.37)*.35+Math.sin(wt*1.13+1.7)*.25+Math.sin(wt*2.9+.4)*.12)),W.isSea());
   W.setWind(Math.cos(windAng),Math.sin(windAng),clamp(windNow/12,0,1));   // 海上沒有遮蔽，風比湖上大
-  (window.__wxOverride?W.setWeather(window.__wxOverride.c,window.__wxOverride.r,window.__wxOverride.f):W.setWeather(cur.c,cur.r,cur.f)); Snd.rain(onIce()?0:(window.__wxOverride?.r??cur.r)*(window.SceneSound?.rain() ? .24 : 1));
-  if(wxType==='storm'&&cur.r>.7){ thT-=dt; if(thT<=0){ thT=rand(25,60); flash=1; setTimeout(()=>Snd.thunder(),rand(300,1600)); } }
+  (window.__wxOverride?W.setWeather(window.__wxOverride.c,window.__wxOverride.r,window.__wxOverride.f):W.setWeather(cur.c,cur.r,cur.f)); Snd.rain(onIce()?0:(window.__wxOverride?.r??cur.r)*(window.Soundscape?.rain() ? 0 : window.SceneSound?.rain() ? .24 : 1));
+  if(wxType==='storm'&&cur.r>.7){ thT-=dt; if(thT<=0){ thT=rand(25,60); flash=1; const lag=rand(300,2400); setTimeout(()=>Snd.thunder(lag/1000),lag); } }
   if(flash>0){ W.renderer.toneMappingExposure*=1+flash*(Math.random()<.5?2.2:1.2); flash=Math.max(0,flash-dt*4); }
   displayWeather(dt);
 }
@@ -10031,7 +10032,6 @@ function update(dt,t){
   else { boat.visible=false; if(W.U.uBoat) W.U.uBoat.value.w=0; W.player.position.set(0,2.4,0); W.head.rotation.z=0; }
   updateWeather(dt); updateRain(dt); updateGator(dt); updateEagle(dt,t);
   gEye.emissiveIntensity=(1-W.info.day)*2.2;
-  sT-=dt; if(sT<=0){ sT=rand(3,9); if(!window.SceneSound?.wildlife()&&cur.r<.5&&!onIce()&&!W.isSea()&&!document.body.classList.contains('underwater')){ const per=ctx.period(); if(per==='night'||per==='dusk') Snd.frog(); else Snd.bird(); } }
 }
 return {
   update, paddle, boatReal:()=>!!boat.userData.real, padOn:()=>padOn, padGrip, obstacles:OBST, setZone(i){ zoneI=i; wantSpot(i); }, zoneId:()=>SPOTS[zoneI].base||SPOTS[zoneI].id,zoneIndex:()=>zoneI, setSpot(i){ spotI=i; zoneI=i; wantSpot(i); gs={mode:'off'}; gator.visible=false; tapB.classList.add('hidden'); },
@@ -10125,23 +10125,23 @@ return{plant,mat};
    at：世界座標（局部原點）；turn:-1 表示轉 180 度，讓正面朝北、迎著太陽；map：航行圖中心與邊長；view：快速航行抵達的位置與朝向。 */
 const WONDERS=[
  {id:'cave',name:'龍宮溶洞',loc:'lake',at:[-50,-146],map:[0,-78,256],reach:120,kind:'cave',view:[-2,34,0],zone:'deep',bed:[.36,.34,.24,1.5],
-  real:'越南豐芽洞・紐西蘭懷托摩',where:'搭船才能進入的地下河',scene:'鐘乳石、天窗光束、螢火蟲洞頂',bedSound:'cave'},
+  real:'越南豐芽洞・紐西蘭懷托摩',where:'搭船才能進入的地下河',scene:'鐘乳石、天窗光束、螢火蟲洞頂'},
  {id:'arch',name:'天門海拱',loc:'sea',at:[-390,440],map:[0,0,384],reach:190,kind:'chalk',view:[86,-104,3.0],face:-171,zone:'reef',bed:[.74,.72,.62,.8],
-  real:'法國埃特勒塔・英國杜德爾門',where:'白堊岩海岸',scene:'可以開船穿過的天然石拱與尖岩',bedSound:'seabirds'},
+  real:'法國埃特勒塔・英國杜德爾門',where:'白堊岩海岸',scene:'可以開船穿過的天然石拱與尖岩'},
  {id:'grotto',name:'藍洞',loc:'sea',turn:-1,at:[300,520],map:[0,-10,192],reach:110,kind:'grotto',view:[1,74,0],zone:'reef',bed:[.70,.74,.70,.55],glow:[.02,.42,1.0],
-  real:'義大利卡布里島藍洞',where:'石灰岩海蝕洞',scene:'陽光從水下洞口折射，整座洞發出藍光',bedSound:'seacave'},
+  real:'義大利卡布里島藍洞',where:'石灰岩海蝕洞',scene:'陽光從水下洞口折射，整座洞發出藍光'},
  {id:'karst',name:'千峰海灣',loc:'sea',at:[700,130],map:[-5,-32,448],reach:215,kind:'lime',view:[-20,-206,3.05],face:-158,zone:'reef',bed:[.55,.55,.42,1.25],water:[.02,.20,.20],
-  real:'越南下龍灣',where:'被海水淹沒的喀斯特峰林',scene:'從海面拔起的石灰岩峰與穿山水道',bedSound:'shore'},
+  real:'越南下龍灣',where:'被海水淹沒的喀斯特峰林',scene:'從海面拔起的石灰岩峰與穿山水道'},
  {id:'basalt',name:'萬柱玄武',loc:'sea',turn:-1,at:[-770,70],map:[2,-4,288],reach:150,kind:'basalt',view:[-3,74,0],zone:'reef',bed:[.22,.23,.23,.9],
-  real:'澎湖桶盤嶼・蘇格蘭芬加爾洞',where:'冷卻收縮的熔岩柱',scene:'六角石柱、柱體海蝕洞與入海石階',bedSound:'seacave'},
+  real:'澎湖桶盤嶼・蘇格蘭芬加爾洞',where:'冷卻收縮的熔岩柱',scene:'六角石柱、柱體海蝕洞與入海石階'},
  {id:'fjord',name:'白練峽灣',loc:'sea',turn:-1,at:[-640,1290],map:[0,-40,640],reach:300,kind:'gneiss',view:[14,236,.03],zone:'blue',bed:[.20,.24,.22,1.6],water:[.012,.075,.085],calm:.72,
-  real:'挪威蓋朗厄爾峽灣',where:'冰河切出來的 U 形谷',scene:'兩百公尺岩壁與九道瀑布',bedSound:'falls'},
+  real:'挪威蓋朗厄爾峽灣',where:'冰河切出來的 U 形谷',scene:'兩百公尺岩壁與九道瀑布'},
  {id:'berg',name:'極光冰洋',loc:'sea',at:[360,-980],map:[0,-18,416],reach:210,kind:'ice',view:[2,158,.02],zone:'blue',bed:[.34,.68,.80,.7],water:[.010,.085,.125],calm:.45,
-  real:'冰島傑古沙龍・南極半島',where:'冰河崩落的冰山群',scene:'藍冰拱門、企鵝，夜裡有極光',bedSound:'bergs'},
+  real:'冰島傑古沙龍・南極半島',where:'冰河崩落的冰山群',scene:'藍冰拱門、企鵝，夜裡有極光'},
  {id:'volcano',name:'赤焰火山',loc:'sea',turn:-1,at:[790,900],map:[0,0,512],reach:235,kind:'lava',view:[96,254,.32],zone:'blue',bed:[.10,.09,.085,1.2],glow:[1.0,.23,.03],
-  real:'夏威夷基拉韋厄・義大利斯特龍博利',where:'仍在成長的火山島',scene:'熔岩河流進海裡、蒸氣與火山灰',bedSound:'lava'},
+  real:'夏威夷基拉韋厄・義大利斯特龍博利',where:'仍在成長的火山島',scene:'熔岩河流進海裡、蒸氣與火山灰'},
  {id:'atoll',single:true,name:'翡翠環礁',loc:'sea',at:[90,1230],map:[0,0,512],reach:215,kind:'sand',view:[34,-206,2.98],face:-138,zone:'reef',bed:[.93,.88,.72,.62],water:[.015,.26,.30],calm:.5,
-  real:'貝里斯大藍洞・馬爾地夫',where:'珊瑚圍成的潟湖',scene:'白沙洲、椰林、深藍巨洞與海龜',bedSound:'shore'}
+  real:'貝里斯大藍洞・馬爾地夫',where:'珊瑚圍成的潟湖',scene:'白沙洲、椰林、深藍巨洞與海龜'}
 ];
 /* 海上釣位面向船的左舷：下錨時船身橫擺，抵達後第一眼就是那片景色，不是空的海面 */
 const wonderHead=w=>{if(w.loc!=='sea')return w.view[2];if(w.face!=null)return Math.PI/2-w.face*Math.PI/180;const k=w.turn||1,q=w.map,dx=(q[0]-w.view[0])*k,dz=(q[1]-w.view[1])*k;return Math.PI/2-Math.atan2(dx,-dz);};
@@ -10737,10 +10737,8 @@ function update(dt,t){
   // 藍眼淚：溫暖海域的無月或多雲夜晚
   {const warm=on&&sea?(byId.berg.dist<500||byId.fjord.dist<200?0:1):0;const k=warm*sstep(.7,1,U.uNight.value)*(1-.55*(U.uMoonK?.value||0));WU.uGlowTide.value+=(k*.85-WU.uGlowTide.value)*Math.min(1,dt*.5);}
   // 洞頂滴水、瀑布落點的漣漪
-  ringT-=dt;if(ringT<=0&&active){ringT=.35+Math.random()*1.1;if(sky<.35){const a=Math.random()*6.28,r=2+Math.random()*9,x=bx+Math.cos(a)*r,z=bz+Math.sin(a)*r;if(sd(x,z)>.4){W.addRipple(x,z,.22);c.drop?.(clamp(1-r/12,.1,1),Math.cos(a-G.head));}}}
-  c.ambience?.(ambience(sky));
+  ringT-=dt;if(ringT<=0&&active){ringT=.35+Math.random()*1.1;if(sky<.35){const a=Math.random()*6.28,r=2+Math.random()*9,x=bx+Math.cos(a)*r,z=bz+Math.sin(a)*r;if(sd(x,z)>.4){W.addRipple(x,z,.22);c.drop?.(clamp(1-r/12,.1,1),x,z);}}}
 }
-function ambience(sky){const o={};if(G.loc==='ice')return o;for(const s of sites){if(!s.root.visible)continue;const k=sstep(230,20,s.dist);if(k<=0)continue;let v=k;if(s.w.id==='fjord'&&s.falls){let d=1e9;for(const e of s.falls)d=Math.min(d,Math.hypot(s.dir*e[0]+s.w.at[0]-G.base.x,s.dir*e[2]+s.w.at[1]-G.base.z));v=k*(.12+.88*sstep(210,16,d));}if(s.w.id==='cave'||s.w.id==='grotto')v=sstep(.75,.25,sky);if(s.w.id==='basalt')v=k*(.3+.7*sstep(.8,.3,sky));if(s.w.id==='volcano')v=sstep(150,0,s.dist);o[s.w.bedSound]=Math.max(o[s.w.bedSound]||0,v);if(s.w.id==='berg')o.penguins=sstep(70,12,Math.hypot(G.base.x-s.w.at[0]-30,G.base.z-s.w.at[1]-50))*.8;}return o;}
 /* 倒影用簡化地形；在洞裡必須用近景，否則洞壁不會映在水上 */
 W.onReflection=on=>{for(const s of sites){if(!s.nearOn)continue;
     // 水面倒影本來就被波紋打散：鐘乳石、樹用最精簡的一級
@@ -11135,7 +11133,7 @@ function turtle(s,dt,t){
   const speed=Math.abs(G.boatV||0),b=steer(s,dt);s.t-=dt;s.air-=dt;
   // 換氣：慢慢上浮、頭探出水面、吐氣、再潛下去
   if(s.air<=0&&s.mode!=='breathe'){s.mode='breathe';s.bt=0;s.breath=false;}
-  if(s.mode==='breathe'){s.bt+=dt;s.wantDepth=s.bt<6.5?.02:1.2;if(!s.breath&&s.pos.y>W.swell(s.pos.x,s.pos.z,t)-.10&&s.bt>1.5){s.breath=true;const hx=s.pos.x+Math.sin(s.head)*.7*s.size,hz=s.pos.z+Math.cos(s.head)*.7*s.size;P.splash(hx,W.swell(hx,hz,t),hz,5,.24);W.addRipple(hx,hz,.34);if(b<26)c.puff?.(clamp(1-b/28,.1,1));}if(s.bt>9){s.mode='cruise';s.air=rand(26,60);s.wantDepth=rand(.45,1.3);}}
+  if(s.mode==='breathe'){s.bt+=dt;s.wantDepth=s.bt<6.5?.02:1.2;if(!s.breath&&s.pos.y>W.swell(s.pos.x,s.pos.z,t)-.10&&s.bt>1.5){s.breath=true;const hx=s.pos.x+Math.sin(s.head)*.7*s.size,hz=s.pos.z+Math.cos(s.head)*.7*s.size;P.splash(hx,W.swell(hx,hz,t),hz,5,.24);W.addRipple(hx,hz,.34);if(b<26)c.puff?.(clamp(1-b/28,.1,1),hx,hz);}if(s.bt>9){s.mode='cruise';s.air=rand(26,60);s.wantDepth=rand(.45,1.3);}}
   else if(s.guide){ // 帶路
     const dx=s.guide.x-s.pos.x,dz=s.guide.z-s.pos.z,d=Math.hypot(dx,dz);s.want=Math.atan2(dx,dz);s.wantDepth=.32;s.spd+=((b>16?.25:1.25)-s.spd)*Math.min(1,dt);
     if(d<6||(s.guideT-=dt)<0){if(d<6)c.toast('🐢 海龜停了下來——寶藏就在附近！','good',3200);s.guide=null;s.along=-60;s.t=1;}
@@ -11157,8 +11155,8 @@ function manta(s,dt,t){
   const b=steer(s,dt);s.t-=dt;s.air-=dt;
   if(s.mode==='leap'){ // 躍出海面：拋物線飛出、翻身、拍回水面
     s.lt+=dt;const k=s.lt/1.55,y=-1.7+13.2*k*(1-k)*1.0;const water=W.swell(s.pos.x,s.pos.z,t),was=s.pos.y;s.pos.y=water+y;s.spd=5.2;s.pitch=-Math.atan2(13.2*(1-2*k)/1.55,7.5);s.roll=2.4*sstep(.35,1,k);
-    if(was<water&&s.pos.y>=water){c.splash?.(1.2);P.splash(s.pos.x,water,s.pos.z,60,1.7);W.addRipple(s.pos.x,s.pos.z,1.4);}
-    if(k>.5&&s.pos.y<water&&!s.landed){s.landed=true;c.splash?.(2);P.splash(s.pos.x,water,s.pos.z,110,2.2);for(let i=0;i<3;i++)W.addRipple(s.pos.x+rand(-1,1),s.pos.z+rand(-1,1),1.8);if(P.foamBurst)P.foamBurst(s.pos.x,s.pos.z,14,1.2);if(b<45)c.met?.('mantaLeap');}
+    if(was<water&&s.pos.y>=water){c.splash?.(1.2,s.pos);P.splash(s.pos.x,water,s.pos.z,60,1.7);W.addRipple(s.pos.x,s.pos.z,1.4);}
+    if(k>.5&&s.pos.y<water&&!s.landed){s.landed=true;c.splash?.(2,s.pos);P.splash(s.pos.x,water,s.pos.z,110,2.2);for(let i=0;i<3;i++)W.addRipple(s.pos.x+rand(-1,1),s.pos.z+rand(-1,1),1.8);if(P.foamBurst)P.foamBurst(s.pos.x,s.pos.z,14,1.2);if(b<45)c.met?.('mantaLeap');}
     if(k>=1){s.mode='cruise';s.air=rand(40,90);s.depth=1.7;s.landed=false;s.roll=0;}
   }else{
     s.spd+=(1.45-s.spd)*Math.min(1,dt*.5);if(s.t<0){s.t=rand(5,12);s.wantDepth=rand(.8,2.3);s.want=b>42?Math.atan2(G.base.x-s.pos.x,G.base.z-s.pos.z)+rand(-.4,.4):s.head+rand(-.8,.8);}
@@ -11181,7 +11179,7 @@ function update(dt,t){
   const birds=site&&['arch','karst','basalt','grotto','berg'].includes(site.w.id)&&U.uDay.value>.12&&WON.shade()>.5;
   for(const f of flock){f.g.visible=!!birds;if(!birds)continue;f.a+=f.w*dt;const rr=f.r*(1+.18*Math.sin(f.a*1.7+f.p)),cx=G.base.x+(site.cx-G.base.x)*.45,cz=G.base.z+(site.cz-G.base.z)*.45,x=cx+Math.cos(f.a)*rr,z=cz+Math.sin(f.a)*rr*.8,y=f.h+6+3*Math.sin(t*.35+f.p);const s=Math.sign(f.w);f.g.position.set(x,y,z);f.g.rotation.set(0,Math.atan2(-Math.sin(f.a)*s,Math.cos(f.a)*s*.8),s*(.30+.12*Math.sin(t*.6+f.p)));if(f.rig)f.rig.tempo=.35+.8*Math.max(0,Math.sin(t*.5+f.p*2));}
 }
-return{update,swimmers,colony:()=>colony};
+return{update,swimmers,colony:()=>colony,gulls:()=>flock.filter(f=>f.g.visible).map(f=>f.g)};
 }
 /* ===== 沉浸感更新 · 難度、拉扯型態、空氣與水面生態、鏡頭效果 ===== */
 const DIFF={
@@ -11409,7 +11407,7 @@ function update(dt,t){
     if(tt<1.2){ const e=sstep(0,1,tt/1.2); y=-.9+1.2*e; rx=.5-.7*e; } else if(tt<1.8){ y=.3+Math.sin((tt-1.2)*8)*.03; rx=-.2+Math.sin((tt-1.2)*6)*.08; } else { const e=sstep(0,1,(tt-1.8)/.4); y=.3-1.3*e; rx=-.2+1.5*e; }
     teaseRig?.swim(.3+.56*Math.sin(Math.PI*tt/2.4));
     fluke.position.set(tease.x,y+W.swell(tease.x,tease.z,t0),tease.z); fluke.rotation.set(rx,tease.ry,0,'YXZ');
-    if(tt>2.0&&!tease.hit){ tease.hit=true; P.splash(tease.x,0,tease.z,60,1.6); W.addRipple(tease.x,tease.z,1.1); ring(tease.x,tease.z,2.5); Snd.splash(1.4); teaseN++;
+    if(tt>2.0&&!tease.hit){ tease.hit=true; P.splash(tease.x,0,tease.z,60,1.6); W.addRipple(tease.x,tease.z,1.1); ring(tease.x,tease.z,2.5); Snd.splash(1.4,tease); teaseN++;
       if(ctx.toast) ctx.toast(teaseN===1?'……剛剛那是什麼的尾巴？':'又是那條發光的尾巴……傳說也許是真的','warn',2600); }
     if(tt>2.4){ fluke.visible=false; tease=null; } }
   // 落葉
@@ -12555,7 +12553,7 @@ const foams=[]; for(let i=0;i<4;i++){ const m=new T.Mesh(new T.PlaneGeometry(1,1
 function foam(x,z,r0,r1,dur){ const f=foams.find(q=>q.t>=q.dur)||foams[0]; Object.assign(f,{t:0,dur,r0,r1}); f.m.position.set(x,W.swell(x,z,G.t)+.02,z); f.m.rotation.y=Math.random()*6.28; f.m.visible=true; }
 function updFoam(dt){ for(const f of foams){ if(f.t>=f.dur){ f.m.visible=false; continue; } f.t+=dt;f.m.position.y=W.swell(f.m.position.x,f.m.position.z,G.t)+.02; const k=f.t/f.dur, r=f.r0+(f.r1-f.r0)*(1-Math.pow(1-k,2)); f.m.scale.set(r*2,1,r*2); f.m.material.opacity=.9*(1-k); } }
 // 噴氣：一道往上衝、被風吹斜、慢慢散開的白霧柱
-function blow(x,z){const water=W.swell(x,z,G.t); for(let k=0;k<6;k++) setTimeout(()=>{ SPRAY.emit(x,water+.35,z,110,.55,13,.25,1.9); MIST.emit(x,water+.6+k*.6,z,26,.6,6.5,.35,3.6); },k*70); c.Snd.splash&&c.Snd.splash(.5); }
+function blow(x,z){const water=W.swell(x,z,G.t); for(let k=0;k<6;k++) setTimeout(()=>{ SPRAY.emit(x,water+.35,z,110,.55,13,.25,1.9); MIST.emit(x,water+.6+k*.6,z,26,.6,6.5,.35,3.6); },k*70); if(!c.Snd.world?.('blow',{x,y:1,z},{gain:.85,ref:16,max:320,rate:.82,echo:.8})) c.Snd.splash?.(.5,{x,z}); }
 // 巨大落水：放射狀水牆、四散水滴、白霧、泡沫圈、海面漣漪、船身震動
 function crash(x,z,big){ SPRAY.emit(x,.5,z,big?520:260,big?9:6,big?13:9,big?4:2.5,2.4); SPRAY.emit(x,.5,z,big?200:90,3,big?20:13,1.5,2.8);
   MIST.emit(x,.8,z,big?160:80,3.2,big?3.2:2,big?4:2.5,3.6); foam(x,z,big?3:2,big?22:12,big?9:6); foam(x,z,1,big?12:7,big?6:4);
@@ -12692,7 +12690,7 @@ function updEv(dt,t,wx,day){
         P.splash(g.position.x,water,g.position.z,entering?21:12,entering?.94:.6);
         W.addRipple(g.position.x,g.position.z,entering?.56:.34);
         foam(g.position.x,g.position.z,.3,entering?1.6:1.1,1.45);
-        if(entering&&g.position.distanceToSquared(cw)<625)c.Snd.splash(.27);
+        if(entering&&g.position.distanceToSquared(cw)<625){const p=g.position;c.Snd.splash(.6,p);if(Math.random()<.5)c.Snd.world?.('blow',{x:p.x,y:.3,z:p.z},{gain:.26,ref:7,rate:1.5,gap:.5});}
       }
     }
   }
@@ -12736,7 +12734,7 @@ function updEv(dt,t,wx,day){
         const tail=whale.localToWorld(tv3.set(0,0,-5.8));
         if(tail.y>water&&Math.random()<dt*18)SPRAY.emit(tail.x,tail.y-.2,tail.z,6,.65,.4,1.5,1.25);
         if(tt>27&&tail.y<water&&d.stage===6){
-          d.stage=7;W.addRipple(tail.x,tail.z,1.2);foam(tail.x,tail.z,1,5,3);c.Snd.splash(.65);
+          d.stage=7;W.addRipple(tail.x,tail.z,1.2);foam(tail.x,tail.z,1,5,3);c.Snd.splash(.9,tail);
         }
       }
     }else if(tt>=31.5)whale.visible=false;
@@ -12836,7 +12834,7 @@ function update(dt,t){
     WAKE.update(dt,t,rowing?W.skiffWake:null);
   }
 }
-return {yacht,recordPhoto,photoTarget,hullClear,hullOut,hullDims:()=>({HX,HZ0,HZ1}),setLoc,update,onHook,endChase,stolen:()=>{ const v=stolenF; stolenF=false; return v; },loc:()=>loc};
+return {gulls:()=>ev.id==='flock'?flock.filter(m=>m.visible):[],yacht,recordPhoto,photoTarget,hullClear,hullOut,hullDims:()=>({HX,HZ0,HZ1}),setLoc,update,onHook,endChase,stolen:()=>{ const v=stolenF; stolenF=false; return v; },loc:()=>loc};
 }
 /* ===== 雨打水面、大白鯊奪魚、閃避 ===== */
 const SH4={};
@@ -12946,7 +12944,7 @@ const HL=2.3*1.15, uV=new T.Vector3(), nose=new T.Vector3();
 function snatch(p,onBite){
   const q=p.clone(); q.y=0; c.hullClear(q,1.2); const out=c.hullOut(q,new T.Vector3());
   snatchJob={t:0,p:q,out,tan:new T.Vector3(-out.z,0,out.x).multiplyScalar(Math.random()<.5?1:-1),bit:false,onBite};
-  shark.visible=true; slow=1; if(sharkR)sharkR.gape=0; c.vib([80,60,200]); c.toast('🦈 大白鯊！','bad',1800); c.Snd.gator(); }
+  shark.visible=true; slow=1; if(sharkR)sharkR.gape=0; c.vib([80,60,200]); c.toast('🦈 大白鯊！','bad',1800); c.Snd.splash(2.6); }
 function updSnatch(rdt){
   const J=snatchJob; if(!J) return; J.t+=rdt*(slow>0?.4:1); const t=J.t, p=J.p, o=J.out;
   const q=clamp(t/1.4,0,1), up=q<.48, a=sstep(0,.48,q), b=sstep(.48,1,q);
@@ -12966,9 +12964,9 @@ function updSnatch(rdt){
     nP.copy(nose).addScaledVector(uV,-HL*.16);
     G.fish.group.position.lerp(nP,k);
   }
-  if(q>.29&&!J.s1){ J.s1=true; for(let i=0;i<4;i++) P.splash(p.x+o.x*1.2+rand(-.8,.8),0,p.z+o.z*1.2+rand(-.8,.8),50,2.2); W.addRipple(p.x+o.x,p.z+o.z,1.4); c.Snd.splash(2); shake=.8; }
+  if(q>.29&&!J.s1){ J.s1=true; for(let i=0;i<4;i++) P.splash(p.x+o.x*1.2+rand(-.8,.8),0,p.z+o.z*1.2+rand(-.8,.8),50,2.2); W.addRipple(p.x+o.x,p.z+o.z,1.4); c.Snd.splash(2,{x:p.x+o.x,z:p.z+o.z}); shake=.8; }
   if(q>.48&&!J.bit){ J.bit=true; if(G.fish) G.fish.group.visible=false; c.vib(120); shake=1; if(window.__FACE) window.__FACE(shark.position,{dur:2.4,pitch:-.15}); if(J.onBite) J.onBite(); }
-  if(q>.78&&!J.s2){ J.s2=true; const sx=p.x+o.x*3, sz=p.z+o.z*3; for(let i=0;i<5;i++) P.splash(sx+rand(-1.5,1.5),0,sz+rand(-1.5,1.5),60,2.6); W.addRipple(sx,sz,1.6); AT.ring(sx,sz,4); c.Snd.splash(2.5); shake=1.2; }
+  if(q>.78&&!J.s2){ J.s2=true; const sx=p.x+o.x*3, sz=p.z+o.z*3; for(let i=0;i<5;i++) P.splash(sx+rand(-1.5,1.5),0,sz+rand(-1.5,1.5),60,2.6); W.addRipple(sx,sz,1.6); AT.ring(sx,sz,4); c.Snd.splash(2.5,{x:sx,z:sz}); shake=1.2; }
   if(t>2.4){ shark.visible=false; snatchJob=null; slow=0; }
 }
 /* 出水瞬間：大白鯊從船的一側躍出、橫越船頭上空咬走魚、落到另一側（軌跡已驗證高過欄杆） */
@@ -12977,7 +12975,7 @@ function overPos(J,u,out){ const t=2*u-1, lx=J.s*J.Wd*t, y=J.yb+(J.ya-J.yb)*(1-M
   return out.set(b.x+lx*cs+J.zc*sn,y,b.z-lx*sn+J.zc*cs); }
 function snatchOver(p,onBite){ const hd=c.hullDims?c.hullDims():{HX:1.6,HZ0:-6.3}; W.camera.getWorldPosition(camW);
   overJob={u:0,s:Math.random()<.5?1:-1,Wd:hd.HX+4,zc:Math.max(hd.HZ0+.6,-4.2),ya:camW.y+1.2,yb:-2.2,bit:false,onBite,drip:0,s1:false,s2:false};
-  shark.visible=true; slow=1; if(sharkR)sharkR.gape=0; c.vib([100,50,250]); c.toast('🦈 大白鯊躍出水面！','bad',2200); c.Snd.gator(); }
+  shark.visible=true; slow=1; if(sharkR)sharkR.gape=0; c.vib([100,50,250]); c.toast('🦈 大白鯊躍出水面！','bad',2200); c.Snd.splash(2.6); }
 function updOver(rdt){ const J=overJob; if(!J) return;
   J.u+=rdt*((J.u>.34&&J.u<.66)?.3:1)/1.5; const u=Math.min(J.u,1);
   overPos(J,u,ow); overPos(J,u+.005,od); od.sub(ow).normalize();
@@ -12987,10 +12985,10 @@ function updOver(rdt){ const J=overJob; if(!J) return;
   if(sharkR){sharkR.gape=gape;sharkR.tempo=u>.34&&u<.66?.36:.93;}
   nP.copy(ow).addScaledVector(od,HL*.84);
   if(!J.bit&&G.fish&&u>.3) G.fish.group.position.lerp(nP,Math.min(1,rdt*7));
-  if(u>.04&&!J.s1){ J.s1=true; overPos(J,0,nP); for(let i=0;i<5;i++) P.splash(nP.x+rand(-1,1),0,nP.z+rand(-1,1),55,2.4); W.addRipple(nP.x,nP.z,1.5); c.Snd.splash(2.2); shake=.9; }
+  if(u>.04&&!J.s1){ J.s1=true; overPos(J,0,nP); for(let i=0;i<5;i++) P.splash(nP.x+rand(-1,1),0,nP.z+rand(-1,1),55,2.4); W.addRipple(nP.x,nP.z,1.5); c.Snd.splash(2.2,nP); shake=.9; }
   J.drip-=rdt; if(ow.y>.3&&J.drip<=0){ J.drip=.05; P.splash(ow.x,ow.y-.3,ow.z,5,.35); }
   if(u>=.5&&!J.bit){ J.bit=true; if(G.fish) G.fish.group.visible=false; c.vib([150,40,150]); shake=1.5; if(window.__FACE) window.__FACE(shark.position,{dur:2.4,pitch:.1}); if(J.onBite) J.onBite(); }
-  if(u>.96&&!J.s2){ J.s2=true; overPos(J,1,nP); for(let i=0;i<6;i++) P.splash(nP.x+rand(-1.5,1.5),0,nP.z+rand(-1.5,1.5),65,2.8); W.addRipple(nP.x,nP.z,1.8); AT.ring(nP.x,nP.z,4); c.Snd.splash(2.6); shake=1.1; }
+  if(u>.96&&!J.s2){ J.s2=true; overPos(J,1,nP); for(let i=0;i<6;i++) P.splash(nP.x+rand(-1.5,1.5),0,nP.z+rand(-1.5,1.5),65,2.8); W.addRipple(nP.x,nP.z,1.8); AT.ring(nP.x,nP.z,4); c.Snd.splash(2.6,nP); shake=1.1; }
   if(J.u>=1.08){ shark.visible=false; overJob=null; slow=0; }
 }
 const qEl=$('qte'), qBar=$('qteBar'); let qte=null;
@@ -18976,7 +18974,7 @@ const PWA=(()=>{ let deferred=null, installed=matchMedia('(display-mode: standal
   window.addEventListener('appinstalled',()=>{ installed=true; deferred=null; });
 /* 自動偵測新版本：網頁內建這次部署的版本號，定時（開啟時、每 10 分鐘、切回畫面時）比對伺服器上的 version.json；
    有新版就在畫面上方跳出「有新版本」，玩家按下後清掉舊快取並重新載入（存檔在 localStorage，不受影響） */
-(()=>{ const APP_VER='20261224192836'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
+(()=>{ const APP_VER='20261224205202'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
   { const tag=document.createElement('div'); tag.id='verTag'; tag.textContent='版本 '+APP_VER.slice(4,8)+'-'+APP_VER.slice(8,12); tag.style.cssText='position:fixed;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 6px);z-index:95;font:11px system-ui;color:rgba(255,255,255,.45);pointer-events:none';
     document.body.appendChild(tag); const sb=document.getElementById('startBtn'); if(sb) sb.addEventListener('click',()=>setTimeout(()=>tag.remove(),400)); }   /* 標題畫面右下角顯示版本號：一眼就能確認手機上跑的是不是最新版 */
   const bar=document.createElement('div');bar.id='updateNotice'; bar.style.cssText='position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translateX(-50%);z-index:90;display:none;align-items:center;gap:10px;padding:9px 14px;border-radius:999px;background:rgba(20,30,48,.92);border:1px solid rgba(255,214,120,.6);color:#ffe3a3;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.45);font-family:sans-serif';
@@ -20708,16 +20706,367 @@ if(typeof window!=='undefined'){
   window.document.addEventListener('visibilitychange',()=>{if(window.document.hidden)audio.stop();});
 }
 })();
+/* 由 tools/sound/cut.py 產生：l＝循環秒數、c＝聲道、n＝單發版本數 */
+const SOUND_BANK=/*表*/{"cave":{"l":17.0,"c":2},"seacave":{"l":20.0,"c":2},"sea":{"l":19.0,"c":2},"beach":{"l":21.0,"c":2},"leaves":{"l":15.0,"c":2},"palms":{"l":15.0,"c":2},"gale":{"l":19.0,"c":2},"howl":{"l":18.0,"c":2},"wetland":{"l":17.0,"c":2},"rainleaf":{"l":14.0,"c":2},"rainlake":{"l":14.0,"c":2},"bergs":{"l":17.0,"c":2},"reef":{"l":18.0,"c":2},"falls":{"l":11.0,"c":1},"cascade":{"l":11.0,"c":1},"slap":{"l":26.0,"c":1},"surf":{"l":20.0,"c":1},"pebble":{"l":20.0,"c":1},"hull":{"l":31.0,"c":1},"idle":{"l":8.0,"c":1},"cruise":{"l":8.0,"c":1},"full":{"l":8.0,"c":1},"lava":{"l":17.0,"c":1},"bubble":{"l":14.0,"c":1},"frogs":{"l":12.0,"c":1},"cicada":{"l":14.0,"c":1},"bats":{"l":20.0,"c":1},"gull":{"n":4},"eagle":{"n":2},"owl":{"n":3},"bullfrog":{"n":3},"gator":{"n":2},"song":{"n":4},"cuckoo":{"n":1},"dove":{"n":2},"yaffle":{"n":1},"heron":{"n":2},"gibbon":{"n":2},"icecrack":{"n":3},"iceboom":{"n":4},"blow":{"n":1},"whale":{"n":3},"whistle":{"n":2},"groan":{"n":1},"plunge":{"n":2},"roll":{"n":2}}/*表*/;
+if(typeof module!=='undefined'&&module.exports)module.exports=SOUND_BANK;
+/* ===== 環繞音效引擎 =====
+   聽者就是鏡頭：每個聲音放在世界裡的真實位置，由 HRTF（頭部相關轉移函數）算出左右前後上下。
+   · 距離：音量依距離衰減，高音被空氣吸收得更快；遠處的聲音照音速晚到
+   · 遮蔽：聲源和鏡頭之間隔著岩壁，就變悶、變小
+   · 回音：從鏡頭往四周量岩壁有多遠，六條延遲線各代表一面壁，再加上洞穴／峽谷的殘響
+   這個檔只管「怎麼發聲」；哪裡該有什麼聲音由 soundscape.js 決定。 */
+(function(){
+'use strict';
+const BANK=typeof SOUND_BANK!=='undefined'?SOUND_BANK:require('./sound-bank.js');
+/* 沿用的錄音（不在剪輯表裡）：n＝版本數、f＝檔案位置 */
+const EXTRA={w_drop:{n:4},sfx_splash:{f:'sfx_splash.mp3'}};
+const clamp=(x,a,b)=>x<a?a:x>b?b:x,own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+const SPEED=343,LOOP_MAX=11,HEAD_MAX=9,SHOT_MAX=9,BUDGET=44*1024*1024,PAD=.1;
+/* 距離 → 音量、空氣吸收後還剩多高的頻率。ref：這個聲音「正常大小」的距離（公尺） */
+const falloff=(d,ref,max)=>{const g=ref/(ref+Math.max(0,d-ref)*1.0);return max&&d>max*.7?g*clamp((max-d)/(max*.3),0,1):g;};
+const airCut=(d,block)=>Math.min(20000,(20000/(1+d/55))*(1-.97*block)+200*block);
+/* 四周岩壁的距離 → 六條回音（每 60 度取最近的一面）＋殘響強度 */
+function reflect(rays,far=170){
+  const n=rays.length,taps=[];let hit=0,sum=0;
+  for(const d of rays){if(d<far){hit++;sum+=d;}}
+  for(let s=0;s<6;s++){let best=far,at=0;for(let i=0;i<n;i++)if(Math.floor(i*6/n)===s&&rays[i]<best){best=rays[i];at=i;}
+    taps.push(best<far?{d:best,a:at/n*Math.PI*2,delay:clamp(best*2/SPEED,.004,1),gain:.62/(1+best*.075)*(1-clamp((best-110)/60,0,1)),cut:clamp(5200-best*24,1100,5200)}:null);}
+  return{taps,closed:hit/n,mean:hit?sum/hit:far};
+}
+function create(env){
+  let ctx=null,bus=null,raw=null,echoOut=null,on=()=>false,near=null,send=null,tail=null,taps=[],gate=true,hrtf=true,tick=0,bytes=0,lastLook=-1,wet=0;
+  const head={x:0,y:0,z:0,fx:0,fz:-1},cache=new Map(),loops=new Map(),shots=new Set(),turn={},last={};
+  let hooks={block:null};
+  const ok=()=>!!ctx&&on()&&gate&&!env.document?.hidden;
+  const set=(p,v,tc)=>p.setTargetAtTime(v,ctx.currentTime,tc);
+  const file=id=>own(EXTRA,id)&&EXTRA[id].f?EXTRA[id].f:'sfx/scene/'+(own(BANK,id.replace(/\d+$/,''))||own(BANK,id)?'s_':'')+id+'.mp3?v=ring1';
+  function trim(){for(const[id,e]of cache){if(bytes<=BUDGET)break;if(!e.buf||[...loops.values()].some(v=>v.id===id&&v.src))continue;cache.delete(id);bytes-=e.size;}}
+  function load(id){
+    let e=cache.get(id);if(e){if(e.buf||e.job||e.after>ctx.currentTime){cache.delete(id);cache.set(id,e);return e;}cache.delete(id);}
+    e={size:0};cache.set(id,e);const clock=ctx,stop=typeof AbortController==='function'?new AbortController():null,late=setTimeout(()=>stop?.abort(),90000);
+    e.job=Promise.resolve().then(()=>(env.__NET||env).fetch(file(id),{signal:stop?.signal})).then(r=>{if(!r.ok)throw Error('sound');return r.arrayBuffer();}).then(b=>clock.decodeAudioData(b))
+      .then(b=>{if(!b?.length||ctx!==clock)throw Error('empty');e.buf=b;bytes+=e.size=b.length*b.numberOfChannels*4;}).catch(()=>{e.after=clock.currentTime+30;}).finally(()=>{clearTimeout(late);e.job=null;trim();});
+    return e;
+  }
+  const names=id=>{const b=own(BANK,id)?BANK[id]:own(EXTRA,id)?EXTRA[id]:null;return b?.n?Array.from({length:b.n},(_,i)=>id+(i+1)):[id];};
+  function warm(...ids){if(!ok())return;for(const id of ids)for(const k of names(id))load(k);}
+  const has=id=>names(id).every(k=>cache.get(k)?.buf);
+
+  /* ---------- 殘響 ---------- */
+  /* 殘響長度隨頻率不同：低音拖得久、高音先消失。左右耳各自一份亂數，聽起來才會包圍 */
+  function room(sec,dark){
+    const sr=ctx.sampleRate,n=Math.floor(sec*sr),b=ctx.createBuffer(2,n,sr);let seed=7919;
+    for(let c=0;c<2;c++){const d=b.getChannelData(c);let a=0,m=0;for(let i=0;i<n;i++){seed=(Math.imul(seed,1664525)+1013904223)>>>0;const w=seed/2147483648-1,t=i/n;
+      a+=(w-a)*(.62*Math.exp(-3.4*t)+dark);m+=(a-m)*.012;d[i]=(a-m)*Math.exp(-6.2*t)*Math.min(1,i/(sr*.012));}}
+    return b;
+  }
+  function buildSpace(){
+    send=ctx.createGain();send.gain.value=1;const ret=ctx.createGain();ret.gain.value=1;ret.connect(echoOut);
+    const mk=(sec,dark)=>{const g=ctx.createGain();g.gain.value=0;return{g,sec,dark,node:null,off:0,level:0};};
+    tail={cave:mk(2.7,.05),valley:mk(2.2,.02),ret};
+    for(let i=0;i<6;i++){const d=ctx.createDelay(1.2),f=ctx.createBiquadFilter(),g=ctx.createGain(),p=ctx.createStereoPanner?ctx.createStereoPanner():null;f.type='lowpass';f.frequency.value=4000;g.gain.value=0;
+      send.connect(d);d.connect(f);f.connect(g);if(p){g.connect(p);p.connect(ret);}else g.connect(ret);g.connect(tail.valley.g);taps.push({d,f,g,p});}
+  }
+  function tailTo(t,v){   // 用不到就整個拆掉：卷積是這裡最花運算的東西
+    t.level=v;
+    if(v>.004){if(!t.node&&ctx.createConvolver){t.node=ctx.createConvolver();t.node.normalize=true;t.node.buffer=t.buf||(t.buf=room(t.sec,t.dark));if(t===tail.cave)send.connect(t.g);t.g.connect(t.node);t.node.connect(tail.ret);}t.off=0;set(t.g.gain,v,.35);}
+    else if(t.node){set(t.g.gain,0,.3);t.off+=.1;if(t.off>4){t.g.disconnect();t.node.disconnect();if(t===tail.cave)send.disconnect(t.g);t.node=null;}}
+  }
+  /* space.rays：鏡頭四周 24 個方向到岩壁的距離；sky：頭頂露天的比例 0～1 */
+  let around=null;
+  function space(s){around=s?{...reflect(s.rays),sky:s.sky}:null;}
+  function shapeSpace(){
+    const yaw=Math.atan2(head.fx,-head.fz),r=around,cave=r?clamp((.62-r.sky)/.5,0,1)*r.closed:0;
+    wet=0;
+    for(let i=0;i<6;i++){const t=r?.taps[i],n=taps[i];if(!t){set(n.g.gain,0,.4);continue;}
+      const a=t.a-yaw,front=Math.cos(a);set(n.d.delayTime,t.delay,.5);set(n.f.frequency,front<0?t.cut*.62:t.cut,.3);set(n.g.gain,t.gain*(.55+.45*r.closed),.4);if(n.p)set(n.p.pan,clamp(Math.sin(a)*.95,-1,1),.12);wet=Math.max(wet,t.gain);}
+    tailTo(tail.cave,cave*(.55+.45*clamp(r?r.mean/14:0,0,1)));
+    tailTo(tail.valley,r?(1-cave)*sq(r.closed)*clamp(1.15-r.mean/190,0,1)*.42:0);
+  }
+  const sq=x=>x*x;
+
+  /* ---------- 發聲節點 ---------- */
+  function chain(target,o,heads){
+    const vol=ctx.createGain(),air=ctx.createBiquadFilter();vol.gain.value=0;air.type='lowpass';air.frequency.value=20000;air.Q.value=.2;target.connect(air);air.connect(vol);
+    let pan=null,echo=null;
+    if(!o.flat&&ctx.createPanner){pan=ctx.createPanner();pan.panningModel=hrtf&&heads?'HRTF':'equalpower';pan.distanceModel='linear';pan.rolloffFactor=0;vol.connect(pan);pan.connect(o.dry?raw:bus);}else vol.connect(o.dry?raw:bus);
+    if(o.echo!==0&&!o.dry){echo=ctx.createGain();echo.gain.value=o.echo??(o.flat?0:.5);vol.connect(echo);echo.connect(send);}
+    return{vol,air,pan,echo};
+  }
+  const put=(p,x,y,z)=>{if(!p)return;if(p.positionX){p.positionX.value=x;p.positionY.value=y;p.positionZ.value=z;}else p.setPosition?.(x,y,z);};
+  const gone=(...n)=>{for(const x of n)try{x?.disconnect();}catch(_){}};
+  /* 站在聲源正中央時不該全擠在一隻耳朵：靠近時把方向拉開一點 */
+  const aim=(p,x,y,z)=>{const dx=x-head.x,dy=y-head.y,dz=z-head.z,d=Math.hypot(dx,dy,dz),k=d<1.2?1.2/Math.max(d,.05):1;put(p,head.x+dx*k,head.y+dy*k,head.z+dz*k);return d;};
+
+  /* ---------- 持續音 ---------- */
+  /* 每幀都要重報一次；沒再報到的 .6 秒後淡出。o：{x,y,z｜flat, gain, ref, max, rate, echo, tc} */
+  function loop(key,id,o){
+    let v=loops.get(key);if(v&&v.id!==id){drop(v);loops.delete(key);v=null;}
+    if(!v){if(!(o.gain>.002))return false;v={key,id,src:null,seen:0,block:0,score:0};loops.set(key,v);}
+    Object.assign(v,o);v.seen=tick;return!!v.src;
+  }
+  function drop(v,tc=.35){if(!v.src)return;const s=v;set(s.n.vol.gain,0,tc);try{s.src.stop(ctx.currentTime+tc*5);}catch(_){}v.src=null;}
+  function begin(v,buf,heads){
+    const src=ctx.createBufferSource(),b=own(BANK,v.id)?BANK[v.id]:null;src.buffer=buf;src.loop=true;if(b?.l){src.loopStart=PAD;src.loopEnd=PAD+b.l;}src.playbackRate.value=v.rate||1;
+    const n=chain(src,v,heads);src.onended=()=>gone(src,n.air,n.vol,n.pan,n.echo);src.start(ctx.currentTime,Math.random()*(b?.l||buf.duration)*.98);v.src=src;v.n=n;v.heads=heads;v.g=-1;v.r=v.rate||1;
+  }
+  function run(){
+    const list=[...loops.values()];
+    for(const v of list){
+      if(tick-v.seen>6||!(v.gain>.002)){if(v.src)drop(v);if(tick-v.seen>6)loops.delete(v.key);v.score=0;continue;}
+      let d=0,g=v.gain;
+      if(!v.flat){d=Math.hypot(v.x-head.x,(v.y||0)-head.y,v.z-head.z);g*=falloff(d,v.ref||4,v.max);if(hooks.block&&d>6&&(tick+v.id.length)%4===0)v.want=hooks.block(v.x,v.y||0,v.z);v.block+=((v.want||0)-v.block)*.2;g*=1-.62*v.block;}
+      v.d=d;v.now=g;v.score=g*(v.src?1.25:1)*(v.flat?3:1);
+    }
+    list.sort((a,b)=>b.score-a.score);let n=0,h=0;
+    for(const v of list){
+      if(!(v.score>.0025)||n>=LOOP_MAX){if(v.src)drop(v);continue;}
+      n++;const heads=!v.flat&&h<HEAD_MAX;if(heads)h++;
+      if(!v.src){const e=load(v.id);if(!e.buf)continue;begin(v,e.buf,heads);}
+      if(!v.flat){aim(v.n.pan,v.x,v.y||0,v.z);set(v.n.air.frequency,airCut(v.d,v.block),.25);}else if(v.cut)set(v.n.air.frequency,v.cut,.4);
+      if(Math.abs(v.now-v.g)>.0008){set(v.n.vol.gain,v.now,v.g<0?.6:v.tc||.16);v.g=v.now;}
+      if(v.rate&&Math.abs(v.rate-v.r)>.004){set(v.src.playbackRate,v.rate,.18);v.r=v.rate;}
+    }
+  }
+  /* ---------- 單發音 ---------- */
+  /* 位置給世界座標；聲音照音速傳到（可用 lag:0 關掉）。還沒下載好就回傳 false，並開始下載。
+     o：{x,y,z｜flat, gain, ref, max, rate, vary, echo, delay, gap} */
+  function shot(id,o={}){
+    if(!ok())return false;const now=ctx.currentTime;if(o.gap&&now-(last[id]??-99)<o.gap)return true;
+    const list=names(id),i=list.length>1?(turn[id]=((turn[id]??Math.floor(Math.random()*list.length))+1+Math.floor(Math.random()*(list.length-1)))%list.length):0;
+    let e=load(list[o.pick??i]);if(!e.buf)e=list.map(k=>cache.get(k)).find(q=>q?.buf)||e;if(!e.buf)return false;
+    const d=o.flat?0:Math.hypot(o.x-head.x,(o.y||0)-head.y,o.z-head.z),block=!o.flat&&hooks.block&&d>6?hooks.block(o.x,o.y||0,o.z):0,g=(o.gain??.4)*(o.flat?1:falloff(d,o.ref||5,o.max))*(1-.62*block);
+    if(!(g>.003))return true;
+    if(shots.size>=SHOT_MAX){let weak=null;for(const s of shots)if(!weak||s.g<weak.g)weak=s;if(weak.g>=g)return true;hush(weak);}
+    last[id]=now;const src=ctx.createBufferSource();src.buffer=e.buf;src.playbackRate.value=(o.rate||1)*(1+(Math.random()-.5)*(o.vary??.08));
+    let heads=0;for(const s of shots)if(s.heads)heads++;heads=heads<5;
+    const n=chain(src,o,heads),s={src,n,g,heads};n.vol.gain.value=g;n.air.frequency.value=o.flat?(o.cut||20000):airCut(d,block);if(!o.flat)aim(n.pan,o.x,o.y||0,o.z);
+    src.onended=()=>{shots.delete(s);gone(src,n.air,n.vol,n.pan,n.echo);};shots.add(s);
+    src.start(now+(o.delay||0)+(o.lag===0||d<12?0:d/SPEED));return true;
+  }
+  function hush(s,tc=.05){set(s.n.vol.gain,0,tc);try{s.src.stop(ctx.currentTime+tc*5);}catch(_){}shots.delete(s);}
+
+  /* ---------- 每幀 ---------- */
+  function listen(x,y,z,fx,fy,fz,ux,uy,uz){
+    if(!ctx)return;head.x=x;head.y=y;head.z=z;head.fx=fx;head.fz=fz;
+    const now=ctx.currentTime;if(now-lastLook<.033)return;lastLook=now;const L=ctx.listener;if(!L)return;
+    if(L.positionX){L.positionX.value=x;L.positionY.value=y;L.positionZ.value=z;L.forwardX.value=fx;L.forwardY.value=fy;L.forwardZ.value=fz;L.upX.value=ux;L.upY.value=uy;L.upZ.value=uz;}
+    else{L.setPosition?.(x,y,z);L.setOrientation?.(fx,fy,fz,ux,uy,uz);}
+  }
+  let nextRun=0;
+  function update(){
+    if(!ctx)return;const now=ctx.currentTime;if(now<nextRun)return;nextRun=now+.1;tick++;
+    if(!ok()){quiet();return;}
+    run();if(tick%3===0)shapeSpace();
+  }
+  function quiet(){for(const v of loops.values())if(v.src)drop(v,.12);for(const s of[...shots])hush(s);}
+  function attach(audio,outdoor,wetOut,output,enabled,h){
+    if(ctx||!audio.createGain||!audio.createDelay||!audio.createBiquadFilter)return null;ctx=audio;bus=outdoor;raw=output;echoOut=wetOut;on=enabled;hooks={...hooks,...h};
+    buildSpace();
+    // 手邊的聲音（捲線器、水花、船槳）走這條：直接聲照舊，另外分一份去撞岩壁
+    near=ctx.createGain();near.gain.value=1;near.connect(bus);const k=ctx.createGain();k.gain.value=.5;near.connect(k);k.connect(send);
+    env.document?.addEventListener?.('visibilitychange',()=>{if(env.document.hidden)quiet();});
+    return near;
+  }
+  return{attach,listen,update,loop,shot,space,warm,has,quiet,
+    near:()=>near,open(v){if(gate===!!v)return;gate=!!v;if(ctx&&!gate)quiet();},
+    headphones(v){hrtf=!!v;if(!ctx)return;for(const x of loops.values())if(x.src&&x.n.pan&&x.heads)x.n.pan.panningModel=hrtf?'HRTF':'equalpower';},
+    hook(h){hooks={...hooks,...h};},
+    state:()=>({loops:[...loops.values()].filter(v=>v.src).map(v=>({key:v.key,id:v.id,gain:+(v.now||0).toFixed(3),d:Math.round(v.d||0),block:+v.block.toFixed(2)})),waiting:[...loops.values()].filter(v=>!v.src&&v.gain>.002).map(v=>v.id),shots:shots.size,mb:+(bytes/1048576).toFixed(1),cave:+(tail?.cave.level||0).toFixed(2),valley:+(tail?.valley.level||0).toFixed(2),wet:+wet.toFixed(2),hrtf})};
+}
+if(typeof module!=='undefined'&&module.exports)module.exports={create,reflect,falloff,airCut};
+if(typeof window!=='undefined')window.SpatialSound=create(window);
+})();
+/* ===== 世界裡該有什麼聲音 =====
+   每 .1 秒看一次「人在哪、四周有什麼」，把聲音放到真正發出它的東西上：
+   浪拍在最近的岩壁、瀑布在落水點、海鷗跟著畫面上那隻鳥、水滴在洞頂正下方、引擎在船尾。
+   發聲、方向、回音都交給 spatial-sound.js。 */
+(function(){
+'use strict';
+const clamp=(x,a,b)=>x<a?a:x>b?b:x,sstep=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t);};
+const RAYS=24,FAR=320;
+/* 各種岸壁被浪打到的聲音：[音檔, 音量, 多平靜時還聽得到] */
+const COAST={cave:['slap',.09,.8],grotto:['slap',.24,.8],chalk:['surf',.55,.5],lime:['slap',.42,.65],basalt:['surf',.55,.5],gneiss:['slap',.32,.65],ice:['slap',.38,.65],lava:['surf',.52,.5],sand:['pebble',.50,.75],lake:['lapping',.17,.7],reef:['surf',.50,.5]};
+/* 各地的鳥獸：[音檔, 音量, 正常大小的距離, 最短間隔, 最長間隔, 離人多近, 多遠, 高度, 時段] 時段 d白天 w晨昏 n夜 */
+const LIFE={
+  /* 湖面平靜、岸在一百多公尺外：聲音貼著水面傳得遠，「正常大小」的距離給得比陸地上大 */
+  lake:[['song',.34,42,5,15,14,190,7,'wd'],['song',.30,42,8,24,20,230,9,'wd'],['cuckoo',.26,60,26,70,90,300,12,'wd'],['dove',.20,42,24,60,18,190,8,'wd'],['yaffle',.24,60,45,110,30,260,10,'d'],['heron',.26,46,80,190,30,200,2,'w'],
+        ['owl',.25,60,18,50,20,260,9,'n'],['bullfrog',.32,34,8,24,8,190,.2,'n'],['bullfrog',.26,34,14,36,12,230,.2,'nw']],
+  karst:[['gibbon',.26,40,45,120,90,230,45,'w'],['song',.24,18,9,26,35,100,24,'wd'],['dove',.18,20,16,48,30,90,20,'wd'],['yaffle',.16,24,60,140,60,140,26,'d'],['owl',.24,26,26,70,60,150,26,'n']],
+  fjord:[['eagle',.24,34,60,150,90,220,70,'d'],['song',.18,18,16,45,40,110,14,'wd'],['owl',.20,26,40,95,70,150,20,'n']],
+  cave:[['dove',.14,16,30,80,20,60,10,'wd'],['song',.16,16,16,44,35,90,14,'wd'],['owl',.2,24,30,80,50,120,14,'n']],
+  atoll:[['gull',.20,16,12,34,25,90,9,'wd'],['heron',.16,18,60,150,40,100,1,'w']],
+  ice:[['iceboom',.62,60,11,34,60,260,0,'dwn'],['iceboom',.40,60,20,60,150,420,0,'dwn'],['icecrack',.24,9,16,48,6,30,0,'dwn'],['owl',.13,28,70,180,120,220,12,'n']]
+};
+/* 四周有多空：從 (x,z) 往 24 個方向走，直到撞上岩壁或岸邊。sd(x,z) 是離岸距離，負的就是陸地 */
+function probe(x,z,sd,out,n=RAYS,far=FAR){
+  for(let i=0;i<n;i++){const a=i/n*Math.PI*2,sx=Math.sin(a),sz=-Math.cos(a);let d=0;
+    for(let k=0;k<40&&d<far;k++){const v=sd(x+sx*d,z+sz*d);if(v<.35)break;d+=Math.max(.8,Math.min(v*.92,k<10?9:16));}
+    out[i]=Math.min(far,d);}
+  return out;
+}
+/* 最近的幾面壁：彼此至少隔 75 度，才會左右各有一處浪 */
+function walls(rays,max=3,reach=70){
+  const n=rays.length,order=[...rays.keys()].sort((a,b)=>rays[a]-rays[b]),out=[];
+  for(const i of order){if(rays[i]>=reach||out.length>=max)break;if(out.every(j=>{const g=Math.abs(i-j);return Math.min(g,n-g)/n*360>=75;}))out.push(i);}
+  return out;
+}
+/* 兩點之間被岩壁擋掉多少（0～1） */
+function blocked(ax,az,bx,bz,sd){
+  const d=Math.hypot(bx-ax,bz-az),n=Math.min(14,Math.ceil(d/4));let hit=0;for(let i=1;i<n;i++){const k=i/n;if(k*d>d-3)break;if(sd(ax+(bx-ax)*k,az+(bz-az)*k)<-.5)hit++;}
+  return clamp(hit*4/14,0,1);
+}
+function create(c){
+  const {SP,W,WON,G}=c,rnd=c.random||Math.random,rand=(a,b)=>a+rnd()*(b-a);
+  const rays=new Float32Array(RAYS).fill(FAR),coast=[],perch=[];
+  let next=0,scan=0,t=0,place='',home={x:0,z:0},eng={on:false,spd:0,thr:0,k:0,rpm:0},dripAt=0,creakAt=0,batAt=null,whaleAt=0,gullAt=0,penguinAt=0,iceAt=0,calveAt=0,roll=0,rocked=0,live=false,sprayAt=0;
+  const eye={x:0,y:0,z:0},at0={x:0,z:0};   // at0：環境以這裡為中心——平常是船，飛行環景時是鏡頭
+  /* 碼頭後面那塊陸地（小屋、樹林）離人最近，鳥叫蟲鳴主要從那邊來 */
+  const cove=(x,z)=>{const q=c.cove?.();return q&&x>-42&&x<44&&z>-17&&z<66?(q.shoreZ(x)-z)*.7:99;};
+  const lakeSd=(x,z)=>Math.min(W.shoreR(Math.atan2(x,-z))-Math.hypot(x,z),cove(x,z));
+  const sd=(x,z)=>{const v=WON.sd(x,z);return G.loc==='lake'?(WON.siteAt(x,z)?Math.max(v,lakeSd(x,z)):lakeSd(x,z)):v;};
+  const REEF=[[-7,-14,3.4],[5,-21,4],[-11,-29,3.2],[11,-36,4.4]];
+  const spotId=()=>c.spot()?.id;
+  const allSd=(x,z)=>{let v=sd(x,z);if(spotId()==='reef')for(const q of REEF)v=Math.min(v,Math.hypot(x-q[0],z-q[1])-q[2]);return v;};
+  /* 時段：d 白天 w 晨昏 n 夜 */
+  const part=()=>{const p=c.period();return p==='day'?'d':p==='night'?'n':'w';};
+  function seed(kind){
+    perch.length=0;home={x:at0.x,z:at0.z};
+    for(const l of LIFE[kind]||[]){const p={l,at:t+rand(1,l[4]*.6)};settle(p,kind);perch.push(p);}
+  }
+  /* 替一隻動物找位置：樹上的在岸邊，蛙在水邊，冰裂在冰面任何地方 */
+  function settle(p,kind){
+    const [id,,,,,lo,hi,h]=p.l;let best=null;
+    for(let k=0;k<14;k++){const a=rand(0,Math.PI*2),sx=Math.sin(a),sz=-Math.cos(a);let d=rand(lo,hi);
+      if(kind!=='ice'&&id!=='gull'){let s=0;for(let i=0;i<30&&s<hi;i++){const v=allSd(at0.x+sx*s,at0.z+sz*s);if(v<.4)break;s+=Math.max(1.5,v*.9);}
+        if(s>=hi)continue;d=clamp(s+(id==='bullfrog'?-.8:rand(2,14)),3,hi);if(d<lo&&k<10)continue;}
+      best={x:at0.x+sx*d,z:at0.z+sz*d,y:h*rand(.7,1.3)};break;}
+    p.pos=best;p.stay=Math.floor(rand(2,6));
+  }
+  function animals(kind,part,quiet){
+    if(kind!==place||Math.hypot(at0.x-home.x,at0.z-home.z)>90){place=kind;seed(kind);}
+    for(const p of perch){if(t<p.at)continue;const l=p.l;p.at=t+rand(l[3],l[4]);
+      if(!l[8].includes(part)||quiet||!p.pos){settle(p,kind);continue;}
+      if(!SP.shot(l[0],{x:p.pos.x,y:p.pos.y,z:p.pos.z,gain:l[1],ref:l[2],max:Math.max(260,l[6]*1.6),echo:.8})){p.at=t+3;continue;}   // 還在下載：三秒後再叫
+      if(--p.stay<=0)settle(p,kind);}
+  }
+  /* 浪打岸壁：找最近的三面，各放一個聲源，位置慢慢跟著走，不會跳 */
+  function shoreline(kind,wave,cave){
+    const [id,level,calm]=COAST[kind]||COAST.lime,pick=walls(rays,3,kind==='lake'?55:130),used=new Set();
+    for(const i of pick){const a=i/RAYS*Math.PI*2,x=at0.x+Math.sin(a)*rays[i],z=at0.z-Math.cos(a)*rays[i];
+      let q=null,bd=26;for(const s of coast)if(!used.has(s)){const d=Math.hypot(s.x-x,s.z-z);if(d<bd){bd=d;q=s;}}
+      if(!q){q=coast.find(s=>!s.on&&!used.has(s));if(!q){if(coast.length>=5)continue;q={key:'coast'+coast.length};coast.push(q);}q.x=x;q.z=z;}
+      used.add(q);q.on=true;q.tx=x;q.tz=z;}
+    for(const s of coast){s.on=used.has(s);if(!s.on)continue;s.x+=(s.tx-s.x)*.12;s.z+=(s.tz-s.z)*.12;
+      SP.loop(s.key,id,{x:s.x,y:.2,z:s.z,gain:level*(calm+(1-calm)*wave)*(cave?1.15:1),ref:kind==='lake'?6:13,max:kind==='lake'?80:220,echo:cave?.7:.3});}
+  }
+  function hullSounds(boat,wave,v){
+    if(!boat)return;const h=G.head,fx=-Math.sin(h),fz=-Math.cos(h),b=G.base,yacht=boat==='yacht',calm=1-sstep(2.5,8,v);
+    // 水拍船殼：船舷下方，浪越大越明顯；開快了換成破浪聲
+    SP.loop('hull','hull',{x:b.x+fz*(yacht?-1.3:-.5),y:.1,z:b.z-fx*(yacht?-1.3:-.5),gain:(yacht?.24:.17)*(.45+.9*wave)*(.25+.75*calm)*(eng.on?.6:1),ref:2.2,echo:.25});
+    const k=yacht?sstep(1.6,13,v):sstep(1,4,v)*.35;if(k>.01)SP.loop('wake','falls',{x:b.x+fx*(yacht?1.8:1),y:.1,z:b.z+fz*(yacht?1.8:1),gain:.42*k,ref:5,rate:.82+.34*k,echo:.3});
+    // 船身吱嘎：搖晃方向改變時才響
+    const now=W.swell(b.x+1.2,b.z,t)-W.swell(b.x-1.2,b.z,t);if(roll*now<0)rocked++;roll=now||roll;
+    if(rocked>2&&t>creakAt){rocked=0;creakAt=t+rand(yacht?14:9,yacht?40:26);const s=rnd()<.5?-1:1;SP.shot('groan',{x:b.x+fz*s*.8+fx*rand(-1,1.4),y:.4,z:b.z-fx*s*.8+fz*rand(-1,1.4),gain:(yacht?.05:.085)*(.5+wave),ref:2,rate:rand(.9,1.35),echo:.4});}
+  }
+  /* 引擎：怠速、巡航、全速三段錄音依轉速等功率交疊，聲源在船尾 */
+  function motor(){
+    const want=eng.on?1:0;eng.k+=(want-eng.k)*.22;if(eng.k<.02){eng.rpm=0;return;}
+    const target=.10+.90*Math.max(eng.spd,eng.thr*.62);eng.rpm+=((eng.on?target:.06)-eng.rpm)*.13;const r=eng.rpm,b=G.base,h=G.head,x=b.x+Math.sin(h)*2.6,z=b.z+Math.cos(h)*2.6;
+    const a=Math.cos(sstep(.16,.44,r)*Math.PI/2),f=Math.sin(sstep(.52,.88,r)*Math.PI/2),m=Math.sqrt(Math.max(0,1-a*a-f*f)),o={x,y:.4,z,ref:7,echo:.45,tc:.22};
+    SP.loop('e0','idle',{...o,gain:.19*a*eng.k,rate:.84+.75*r});SP.loop('e1','cruise',{...o,gain:.25*m*eng.k,rate:.72+.62*r});SP.loop('e2','full',{...o,gain:.36*f*eng.k,rate:.62+.42*r});
+  }
+  function cavern(kind,sky,shade){
+    const deep=clamp(1-sky*1.6,0,1);if(deep<=.02)return;const b=at0;
+    SP.loop('tone',kind==='cave'?'cave':'seacave',{flat:1,gain:(kind==='cave'?.24:.22)*deep});
+    if(t>dripAt){dripAt=t+rand(.18,1.25)/(.4+deep);for(let k=0;k<6;k++){const a=rand(0,6.283),r=rand(3,26),x=b.x+Math.sin(a)*r,z=b.z+Math.cos(a)*r;if(WON.ceiling(x,z)>50||WON.sd(x,z)<-2)continue;SP.shot('w_drop',{x,y:.1,z,gain:.24*rand(.4,1.1),ref:5,vary:.34,echo:1.3});break;}}
+    if(kind==='cave'&&shade<.55){   // 蝙蝠：掛在前方洞頂的一群，走過去才聽得清楚
+      if(!batAt||Math.hypot(batAt.x-b.x,batAt.z-b.z)>75){batAt=null;for(let k=0;k<20&&!batAt;k++){const a=rand(0,6.283),r=rand(18,42),x=b.x+Math.sin(a)*r,z=b.z+Math.cos(a)*r,h=WON.ceiling(x,z);if(h>5&&h<40&&WON.openSky(x,z)<.12)batAt={x,z,y:h-1};}}
+      if(batAt)SP.loop('bats','bats',{...batAt,gain:.09,ref:8,max:70,echo:1});
+    }
+  }
+  function waterfalls(s){
+    const list=(s.falls||[]).map((e,i)=>({i,x:s.w.at[0]+s.dir*e[0],z:s.w.at[1]+s.dir*e[2],w:s.data?.falls?.[i]?.w||3})).map(f=>({...f,d:Math.hypot(f.x-eye.x,f.z-eye.z)})).sort((a,b)=>a.d/a.w-b.d/b.w).slice(0,3);
+    for(const f of list)SP.loop('fall'+f.i,f.w>4?'falls':'cascade',{x:f.x,y:3+f.w*.5,z:f.z,gain:.55,ref:15+f.w*4,max:520,echo:.45,rate:clamp(1.18-f.w*.045,.8,1.12)});
+  }
+  function site(s,kind,wave,wind,part,rain){
+    const at=s.w.at,k=sstep(240,40,s.dist),b=at0,id=s.w.id;
+    if(s.falls)waterfalls(s);
+    if(id==='volcano'&&s.data?.mouths){const m=s.data.mouths,near=[0,1].map(g=>{let best=null;for(let i=g;i<m.length;i+=2){const p=m[i],x=at[0]+s.dir*p[0],z=at[1]+s.dir*p[2],d=Math.hypot(x-eye.x,z-eye.z);if(!best||d<best.d)best={x,z,d};}return best;});
+      if(near[0])SP.loop('lava','lava',{x:near[0].x,y:1,z:near[0].z,gain:.62,ref:26,max:420,echo:.3});if(near[1])SP.loop('boil','bubble',{x:near[1].x,y:.4,z:near[1].z,gain:.42,ref:14,max:190,echo:.2,rate:.62});}
+    if(id==='berg'){
+      SP.loop('field','bergs',{flat:1,gain:.20*k});
+      const spots=c.penguins?.();if(spots?.length){if(t>penguinAt||!site.p){penguinAt=t+6;let best=null;for(const p of spots){const x=p[0]+at[0],z=p[2]+at[1],d=Math.hypot(x-b.x,z-b.z);if(!best||d<best.d)best={x,y:p[1]+.5,z,d};}site.p=best;}SP.loop('penguin','w_penguins',{x:site.p.x,y:site.p.y,z:site.p.z,gain:.42,ref:7,max:150,echo:.35});}
+      if(t>iceAt){iceAt=t+rand(5,19);const i=Math.floor(rnd()*RAYS);if(rays[i]<FAR){const a=i/RAYS*6.2832,d=rays[i]+rand(1,12);SP.shot(rnd()<.72?'icecrack':'iceboom',{x:b.x+Math.sin(a)*d,y:rand(0,14),z:b.z-Math.cos(a)*d,gain:.34,ref:16,max:260,echo:.9});}}
+      if(!calveAt)calveAt=t+rand(20,45);if(t>calveAt&&k>.3){calveAt=t+rand(45,110);const a=rand(0,6.283),d=rand(70,190);SP.shot('w_calve',{x:b.x+Math.sin(a)*d,y:4,z:b.z+Math.cos(a)*d,gain:.85,ref:60,max:500,echo:1.1,vary:.2});}
+    }else calveAt=0;
+    if(id==='karst'||id==='fjord'||id==='atoll'||id==='cave')SP.loop('leaf',id==='atoll'?'palms':'leaves',{flat:1,gain:(.05+.22*wind)*k*(id==='atoll'?1.35:1)*(1-rain*.4)});
+    if(id==='karst'&&part==='d'&&rain<.3){const w=walls(rays,2,120)[0];if(w!=null){const a=w/RAYS*6.2832;SP.loop('cicada','cicada',{x:b.x+Math.sin(a)*(rays[w]+10),y:18,z:b.z-Math.cos(a)*(rays[w]+10),gain:.13,ref:18,max:170,echo:.5,tc:1.2});}}
+    if(id==='atoll'){const d=Math.min(...rays);SP.loop('sand','beach',{flat:1,gain:.17*sstep(75,8,d)*(.6+.6*wave)});}
+    if((id==='arch'||id==='basalt'||id==='fjord')&&wind>.25)SP.loop('howl','howl',{flat:1,gain:.13*sstep(.25,.9,wind)*k});
+  }
+  /* 海鷗：叫聲跟著畫面上真正在飛的那一隻 */
+  function gulls(list){
+    if(t<gullAt)return;gullAt=t+rand(1.8,8.5);if(!list?.length)return;const g=list[Math.floor(rnd()*list.length)],p=g.position||g;SP.shot('gull',{x:p.x,y:p.y,z:p.z,gain:.34,ref:17,max:280,echo:.8,vary:.16});
+  }
+  function below(sea){   // 水下：槍蝦的劈啪聲不經過悶音濾波（麥克風本來就在水裡）；遠方偶爾有座頭鯨
+    if(!sea)return;SP.loop('under','reef',{flat:1,dry:1,gain:.30});
+    if(!whaleAt)whaleAt=t+rand(5,12);if(t>whaleAt){whaleAt=t+rand(14,40);const a=rand(0,6.283),d=rand(30,90);SP.shot(rnd()<.72?'whale':'whistle',{x:eye.x+Math.sin(a)*d,y:eye.y-6,z:eye.z+Math.cos(a)*d,gain:.42,ref:34,dry:1,vary:.12});}
+  }
+  function update(dt){
+    t+=dt;const cam=W.camera,e=cam.matrixWorld?.elements;if(!e||!SP)return;
+    eye.x=e[12];eye.y=e[13];eye.z=e[14];SP.listen(eye.x,eye.y,eye.z,-e[8],-e[9],-e[10],e[4],e[5],e[6]);
+    if(t>=next){next=t+.1;step();}
+    SP.update();
+  }
+  function step(){
+    const loc=G.loc||'lake',out=G.state!=='home'&&!c.filming?.();live=out;if(!out)return;
+    const fly=WON.view;at0.x=fly?fly.x:G.base.x;at0.z=fly?fly.z:G.base.z;
+    const sp=c.spot()||{},wx=c.wx(),rain=clamp(wx.r||0,0,1),U=W.U,wind=clamp((U.uWind?.value.z||0),0,1),gust=clamp(c.wind?.()?.s??wind,0,1),p=part(),under=!!c.under();
+    const s=loc==='ice'?null:WON.near(),near=s&&s.dist<240?s:null,kind=near&&near.dist<75?near.w.kind:null,sky=loc==='ice'?1:WON.openSky(at0.x,at0.z),cave=sky<.45;
+    if(t>=scan){scan=t+.3;if(loc==='ice')rays.fill(150);else if(allSd(at0.x,at0.z)<0)rays.fill(FAR);else probe(at0.x,at0.z,allSd,rays);SP.space({rays,sky});}   // 飛到山頂上空時四周沒有壁
+    const v=Math.abs(G.boatV||0),wave=clamp(.18+wind*1.05+(loc==='sea'?.15:0),0,1),boat=sp.yacht?'yacht':sp.kayak?'kayak':null;
+    if(under)below(loc==='sea');else whaleAt=0;
+    motor();if(loc!=='ice'){hullSounds(boat,wave,v);shoreline(loc==='lake'?(kind==='cave'&&near.dist<8?'cave':'lake'):kind||(spotId()==='reef'?'reef':'lime'),wave,cave);}
+    if(cave&&near)cavern(near.w.kind==='cave'?'cave':'sea',sky,WON.shade());
+    if(near)site(near,kind,wave,wind,p,rain);
+    // 大環境
+    if(loc==='sea'){SP.loop('open','sea',{flat:1,gain:(.10+.26*wave)*(.25+.75*sky)*(kind?.6:1)});if(gust>.4)SP.loop('gale','gale',{flat:1,gain:.16*sstep(.4,1,gust)*(.2+.8*sky)});
+      gulls(c.gulls?.());if(near?.w.id==='atoll')animals('atoll',p,rain>.5);else if(near&&LIFE[near.w.id]&&near.dist<150)animals(near.w.id,p,rain>.5||cave);
+    }else if(loc==='ice'){SP.loop('open','howl',{flat:1,gain:.09+.26*gust});animals('ice',p,false);
+    }else{
+      const inside=near?.w.id==='cave'&&near.dist<30;
+      if(!inside)SP.loop('leaf','leaves',{flat:1,gain:(.045+.22*gust)*(1-rain*.4)});if(gust>.5)SP.loop('gale','gale',{flat:1,gain:.12*sstep(.5,1,gust)*(.2+.8*sky)});
+      const w=walls(rays,2,FAR);
+      if(p!=='d'&&rain<.75&&!cave){const k=p==='n'?1:.6;
+        w.forEach((i,n)=>{const a=i/RAYS*6.2832,d=rays[i]+(n?6:3);SP.loop('night'+n,n?'frogs':'crickets',{x:at0.x+Math.sin(a)*d,y:.6,z:at0.z-Math.cos(a)*d,gain:(n?.20:.19)*k*(1-rain),ref:32,max:320,echo:.2,tc:1.4});});
+        if(p==='n')SP.loop('marsh','wetland',{flat:1,gain:.06*(1-rain)});}
+      if(p==='d'&&rain<.25&&!cave&&w[0]!=null){const a=w[0]/RAYS*6.2832,d=rays[w[0]]+9;SP.loop('cicada','cicada',{x:at0.x+Math.sin(a)*d,y:7,z:at0.z-Math.cos(a)*d,gain:.085,ref:34,max:320,echo:.3,tc:1.4});}
+      animals(near?.w.id==='cave'&&near.dist<60?'cave':'lake',p,rain>.55||cave);
+    }
+    if(rain>.03&&loc!=='ice'){const shoreNear=sstep(60,8,Math.min(...rays));SP.loop('rain','rainlake',{flat:1,gain:.34*rain*(.12+.88*sky)});if(loc==='lake'||near)SP.loop('rainleaf','rainleaf',{flat:1,gain:.20*rain*shoreNear*(.1+.9*sky)});}
+  }
+  return{update,
+    /* 真錄音接手了沒：接手後，合成的風聲、雨聲、水聲要完全安靜 */
+    live:()=>live,rain:()=>SP.has('rainlake'),ready:()=>live&&(SP.has('leaves')||SP.has('sea')||SP.has('howl')),
+    engine(on,spd,thr){eng.on=!!on;eng.spd=clamp(spd||0,0,1);eng.thr=clamp(thr||0,0,1);if(on)SP.warm('idle','cruise','full');return SP.has('idle')&&SP.has('cruise');},
+    drip(x,z,k){return SP.shot('w_drop',{x,y:.1,z,gain:.20*k,ref:4,vary:.3,echo:1.3});},
+    /* 世界裡某個位置發生的一聲。回傳 false＝錄音還沒到 */
+    at(id,p,o={}){return SP.shot(id,{x:p.x,y:p.y||0,z:p.z,...o});},
+    thunder(delay){const a=rand(0,6.283),d=clamp(delay*343,90,900);return SP.shot(rnd()<.35?'thunder':'roll',{x:eye.x+Math.sin(a)*d,y:d*.5,z:eye.z+Math.cos(a)*d,gain:.95,ref:240,lag:0,echo:.9,vary:.2});},
+    rays,state:()=>({place,perch:perch.map(p=>[p.l[0],p.pos&&Math.round(Math.hypot(p.pos.x-at0.x,p.pos.z-at0.z)),+(p.at-t).toFixed(1)]),rpm:+eng.rpm.toFixed(2)})};
+}
+if(typeof module!=='undefined'&&module.exports)module.exports={create,probe,walls,blocked,LIFE,COAST};
+if(typeof window!=='undefined')window.createSoundscape=create,window.soundBlocked=blocked;
+})();
 /* Field recordings and prop cues. Use the game's audio clock, submix and
    spatial filter. No timer is allowed to outlive a flashback or a room. */
 (function(){
 'use strict';
-const variants={leaf:3,paddle:2,surge:2,frog:2,w_drop:4};
-// 秘境環境聲：名稱 → [音檔, 音量]。離得越近越大，由 WON 每幀給 0～1 的強度
-const places={cave:['w_cave',.30],seacave:['w_seacave',.26],falls:['w_falls',.34],bergs:['w_bergs',.24],lava:['w_lava',.30],seabirds:['w_seabirds',.15],penguins:['w_penguins',.20],shore:['w_shore',.15]};
+const variants={leaf:3,paddle:2,surge:2,frog:2};
 const levels={journal:.40,shut:.32,leaf:.38,door:.45,depart:.34,lid:.29,latch:.38,
-  frog:.128,rocker:.23,light:.33,timber:.31,paddle:.36,surge:.31,thunder:.44,w_drop:.30,w_chest:.55,w_calve:.42};
-const beds=['lapping','birds','crickets','rain',...Object.values(places).map(p=>p[0])];
+  frog:.128,rocker:.23,light:.33,timber:.31,paddle:.36,surge:.31,thunder:.44,w_chest:.55};
+const beds=['lapping','birds','crickets','rain'];
 const damp=(x,a,b)=>Math.max(a,Math.min(b,x));
 function mix(loc,per,rain,wind,dock,submerged){
   const r=damp(rain||0,0,1),w=damp(wind||0,0,1),lake=loc==='lake',sea=loc==='sea';
@@ -20733,8 +21082,6 @@ function create(env){
   let ctx,output,air,enabled,room=false,film=null,prev=null,next=0,surfAt=0,frogAt=0;
   let epoch=0,nbytes=0;
   const cache=new Map(),layers=new Map(),shots=new Set(),last={},count={};
-  let place={},calveAt=0;
-  function wonder(v){place=v||{};if((v?.bergs||0)>.35&&ctx&&!film&&!room){if(!calveAt)calveAt=ctx.currentTime+12+Math.random()*20;if(ctx.currentTime>calveAt){calveAt=ctx.currentTime+38+Math.random()*50;play('w_calve',.5+Math.random()*.5,Math.random()*1.4-.7);}}else calveAt=0;}
   const ok=()=>!!ctx&&enabled()&&!env.document?.hidden;
   const gain=(node,v,tc)=>node.gain.setTargetAtTime(v,ctx.currentTime,tc);
   function trim(){
@@ -20832,10 +21179,10 @@ function create(env){
       loc=film.sea?'sea':'lake';period=film.per;wind=film.storm ? .9:.34;
       rain=film.storm?1:0;dock=false;below=false;
     }
+    // 平常的世界聲音由 soundscape.js 放在真實位置上；這裡只管回憶過場與道具聲
+    if(!film&&env.Soundscape){blend(null);frogAt=surfAt=0;return;}
     const values=mix(loc,period,rain,wind,dock,below);
     if(film){values.birds*=.48;values.crickets*=.48;values.lapping*=.79;}
-    if(!film&&!below){let cover=0;for(const k in places){const v=place[k]||0,[id,level]=places[k];values[id]=v*level;cover=Math.max(cover,k==='cave'||k==='seacave'?v:k==='falls'?v*.6:v*.3);}
-      if(cover>0){values.birds*=1-cover;values.crickets*=1-cover;values.lapping*=1-.45*cover;}}
     blend(values);
     if(values.rain>.02)warm('thunder');
     if(loc==='lake'&&!below&&!film&&values.crickets>.007){
@@ -20882,7 +21229,7 @@ function create(env){
     if(ok())warm('journal','leaf1','door');
     env.document?.addEventListener?.('visibilitychange',sync);
   }
-  return {wonder,attach,play,update,indoor,shot,endFilm,warm,sync,
+  return {filming:()=>!!film,attach,play,update,indoor,shot,endFilm,warm,sync,
     wildlife:()=>layers.has('birds')||layers.has('crickets')||!!film,
     rain:()=>layers.has('rain')};
 }
@@ -22659,9 +23006,9 @@ if(!save.story?.intro&&save.sound!==false&&save.voice!==false&&save.voiceVol!==0
 
 /* ---------- 音效、配樂與角色語音 ---------- */
 const Snd=(()=>{
-  let ctx=null,out=null,outdoor=null,immersion=null,soundBus=null,indoor=false,nb=null,rainG=null,AMB=null,on=save.sound!==false; const SMP={}; let reelSrc=null, reelG=null;
+  let ctx=null,out=null,outdoor=null,near=null,hiss=null,immersion=null,soundBus=null,indoor=false,nb=null,rainG=null,AMB=null,on=save.sound!==false; const SMP={}; let reelSrc=null, reelG=null;
   // 捲線器循環：rate 決定轉速（收線慢轉、魚拉走線時高速尖叫），vol 0 就淡出
-  function reelLoop(vol,rate){ if(!ctx||!SMP.reel) return false; if(!reelSrc&&vol>.01){ reelSrc=ctx.createBufferSource(); reelSrc.buffer=SMP.reel; reelSrc.loop=true; reelG=ctx.createGain(); reelG.gain.value=0; reelSrc.connect(reelG); reelG.connect(outdoor); reelSrc.start(); }
+  function reelLoop(vol,rate){ if(!ctx||!SMP.reel) return false; if(!reelSrc&&vol>.01){ reelSrc=ctx.createBufferSource(); reelSrc.buffer=SMP.reel; reelSrc.loop=true; reelG=ctx.createGain(); reelG.gain.value=0; reelSrc.connect(reelG); reelG.connect(near||outdoor); reelSrc.start(); }
     if(reelSrc){ reelG.gain.setTargetAtTime(vol,ctx.currentTime,.06); reelSrc.playbackRate.setTargetAtTime(rate,ctx.currentTime,.08); if(vol<=.01){ const s=reelSrc; reelSrc=null; setTimeout(()=>{ try{ s.stop(); }catch(e){} },400); } } return true; }
   const SVAR={coin:2,creak:3};   /* 有實錄音的音效：名稱→有幾個版本 */
   function smp(name,vol,rate){ const n=SVAR[name]||0, ok=[]; for(let i=0;i<n;i++) if(SMP[name+'_'+i]) ok.push(name+'_'+i); if(!ok.length) return false; return sample(ok[Math.floor(Math.random()*ok.length)],vol,(rate||1)*(.95+Math.random()*.1)); }
@@ -22678,8 +23025,10 @@ const Snd=(()=>{
     scoreBus.connect(out);ambience.connect(out);
     outdoor.connect(immersion);immersion.connect(ambience);
     window.AnglerVoice?.attach(ctx,out,ambience,scoreBus,save,()=>on);
-    window.FishFoley?.attach(ctx,outdoor,()=>on);
-    window.SceneSound?.attach(ctx,ambience,()=>on,outdoor);
+    /* 環繞音效：聽者就是鏡頭。near 是「手邊的聲音」——直接聲照舊，另外分一份去撞岩壁變回音 */
+    if(window.SpatialSound){window.SpatialSound.headphones(save.hrtf!==false);near=window.SpatialSound.attach(ctx,outdoor,immersion,ambience,()=>on);window.SpatialSound.open(!indoor);}
+    window.FishFoley?.attach(ctx,near||outdoor,()=>on);
+    window.SceneSound?.attach(ctx,ambience,()=>on,near||outdoor);
     if(window.AnglerVoice)window.AnglerVoice.notice=text=>toast(text,'warn',2400);
     window.MoonScore?.attach(ctx,scoreBus,()=>on); if(indoor) setTimeout(()=>{ if(indoor) musicStart(); },0);
     // 真實錄音音效（OpenGameArt「Fisheefects」，CC0）：捲線器、水花；載入失敗就沿用合成音
@@ -22687,16 +23036,17 @@ const Snd=(()=>{
     /* 實錄音效（sfx/名稱_編號.mp3）：同一種聲音有幾個不同的錄音，每次隨機挑一個並微調音高，不會每次都一模一樣。還沒載到或沒有錄音的，退回合成聲 */
     for(const k in SVAR) for(let i=0;i<SVAR[k];i++) assetFetch('sfx/'+k+'_'+i+'.mp3').then(r=>r.arrayBuffer()).then(b=>ctx.decodeAudioData(b)).then(buf=>{ SMP[k+'_'+i]=buf; }).catch(()=>{});
     nb=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate); const d=nb.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
+    hiss=ctx.createGain();hiss.gain.value=1;hiss.connect(outdoor);   // 合成的底噪：實地錄音到了就整組關掉
     const amb=(rate,type,f,q,g0,lf,lg)=>{ const s=ctx.createBufferSource(); s.buffer=nb; s.loop=true; s.playbackRate.value=rate;
       const fl=ctx.createBiquadFilter(); fl.type=type; fl.frequency.value=f; fl.Q.value=q; const g=ctx.createGain(); g.gain.value=g0;
       const o=ctx.createOscillator(); o.frequency.value=lf; const og=ctx.createGain(); og.gain.value=lg; o.connect(og); og.connect(g.gain);
-      s.connect(fl); fl.connect(g); g.connect(outdoor); s.start(); o.start(); };
+      s.connect(fl); fl.connect(g); g.connect(hiss); s.start(); o.start(); };
     amb(1,'lowpass',320,.4,.035,.17,.019);
     amb(.7,'bandpass',2600,.6,.007,.06,.005);
     rainG=ctx.createGain(); rainG.gain.value=0; { const rs=ctx.createBufferSource(); rs.buffer=nb; rs.loop=true; const rf=ctx.createBiquadFilter(); rf.type='highpass'; rf.frequency.value=1800; rs.connect(rf); rf.connect(rainG); rainG.connect(outdoor); rs.start(); }
     const bed=(type,f,q,rate,amHz)=>{ const s=ctx.createBufferSource(); s.buffer=nb; s.loop=true; s.playbackRate.value=rate; const fl=ctx.createBiquadFilter(); fl.type=type; fl.frequency.value=f; fl.Q.value=q;
       const am=ctx.createGain(); am.gain.value=amHz?.5:1; if(amHz){ const o=ctx.createOscillator(); o.frequency.value=amHz; const og=ctx.createGain(); og.gain.value=.5; o.connect(og); og.connect(am.gain); o.start(); }
-      const g=ctx.createGain(); g.gain.value=0; s.connect(fl); fl.connect(am); am.connect(g); g.connect(outdoor); s.start(); return {g,fl}; };
+      const g=ctx.createGain(); g.gain.value=0; s.connect(fl); fl.connect(am); am.connect(g); g.connect(hiss); s.start(); return {g,fl}; };
     AMB={wind:bed('bandpass',420,.7,.8,0),lap:bed('lowpass',240,.6,.6,.45),cic:bed('bandpass',4800,8,1,31),crk:bed('bandpass',4300,14,1,3.2)};
   }
   function nz(dur,type,f,q,gain,f2){ if(!ctx) return; const t=ctx.currentTime, s=ctx.createBufferSource(); s.buffer=nb;
@@ -22708,7 +23058,7 @@ const Snd=(()=>{
     const g=ctx.createGain(); g.gain.setValueAtTime(.0001,t); g.gain.exponentialRampToValueAtTime(gain,t+.01); g.gain.exponentialRampToValueAtTime(.0001,t+dur);
     o.connect(g); g.connect(soundBus||out); o.start(t); o.stop(t+dur+.05); }
   document.addEventListener('visibilitychange',()=>{ if(!ctx) return; if(document.hidden) ctx.suspend(); else ctx.resume(); });
-  function outdoors(fn){return(...args)=>{if(indoor)return;const previous=soundBus;soundBus=outdoor;try{return fn(...args);}finally{soundBus=previous;}};}
+  function outdoors(fn){return(...args)=>{if(indoor)return;const previous=soundBus;soundBus=near||outdoor;try{return fn(...args);}finally{soundBus=previous;}};}
   // 小屋裡的輕音樂：即時合成的木吉他／電鋼琴感分解和弦（Fmaj7 → Em7 → Dm7 → Cmaj7，每分鐘 70 拍），低音輕輕墊底、偶爾一個高音點綴，加一點房間殘響；進門淡入、出門淡出，跟著遊戲音效開關
   let music=null;
   function roomVerb(sec){ const n=Math.floor(ctx.sampleRate*sec), b=ctx.createBuffer(2,n,ctx.sampleRate); for(let c=0;c<2;c++){ const d=b.getChannelData(c); for(let i=0;i<n;i++) d[i]=(Math.random()*2-1)*Math.pow(1-i/n,3); } return b; }
@@ -22726,14 +23076,15 @@ const Snd=(()=>{
       next+=beat/2; step++; } };
     music={bus,id:0}; music.id=setInterval(tick,120); tick(); }
   function musicStop(){ if(!music) return; const m=music; music=null; clearInterval(m.id); try{ m.bus.gain.setTargetAtTime(0,ctx.currentTime,.5); }catch(_){} setTimeout(()=>{ try{ m.bus.disconnect(); }catch(_){} },3000); }
-  function setIndoor(on){indoor=!!on;window.SceneSound?.indoor?.(indoor);if(outdoor)outdoor.gain.setTargetAtTime(indoor?0:1,ctx.currentTime,.12);if(indoor){reelLoop(0,1);musicStart();}else musicStop();}
+  function setIndoor(on){indoor=!!on;window.SceneSound?.indoor?.(indoor);window.SpatialSound?.open(!indoor);if(outdoor)outdoor.gain.setTargetAtTime(indoor?0:1,ctx.currentTime,.12);if(indoor){reelLoop(0,1);musicStart();}else musicStop();}
   /* 遊艇引擎聲（全程序合成，跟著船速即時變化）：
      · 柴油雙引擎的低頻隆隆聲：兩個鋸齒波（基音與五度）加一個低八度正弦，過低通濾波；再用一個低頻振盪調變音量，做出「咚咚咚」的運轉節奏
      · 轉速跟著油門與船速：怠速約 42 Hz、全速約 100 Hz，節奏也從慢到快，濾波隨轉速打開（聲音變亮、變吵）
      · 破浪的水聲：雜訊過帶通濾波，音量跟船速平方成正比——停著只有引擎怠速，開快了水聲才蓋上來
      只有站在駕駛座時發動；回到釣位就熄火（下錨釣魚），進小屋也會關 */
   let eng=null;
-  function engine(onE,spd,thr){ if(!ctx||!outdoor||!nb) return; spd=Math.max(0,Math.min(1,spd||0)); thr=Math.max(0,Math.min(1,thr||0));
+  function engine(onE,spd,thr){ if(!ctx||!outdoor||!nb) return; if(window.Soundscape?.engine(onE,spd,thr)) onE=false;   /* 三段實錄引擎聲已到：合成的只在下載完成前頂著 */
+    spd=Math.max(0,Math.min(1,spd||0)); thr=Math.max(0,Math.min(1,thr||0));
     if(!eng){ if(!onE) return; const g=ctx.createGain(); g.gain.value=0; g.connect(outdoor);
       const lp=ctx.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=200; lp.Q.value=.9; const am=ctx.createGain(); am.gain.value=.7;
       const o1=ctx.createOscillator(), o2=ctx.createOscillator(), sub=ctx.createOscillator(), lfo=ctx.createOscillator(), lg=ctx.createGain(), sg=ctx.createGain(), o2g=ctx.createGain();
@@ -22748,9 +23099,11 @@ const Snd=(()=>{
     if(onE){ if(eng.offT){ clearTimeout(eng.offT); eng.offT=null; } }
     else if(!eng.offT){ const e=eng; e.offT=setTimeout(()=>{ if(eng===e) eng=null; for(const n of [e.o1,e.o2,e.sub,e.lfo,e.ns]){ try{ n.stop(); }catch(_){} } try{ e.g.disconnect(); e.wg.disconnect(); }catch(_){} },2200); } }
   const fish=(event,k)=>!indoor&&window.FishFoley?.play(event,G,k);
-  return { init,fish,setIndoor,setBeach(active){if(outdoor)outdoor.gain.setTargetAtTime(active?0:1,ctx.currentTime,.16);},engine, isOn:()=>on, set(v){ on=v; if(out)out.gain.value=v?.8:0; window.AnglerVoice?.update(); window.SceneSound?.sync?.(); if(on)window.FishFoley?.warm();else window.FishFoley?.stop(); },
+  return { init,fish,setIndoor,setBeach(active){window.SpatialSound?.open(!active&&!indoor);if(outdoor)outdoor.gain.setTargetAtTime(active?0:1,ctx.currentTime,.16);},engine, isOn:()=>on, set(v){ on=v; if(out)out.gain.value=v?.8:0; window.AnglerVoice?.update(); window.SceneSound?.sync?.(); if(!on)window.SpatialSound?.quiet(); if(on)window.FishFoley?.warm();else window.FishFoley?.stop(); },
     whoosh:outdoors(function(){ if(fish('cast'))return; nz(.4,'bandpass',2400,.9,.18,500); }),
-    splash:outdoors(function(s){ s=s||1; if(sample('splash',Math.min(1,.25+.45*s),.85+Math.random()*.3+(s<.5?.25:0))) return; nz(.18+.3*s,'bandpass',1100,.7,.22*s,400); nz(.35+.4*s,'lowpass',700,.5,.16*s); tn(140,.12,'sine',.12*s,0,60); }),
+    /* 世界座標上的一聲（鯨魚換氣、海鷗、滴水…）；錄音還沒到就回傳 false */
+    world:(id,p,o)=>!indoor&&!!window.Soundscape?.at(id,p,o),
+    splash:outdoors(function(s,p){ s=s||1; if(p&&window.Soundscape?.at(s>1.1?'plunge':'sfx_splash',p,{gain:Math.min(.8,.22+.25*s),ref:5+4*s,echo:.8,rate:s<.5?1.25:1,vary:.3})) return; if(sample('splash',Math.min(1,.25+.45*s),.85+Math.random()*.3+(s<.5?.25:0))) return; nz(.18+.3*s,'bandpass',1100,.7,.22*s,400); nz(.35+.4*s,'lowpass',700,.5,.16*s); tn(140,.12,'sine',.12*s,0,60); }),
     plop:outdoors(function(){ if(fish('plop'))return; tn(320,.09,'sine',.14,0,120); nz(.06,'bandpass',1800,2,.05); }),
     reelLoop,
     nibble:outdoors(function(){ if(fish('nibble'))return; tn(260,.06,'sine',.07,0,140); }),
@@ -22761,11 +23114,9 @@ const Snd=(()=>{
     fanfare(r,reason){ if(window.FishFoley&&G.state==='catch'&&fish('success',reason))return; const b=[523.25,659.25,783.99,1046.5,1318.5]; for(let i=0;i<3+r;i++) tn(b[i%5]*(i>=5?2:1),.35,'triangle',.11,i*.09); if(r>=3) tn(261.6,.9,'sine',.12,0); },
     coin(){ if(smp('coin',.5)) return; tn(1318,.08,'square',.04); tn(1760,.14,'square',.04,.07); },
     rain(k){ if(rainG) rainG.gain.setTargetAtTime(k*.16,ctx.currentTime,.5); },
-    thunder:outdoors(function(){ if(window.SceneSound?.play?.('thunder'))return; nz(2.6,'lowpass',160,.7,.5,60); nz(.5,'lowpass',900,.5,.22); }),
-    eagle:outdoors(function(){ for(let i=0;i<3;i++) tn(2900-i*120,.12,'sine',.05,i*.13,2300); tn(2400,.5,'sine',.04,.45,1700); }),
-    frog:outdoors(function(){ const n=2+Math.floor(Math.random()*2); for(let i=0;i<n;i++) tn(140+Math.random()*40,.09,'square',.025,i*.14,110); }),
-    bird:outdoors(function(){ const b=2600+Math.random()*1200; for(let i=0;i<3;i++) tn(b+i*200,.07,'sine',.03,i*.09,b+600); }),
-    gator:outdoors(function(){ nz(1.2,'lowpass',90,.8,.35); tn(55,1,'sawtooth',.05,0,40); }),
+    thunder:outdoors(function(delay){ if(window.Soundscape?.thunder(delay||1)) return; if(window.SceneSound?.play?.('thunder'))return; nz(2.6,'lowpass',160,.7,.5,60); nz(.5,'lowpass',900,.5,.22); }),
+    eagle:outdoors(function(p){ if(p) window.Soundscape?.at('eagle',p,{gain:.42,ref:30,max:420,echo:1}); }),
+    gator:outdoors(function(p){ if(p&&window.Soundscape?.at('gator',p,{gain:.62,ref:9,echo:.6})) return; nz(1.2,'lowpass',90,.8,.35); tn(55,1,'sawtooth',.05,0,40); }),
     paddle:outdoors(function(pan=0){ if(window.SceneSound?.play?.('paddle',1,pan))return; nz(.35,'bandpass',700,.8,.14,300); }),
     drip:outdoors(function(){ tn(1200,.08,'sine',.05,0,300); }),
     rumble:outdoors(function(){ nz(1.2,'lowpass',140,.6,.18,90); tn(48,1.0,'sine',.12,0,38); }),
@@ -22783,6 +23134,8 @@ const Snd=(()=>{
       if(AMB.below!==below){ AMB.below=below; immersion.frequency.setTargetAtTime(below?640:20000,t,.085); }
       if(t<(AMB.next||0))return;
       AMB.next=t+.085;
+      const real=!!window.Soundscape?.ready();if(real!==AMB.real){AMB.real=real;hiss.gain.setTargetAtTime(real?0:1,t,1.2);}
+      if(real)return;
       AMB.wind.g.gain.setTargetAtTime(.02+o.wind*.32,t,.6); AMB.wind.fl.frequency.setTargetAtTime(300+o.wind*700,t,.6);
       const wildlife=window.SceneSound?.wildlife();
       AMB.lap.g.gain.setTargetAtTime(o.lap*.038,t,1);
@@ -23089,12 +23442,12 @@ function hook(q){
   G.f={perfect,hq:perfect?1:.7,drag:dragV(),cover:0,abr:0,coverSide:Math.random()<.5?-1:1,d:G.loc==='ice'?rand(10,18):G.castDist,az0:Math.atan2(-(G.to.x-(G.angler||G.base).x),-(G.to.z-(G.angler||G.base).z)),theta:0,latDir:0,run:true,phaseT:rand(.8,1.6),stam:perfect?85:100,T:.3,brk:0,slk:0,jumpT:0,jumpDur:1,ripT:0,vibT:0,clickA:0};
   if(G.fd.practice){G.f.stam=perfect?46:54;G.f.phaseT=.65;}
   G.f.pos=G.to.clone(); G.f.pos.y=W.swell(G.to.x,G.to.z,G.t)-.35; setPoint(G.f.pos,PH.resolve(G.f.pos,Math.max(.12,L*.22)));
-  G.state='fight'; P.splash(G.to.x,0,G.to.z,22,1); W.addRipple(G.to.x,G.to.z,.7); if(!Snd.fish?.('hook')) Snd.splash(.7); vib(40);
+  G.state='fight'; P.splash(G.to.x,0,G.to.z,22,1); W.addRipple(G.to.x,G.to.z,.7); if(!Snd.fish?.('hook')) Snd.splash(.7,G.to); vib(40);
   toast(perfect?'完美揚竿！':'上鉤了！',perfect?'good':'',1200);
   fightBounds=null; ui.fight.classList.remove('hidden'); WL.onHook(G.fd,()=>fishPos(G.chaseV,0));
   SEA.onHook(G.fd,()=>fishPos(G.chaseV,0));
   const fish=G.fd.item?FUN.itemFish(G.fd.item):P.getFish(sp); G.fish=fish; if(window.__VAR){ if(G.fd.vr) window.__VAR.tint(fish.group,G.fd.vr); else window.__VAR.untint(); } fish.group.scale.setScalar(L); fish.group.visible=false; if(!fish.group.parent) W.scene.add(fish.group); seeThrough(fish.group);
-  if(G.fd.boss&&window.__TAL) window.__TAL.bossIntro(G,b=>{ P.splash(G.to.x,0,G.to.z,70,2.4); W.addRipple(G.to.x,G.to.z,1.6); Snd.splash(2.2); if(G.loc!=='ice') setTimeout(()=>{ if(G.state==='fight'&&G.f) startJump(); },500); });
+  if(G.fd.boss&&window.__TAL) window.__TAL.bossIntro(G,b=>{ P.splash(G.to.x,0,G.to.z,70,2.4); W.addRipple(G.to.x,G.to.z,1.6); Snd.splash(2.2,G.to); if(G.loc!=='ice') setTimeout(()=>{ if(G.state==='fight'&&G.f) startJump(); },500); });
 }
 function fishPos(out,y){ const f=G.f; if(f.pos) out.copy(f.pos); else { const az=f.az0+f.theta; out.set((G.angler||G.base).x-Math.sin(az)*f.d,0,(G.angler||G.base).z-Math.cos(az)*f.d); } out.y=y; if(G.loc==='ice'&&window.__ICE){ const hp=window.__ICE.holePos(); out.x=hp.x; out.z=hp.z; } return out; }
 function surgeFish(){ const f=G.f; if(!f.pos) return; const az=f.az0+f.theta, want=new T.Vector3((G.angler||G.base).x-Math.sin(az)*f.d,f.pos.y,(G.angler||G.base).z-Math.cos(az)*f.d); setPoint(f.pos,PH.move(f.pos,want,Math.max(.12,G.fd.L*.22)).pos); }
@@ -23171,7 +23524,7 @@ const NET=(()=>{ const g=new THREE.Group(); g.visible=false; W.scene.add(g);
 function endFightUI(){ SNAG.g.visible=false; if(ui.netBtn) ui.netBtn.classList.add('hidden'); ui.fight.classList.add('hidden'); ui.steer.classList.add('hidden'); ui.tBar.classList.remove('danger'); ui.tBar.classList.remove('slack'); ui.tBar.classList.remove('rub'); }
 function lose(reason){ if(easy()&&G.fd&&G.f){ G.f.lostWhy=null; land(); return; } if(MERTEST&&G.fd&&G.fd.sp&&G.fd.sp.special==='mermaid'&&G.state==='fight'){ if(G.f){ G.f.brk=0; G.f.slk=0; G.f.abr=0; G.f.lostWhy=null; } return; }   /* 美人魚測試：任何原因都不會跑掉 */
   endFightUI(); WL.endChase(); SEA.endChase(); G.combo=0; FUN.combo(0); P.shadow.material.opacity=0; if(G.fish){ G.fish.group.visible=false; }
-  if(reason==='gator'||reason==='shark'){ fishPos(tv,0); P.splash(tv.x,0,tv.z,60,1.6); W.addRipple(tv.x,tv.z,1.2); Snd.splash(1.5); Snd.gator(); biteFX(reason); }
+  if(reason==='gator'||reason==='shark'){ fishPos(tv,0); P.splash(tv.x,0,tv.z,60,1.6); W.addRipple(tv.x,tv.z,1.2); Snd.splash(1.5,tv); if(reason==='gator')Snd.gator(tv); biteFX(reason); }
   const msg={snap:'啪！線斷了……',slack:'線太鬆，魚脫鉤了',spool:'線放光了，魚跑掉了',gator:'鱷魚把你的魚搶走了！',shark:'鯊魚把你的魚咬走了！',shook:'魚甩頭，把鉤甩掉了',jump:'魚在空中甩脫了鉤',rub:'線在障礙物上磨斷了……'}[reason];
   // 失敗原因與改善方法：慢一點跳出，讓玩家知道下次怎麼做
   const tip={snap:'原因：張力在紅區停太久。改善：魚衝刺時先放手，或把洩力調「鬆」。',slack:'原因：魚停下時線鬆太久。改善：魚一停就按住收線。',spool:'原因：魚跑太遠把線放光。改善：魚停下時趁機收線，或把洩力調「緊」一點。',
@@ -23181,7 +23534,7 @@ function lose(reason){ if(easy()&&G.fd&&G.f){ G.f.lostWhy=null; land(); return; 
   if(reason==='snap'){ Snd.snap(); vib([80,40,120]); toast(msg,'bad',1800); G.state='lost'; G.stT=0; G.snapped=true; bob.visible=false; rod.bendT=0; rod.pitchT=.1; rod.end=null; }
   else { vib(60); startRetrieve(msg,'bad'); }
 }
-function startJump(){ const f=G.f; f.jumpT=f.jumpDur=.85+.25*Math.sqrt(G.fd.L); fishPos(tv,0); P.splash(tv.x,f.water||0,tv.z,30,1.2); W.addRipple(tv.x,tv.z,.9); if(!Snd.fish?.('leap')) Snd.splash(1);
+function startJump(){ const f=G.f; f.jumpT=f.jumpDur=.85+.25*Math.sqrt(G.fd.L); fishPos(tv,0); P.splash(tv.x,f.water||0,tv.z,30,1.2); W.addRipple(tv.x,tv.z,.9); if(!Snd.fish?.('leap')) Snd.splash(1,tv);
   toast('魚躍出水面！先放手！','warn',1100); vib(30); G.fish.group.visible=true; }
 function dispDist(){ return Math.max(.42,G.fd.L*(G.fd.sp.sh.snout?3:2.6))*(W.camera.aspect<1?1:.8); }   // 拿在手上的魚約佔畫面寬度七成，看得清楚又不會塞滿
 const catchView=$('catchView'),catchPanel=$('catchPanel'),posedCatchBounds=new T.Box3(),catchRotation=new T.Matrix4();
@@ -23355,7 +23708,7 @@ function merPresent(dt){
     if(!m.surfaced||dive>.35){P.splash(x,0,z,9,.42);m.surfaced=true;}
   }
   if(!m.waved&&!leave&&m.t>2.6){ m.waved=true; m.ctl.wave(); }
-  if(leave>1.28&&!m.splash){ m.splash=true; Snd.splash(.44); P.splash(x,0,z,19,.73); }
+  if(leave>1.28&&!m.splash){ m.splash=true; Snd.splash(.44,{x,z}); P.splash(x,0,z,19,.73); }
   if(leave>=2.5){
     W.camera.fov=m.fov;W.camera.updateProjectionMatrix();
     g.visible=false;g.scale.setScalar(1);g.rotation.set(0,0,0,'XYZ');m.ctl.head(0,0);
@@ -23679,11 +24032,15 @@ const MIST=createMorningMist(W,{hour:()=>G.hour,wx:()=>WL.wx(),sea:()=>G.loc==='
 const LURE=createLure(W,P,{G,toast,Snd,mood:()=>{ const p=period(G.hour), wx=WL.wx(); return (p==='dawn'||p==='dusk'?1.25:p==='day'?.85:.8)*(wx.c>.5?1.12:1)*(G.loc==='ice'?.8:1); },uwOn:()=>save.uw!==false,reelSpd:()=>META.gear().reel.spd,onChase:()=>{ if(!G.fd) prepFish(); if(!G.fd||G.fd.item) return null; const f=P.getFish(G.fd.sp); if(f) seeThrough(f.group); return f?{group:f.group,uni:f.uni,L:G.fd.L}:null; }}); window.__G=G;
 window.__MOON=createMoonBay(W,{G,save,persist,toast,Snd,vib,hour:()=>((G.hour%24)+24)%24,zoneId:()=>WL.zoneId?WL.zoneId():'',period:()=>period(G.hour),giveRod:()=>{ const i=GEAR.rod.findIndex(r=>r.req==='moon'); if(i>=0&&save.gear.rod.indexOf(i)<0){ save.gear.rod.push(i); persist(); } }});
 window.__TAL=createTalents({save,persist,toast,Snd,vib,setCoins,addXP:x=>META.addXP(x),loc:()=>G.loc||'lake',zoneId:()=>WL.zoneId?WL.zoneId():'',period:()=>period(G.hour)}); window.__SEA=SEA;
-const WON=createWonders(W,P,{G,save,persist,toast:(...a)=>toast(...a),Snd,ambience:v=>window.SceneSound?.wonder?.(v),drop:(v,pan)=>window.SceneSound?.play?.('drop',v,pan)});window.__WON=WON;PH.reach=WON.reach;
+const WON=createWonders(W,P,{G,save,persist,toast:(...a)=>toast(...a),Snd,drop:(v,x,z)=>window.Soundscape?.drip(x,z,v)});window.__WON=WON;PH.reach=WON.reach;
 /* 秘境：探索、寶箱、海圖與生態。XPL 只透過這組介面碰主程式 */
 const XPL=createExplore(W,P,WON,{G,water:(x,z)=>{const r=shoreLimit(x,z)-6-Math.hypot(x,z);if(G.loc==='sea'){if(SPOTS[G.spot].id!=='reef')return r;let d=r;for(const q of [[-7,-14,3.4],[5,-21,4],[-11,-29,3.2],[11,-36,4.4]])d=Math.min(d,Math.hypot(x-q[0],z-q[1])-q[2]);return d;}return Math.min(WON.navigable(x,z)?30:r,Math.max(Math.abs(x)-2.4,-4.8-z,z-7.2));},save,persist:()=>persist(),toast,Snd,vib,setCoins,addXP:x=>META.addXP(x),pan:cinePan,goSpot:i=>goSpot(i),voyageStop:()=>stopVoyage(),
   startVoyage:()=>{ const s=SPOTS[G.spot]; if(G.voyaging)return; if(s.yacht&&G.boatStation!=='helm')switchBoatStation(); else if(!G.voyaging)beginVoyage(); },sound:id=>window.SceneSound?.play?.(id)}); window.__XPL=XPL;
-const LIFE=createSeaLife(W,P,WON,{G,toast,met:XPL.met,treasureNear:XPL.treasureNear,puff:k=>window.FishFoley&&Snd.fish('drip'),splash:v=>Snd.splash(v)}); window.__LIFE=LIFE;
+const LIFE=createSeaLife(W,P,WON,{G,toast,met:XPL.met,treasureNear:XPL.treasureNear,puff:(k,x,z)=>Snd.world('blow',{x,y:.1,z},{gain:.055,ref:3,rate:1.9,vary:.2,echo:.4}),splash:(v,p)=>Snd.splash(v,p)}); window.__LIFE=LIFE;
+/* 環繞音景：看得到什麼、站在哪裡，就在那個位置發出那個聲音 */
+const SCAPE=window.createSoundscape&&window.SpatialSound?window.createSoundscape({SP:window.SpatialSound,W,WON,G,spot:()=>SPOTS[G.spot],period:()=>period(G.hour),wind:()=>WL.wind(),wx:()=>window.__wxOverride||WL.wx(),under:()=>UW.active(),filming:()=>!!window.SceneSound?.filming?.(),
+  gulls:()=>[...LIFE.gulls(),...(SEA.gulls?.()||[])],penguins:()=>LIFE.colony()?.userData.spots,cove:()=>W.coveShoreZ?{shoreZ:W.coveShoreZ}:null}):null;window.Soundscape=SCAPE;
+if(SCAPE)window.SpatialSound.hook({block:(x,y,z)=>{if(y>22)return 0;const e=W.camera.matrixWorld.elements;return window.soundBlocked(e[12],e[14],x,z,WON.sd);}});
 { const s=SPOTS[save.spot]; G.spot=save.spot; G.base.set(s.pos[0],0,s.pos[1]); G.head=s.head; WL.setSpot(save.spot); SEA.setLoc(s.loc||'lake'); }
 function goSpot(i){ if(G.state==='home'){ leaveHome(()=>goSpot(i)); return; }   // 在小屋裡選了釣點：先出門再過去
   if(G.state!=='idle'){ toast('先收線再移動','warn'); return; } { const lk=window.__STORY&&window.__STORY.lock(i); if(lk){ toast('🔒 '+lk,'warn',2400); return; } }
@@ -24021,7 +24378,7 @@ function updateFight(dt){
     f.jumpT-=dt; const s=Math.min(1,1-f.jumpT/f.jumpDur), h=9.81*f.jumpDur*f.jumpDur/8, y=(f.water||0)+4*h*s*(1-s)-.15*fd.L;
     { const q=PH.move(f.pos,{x:tv.x,y,z:tv.z},Math.max(.12,fd.L*.22)); g.position.set(q.pos.x,q.pos.y,q.pos.z); } te.set(0,f.swimYaw??(az+Math.PI/2),Math.atan2(4*h*(1-2*s),f.jumpDur*(2+fd.L)),'YXZ'); g.quaternion.setFromEuler(te);
     G.fish.uni.uAmp.value=.14; G.fish.uni.uSwim.value+=dt*18;
-    if(f.jumpT<=0){ g.visible=false; P.splash(tv.x,f.water||0,tv.z,30,1.1); W.addRipple(tv.x,tv.z,.9); if(!Snd.fish?.('impact')) Snd.splash(1); if(P.foamBurst) P.foamBurst(tv.x,tv.z,12,.5+.5*(fd.L||.5)); }
+    if(f.jumpT<=0){ g.visible=false; P.splash(tv.x,f.water||0,tv.z,30,1.1); W.addRipple(tv.x,tv.z,.9); if(!Snd.fish?.('impact')) Snd.splash(1,tv); if(P.foamBurst) P.foamBurst(tv.x,tv.z,12,.5+.5*(fd.L||.5)); }
   } else if(f.run&&!dive&&(f.depth||0)<1&&fs.jump>0&&fd.sp.special!=='mermaid'&&f.stam>20&&f.d>4&&G.loc!=='ice'&&Math.random()<fs.jump*.3*dt) startJump();
   // 魚影
   const sh=P.shadow; sh.position.set(tv.x-Math.sin(az)*.4,(f.water||0)+.012,tv.z-Math.cos(az)*.4); sh.rotation.y=f.swimYaw??(az+Math.PI/2); sh.scale.setScalar(fd.L*1.15);
@@ -24272,7 +24629,7 @@ function update(dt,elapsed=dt){
       n.position.copy(pos); n.rotation.set(0,yaw-Math.PI/4,0,'YXZ'); n.rotateZ(-.25-(1-p3)*.2);   /* 手把朝向右下的自己，網框微微朝鏡頭傾斜看得到網袋 */
       NET.shape(p2*(1-.4*p3)+.15,t*6);
       if(t>.7){ const inBag=new T.Vector3(0,-.25*hoopR/.5,0).applyQuaternion(n.quaternion).add(n.position); g.position.lerp(inBag,Math.max(p3,Math.min(1,dt*10))); te.set(0,yaw+lerp(Math.PI/2,.25,p4),0,'YXZ'); g.quaternion.slerp(tq.setFromEuler(te).multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0,0,1),.5)),Math.min(1,dt*8)); }
-      if(t>.7&&!G.netSplash){ G.netSplash=true; P.splash(G.netAt.x,0,G.netAt.z,50,1.4); W.addRipple(G.netAt.x,G.netAt.z,1.2); if(!Snd.fish('net')) Snd.splash(1.2); vib([40,30,60]); }
+      if(t>.7&&!G.netSplash){ G.netSplash=true; P.splash(G.netAt.x,0,G.netAt.z,50,1.4); W.addRipple(G.netAt.x,G.netAt.z,1.2); if(!Snd.fish('net')) Snd.splash(1.2,G.netAt); vib([40,30,60]); }
       if(p3>0&&!G.netLiftSound){ G.netLiftSound=true; Snd.fish('lift'); }
       if(p3>0&&p3<1&&Math.random()<dt*30) P.splash(n.position.x+rand(-.3,.3),n.position.y-.35*hoopR,n.position.z+rand(-.3,.3),1,.14);   // 網袋一路滴水
       G.fish.uni.uAmp.value=.08+.25*Math.max(0,Math.sin(t*7)); G.fish.uni.uSwim.value+=dt*14;
@@ -24295,7 +24652,7 @@ function update(dt,elapsed=dt){
         // 吊著的魚：不是一直細碎抖動，而是一陣一陣用力彎成 C 字甩動，甩完短暫垂著喘氣
         G.hf=(G.hf||0)-dt; if(G.hf<=0){ G.hf=rand(.7,1.5); G.hfT=.5; if(g.position.y>0)Snd.fish('fin'); } const fl=G.hfT>0?(G.hfT-=dt,Math.sin((.5-G.hfT)/.5*Math.PI)):0;
         G.fish.uni.uAmp.value=.05+.42*fl; G.fish.uni.uSwim.value+=dt*(3+fl*16); G.swing.v+=fl*dt*(Math.random()<.5?-6:6);
-        if(t<T1&&g.position.y>-.1&&!G.liftSplash){ G.liftSplash=true; P.splash(g.position.x,0,g.position.z,46,1.4); W.addRipple(g.position.x,g.position.z,1.1); if(P.foamBurst) P.foamBurst(g.position.x,g.position.z,10,.45+.4*(G.fd&&G.fd.L||.5)); if(!Snd.fish('lift')) Snd.splash(1.3); vib([20,30,60]); }
+        if(t<T1&&g.position.y>-.1&&!G.liftSplash){ G.liftSplash=true; P.splash(g.position.x,0,g.position.z,46,1.4); W.addRipple(g.position.x,g.position.z,1.1); if(P.foamBurst) P.foamBurst(g.position.x,g.position.z,10,.45+.4*(G.fd&&G.fd.L||.5)); if(!Snd.fish('lift')) Snd.splash(1.3,g.position); vib([20,30,60]); }
         if(Math.random()<dt*14) P.splash(g.position.x,g.position.y-L*.45,g.position.z,1,.12);   // 身上滴水
       } else { const s=sstep(T2,T3,t); W.head.localToWorld(tv.set(0,.14*D,-D)); g.position.lerp(tv,s); g.quaternion.slerp(tq,s); G.fish.uni.uAmp.value=.1; G.fish.uni.uSwim.value+=dt*12; }
       if(t>=T3){ G.swing=null; G.liftSplash=false; presentCatch(); }
@@ -24310,7 +24667,7 @@ function update(dt,elapsed=dt){
     } else {
       G.stT+=dt; const s=Math.min(1,G.stT/.6);
       if(G.postSell){ g.scale.setScalar(G.fd.L*(1-s)); }
-      else { g.position.y=G.from.y-9.8*.5*G.stT*G.stT; if(g.position.y<0&&!G.splashed){ G.splashed=true; P.splash(g.position.x,0,g.position.z,30,1); W.addRipple(g.position.x,g.position.z,.8); if(!Snd.fish('release')) Snd.splash(.8); } }
+      else { g.position.y=G.from.y-9.8*.5*G.stT*G.stT; if(g.position.y<0&&!G.splashed){ G.splashed=true; P.splash(g.position.x,0,g.position.z,30,1); W.addRipple(g.position.x,g.position.z,.8); if(!Snd.fish('release')) Snd.splash(.8,g.position); } }
       if(s>=1&&(G.postSell||g.position.y<-1)){ g.visible=false; g.scale.setScalar(1); G.splashed=false; G.state='idle'; }
     }
     // 魚線一直綁在魚嘴上：起魚飛上來的過程中，線跟著魚走，不會先跑到手邊等魚
@@ -24325,7 +24682,7 @@ function update(dt,elapsed=dt){
   if(st!=='fight'&&st!=='wait'&&st!=='lure') { if(st!=='bite') P.shadow.material.opacity=Math.max(0,P.shadow.material.opacity-dt); }
   const showing=st==='land'||st==='catch';
   practice.update(G.state,G.snag);
-  P.updateFx(dt,info.light); UW.update(dt); WL.update(dt,G.t); AT.update(dt,G.t); FUN.update(dt,elapsed); SEA.update(dt,G.t); WON.update(dt,G.t); LIFE.update(dt,G.t); XPL.update(dt,G.t); KK.update(dt,G.t); MDL.update(dt); SCH.update(dt,G.t);
+  P.updateFx(dt,info.light); UW.update(dt); WL.update(dt,G.t); AT.update(dt,G.t); FUN.update(dt,elapsed); SEA.update(dt,G.t); WON.update(dt,G.t); LIFE.update(dt,G.t); XPL.update(dt,G.t); SCAPE?.update(dt); KK.update(dt,G.t); MDL.update(dt); SCH.update(dt,G.t);
   { const z=WL.zoneId?WL.zoneId():'dock'; if(z!==G.wzone&&G.loc!=='sea'){ G.wzone=z; const T2={dock:[[.010,.019,.011],[.018,.045,.026]],lily:[[.010,.026,.010],[.028,.07,.028]],wood:[[.020,.019,.009],[.05,.044,.02]],deep:[[.006,.015,.017],[.012,.034,.04]],moon:[[.007,.017,.02],[.016,.04,.05]]}[z]; if(T2&&W.setWaterTint) W.setWaterTint(T2[0],T2[1]); } if(W.tintTick) W.tintTick(dt); } try{ fightFx(dt); }catch(e){} try{ ambUpdate(dt); }catch(e){ console.warn('amb',e); } updMag(); if(G.spook>0){ const was=G.spook; G.spook=Math.max(0,G.spook-dt*.03);
     // 警戒退下來時，嚇跑的魚群從外側游回剛才的落水點附近
     if(was>=.15&&G.spook<.15&&G.spookAt&&(G.loc==='lake'||G.loc==='sea')){ if(SCH.comeBack(G.spookAt.x,G.spookAt.z)) toast('🐟 剛才嚇跑的魚慢慢游回來了，可以再試試','good',2200); G.spookAt=null; } } if(!save.lookTip&&W.info.day<.15&&G.state==='idle'&&G.t>20){ save.lookTip=1; persist(); toast('🌌 上下拖曳畫面可以抬頭看星空','good',3500); }
@@ -24490,13 +24847,13 @@ requestAnimationFrame(frame);
     wrap(THREE.FileLoader.prototype); wrap(THREE.ImageLoader.prototype);
     // An updated mesh may reverse the old file's forward axis. Pin the
     // model to its content revision across direct loads and the fish loader.
-    const revisions={"dead_tree_trunk_02.glb":"435b79b4p1mw","dock_diff.jpg":"01c9a372cun1","dock_nor.jpg":"381d298felw0","dock_rough.jpg":"a01772814otu","dry_branches_medium_01.glb":"7bdaaba9jvcc","end_paper.jpg":"c51dfea518qh","end_piano.mp3":"59e500a7n287","end_theme.mp3":"d1df8049n287","env_dawn.hdr":"0e7e4a5e18y7m","env_dawn_band.jpg":"41efc57asl6s","env_dawn_full.jpg":"bbfebd2a6c5x","env_day.hdr":"b7e2d3a718y7m","env_day_band.jpg":"e080ce5c1he0y","env_day_full.jpg":"0302c45699aq","env_mask.png":"6203fbca99h","env_night.hdr":"d9444d2718y7m","env_night_band.jpg":"33735f7919a9w","env_night_full.jpg":"af3fc7af9e37","fern_02.glb":"c6ae54e16q2o","fir_sapling_medium.glb":"d3d3c27fsjbg","gasp.mp3":"ba037d403jn","ghost_alive_face.jpg":"757d618a21d4","ghost_face.jpg":"7aad542a2fbd","girl_face.jpg":"3e8700d2406g","grass_medium_01.glb":"b48800f0bu6s","grass_medium_02.glb":"eeabb8c23lec","ice_Color.jpg":"aa018b2f3fhc","ice_Rough.jpg":"d950cc092keu","ice_dawn.hdr":"344b30bct95c","ice_dawn_band.jpg":"82a3824274v8","ice_dawn_full.jpg":"d3c011932eac","ice_day.hdr":"d6b963c2shx1","ice_day_band.jpg":"7794aee4a0qv","ice_day_full.jpg":"6f414dd35qkk","ice_mask.png":"3424da354ic","ice_night.hdr":"344b30bct95c","ice_night_band.jpg":"82a3824274v8","ice_night_full.jpg":"d3c011932eac","ice_nor.jpg":"6758d658166s","icon-192.png":"3c6a35feksl","icon-512.png":"6e0bfc653jr7","icon-maskable-192.png":"6dccaff3d65","icon-maskable-512.png":"8d233837288w","item_hairpin.glb":"1f7841e19o3s","item_metal_jug.glb":"2eec46788a4s","item_old_tyre.glb":"77b9efa1cvuw","item_pocket_watch.glb":"56e147ba9q0g","item_rubber_boots.glb":"3225a567bpvk","item_seadogs_compass.glb":"ed776eb8g5jk","item_treasure_chest.glb":"68fa5e99b8sg","king_face.jpg":"f4b2ea385hvk","lin_face_alive.jpg":"719f8bb24a3u","lin_face_ghost.jpg":"3df66bd05gxk","media/mergift/mg01.jpg":"416128da35vt","media/mergift/mg02.jpg":"2bc0052b2dxb","media/mergift/mg03.jpg":"9a6e12ff30zq","media/mergift/mg04.jpg":"2d0b22ca2o6d","media/mergift/mg05.jpg":"7ba6de3e2r88","media/mergift/mg06.jpg":"c90669733ddu","media/mergift/mg07.jpg":"c27e13403gmb","media/mergift/mg08.jpg":"d88bcdd73722","media/mermaid_reward_poster.jpg":"75116fb39kg","media/wetland-bass-share.jpg":"cf2ef9fd6ft5","mer_a2.jpg":"e8b4623f346v","mer_b2.jpg":"e860d4612yxf","mer_back2.png":"3dc9be43g75y","mer_face2.jpg":"f949dc6c3tfa","mer_front2.png":"59054f9bgium","mer_paint.jpg":"9bd2b8ac8u6j","mermaid5_face.jpg":"f949dc6c3tfa","mermaid_a.jpg":"e8b4623f346v","mermaid_b.jpg":"e860d4612yxf","mermaid_back.png":"3dc9be43g75y","mermaid_front.png":"59054f9bgium","models/aquarium/clean_pebbles_Diffuse_2k.jpg":"c895ca991swvp","models/aquarium/clean_pebbles_Rough_2k.jpg":"c1b5f4441jz8x","models/aquarium/clean_pebbles_nor_gl_2k.jpg":"118dbd1c2wen9","models/aquarium/coral_gravel_Diffuse_2k.jpg":"f1cef8511x7e3","models/aquarium/coral_gravel_Rough_2k.jpg":"257ed864195gl","models/aquarium/coral_gravel_nor_gl_2k.jpg":"7e1100f532jqo","models/aquarium/rock_moss_set_01_Diffuse_2k.jpg":"bdee6da8dx3b","models/aquarium/rock_moss_set_01_Rough_2k.jpg":"a05a8bd96apv","models/aquarium/rock_moss_set_01_nor_gl_2k.jpg":"f11c238ai0vx","models/arms.glb":"3f9ee3cb405o","models/barra.glb":"7f544a695q8s","models/bluegill.glb":"abc76ee8kj4k","models/canoe.glb":"4ae62dcaj720","models/channel.glb":"b28d29af9o4w","models/crappie.glb":"ac6b0ac7kzwo","models/crust_lobster.glb":"2ceab10de9yc","models/crust_prawn.glb":"afc0f908doik","models/dolphin.glb":"c8541cfbeiys","models/eagle.glb":"d46db6a59f0w","models/fish_amber.glb":"e7a488f1gv0o","models/fish_amberjack.glb":"e703034a5m1w","models/fish_angelfish.glb":"6dc0ac3d1a93g","models/fish_arapaima.glb":"5056281d12ibs","models/fish_barracuda.glb":"57a5ea377to8","models/fish_bigeye.glb":"2aa5e6055td4","models/fish_blackcarp.glb":"8f1ac0c9g2mk","models/fish_blenny.glb":"ce6422badknw","models/fish_bluetang.glb":"a3208010aph4","models/fish_bowfin.glb":"1eed03fa6s1w","models/fish_burbot.glb":"117b94c7lxf0","models/fish_carp.glb":"1c39c1b3h80k","models/fish_char.glb":"d7b3a0cdl2k8","models/fish_clarias.glb":"51fab506hnbs","models/fish_clownfish.glb":"e724503aayh0","models/fish_cobia.glb":"425ae672aaqo","models/fish_copperband.glb":"8f056614b6q0","models/fish_crucian.glb":"fc329f72h328","models/fish_eel.glb":"a2416767e50o","models/fish_emperor.glb":"19d55b0fmgsc","models/fish_fiddler.glb":"ac735e2a997c","models/fish_ghost.glb":"37bca580purc","models/fish_ghostcrab.glb":"6829f0e483ko","models/fish_golden.glb":"c15a80c0rtt8","models/fish_gomphina.glb":"5bf53d1830ps","models/fish_grasscarp.glb":"9775baaed76k","models/fish_grouper2.glb":"3b4a3ceclbak","models/fish_gt.glb":"6ddabdf0gbas","models/fish_halibut.glb":"777ad1e16jew","models/fish_hardclam.glb":"974791b43vyg","models/fish_hermit.glb":"eb6b2a50behs","models/fish_knifejaw.glb":"ed92a81d5a8g","models/fish_laketrout.glb":"d83335a4ajng","models/fish_mahi.glb":"2a0bd7cbbnlo","models/fish_mandarin.glb":"b6ce522en9qk","models/fish_maori.glb":"fd5fdfb3nm3o","models/fish_mekong.glb":"a94040669tuw","models/fish_moonkoi.glb":"608c13b0r1ro","models/fish_mudskip.glb":"368ebd4d529o","models/fish_parrot.glb":"f151750dlga0","models/fish_peacock.glb":"640ea6cdb6jg","models/fish_porgy.glb":"6fd38f13ix80","models/fish_puffer.glb":"1e810a33ibsw","models/fish_rabbit.glb":"90d17ef8nolc","models/fish_ragworm.glb":"51b380c04pzg","models/fish_razor.glb":"8b8e81842la0","models/fish_reba.glb":"49c5071fbdtw","models/fish_redbream.glb":"9fa22fd3md04","models/fish_sail.glb":"5138ffd09f34","models/fish_sawara.glb":"bce4d569laeg","models/fish_scat.glb":"4458eaadonvw","models/fish_seabeast.glb":"d3ec9260fon0","models/fish_seahorse.glb":"7fdabe4d9as0","models/fish_silvercarp.glb":"f2e9dfeecbrg","models/fish_skipjack.glb":"5c207219gm3s","models/fish_snakehead.glb":"a6442665k6xs","models/fish_spgar.glb":"8a4ec1fb9674","models/fish_stingray.glb":"829f83fb5aks","models/fish_sunfish.glb":"b26dd7a23cg4","models/fish_swordfish.glb":"06a2c5e3ajy0","models/fish_taimen.glb":"5045e719a9rg","models/fish_tarpon.glb":"254b9384h4yg","models/fish_tellin.glb":"c24b120c3aw8","models/fish_threadfin.glb":"ecd21be6lpw0","models/fish_tilapia.glb":"8674d230adok","models/fish_wahoo.glb":"fda114e0kr80","models/fish_whitefish.glb":"833db94akl1o","models/fish_wrasse.glb":"66f1c4b0ai3g","models/fish_yellowfin.glb":"83d9906agi5g","models/fish_yperch.glb":"dfffe95eah80","models/flathead.glb":"f1d0d8238pjg","models/flyfish.glb":"8f39d3c853fc","models/gar.glb":"e0ff1574bgv0","models/gator.glb":"16b32d924ugo","models/ghost.glb":"5e529288abas","models/ghost_alive.glb":"693b450e9ebo","models/girl.glb":"a6a7ef01854g","models/girl_v2.glb":"a0eb42065vr0","models/grouper.glb":"6f1ae5eeng6o","models/gull.glb":"87d9466821gg","models/gwhite.glb":"0bc7c847g07s","models/home/Ottoman_01.glb":"4d54c7f33i34","models/home/Rockingchair_01.glb":"031dfe003hgg","models/home/bark_brown_02_Diffuse.jpg":"b70fb68f1oa7","models/home/bark_brown_02_Rough.jpg":"e9bf0d26w5c","models/home/bark_brown_02_nor_gl.jpg":"8904f92a1uth","models/home/barrel_stove.glb":"0771e7bf3ldc","models/home/binoculars.glb":"4f3f20f74yuc","models/home/book_encyclopedia_set_01.glb":"c529098b6s44","models/home/brass_pan_01.glb":"3b1d733c34i4","models/home/bronze_shark_statue.glb":"1088b7a53tbk","models/home/bronze_whale_statue.glb":"6e0be4334400","models/home/burned_ground_01_Diffuse.jpg":"429bfe4927ea","models/home/burned_ground_01_Rough.jpg":"6b3a1301oyo","models/home/burned_ground_01_nor_gl.jpg":"016514291bl2","models/home/castle_brick_07_Diffuse.jpg":"1d9632221hi2","models/home/castle_brick_07_Rough.jpg":"a7595af31765","models/home/castle_brick_07_nor_gl.jpg":"cddd19fc1iab","models/home/clean_pebbles_Diffuse.jpg":"a03832bb136c","models/home/clean_pebbles_Rough.jpg":"6e6f93e7v4f","models/home/clean_pebbles_nor_gl.jpg":"7ef842892fb2","models/home/coffee_table_round_01.glb":"ef3da93a3m5k","models/home/coral_gravel_Diffuse.jpg":"79e9d3051rgt","models/home/coral_gravel_Rough.jpg":"c2ebd4111fz2","models/home/coral_gravel_nor_gl.jpg":"cff7720a1931","models/home/dark_wood_diff.jpg":"c21e38e22qvl","models/home/dark_wood_nor.jpg":"33534a387rl","models/home/dark_wood_rough.jpg":"cd9abe16ojm","models/home/fabric_pattern_07_Diffuse.jpg":"cf9fcdd024jd","models/home/fabric_pattern_07_Rough.jpg":"f283bff91du2","models/home/fabric_pattern_07_nor_gl.jpg":"a591917d16iu","models/home/fishermans_hat.glb":"4c6ddd193yoc","models/home/folding_wooden_stool.glb":"395bb7ba4ad8","models/home/hanging_industrial_lamp.glb":"1201a3875p1c","models/home/hanging_picture_frame_01.glb":"ffe451431wlk","models/home/hanging_picture_frame_02.glb":"f7ba90a638yw","models/home/industrial_wall_lamp.glb":"0c3d17a452k4","models/home/lantern_chandelier_01.glb":"fc46d693fg60","models/home/life_jacket.glb":"523fc6b54aqs","models/home/lifebuoy.glb":"cd6f1ef24vzg","models/home/mantel_clock_01.glb":"a147d72d36qg","models/home/metal_toolbox.glb":"ae98751e4uf0","models/home/modified_thermos.glb":"4dd23e7e4l6c","models/home/nettle_plant.glb":"234635776r04","models/home/planter_box_01.glb":"b211b8ff4zr0","models/home/planter_box_02.glb":"b40f20345e5g","models/home/plastic_crate_01.glb":"43fe9bfe6www","models/home/portable_searchlight.glb":"ae4437f95294","models/home/pot_enamel_01.glb":"af84185734qo","models/home/potted_plant_01.glb":"8be7e4d9knig","models/home/roof_planks_diff.jpg":"fc8593a31y8g","models/home/roof_planks_nor.jpg":"ff2061c4by7","models/home/roof_planks_rough.jpg":"f97e01e28ir","models/home/side_table_01.glb":"228ecd572z24","models/home/sofa_02.glb":"9f6a31e83v1s","models/home/sofa_03.glb":"5d1093075jdw","models/home/throw_pillows_01.glb":"61f2be163vsw","models/home/treasure_chest.glb":"8e883f987mdk","models/home/vintage_cabinet_01.glb":"8ca9f603aa60","models/home/vintage_oil_lamp.glb":"8774335b4dzs","models/home/wicker_basket_01.glb":"817ddcd75yy4","models/home/wine_barrel_01.glb":"d8b52b1253uo","models/home/wood_floor_deck_diff.jpg":"c788240c3oye","models/home/wood_floor_deck_nor.jpg":"b5f4fa09p41","models/home/wood_floor_deck_rough.jpg":"e36e1f00u19","models/home/wood_plank_wall_diff.jpg":"ca1ce80b1xfy","models/home/wood_plank_wall_nor.jpg":"a1472ad6siy","models/home/wood_plank_wall_rough.jpg":"9c619cf2cpb","models/home/wooden_bookshelf_worn.glb":"ae22aefb4nec","models/home/wooden_bucket_01.glb":"745f64d34dzc","models/home/wooden_crate_01.glb":"1bf759174cew","models/home/wooden_crate_02.glb":"4fe5f4fc4ilk","models/home/wooden_lantern_01.glb":"4b091f804vls","models/king_v2.glb":"aa6039c8dce0","models/koi.glb":"17631c3351n4","models/lantern.glb":"55870cb39ty0","models/lin_v1.glb":"d9f862e56ntk","models/lmbass.glb":"9eb6cd72a57w","models/lod/dead_tree_trunk_02_lod0.glb":"df598e482l7s","models/lod/dead_tree_trunk_02_lod1.glb":"2e8c72211218","models/lod/dry_branches_medium_01_lod0.glb":"324439a4p0c","models/lod/dry_branches_medium_01_lod1.glb":"3a5c2649big","models/lod/fern_02_lod0.glb":"7bb88533p94","models/lod/fern_02_lod1.glb":"7bb88533p94","models/lod/fir_sapling_medium_lod0.glb":"f62d189658uk","models/lod/fir_sapling_medium_lod1.glb":"03325d241qxg","models/lod/fishermans_hat_lod0.glb":"40445312g3c","models/lod/fishermans_hat_lod1.glb":"bea2633c7r4","models/lod/grass_medium_01_lod0.glb":"a4d9fdc33dw0","models/lod/grass_medium_01_lod1.glb":"b360c7783dvk","models/lod/grass_medium_02_lod0.glb":"d9c90d68sy0","models/lod/grass_medium_02_lod1.glb":"b6a688a5gmk","models/lod/lifebuoy_lod0.glb":"a9236dd3e70","models/lod/lifebuoy_lod1.glb":"4ed082676jk","models/lod/metal_toolbox_lod0.glb":"a5dfc622ry8","models/lod/metal_toolbox_lod1.glb":"aa93b511gz0","models/lod/nettle_plant_lod0.glb":"1140c9f21iss","models/lod/nettle_plant_lod1.glb":"120cc4cdt5g","models/lod/plastic_crate_01_lod0.glb":"8d6f0aa417w8","models/lod/plastic_crate_01_lod1.glb":"8e239dd116t8","models/lod/rock_moss_set_01_lod0.glb":"42cf5f832fik","models/lod/rock_moss_set_01_lod1.glb":"897b5d8e1sw8","models/lod/shrub_02_lod0.glb":"8d2ea3da1qw4","models/lod/shrub_02_lod1.glb":"241d494dvfc","models/lod/shrub_03_lod0.glb":"f7252b3cmrk","models/lod/shrub_03_lod1.glb":"7ab00d60d28","models/lod/tree_stump_01_lod0.glb":"ea3949c31di0","models/lod/tree_stump_01_lod1.glb":"e4f6d07dk74","models/lod/tree_stump_02_lod0.glb":"93f2642b1wqs","models/lod/tree_stump_02_lod1.glb":"fe2092d3svo","models/lod/wine_barrel_01_lod0.glb":"40b1a0d1qnw","models/lod/wine_barrel_01_lod1.glb":"db6498ackg4","models/lod/wooden_bucket_01_lod0.glb":"ad1098dacbo","models/lod/wooden_bucket_01_lod1.glb":"698914917l4","models/lod/yacht_lod0.glb":"f33278b0b6pw","models/lod/yacht_lod1.glb":"3a2b506e7upo","models/lure_crank.glb":"cbb9bbd16prw","models/lure_minnow.glb":"5deb1e615rxg","models/lure_spoon.glb":"7bd580bd4f5c","models/marlin.glb":"f71ae1146q8o","models/mermaid3d.glb":"5a08d7f0844o","models/mermaid5.glb":"9d6d7f7984eo","models/mermaid_v2.glb":"539f74cd9v00","models/moon_rescue.glb":"b464a743x7b0","models/old_v2.glb":"3903e8a89yns","models/oldman.glb":"7e951f07ails","models/pike.glb":"a94f5b4cakyo","models/ribbon.glb":"5f4b982650r4","models/rod_real2.glb":"cc0a0f43l88o","models/seaking.glb":"76b37f18cesw","models/smbass.glb":"f854a5099jx4","models/story/hoist.glb":"fb01565647sc","models/story/inlet.glb":"71251cb1caa8","models/story/quay.glb":"7da0aa95nhlk","models/tide/crab/fid_bottom.png":"a194348a182xz","models/tide/crab/fid_cara.webp":"8e5a9c5f39he","models/tide/crab/fid_leg.webp":"d69f4f27uvu","models/tide/crab/fid_major.webp":"66d7d6f613ew","models/tide/crab/fid_minor.webp":"f35a7a39uia","models/tide/crab/ghost_bottom.png":"40582d2e14bfh","models/tide/crab/ghost_cara.webp":"f18c242c36gc","models/tide/crab/ghost_claw.webp":"fc2dd03810ka","models/tide/crab/ghost_leg.webp":"595135f7uh8","models/tide/crab/her_clawB.webp":"9aad7fb51sv0","models/tide/crab/her_clawS.webp":"8e1a42931h6u","models/tide/crab/her_front.webp":"c85c77a535ae","models/tide/crab/her_leg.webp":"8e35ea7awhc","models/tide/crab/her_shell.webp":"995a43a823ga","models/tide/crab/mud2_dor.webp":"f8c07c6b3hxg","models/tide/crab/mud2_head.webp":"2346e4842ufm","models/tide/crab/mud2_pec.webp":"74eff2422972","models/tide/crab/mud2_side.webp":"8ca3dd1e1l84","models/tide/crab/mud2_top.webp":"b48446aa16ii","models/tide/crab/mud_side.webp":"f58f0fe618hu","models/tide/crab/mud_top.webp":"b836dc2dz94","models/tide/crab/worm.webp":"07d7c05d1672","models/tide/mud_diff.jpg":"dbc5dd269dt4","models/tide/mud_nor.jpg":"887f8364dxn0","models/tide/rowboat_green.glb":"583be9781013o","models/tide/sampan_blue.glb":"381763cbcn84","models/tide/sand_diff.jpg":"b9340a0cat0y","models/tide/sand_nor.jpg":"b2def186g0c9","models/tide/shell_gomphina.png":"1694526e83fu","models/tide/shell_hardclam.png":"ee40e21f8u4i","models/tide/shell_razor.png":"37d4caca6j3a","models/tide/shell_tellin.png":"c757fcfa6io8","models/tide/tetrapod.glb":"d949edaf5qjw","models/tigershark.glb":"ec9271a6alxs","models/trout.glb":"d67f15d37rwc","models/tuna.glb":"b8c75321d2fs","models/whale.glb":"9a455f7e4iqo","models/whale2.glb":"cfdc42bf6rps","models/wonders/arch.json":"f36664fa2ff","models/wonders/arch.png":"2a0855581r20","models/wonders/arch_far.glb":"1cc909201s58","models/wonders/arch_near.glb":"27a062ae11fbw","models/wonders/atoll.json":"f30999fa2i9","models/wonders/atoll.png":"3646f35b1fij","models/wonders/atoll_near.glb":"3bb29fbd2wr4","models/wonders/basalt.json":"fe4436a01g8","models/wonders/basalt.png":"a9a2fb941p2y","models/wonders/basalt_far.glb":"956d96bd1bwg","models/wonders/basalt_near.glb":"954bc429u3i8","models/wonders/berg.json":"103bdb12io","models/wonders/berg.png":"8cf973eb30vq","models/wonders/berg_far.glb":"8994b2031sso","models/wonders/berg_near.glb":"c74d183616ox8","models/wonders/cave.json":"d619d34e2btp","models/wonders/cave.png":"14959aaa2pud","models/wonders/cave_far.glb":"4fbe9dad1us8","models/wonders/cave_near.glb":"2a37f7231pieg","models/wonders/chart.json":"affc7ff48bj","models/wonders/critters.glb":"adb226231a58","models/wonders/fjord.json":"87341ef51tlf","models/wonders/fjord.png":"94452aad2a95","models/wonders/fjord_far.glb":"762c999e28v8","models/wonders/fjord_near.glb":"bb09c97813urk","models/wonders/grotto.json":"d75ebb0edka","models/wonders/grotto.png":"eb278fec2hmt","models/wonders/grotto_far.glb":"2109984f16ns","models/wonders/grotto_near.glb":"feb73447113x8","models/wonders/karst.json":"5d43cb7b4303","models/wonders/karst.png":"058bbee44gsi","models/wonders/karst_far.glb":"18c3219f2jfs","models/wonders/karst_near.glb":"6c947c211mp6o","models/wonders/relic/censer.glb":"9ac76225b4rk","models/wonders/relic/censer.webp":"a655161e7ve","models/wonders/relic/compass.webp":"d507bdda9hy","models/wonders/relic/fangyi.glb":"9cda4a14k378","models/wonders/relic/fangyi.webp":"7548460af54","models/wonders/relic/guardian.glb":"199b65bffyi4","models/wonders/relic/guardian.webp":"6240c517a66","models/wonders/relic/kylix.glb":"c3f3168a8p20","models/wonders/relic/kylix.webp":"0ae9d67a5fs","models/wonders/relic/lambis.glb":"70d1dee9dwos","models/wonders/relic/lambis.webp":"6457e88e9v8","models/wonders/relic/meteor.glb":"0d2016307yi0","models/wonders/relic/meteor.webp":"f2000d165s4","models/wonders/relic/vase.glb":"2841e4ca7v8s","models/wonders/relic/vase.webp":"e858d0fe7u0","models/wonders/relic/watch.webp":"d6b1e8467ko","models/wonders/speleo.glb":"647ccd131rak","models/wonders/tex/bark_d.jpg":"3e34c7d917m9","models/wonders/tex/basalt_d.jpg":"a499a13d2bfo","models/wonders/tex/basalt_n.jpg":"cf7db8585dz0","models/wonders/tex/caustic.webp":"f6606b3eih2","models/wonders/tex/cave_d.jpg":"337446e25vf3","models/wonders/tex/cave_n.jpg":"12be020d5bzp","models/wonders/tex/chalk_d.jpg":"3e42df654mly","models/wonders/tex/chalk_n.jpg":"a3025e683ehi","models/wonders/tex/cliff_bed_d.webp":"6869a73beijg","models/wonders/tex/cliff_bed_n.webp":"39cbfb73c1ji","models/wonders/tex/cliff_joint_d.webp":"9b954cb5dab4","models/wonders/tex/cliff_joint_n.webp":"6fa1ec73h4tw","models/wonders/tex/cliff_lime_d.webp":"e4982dc6bkha","models/wonders/tex/cliff_lime_n.webp":"c63e0ef1lelg","models/wonders/tex/gneiss_d.jpg":"321f49e052il","models/wonders/tex/gneiss_n.jpg":"e9f8a2c86hhh","models/wonders/tex/grass_d.jpg":"fc2f16df4qqv","models/wonders/tex/grass_n.jpg":"03ab86695ek8","models/wonders/tex/lava_d.jpg":"e0bfd07b1zu6","models/wonders/tex/lava_n.jpg":"0fb479ad56dg","models/wonders/tex/leaf_d.webp":"de4fe8293y0e","models/wonders/tex/leaf_n.webp":"7aa2b3698n50","models/wonders/tex/lime_d.jpg":"4d6d49b45nmf","models/wonders/tex/lime_n.jpg":"af26853558ga","models/wonders/tex/manta.webp":"fb67665adk2","models/wonders/tex/s/basalt_d.jpg":"aad5e7c95bf","models/wonders/tex/s/cave_d.jpg":"48b8562fbvv","models/wonders/tex/s/chalk_d.jpg":"ce1d7849c83","models/wonders/tex/s/cliff_bed_d.webp":"acd11329x80","models/wonders/tex/s/cliff_joint_d.webp":"0370b497r12","models/wonders/tex/s/cliff_lime_d.webp":"45e6fa82ut4","models/wonders/tex/s/gneiss_d.jpg":"d6b6e0ffbob","models/wonders/tex/s/grass_d.jpg":"afa3c7e19t3","models/wonders/tex/s/lava_d.jpg":"a9b43d3357d","models/wonders/tex/s/lime_d.jpg":"8f4b4f36ddy","models/wonders/tex/s/sand_d.jpg":"f4beb14ea9n","models/wonders/tex/s/snow_d.jpg":"ad630d6d54x","models/wonders/tex/sand_d.jpg":"a0f0cfab5hia","models/wonders/tex/sand_n.jpg":"31dbd73665hl","models/wonders/tex/snow_d.jpg":"b5c4e9232rmu","models/wonders/tex/snow_n.jpg":"6b8e3a2a61jr","models/wonders/tex/trees.webp":"b82b58944vua","models/wonders/tex/trees_n.webp":"0bd2b6554186","models/wonders/tex/turtle.webp":"a34ee62f6zey","models/wonders/tex/water.webp":"c5e3e972699g","models/wonders/trees.glb":"d45fdd2c38xs","models/wonders/view/arch.webp":"21d681adtzo","models/wonders/view/atoll.webp":"b523c5a1duw","models/wonders/view/basalt.webp":"285f9ffdvhw","models/wonders/view/berg.webp":"f31d36c3ope","models/wonders/view/cave.webp":"301a4557td2","models/wonders/view/fjord.webp":"4f911d8d15e8","models/wonders/view/grotto.webp":"d22d2f721bm4","models/wonders/view/karst.webp":"bc9042841dp8","models/wonders/view/volcano.webp":"17398396e2m","models/wonders/volcano.json":"11e3fa62u7","models/wonders/volcano.png":"7627ea9926lw","models/wonders/volcano_far.glb":"69f212201pm4","models/wonders/volcano_near.glb":"4ae9eab8zboc","models/wonders/wreck.glb":"0b286f50rafw","models/yacht.glb":"5aa41a62180kg","moon.jpg":"b246064f2zb0","mud_diff.jpg":"c598c555pvah","mud_nor.jpg":"8dd5166dvuns","mud_rough.jpg":"9f84b7e7dt64","music/breach.mp3":"f3742b878e8o","music/credits.mp3":"7ac8dee7916p","music/current.mp3":"f696bd99c9up","music/dawn.mp3":"b4f49a4676am","music/home.mp3":"33ecfb6c8yum","music/invitation.mp3":"bcd03920arss","music/king.mp3":"96b952c07gsm","music/letter.mp3":"a7c1c1c389yo","music/memory.mp3":"c77369d2eo6o","music/pardon.mp3":"7c2490335dco","music/prologue.mp3":"20b4d4ef81eq","music/reunion.mp3":"c7204c637rop","music/scale.mp3":"f4bb63388dgn","music/storm.mp3":"08c8821facmn","music/title.mp3":"d772052f26mn","old_face.jpg":"fa6ec0087ad8","poster_qr.png":"89c4535619z","rock_moss_set_01.glb":"85bef914fiqk","scream_a.mp3":"d27b4e079um","scream_b.mp3":"32cb13443jn","scream_c.mp3":"283bde653dv","scream_main.mp3":"4c76750fbfx","sea_dawn.hdr":"b45b5ab818y7m","sea_dawn_band.jpg":"9f3b2ed7fwae","sea_dawn_full.jpg":"a1188e5836b1","sea_day.hdr":"116915b018y7m","sea_day_band.jpg":"04296166gs7l","sea_day_full.jpg":"ab09c43f3l8p","sea_mask.png":"47f079f022","sea_night.hdr":"6dd4a14218y7m","sea_night_band.jpg":"8561511812sf4","sea_night_full.jpg":"271de2414o9f","sfx/coin_0.mp3":"e6f8991772l","sfx/coin_1.mp3":"ad4346e836l","sfx/creak_0.mp3":"d34c0bdf5l9","sfx/creak_1.mp3":"889057d16vx","sfx/creak_2.mp3":"7874750a36l","sfx/fish/reeds.mp3":"7b2881895418","sfx/scene/birds.mp3":"76e8c46a2vvw","sfx/scene/crickets.mp3":"c991e9ad1rfw","sfx/scene/depart.mp3":"c6555d2b3qk","sfx/scene/door.mp3":"f333c492698","sfx/scene/frog1.mp3":"125fc89286k","sfx/scene/frog2.mp3":"ec4064204rw","sfx/scene/journal.mp3":"0a0459a51ik","sfx/scene/lapping.mp3":"3db0312d2hd8","sfx/scene/latch.mp3":"973160b45t8","sfx/scene/leaf1.mp3":"04d990cc4rw","sfx/scene/leaf2.mp3":"aa361bd52zw","sfx/scene/leaf3.mp3":"39085cd31yk","sfx/scene/lid.mp3":"a74ebd251yk","sfx/scene/light.mp3":"2a9fb0292zw","sfx/scene/paddle1.mp3":"7d29b2865t8","sfx/scene/paddle2.mp3":"0edc81b67l8","sfx/scene/rain.mp3":"643466c11tyk","sfx/scene/rocker.mp3":"52cd1eed2zw","sfx/scene/shut.mp3":"3ad2a35c1nw","sfx/scene/surge1.mp3":"cf1b27bbo18","sfx/scene/surge2.mp3":"eafb83c2fl8","sfx/scene/thunder.mp3":"c7e2d77b10bw","sfx/scene/timber.mp3":"c4169d96gmk","sfx/scene/w_bergs.mp3":"71c6d77f33m9","sfx/scene/w_calve.mp3":"0f46e11a12qf","sfx/scene/w_cave.mp3":"f899ee0e4zi6","sfx/scene/w_chest.mp3":"a7fa208eghb","sfx/scene/w_drop1.mp3":"9c3febf292a","sfx/scene/w_drop2.mp3":"da2b912d92a","sfx/scene/w_drop3.mp3":"8ddad81e92a","sfx/scene/w_drop4.mp3":"8791020392a","sfx/scene/w_falls.mp3":"075c53871jzj","sfx/scene/w_lava.mp3":"8f98428c2xbv","sfx/scene/w_penguins.mp3":"e817978c1wej","sfx/scene/w_seabirds.mp3":"b1e966394zi6","sfx/scene/w_seacave.mp3":"e5d966cf5o6c","sfx/scene/w_shore.mp3":"8bd5889a5o6c","sfx/step_carpet_0.mp3":"0ab3dbec1hg","sfx/step_carpet_1.mp3":"b9e362ae1bn","sfx/step_carpet_2.mp3":"b9e362ae1bn","sfx/step_carpet_3.mp3":"7202cf111bn","sfx/step_carpet_4.mp3":"7202cf111bn","sfx/step_snow_0.mp3":"5a31e06c2rw","sfx/step_snow_1.mp3":"49cee2f12rw","sfx/step_snow_2.mp3":"dec7a60f2rw","sfx/step_snow_3.mp3":"59ad9b842rw","sfx/step_snow_4.mp3":"e8c273c32rw","sfx/step_wood_0.mp3":"102f4d6f24o","sfx/step_wood_1.mp3":"e1bacc9b1yv","sfx/step_wood_2.mp3":"06d537ce1yv","sfx/step_wood_3.mp3":"8f1c98fb1yv","sfx/step_wood_4.mp3":"c43b6e6e1yv","sfx_reel.mp3":"315da29b1k1a","sfx_splash.mp3":"29d0dee4ejy","shop1.jpg":"214c1502144g","shop2.jpg":"2a20e3cbvy4","shop3.jpg":"b2dbcf7e1b1p","shop4.jpg":"38fef58013tu","shop5.jpg":"da45e2b015ej","shop6.jpg":"baa561c311wt","shop7.jpg":"f2782a9517dw","shop8.jpg":"66f7f9cd1h1c","shop9.jpg":"b71490431b6b","shrub_02.glb":"a55df7eba714","shrub_03.glb":"5e9cb7717q4s","sky_ovc_heavy.jpg":"0eff31e328rv","sky_ovc_light.jpg":"e4453a762247","snow_Diffuse.jpg":"f7effda7phg","snow_Rough.jpg":"cf74ed79cx4","snow_nor_gl.jpg":"c272f9831ej6","tide_ghostcrab.png":"242209996cdu","tide_gomphina.png":"100ee6de7ru8","tide_hardclam.png":"b04172e48jbx","tide_mud.jpg":"c090f5868zg5","tide_ragworm.png":"67e266801tdb","tide_razor.png":"3a516c1b1owh","tide_sand.jpg":"0ee08bdfad15","tide_tellin.png":"a918f83667qo","tree_stump_01.glb":"1bb8a64cnh20","tree_stump_02.glb":"22ef0cf1on0w","vendor/draco/draco_decoder.js":"11798da0g645","vendor/draco/draco_decoder.wasm":"92322d1c616x","vendor/draco/draco_wasm_wrapper.js":"1720827215d0","voices/bay-0.mp3":"20c58a18o2k","voices/bay-1.mp3":"9aeba0f9v7w","voices/bay-10.mp3":"dcbfe060qvw","voices/bay-11.mp3":"f5963b15mb8","voices/bay-12.mp3":"63ed62d6fsk","voices/bay-13.mp3":"8f50975cock","voices/bay-14.mp3":"96a57b3bmfw","voices/bay-2.mp3":"3346459ckd8","voices/bay-3.mp3":"0a59d9a1t58","voices/bay-4.mp3":"342a8e78wd8","voices/bay-5.mp3":"1c3341b3kxw","voices/bay-6.mp3":"be59b214sdw","voices/bay-7.mp3":"1d8c02f3uhw","voices/bay-8.mp3":"c313f213obw","voices/bay-9.mp3":"54ffb79eqjw","voices/book-0.mp3":"702b7d244jz8","voices/book-1.mp3":"7c0f490858lw","voices/book-2.mp3":"4331483a4q98","voices/book-3.mp3":"5278292f4d7w","voices/book-4.mp3":"8fa3114a56uk","voices/book-5.mp3":"f03c57ba5z58","voices/book-6.mp3":"8d635b5a3lf8","voices/book-7.mp3":"5ca2eb354ljw","voices/book-8.mp3":"de551f2766bw","voices/book-9.mp3":"6a76e28a3qj8","voices/boss-arapaima.mp3":"936b25551yn8","voices/boss-flat.mp3":"9d7133bf1osk","voices/boss-gar.mp3":"cad372ab2298","voices/boss-grouper.mp3":"0990e4d61bv8","voices/boss-gt.mp3":"1c8c4fbb1dt8","voices/boss-gw.mp3":"7587ad8f1n58","voices/boss-king.mp3":"9a01674e1anw","voices/boss-marlin.mp3":"a63517c81rb8","voices/boss-mekong.mp3":"0ed5ecba1knw","voices/boss-oldblue.mp3":"fb1091582dgk","voices/boss-sword.mp3":"9060ef2d1hok","voices/boss-taimen.mp3":"6844ef781e98","voices/boss-tarpon.mp3":"bf1ed05b1hjw","voices/boss-tuna.mp3":"a358d9491k18","voices/chapter-c1.mp3":"9a96768e1xj8","voices/chapter-c2.mp3":"159e90561g1w","voices/chapter-c3.mp3":"3a3d44331kh8","voices/chapter-c4.mp3":"f3660f1f1f58","voices/chapter-c5.mp3":"3aa4f34f11jw","voices/chapter-c6.mp3":"3231c24b1hnw","voices/chapter-c7.mp3":"5842cecd1ip8","voices/chapter-e1.mp3":"92f978be217w","voices/chapter-e2.mp3":"346b2fc61qjw","voices/chapter-e3.mp3":"e2a39c27292k","voices/chapter-e4.mp3":"0e8a3aa418gk","voices/chapter-e5.mp3":"dc717cae1buk","voices/chapter-ice.mp3":"01f398a31ylw","voices/chapter-lantern.mp3":"7f6eff7aj5w","voices/ending-0.mp3":"83425d44npw","voices/ending-1.mp3":"92d839fblvw","voices/ending-10.mp3":"067c8f46p18","voices/ending-11.mp3":"d2c2f468rqk","voices/ending-12.mp3":"ed14ee09usk","voices/ending-13.mp3":"f5416ce8sqk","voices/ending-14.mp3":"76636509q5w","voices/ending-15.mp3":"e0542563obw","voices/ending-16.mp3":"5ff87b8bukk","voices/ending-17.mp3":"41869dcbzgk","voices/ending-18.mp3":"19406a3416v8","voices/ending-19.mp3":"45f3450djwk","voices/ending-2.mp3":"8befc2cen2k","voices/ending-20.mp3":"68baf434o8k","voices/ending-21.mp3":"974afb65zmk","voices/ending-22.mp3":"8fb54ac6wx8","voices/ending-23.mp3":"5f6236d998k","voices/ending-24.mp3":"e4dc40f9it8","voices/ending-25.mp3":"8911bcc4nyk","voices/ending-26.mp3":"0ffbd72aqqk","voices/ending-27.mp3":"dffe18bf8mk","voices/ending-28.mp3":"493ed7efquk","voices/ending-29.mp3":"828ab749wtw","voices/ending-3.mp3":"dbb4b158q0k","voices/ending-30.mp3":"4ebebf3cl8k","voices/ending-31.mp3":"a4749f217mk","voices/ending-32.mp3":"e6bba3f5oj8","voices/ending-33.mp3":"0abe9dddwyk","voices/ending-34.mp3":"909e192cuzw","voices/ending-35.mp3":"18937efaisk","voices/ending-36.mp3":"760437b8in8","voices/ending-37.mp3":"944f7569hrw","voices/ending-38.mp3":"eb155e53u0k","voices/ending-39.mp3":"588a9370nbw","voices/ending-4.mp3":"7fbd0ad2khw","voices/ending-40.mp3":"7023218cwmk","voices/ending-41.mp3":"43a101ddg6k","voices/ending-42.mp3":"8da865bemuk","voices/ending-43.mp3":"000b3e2df1w","voices/ending-44.mp3":"09369be1th8","voices/ending-45.mp3":"206aef42i0k","voices/ending-46.mp3":"02ac2c70c6k","voices/ending-5.mp3":"bed03aaarvw","voices/ending-6.mp3":"725f57ebqj8","voices/ending-7.mp3":"70959f5enqk","voices/ending-8.mp3":"3f190abbjvw","voices/ending-9.mp3":"39d1b8eanqk","voices/fish-bluegill-1.mp3":"9c6affeb9nw","voices/fish-boss-1.mp3":"0dc29ef9ht8","voices/fish-boss-2.mp3":"0c9c7feekek","voices/fish-catch-1.mp3":"71146ffcbp8","voices/fish-catch-2.mp3":"f57bd6a8a98","voices/fish-catch-3.mp3":"79864fc7a98","voices/fish-catch-4.mp3":"a05ee11da3w","voices/fish-catch-5.mp3":"3cb3ee2bc18","voices/fish-catch-6.mp3":"ed16203aa7w","voices/fish-fantasy-1.mp3":"4994579ejnw","voices/fish-fantasy-2.mp3":"3c7cccf5euk","voices/fish-first-1.mp3":"e8bba1bbh98","voices/fish-fresh-1.mp3":"9ca0392ddyk","voices/fish-fresh-2.mp3":"d3e07949frw","voices/fish-fresh-3.mp3":"a1749407hzw","voices/fish-hook-1.mp3":"602a4f7dbvw","voices/fish-ice-1.mp3":"08ff6584jnw","voices/fish-king-1.mp3":"626f2a44gbw","voices/fish-king-2.mp3":"4bac1639ffw","voices/fish-lobster-1.mp3":"0a436bfcbvw","voices/fish-long-1.mp3":"50b1ad37i6k","voices/fish-marlin-1.mp3":"4bf55a39c18","voices/fish-metre-1.mp3":"a39c7a46frw","voices/fish-prawn-1.mp3":"8827aa13dik","voices/fish-protected-1.mp3":"6da87d7acrw","voices/fish-protected-2.mp3":"f4eb290fbvw","voices/fish-puffer-1.mp3":"4a8731ddbak","voices/fish-quest-1.mp3":"d2ddd4f7bp8","voices/fish-quest-2.mp3":"03b46c47hik","voices/fish-rare-1.mp3":"e6582699fyk","voices/fish-rare-2.mp3":"f3977602d2k","voices/fish-rare-3.mp3":"d5e063d6enw","voices/fish-record-1.mp3":"5d81429bcmk","voices/fish-record-2.mp3":"ddaec96bh2k","voices/fish-record-3.mp3":"09d50e099nw","voices/fish-release-1.mp3":"a38cceab92k","voices/fish-release-2.mp3":"491b616cbbw","voices/fish-release-3.mp3":"ca973dde9nw","voices/fish-release-4.mp3":"8ee304128mk","voices/fish-runs-1.mp3":"1a842e73i6k","voices/fish-shark-1.mp3":"a852e6ddgbw","voices/fish-story-1.mp3":"7b6ff84ce98","voices/fish-story-2.mp3":"c0c779d3cmk","voices/fish-streak-1.mp3":"14f06713gbw","voices/fish-tilapia-1.mp3":"3a30091act8","voices/fish-tuna-1.mp3":"3a68bd2eazw","voices/fish-variant-1.mp3":"19a28658f7w","voices/fish-variant-2.mp3":"be2fbd59dt8","voices/gift-1.mp3":"ab85fce2e0k","voices/gift-10.mp3":"9ad4199eosk","voices/gift-11.mp3":"f831b4dbjd8","voices/gift-12.mp3":"7b8412c0kf8","voices/gift-13.mp3":"ccbecfcer58","voices/gift-14.mp3":"1caac8b2p2k","voices/gift-15.mp3":"8b7e591fk58","voices/gift-2.mp3":"caa485edp5w","voices/gift-3.mp3":"cdacfae6rpw","voices/gift-4.mp3":"9f92f2e9mn8","voices/gift-5.mp3":"69fb9d6fprw","voices/gift-6.mp3":"539fe2a2m58","voices/gift-7.mp3":"7c1abbeepl8","voices/gift-8.mp3":"e4fba7ecv58","voices/gift-9.mp3":"321ddbees9w","voices/gift-again.mp3":"7ad955c8fpw","voices/intro-0.mp3":"67dccfednd8","voices/intro-1.mp3":"f4ead6f2wrw","voices/intro-2.mp3":"e6b6cb5cquk","voices/intro-3.mp3":"f5dc519fnl8","voices/intro-4.mp3":"86d9b8c4ofw","voices/intro-5.mp3":"62a8e40brqk","voices/invite-0.mp3":"c8b76300stw","voices/invite-1.mp3":"3cc8f377kpw","voices/invite-2.mp3":"dfe575a5jqk","voices/invite-3.mp3":"2eed11228f8","voices/invite-4.mp3":"8b36309ej38","voices/lantern-0.mp3":"88bf69517l8","voices/lantern-1.mp3":"f8549132c3w","voices/lantern-2.mp3":"12c06f72ip8","voices/lantern-3.mp3":"c3f0afb8ip8","voices/lantern-4.mp3":"a4c09d85jdw","voices/letter-old.mp3":"cacc6a492wbw","voices/letter-player.mp3":"c3c308e2krw","voices/mer-0.mp3":"fc8aaf69hhw","voices/mer-1.mp3":"a8668e5eeyk","voices/mer-2.mp3":"e2423ffaemk","voices/mer-3.mp3":"381d0cb1i78","voices/mer-4.mp3":"80902d67g0k","voices/mer-5.mp3":"67e6b2bfjj8","voices/mer-6.mp3":"8d69233eiqk","voices/moon-0.mp3":"224018e34bz8","voices/moon-1.mp3":"ac0d29432d7w","voices/moon-2.mp3":"13e4397a2ob8","voices/moon-3.mp3":"398591742etw","voices/moon-4.mp3":"b92304e91zak","voices/moon-5.mp3":"5727f2f2208k","voices/moon-6.mp3":"b0ae90543jpw","voices/moon-7.mp3":"6c308d8f485w","voices/page-c1.mp3":"3c520429369w","voices/page-c2.mp3":"b98e1dbc32ek","voices/page-c3.mp3":"3bcef4bb3e3w","voices/page-c4.mp3":"0274c58e3lyk","voices/page-c5.mp3":"1995304d4s6k","voices/page-c6.mp3":"d3cf76782ijw","voices/page-c7.mp3":"0b81c34d3b58","voices/page-e1.mp3":"a79190901dyk","voices/page-e2.mp3":"415c93161wx8","voices/page-e3.mp3":"d3e6dd1a1euk","voices/page-e4.mp3":"8f5d27cc1jl8","voices/page-e5.mp3":"eebe5f171xt8","voices/page-ice.mp3":"1fd85a2c3fz8","voices/page-lantern.mp3":"76b5484f4j18","wail.mp3":"0489f69fiol"};
+    const revisions={"dead_tree_trunk_02.glb":"435b79b4p1mw","dock_diff.jpg":"01c9a372cun1","dock_nor.jpg":"381d298felw0","dock_rough.jpg":"a01772814otu","dry_branches_medium_01.glb":"7bdaaba9jvcc","end_paper.jpg":"c51dfea518qh","end_piano.mp3":"59e500a7n287","end_theme.mp3":"d1df8049n287","env_dawn.hdr":"0e7e4a5e18y7m","env_dawn_band.jpg":"41efc57asl6s","env_dawn_full.jpg":"bbfebd2a6c5x","env_day.hdr":"b7e2d3a718y7m","env_day_band.jpg":"e080ce5c1he0y","env_day_full.jpg":"0302c45699aq","env_mask.png":"6203fbca99h","env_night.hdr":"d9444d2718y7m","env_night_band.jpg":"33735f7919a9w","env_night_full.jpg":"af3fc7af9e37","fern_02.glb":"c6ae54e16q2o","fir_sapling_medium.glb":"d3d3c27fsjbg","gasp.mp3":"ba037d403jn","ghost_alive_face.jpg":"757d618a21d4","ghost_face.jpg":"7aad542a2fbd","girl_face.jpg":"3e8700d2406g","grass_medium_01.glb":"b48800f0bu6s","grass_medium_02.glb":"eeabb8c23lec","ice_Color.jpg":"aa018b2f3fhc","ice_Rough.jpg":"d950cc092keu","ice_dawn.hdr":"344b30bct95c","ice_dawn_band.jpg":"82a3824274v8","ice_dawn_full.jpg":"d3c011932eac","ice_day.hdr":"d6b963c2shx1","ice_day_band.jpg":"7794aee4a0qv","ice_day_full.jpg":"6f414dd35qkk","ice_mask.png":"3424da354ic","ice_night.hdr":"344b30bct95c","ice_night_band.jpg":"82a3824274v8","ice_night_full.jpg":"d3c011932eac","ice_nor.jpg":"6758d658166s","icon-192.png":"3c6a35feksl","icon-512.png":"6e0bfc653jr7","icon-maskable-192.png":"6dccaff3d65","icon-maskable-512.png":"8d233837288w","item_hairpin.glb":"1f7841e19o3s","item_metal_jug.glb":"2eec46788a4s","item_old_tyre.glb":"77b9efa1cvuw","item_pocket_watch.glb":"56e147ba9q0g","item_rubber_boots.glb":"3225a567bpvk","item_seadogs_compass.glb":"ed776eb8g5jk","item_treasure_chest.glb":"68fa5e99b8sg","king_face.jpg":"f4b2ea385hvk","lin_face_alive.jpg":"719f8bb24a3u","lin_face_ghost.jpg":"3df66bd05gxk","media/mergift/mg01.jpg":"416128da35vt","media/mergift/mg02.jpg":"2bc0052b2dxb","media/mergift/mg03.jpg":"9a6e12ff30zq","media/mergift/mg04.jpg":"2d0b22ca2o6d","media/mergift/mg05.jpg":"7ba6de3e2r88","media/mergift/mg06.jpg":"c90669733ddu","media/mergift/mg07.jpg":"c27e13403gmb","media/mergift/mg08.jpg":"d88bcdd73722","media/mermaid_reward_poster.jpg":"75116fb39kg","media/wetland-bass-share.jpg":"cf2ef9fd6ft5","mer_a2.jpg":"e8b4623f346v","mer_b2.jpg":"e860d4612yxf","mer_back2.png":"3dc9be43g75y","mer_face2.jpg":"f949dc6c3tfa","mer_front2.png":"59054f9bgium","mer_paint.jpg":"9bd2b8ac8u6j","mermaid5_face.jpg":"f949dc6c3tfa","mermaid_a.jpg":"e8b4623f346v","mermaid_b.jpg":"e860d4612yxf","mermaid_back.png":"3dc9be43g75y","mermaid_front.png":"59054f9bgium","models/aquarium/clean_pebbles_Diffuse_2k.jpg":"c895ca991swvp","models/aquarium/clean_pebbles_Rough_2k.jpg":"c1b5f4441jz8x","models/aquarium/clean_pebbles_nor_gl_2k.jpg":"118dbd1c2wen9","models/aquarium/coral_gravel_Diffuse_2k.jpg":"f1cef8511x7e3","models/aquarium/coral_gravel_Rough_2k.jpg":"257ed864195gl","models/aquarium/coral_gravel_nor_gl_2k.jpg":"7e1100f532jqo","models/aquarium/rock_moss_set_01_Diffuse_2k.jpg":"bdee6da8dx3b","models/aquarium/rock_moss_set_01_Rough_2k.jpg":"a05a8bd96apv","models/aquarium/rock_moss_set_01_nor_gl_2k.jpg":"f11c238ai0vx","models/arms.glb":"3f9ee3cb405o","models/barra.glb":"7f544a695q8s","models/bluegill.glb":"abc76ee8kj4k","models/canoe.glb":"4ae62dcaj720","models/channel.glb":"b28d29af9o4w","models/crappie.glb":"ac6b0ac7kzwo","models/crust_lobster.glb":"2ceab10de9yc","models/crust_prawn.glb":"afc0f908doik","models/dolphin.glb":"c8541cfbeiys","models/eagle.glb":"d46db6a59f0w","models/fish_amber.glb":"e7a488f1gv0o","models/fish_amberjack.glb":"e703034a5m1w","models/fish_angelfish.glb":"6dc0ac3d1a93g","models/fish_arapaima.glb":"5056281d12ibs","models/fish_barracuda.glb":"57a5ea377to8","models/fish_bigeye.glb":"2aa5e6055td4","models/fish_blackcarp.glb":"8f1ac0c9g2mk","models/fish_blenny.glb":"ce6422badknw","models/fish_bluetang.glb":"a3208010aph4","models/fish_bowfin.glb":"1eed03fa6s1w","models/fish_burbot.glb":"117b94c7lxf0","models/fish_carp.glb":"1c39c1b3h80k","models/fish_char.glb":"d7b3a0cdl2k8","models/fish_clarias.glb":"51fab506hnbs","models/fish_clownfish.glb":"e724503aayh0","models/fish_cobia.glb":"425ae672aaqo","models/fish_copperband.glb":"8f056614b6q0","models/fish_crucian.glb":"fc329f72h328","models/fish_eel.glb":"a2416767e50o","models/fish_emperor.glb":"19d55b0fmgsc","models/fish_fiddler.glb":"ac735e2a997c","models/fish_ghost.glb":"37bca580purc","models/fish_ghostcrab.glb":"6829f0e483ko","models/fish_golden.glb":"c15a80c0rtt8","models/fish_gomphina.glb":"5bf53d1830ps","models/fish_grasscarp.glb":"9775baaed76k","models/fish_grouper2.glb":"3b4a3ceclbak","models/fish_gt.glb":"6ddabdf0gbas","models/fish_halibut.glb":"777ad1e16jew","models/fish_hardclam.glb":"974791b43vyg","models/fish_hermit.glb":"eb6b2a50behs","models/fish_knifejaw.glb":"ed92a81d5a8g","models/fish_laketrout.glb":"d83335a4ajng","models/fish_mahi.glb":"2a0bd7cbbnlo","models/fish_mandarin.glb":"b6ce522en9qk","models/fish_maori.glb":"fd5fdfb3nm3o","models/fish_mekong.glb":"a94040669tuw","models/fish_moonkoi.glb":"608c13b0r1ro","models/fish_mudskip.glb":"368ebd4d529o","models/fish_parrot.glb":"f151750dlga0","models/fish_peacock.glb":"640ea6cdb6jg","models/fish_porgy.glb":"6fd38f13ix80","models/fish_puffer.glb":"1e810a33ibsw","models/fish_rabbit.glb":"90d17ef8nolc","models/fish_ragworm.glb":"51b380c04pzg","models/fish_razor.glb":"8b8e81842la0","models/fish_reba.glb":"49c5071fbdtw","models/fish_redbream.glb":"9fa22fd3md04","models/fish_sail.glb":"5138ffd09f34","models/fish_sawara.glb":"bce4d569laeg","models/fish_scat.glb":"4458eaadonvw","models/fish_seabeast.glb":"d3ec9260fon0","models/fish_seahorse.glb":"7fdabe4d9as0","models/fish_silvercarp.glb":"f2e9dfeecbrg","models/fish_skipjack.glb":"5c207219gm3s","models/fish_snakehead.glb":"a6442665k6xs","models/fish_spgar.glb":"8a4ec1fb9674","models/fish_stingray.glb":"829f83fb5aks","models/fish_sunfish.glb":"b26dd7a23cg4","models/fish_swordfish.glb":"06a2c5e3ajy0","models/fish_taimen.glb":"5045e719a9rg","models/fish_tarpon.glb":"254b9384h4yg","models/fish_tellin.glb":"c24b120c3aw8","models/fish_threadfin.glb":"ecd21be6lpw0","models/fish_tilapia.glb":"8674d230adok","models/fish_wahoo.glb":"fda114e0kr80","models/fish_whitefish.glb":"833db94akl1o","models/fish_wrasse.glb":"66f1c4b0ai3g","models/fish_yellowfin.glb":"83d9906agi5g","models/fish_yperch.glb":"dfffe95eah80","models/flathead.glb":"f1d0d8238pjg","models/flyfish.glb":"8f39d3c853fc","models/gar.glb":"e0ff1574bgv0","models/gator.glb":"16b32d924ugo","models/ghost.glb":"5e529288abas","models/ghost_alive.glb":"693b450e9ebo","models/girl.glb":"a6a7ef01854g","models/girl_v2.glb":"a0eb42065vr0","models/grouper.glb":"6f1ae5eeng6o","models/gull.glb":"87d9466821gg","models/gwhite.glb":"0bc7c847g07s","models/home/Ottoman_01.glb":"4d54c7f33i34","models/home/Rockingchair_01.glb":"031dfe003hgg","models/home/bark_brown_02_Diffuse.jpg":"b70fb68f1oa7","models/home/bark_brown_02_Rough.jpg":"e9bf0d26w5c","models/home/bark_brown_02_nor_gl.jpg":"8904f92a1uth","models/home/barrel_stove.glb":"0771e7bf3ldc","models/home/binoculars.glb":"4f3f20f74yuc","models/home/book_encyclopedia_set_01.glb":"c529098b6s44","models/home/brass_pan_01.glb":"3b1d733c34i4","models/home/bronze_shark_statue.glb":"1088b7a53tbk","models/home/bronze_whale_statue.glb":"6e0be4334400","models/home/burned_ground_01_Diffuse.jpg":"429bfe4927ea","models/home/burned_ground_01_Rough.jpg":"6b3a1301oyo","models/home/burned_ground_01_nor_gl.jpg":"016514291bl2","models/home/castle_brick_07_Diffuse.jpg":"1d9632221hi2","models/home/castle_brick_07_Rough.jpg":"a7595af31765","models/home/castle_brick_07_nor_gl.jpg":"cddd19fc1iab","models/home/clean_pebbles_Diffuse.jpg":"a03832bb136c","models/home/clean_pebbles_Rough.jpg":"6e6f93e7v4f","models/home/clean_pebbles_nor_gl.jpg":"7ef842892fb2","models/home/coffee_table_round_01.glb":"ef3da93a3m5k","models/home/coral_gravel_Diffuse.jpg":"79e9d3051rgt","models/home/coral_gravel_Rough.jpg":"c2ebd4111fz2","models/home/coral_gravel_nor_gl.jpg":"cff7720a1931","models/home/dark_wood_diff.jpg":"c21e38e22qvl","models/home/dark_wood_nor.jpg":"33534a387rl","models/home/dark_wood_rough.jpg":"cd9abe16ojm","models/home/fabric_pattern_07_Diffuse.jpg":"cf9fcdd024jd","models/home/fabric_pattern_07_Rough.jpg":"f283bff91du2","models/home/fabric_pattern_07_nor_gl.jpg":"a591917d16iu","models/home/fishermans_hat.glb":"4c6ddd193yoc","models/home/folding_wooden_stool.glb":"395bb7ba4ad8","models/home/hanging_industrial_lamp.glb":"1201a3875p1c","models/home/hanging_picture_frame_01.glb":"ffe451431wlk","models/home/hanging_picture_frame_02.glb":"f7ba90a638yw","models/home/industrial_wall_lamp.glb":"0c3d17a452k4","models/home/lantern_chandelier_01.glb":"fc46d693fg60","models/home/life_jacket.glb":"523fc6b54aqs","models/home/lifebuoy.glb":"cd6f1ef24vzg","models/home/mantel_clock_01.glb":"a147d72d36qg","models/home/metal_toolbox.glb":"ae98751e4uf0","models/home/modified_thermos.glb":"4dd23e7e4l6c","models/home/nettle_plant.glb":"234635776r04","models/home/planter_box_01.glb":"b211b8ff4zr0","models/home/planter_box_02.glb":"b40f20345e5g","models/home/plastic_crate_01.glb":"43fe9bfe6www","models/home/portable_searchlight.glb":"ae4437f95294","models/home/pot_enamel_01.glb":"af84185734qo","models/home/potted_plant_01.glb":"8be7e4d9knig","models/home/roof_planks_diff.jpg":"fc8593a31y8g","models/home/roof_planks_nor.jpg":"ff2061c4by7","models/home/roof_planks_rough.jpg":"f97e01e28ir","models/home/side_table_01.glb":"228ecd572z24","models/home/sofa_02.glb":"9f6a31e83v1s","models/home/sofa_03.glb":"5d1093075jdw","models/home/throw_pillows_01.glb":"61f2be163vsw","models/home/treasure_chest.glb":"8e883f987mdk","models/home/vintage_cabinet_01.glb":"8ca9f603aa60","models/home/vintage_oil_lamp.glb":"8774335b4dzs","models/home/wicker_basket_01.glb":"817ddcd75yy4","models/home/wine_barrel_01.glb":"d8b52b1253uo","models/home/wood_floor_deck_diff.jpg":"c788240c3oye","models/home/wood_floor_deck_nor.jpg":"b5f4fa09p41","models/home/wood_floor_deck_rough.jpg":"e36e1f00u19","models/home/wood_plank_wall_diff.jpg":"ca1ce80b1xfy","models/home/wood_plank_wall_nor.jpg":"a1472ad6siy","models/home/wood_plank_wall_rough.jpg":"9c619cf2cpb","models/home/wooden_bookshelf_worn.glb":"ae22aefb4nec","models/home/wooden_bucket_01.glb":"745f64d34dzc","models/home/wooden_crate_01.glb":"1bf759174cew","models/home/wooden_crate_02.glb":"4fe5f4fc4ilk","models/home/wooden_lantern_01.glb":"4b091f804vls","models/king_v2.glb":"aa6039c8dce0","models/koi.glb":"17631c3351n4","models/lantern.glb":"55870cb39ty0","models/lin_v1.glb":"d9f862e56ntk","models/lmbass.glb":"9eb6cd72a57w","models/lod/dead_tree_trunk_02_lod0.glb":"df598e482l7s","models/lod/dead_tree_trunk_02_lod1.glb":"2e8c72211218","models/lod/dry_branches_medium_01_lod0.glb":"324439a4p0c","models/lod/dry_branches_medium_01_lod1.glb":"3a5c2649big","models/lod/fern_02_lod0.glb":"7bb88533p94","models/lod/fern_02_lod1.glb":"7bb88533p94","models/lod/fir_sapling_medium_lod0.glb":"f62d189658uk","models/lod/fir_sapling_medium_lod1.glb":"03325d241qxg","models/lod/fishermans_hat_lod0.glb":"40445312g3c","models/lod/fishermans_hat_lod1.glb":"bea2633c7r4","models/lod/grass_medium_01_lod0.glb":"a4d9fdc33dw0","models/lod/grass_medium_01_lod1.glb":"b360c7783dvk","models/lod/grass_medium_02_lod0.glb":"d9c90d68sy0","models/lod/grass_medium_02_lod1.glb":"b6a688a5gmk","models/lod/lifebuoy_lod0.glb":"a9236dd3e70","models/lod/lifebuoy_lod1.glb":"4ed082676jk","models/lod/metal_toolbox_lod0.glb":"a5dfc622ry8","models/lod/metal_toolbox_lod1.glb":"aa93b511gz0","models/lod/nettle_plant_lod0.glb":"1140c9f21iss","models/lod/nettle_plant_lod1.glb":"120cc4cdt5g","models/lod/plastic_crate_01_lod0.glb":"8d6f0aa417w8","models/lod/plastic_crate_01_lod1.glb":"8e239dd116t8","models/lod/rock_moss_set_01_lod0.glb":"42cf5f832fik","models/lod/rock_moss_set_01_lod1.glb":"897b5d8e1sw8","models/lod/shrub_02_lod0.glb":"8d2ea3da1qw4","models/lod/shrub_02_lod1.glb":"241d494dvfc","models/lod/shrub_03_lod0.glb":"f7252b3cmrk","models/lod/shrub_03_lod1.glb":"7ab00d60d28","models/lod/tree_stump_01_lod0.glb":"ea3949c31di0","models/lod/tree_stump_01_lod1.glb":"e4f6d07dk74","models/lod/tree_stump_02_lod0.glb":"93f2642b1wqs","models/lod/tree_stump_02_lod1.glb":"fe2092d3svo","models/lod/wine_barrel_01_lod0.glb":"40b1a0d1qnw","models/lod/wine_barrel_01_lod1.glb":"db6498ackg4","models/lod/wooden_bucket_01_lod0.glb":"ad1098dacbo","models/lod/wooden_bucket_01_lod1.glb":"698914917l4","models/lod/yacht_lod0.glb":"f33278b0b6pw","models/lod/yacht_lod1.glb":"3a2b506e7upo","models/lure_crank.glb":"cbb9bbd16prw","models/lure_minnow.glb":"5deb1e615rxg","models/lure_spoon.glb":"7bd580bd4f5c","models/marlin.glb":"f71ae1146q8o","models/mermaid3d.glb":"5a08d7f0844o","models/mermaid5.glb":"9d6d7f7984eo","models/mermaid_v2.glb":"539f74cd9v00","models/moon_rescue.glb":"b464a743x7b0","models/old_v2.glb":"3903e8a89yns","models/oldman.glb":"7e951f07ails","models/pike.glb":"a94f5b4cakyo","models/ribbon.glb":"5f4b982650r4","models/rod_real2.glb":"cc0a0f43l88o","models/seaking.glb":"76b37f18cesw","models/smbass.glb":"f854a5099jx4","models/story/hoist.glb":"fb01565647sc","models/story/inlet.glb":"71251cb1caa8","models/story/quay.glb":"7da0aa95nhlk","models/tide/crab/fid_bottom.png":"a194348a182xz","models/tide/crab/fid_cara.webp":"8e5a9c5f39he","models/tide/crab/fid_leg.webp":"d69f4f27uvu","models/tide/crab/fid_major.webp":"66d7d6f613ew","models/tide/crab/fid_minor.webp":"f35a7a39uia","models/tide/crab/ghost_bottom.png":"40582d2e14bfh","models/tide/crab/ghost_cara.webp":"f18c242c36gc","models/tide/crab/ghost_claw.webp":"fc2dd03810ka","models/tide/crab/ghost_leg.webp":"595135f7uh8","models/tide/crab/her_clawB.webp":"9aad7fb51sv0","models/tide/crab/her_clawS.webp":"8e1a42931h6u","models/tide/crab/her_front.webp":"c85c77a535ae","models/tide/crab/her_leg.webp":"8e35ea7awhc","models/tide/crab/her_shell.webp":"995a43a823ga","models/tide/crab/mud2_dor.webp":"f8c07c6b3hxg","models/tide/crab/mud2_head.webp":"2346e4842ufm","models/tide/crab/mud2_pec.webp":"74eff2422972","models/tide/crab/mud2_side.webp":"8ca3dd1e1l84","models/tide/crab/mud2_top.webp":"b48446aa16ii","models/tide/crab/mud_side.webp":"f58f0fe618hu","models/tide/crab/mud_top.webp":"b836dc2dz94","models/tide/crab/worm.webp":"07d7c05d1672","models/tide/mud_diff.jpg":"dbc5dd269dt4","models/tide/mud_nor.jpg":"887f8364dxn0","models/tide/rowboat_green.glb":"583be9781013o","models/tide/sampan_blue.glb":"381763cbcn84","models/tide/sand_diff.jpg":"b9340a0cat0y","models/tide/sand_nor.jpg":"b2def186g0c9","models/tide/shell_gomphina.png":"1694526e83fu","models/tide/shell_hardclam.png":"ee40e21f8u4i","models/tide/shell_razor.png":"37d4caca6j3a","models/tide/shell_tellin.png":"c757fcfa6io8","models/tide/tetrapod.glb":"d949edaf5qjw","models/tigershark.glb":"ec9271a6alxs","models/trout.glb":"d67f15d37rwc","models/tuna.glb":"b8c75321d2fs","models/whale.glb":"9a455f7e4iqo","models/whale2.glb":"cfdc42bf6rps","models/wonders/arch.json":"f36664fa2ff","models/wonders/arch.png":"2a0855581r20","models/wonders/arch_far.glb":"1cc909201s58","models/wonders/arch_near.glb":"27a062ae11fbw","models/wonders/atoll.json":"f30999fa2i9","models/wonders/atoll.png":"3646f35b1fij","models/wonders/atoll_near.glb":"3bb29fbd2wr4","models/wonders/basalt.json":"fe4436a01g8","models/wonders/basalt.png":"a9a2fb941p2y","models/wonders/basalt_far.glb":"956d96bd1bwg","models/wonders/basalt_near.glb":"954bc429u3i8","models/wonders/berg.json":"103bdb12io","models/wonders/berg.png":"8cf973eb30vq","models/wonders/berg_far.glb":"8994b2031sso","models/wonders/berg_near.glb":"c74d183616ox8","models/wonders/cave.json":"d619d34e2btp","models/wonders/cave.png":"14959aaa2pud","models/wonders/cave_far.glb":"4fbe9dad1us8","models/wonders/cave_near.glb":"2a37f7231pieg","models/wonders/chart.json":"affc7ff48bj","models/wonders/critters.glb":"adb226231a58","models/wonders/fjord.json":"87341ef51tlf","models/wonders/fjord.png":"94452aad2a95","models/wonders/fjord_far.glb":"762c999e28v8","models/wonders/fjord_near.glb":"bb09c97813urk","models/wonders/grotto.json":"d75ebb0edka","models/wonders/grotto.png":"eb278fec2hmt","models/wonders/grotto_far.glb":"2109984f16ns","models/wonders/grotto_near.glb":"feb73447113x8","models/wonders/karst.json":"5d43cb7b4303","models/wonders/karst.png":"058bbee44gsi","models/wonders/karst_far.glb":"18c3219f2jfs","models/wonders/karst_near.glb":"6c947c211mp6o","models/wonders/relic/censer.glb":"9ac76225b4rk","models/wonders/relic/censer.webp":"a655161e7ve","models/wonders/relic/compass.webp":"d507bdda9hy","models/wonders/relic/fangyi.glb":"9cda4a14k378","models/wonders/relic/fangyi.webp":"7548460af54","models/wonders/relic/guardian.glb":"199b65bffyi4","models/wonders/relic/guardian.webp":"6240c517a66","models/wonders/relic/kylix.glb":"c3f3168a8p20","models/wonders/relic/kylix.webp":"0ae9d67a5fs","models/wonders/relic/lambis.glb":"70d1dee9dwos","models/wonders/relic/lambis.webp":"6457e88e9v8","models/wonders/relic/meteor.glb":"0d2016307yi0","models/wonders/relic/meteor.webp":"f2000d165s4","models/wonders/relic/vase.glb":"2841e4ca7v8s","models/wonders/relic/vase.webp":"e858d0fe7u0","models/wonders/relic/watch.webp":"d6b1e8467ko","models/wonders/speleo.glb":"647ccd131rak","models/wonders/tex/bark_d.jpg":"3e34c7d917m9","models/wonders/tex/basalt_d.jpg":"a499a13d2bfo","models/wonders/tex/basalt_n.jpg":"cf7db8585dz0","models/wonders/tex/caustic.webp":"f6606b3eih2","models/wonders/tex/cave_d.jpg":"337446e25vf3","models/wonders/tex/cave_n.jpg":"12be020d5bzp","models/wonders/tex/chalk_d.jpg":"3e42df654mly","models/wonders/tex/chalk_n.jpg":"a3025e683ehi","models/wonders/tex/cliff_bed_d.webp":"6869a73beijg","models/wonders/tex/cliff_bed_n.webp":"39cbfb73c1ji","models/wonders/tex/cliff_joint_d.webp":"9b954cb5dab4","models/wonders/tex/cliff_joint_n.webp":"6fa1ec73h4tw","models/wonders/tex/cliff_lime_d.webp":"e4982dc6bkha","models/wonders/tex/cliff_lime_n.webp":"c63e0ef1lelg","models/wonders/tex/gneiss_d.jpg":"321f49e052il","models/wonders/tex/gneiss_n.jpg":"e9f8a2c86hhh","models/wonders/tex/grass_d.jpg":"fc2f16df4qqv","models/wonders/tex/grass_n.jpg":"03ab86695ek8","models/wonders/tex/lava_d.jpg":"e0bfd07b1zu6","models/wonders/tex/lava_n.jpg":"0fb479ad56dg","models/wonders/tex/leaf_d.webp":"de4fe8293y0e","models/wonders/tex/leaf_n.webp":"7aa2b3698n50","models/wonders/tex/lime_d.jpg":"4d6d49b45nmf","models/wonders/tex/lime_n.jpg":"af26853558ga","models/wonders/tex/manta.webp":"fb67665adk2","models/wonders/tex/s/basalt_d.jpg":"aad5e7c95bf","models/wonders/tex/s/cave_d.jpg":"48b8562fbvv","models/wonders/tex/s/chalk_d.jpg":"ce1d7849c83","models/wonders/tex/s/cliff_bed_d.webp":"acd11329x80","models/wonders/tex/s/cliff_joint_d.webp":"0370b497r12","models/wonders/tex/s/cliff_lime_d.webp":"45e6fa82ut4","models/wonders/tex/s/gneiss_d.jpg":"d6b6e0ffbob","models/wonders/tex/s/grass_d.jpg":"afa3c7e19t3","models/wonders/tex/s/lava_d.jpg":"a9b43d3357d","models/wonders/tex/s/lime_d.jpg":"8f4b4f36ddy","models/wonders/tex/s/sand_d.jpg":"f4beb14ea9n","models/wonders/tex/s/snow_d.jpg":"ad630d6d54x","models/wonders/tex/sand_d.jpg":"a0f0cfab5hia","models/wonders/tex/sand_n.jpg":"31dbd73665hl","models/wonders/tex/snow_d.jpg":"b5c4e9232rmu","models/wonders/tex/snow_n.jpg":"6b8e3a2a61jr","models/wonders/tex/trees.webp":"b82b58944vua","models/wonders/tex/trees_n.webp":"0bd2b6554186","models/wonders/tex/turtle.webp":"a34ee62f6zey","models/wonders/tex/water.webp":"c5e3e972699g","models/wonders/trees.glb":"d45fdd2c38xs","models/wonders/view/arch.webp":"21d681adtzo","models/wonders/view/atoll.webp":"b523c5a1duw","models/wonders/view/basalt.webp":"285f9ffdvhw","models/wonders/view/berg.webp":"f31d36c3ope","models/wonders/view/cave.webp":"301a4557td2","models/wonders/view/fjord.webp":"4f911d8d15e8","models/wonders/view/grotto.webp":"d22d2f721bm4","models/wonders/view/karst.webp":"bc9042841dp8","models/wonders/view/volcano.webp":"17398396e2m","models/wonders/volcano.json":"11e3fa62u7","models/wonders/volcano.png":"7627ea9926lw","models/wonders/volcano_far.glb":"69f212201pm4","models/wonders/volcano_near.glb":"4ae9eab8zboc","models/wonders/wreck.glb":"0b286f50rafw","models/yacht.glb":"5aa41a62180kg","moon.jpg":"b246064f2zb0","mud_diff.jpg":"c598c555pvah","mud_nor.jpg":"8dd5166dvuns","mud_rough.jpg":"9f84b7e7dt64","music/breach.mp3":"f3742b878e8o","music/credits.mp3":"7ac8dee7916p","music/current.mp3":"f696bd99c9up","music/dawn.mp3":"b4f49a4676am","music/home.mp3":"33ecfb6c8yum","music/invitation.mp3":"bcd03920arss","music/king.mp3":"96b952c07gsm","music/letter.mp3":"a7c1c1c389yo","music/memory.mp3":"c77369d2eo6o","music/pardon.mp3":"7c2490335dco","music/prologue.mp3":"20b4d4ef81eq","music/reunion.mp3":"c7204c637rop","music/scale.mp3":"f4bb63388dgn","music/storm.mp3":"08c8821facmn","music/title.mp3":"d772052f26mn","old_face.jpg":"fa6ec0087ad8","poster_qr.png":"89c4535619z","rock_moss_set_01.glb":"85bef914fiqk","scream_a.mp3":"d27b4e079um","scream_b.mp3":"32cb13443jn","scream_c.mp3":"283bde653dv","scream_main.mp3":"4c76750fbfx","sea_dawn.hdr":"b45b5ab818y7m","sea_dawn_band.jpg":"9f3b2ed7fwae","sea_dawn_full.jpg":"a1188e5836b1","sea_day.hdr":"116915b018y7m","sea_day_band.jpg":"04296166gs7l","sea_day_full.jpg":"ab09c43f3l8p","sea_mask.png":"47f079f022","sea_night.hdr":"6dd4a14218y7m","sea_night_band.jpg":"8561511812sf4","sea_night_full.jpg":"271de2414o9f","sfx/coin_0.mp3":"e6f8991772l","sfx/coin_1.mp3":"ad4346e836l","sfx/creak_0.mp3":"d34c0bdf5l9","sfx/creak_1.mp3":"889057d16vx","sfx/creak_2.mp3":"7874750a36l","sfx/fish/reeds.mp3":"7b2881895418","sfx/scene/birds.mp3":"76e8c46a2vvw","sfx/scene/crickets.mp3":"c991e9ad1rfw","sfx/scene/depart.mp3":"c6555d2b3qk","sfx/scene/door.mp3":"f333c492698","sfx/scene/frog1.mp3":"125fc89286k","sfx/scene/frog2.mp3":"ec4064204rw","sfx/scene/journal.mp3":"0a0459a51ik","sfx/scene/lapping.mp3":"3db0312d2hd8","sfx/scene/latch.mp3":"973160b45t8","sfx/scene/leaf1.mp3":"04d990cc4rw","sfx/scene/leaf2.mp3":"aa361bd52zw","sfx/scene/leaf3.mp3":"39085cd31yk","sfx/scene/lid.mp3":"a74ebd251yk","sfx/scene/light.mp3":"2a9fb0292zw","sfx/scene/paddle1.mp3":"7d29b2865t8","sfx/scene/paddle2.mp3":"0edc81b67l8","sfx/scene/rain.mp3":"643466c11tyk","sfx/scene/rocker.mp3":"52cd1eed2zw","sfx/scene/s_bats.mp3":"2843ea072md9","sfx/scene/s_beach.mp3":"cabe8c5c3o19","sfx/scene/s_bergs.mp3":"3a2572a22zd9","sfx/scene/s_blow1.mp3":"2e569134ch9","sfx/scene/s_bubble.mp3":"f96ec2c51up9","sfx/scene/s_bullfrog1.mp3":"d922ea48bi9","sfx/scene/s_bullfrog2.mp3":"abbefc4bbw9","sfx/scene/s_bullfrog3.mp3":"e0a683da5v9","sfx/scene/s_cascade.mp3":"7c4d619a1gp9","sfx/scene/s_cave.mp3":"90eb851b2zd9","sfx/scene/s_cicada.mp3":"f856b61b1up9","sfx/scene/s_cruise.mp3":"8766351612v9","sfx/scene/s_cuckoo1.mp3":"6018e95ddg9","sfx/scene/s_dove1.mp3":"1f284b72e19","sfx/scene/s_dove2.mp3":"e49ce17ddg9","sfx/scene/s_eagle1.mp3":"49086cb3ur9","sfx/scene/s_eagle2.mp3":"a9a83801ib9","sfx/scene/s_falls.mp3":"345740b01gp9","sfx/scene/s_frogs.mp3":"a7a4e7a81ld9","sfx/scene/s_full.mp3":"5038c09912v9","sfx/scene/s_gale.mp3":"78dc05873bt9","sfx/scene/s_gator1.mp3":"4fe8c33ajh9","sfx/scene/s_gator2.mp3":"0bea0e9ffl9","sfx/scene/s_gibbon1.mp3":"72e1bef7ur9","sfx/scene/s_gibbon2.mp3":"e72e4e95ur9","sfx/scene/s_groan1.mp3":"22e70f61b49","sfx/scene/s_gull1.mp3":"e865ef2a4i9","sfx/scene/s_gull2.mp3":"64291e946n9","sfx/scene/s_gull3.mp3":"b5f48c8a7t9","sfx/scene/s_gull4.mp3":"10d6387c5o9","sfx/scene/s_heron1.mp3":"76f81f5d8e9","sfx/scene/s_heron2.mp3":"52136130969","sfx/scene/s_howl.mp3":"fc1f940235l9","sfx/scene/s_hull.mp3":"3df008be41d9","sfx/scene/s_iceboom1.mp3":"8310e5797m9","sfx/scene/s_iceboom2.mp3":"0c519d36969","sfx/scene/s_iceboom3.mp3":"0cd4a6c4iw9","sfx/scene/s_iceboom4.mp3":"94be9c2bjv9","sfx/scene/s_icecrack1.mp3":"953b5e50359","sfx/scene/s_icecrack2.mp3":"fd1d6c603x9","sfx/scene/s_icecrack3.mp3":"e6825e9b719","sfx/scene/s_idle.mp3":"4512167e12v9","sfx/scene/s_lava.mp3":"139d3a5c28j9","sfx/scene/s_leaves.mp3":"c388cc752mx9","sfx/scene/s_owl1.mp3":"7f8cd1c9aq9","sfx/scene/s_owl2.mp3":"48d5c6ceg69","sfx/scene/s_owl3.mp3":"071be76caq9","sfx/scene/s_palms.mp3":"3c538f162mx9","sfx/scene/s_pebble.mp3":"d24901842md9","sfx/scene/s_plunge1.mp3":"a2a826f0bw9","sfx/scene/s_plunge2.mp3":"d886ebb4969","sfx/scene/s_rainlake.mp3":"0e0fa21d2gx9","sfx/scene/s_rainleaf.mp3":"6fc5a5c12gx9","sfx/scene/s_reef.mp3":"e98c1b3e35l9","sfx/scene/s_roll1.mp3":"d6fa5eeftl9","sfx/scene/s_roll2.mp3":"5457b03913b9","sfx/scene/s_sea.mp3":"22e890fd3bt9","sfx/scene/s_seacave.mp3":"9a43927b3ht9","sfx/scene/s_slap.mp3":"723737263e79","sfx/scene/s_song1.mp3":"6e1cd90cg69","sfx/scene/s_song2.mp3":"0a69088bhc9","sfx/scene/s_song3.mp3":"5a4a6bb2hq9","sfx/scene/s_song4.mp3":"a6445477hc9","sfx/scene/s_surf.mp3":"9c0da93e2md9","sfx/scene/s_wetland.mp3":"ae8f2ae82zd9","sfx/scene/s_whale1.mp3":"1b0cfd549y9","sfx/scene/s_whale2.mp3":"42967843a59","sfx/scene/s_whale3.mp3":"46d33e4faq9","sfx/scene/s_whistle1.mp3":"44703265hq9","sfx/scene/s_whistle2.mp3":"eb38bcaehq9","sfx/scene/s_yaffle1.mp3":"00b28419g69","sfx/scene/shut.mp3":"3ad2a35c1nw","sfx/scene/surge1.mp3":"cf1b27bbo18","sfx/scene/surge2.mp3":"eafb83c2fl8","sfx/scene/thunder.mp3":"c7e2d77b10bw","sfx/scene/timber.mp3":"c4169d96gmk","sfx/scene/w_calve.mp3":"0f46e11a12qf","sfx/scene/w_chest.mp3":"a7fa208eghb","sfx/scene/w_drop1.mp3":"9c3febf292a","sfx/scene/w_drop2.mp3":"da2b912d92a","sfx/scene/w_drop3.mp3":"8ddad81e92a","sfx/scene/w_drop4.mp3":"8791020392a","sfx/scene/w_penguins.mp3":"e817978c1wej","sfx/step_carpet_0.mp3":"0ab3dbec1hg","sfx/step_carpet_1.mp3":"b9e362ae1bn","sfx/step_carpet_2.mp3":"b9e362ae1bn","sfx/step_carpet_3.mp3":"7202cf111bn","sfx/step_carpet_4.mp3":"7202cf111bn","sfx/step_snow_0.mp3":"5a31e06c2rw","sfx/step_snow_1.mp3":"49cee2f12rw","sfx/step_snow_2.mp3":"dec7a60f2rw","sfx/step_snow_3.mp3":"59ad9b842rw","sfx/step_snow_4.mp3":"e8c273c32rw","sfx/step_wood_0.mp3":"102f4d6f24o","sfx/step_wood_1.mp3":"e1bacc9b1yv","sfx/step_wood_2.mp3":"06d537ce1yv","sfx/step_wood_3.mp3":"8f1c98fb1yv","sfx/step_wood_4.mp3":"c43b6e6e1yv","sfx_reel.mp3":"315da29b1k1a","sfx_splash.mp3":"29d0dee4ejy","shop1.jpg":"214c1502144g","shop2.jpg":"2a20e3cbvy4","shop3.jpg":"b2dbcf7e1b1p","shop4.jpg":"38fef58013tu","shop5.jpg":"da45e2b015ej","shop6.jpg":"baa561c311wt","shop7.jpg":"f2782a9517dw","shop8.jpg":"66f7f9cd1h1c","shop9.jpg":"b71490431b6b","shrub_02.glb":"a55df7eba714","shrub_03.glb":"5e9cb7717q4s","sky_ovc_heavy.jpg":"0eff31e328rv","sky_ovc_light.jpg":"e4453a762247","snow_Diffuse.jpg":"f7effda7phg","snow_Rough.jpg":"cf74ed79cx4","snow_nor_gl.jpg":"c272f9831ej6","tide_ghostcrab.png":"242209996cdu","tide_gomphina.png":"100ee6de7ru8","tide_hardclam.png":"b04172e48jbx","tide_mud.jpg":"c090f5868zg5","tide_ragworm.png":"67e266801tdb","tide_razor.png":"3a516c1b1owh","tide_sand.jpg":"0ee08bdfad15","tide_tellin.png":"a918f83667qo","tree_stump_01.glb":"1bb8a64cnh20","tree_stump_02.glb":"22ef0cf1on0w","vendor/draco/draco_decoder.js":"11798da0g645","vendor/draco/draco_decoder.wasm":"92322d1c616x","vendor/draco/draco_wasm_wrapper.js":"1720827215d0","voices/bay-0.mp3":"20c58a18o2k","voices/bay-1.mp3":"9aeba0f9v7w","voices/bay-10.mp3":"dcbfe060qvw","voices/bay-11.mp3":"f5963b15mb8","voices/bay-12.mp3":"63ed62d6fsk","voices/bay-13.mp3":"8f50975cock","voices/bay-14.mp3":"96a57b3bmfw","voices/bay-2.mp3":"3346459ckd8","voices/bay-3.mp3":"0a59d9a1t58","voices/bay-4.mp3":"342a8e78wd8","voices/bay-5.mp3":"1c3341b3kxw","voices/bay-6.mp3":"be59b214sdw","voices/bay-7.mp3":"1d8c02f3uhw","voices/bay-8.mp3":"c313f213obw","voices/bay-9.mp3":"54ffb79eqjw","voices/book-0.mp3":"702b7d244jz8","voices/book-1.mp3":"7c0f490858lw","voices/book-2.mp3":"4331483a4q98","voices/book-3.mp3":"5278292f4d7w","voices/book-4.mp3":"8fa3114a56uk","voices/book-5.mp3":"f03c57ba5z58","voices/book-6.mp3":"8d635b5a3lf8","voices/book-7.mp3":"5ca2eb354ljw","voices/book-8.mp3":"de551f2766bw","voices/book-9.mp3":"6a76e28a3qj8","voices/boss-arapaima.mp3":"936b25551yn8","voices/boss-flat.mp3":"9d7133bf1osk","voices/boss-gar.mp3":"cad372ab2298","voices/boss-grouper.mp3":"0990e4d61bv8","voices/boss-gt.mp3":"1c8c4fbb1dt8","voices/boss-gw.mp3":"7587ad8f1n58","voices/boss-king.mp3":"9a01674e1anw","voices/boss-marlin.mp3":"a63517c81rb8","voices/boss-mekong.mp3":"0ed5ecba1knw","voices/boss-oldblue.mp3":"fb1091582dgk","voices/boss-sword.mp3":"9060ef2d1hok","voices/boss-taimen.mp3":"6844ef781e98","voices/boss-tarpon.mp3":"bf1ed05b1hjw","voices/boss-tuna.mp3":"a358d9491k18","voices/chapter-c1.mp3":"9a96768e1xj8","voices/chapter-c2.mp3":"159e90561g1w","voices/chapter-c3.mp3":"3a3d44331kh8","voices/chapter-c4.mp3":"f3660f1f1f58","voices/chapter-c5.mp3":"3aa4f34f11jw","voices/chapter-c6.mp3":"3231c24b1hnw","voices/chapter-c7.mp3":"5842cecd1ip8","voices/chapter-e1.mp3":"92f978be217w","voices/chapter-e2.mp3":"346b2fc61qjw","voices/chapter-e3.mp3":"e2a39c27292k","voices/chapter-e4.mp3":"0e8a3aa418gk","voices/chapter-e5.mp3":"dc717cae1buk","voices/chapter-ice.mp3":"01f398a31ylw","voices/chapter-lantern.mp3":"7f6eff7aj5w","voices/ending-0.mp3":"83425d44npw","voices/ending-1.mp3":"92d839fblvw","voices/ending-10.mp3":"067c8f46p18","voices/ending-11.mp3":"d2c2f468rqk","voices/ending-12.mp3":"ed14ee09usk","voices/ending-13.mp3":"f5416ce8sqk","voices/ending-14.mp3":"76636509q5w","voices/ending-15.mp3":"e0542563obw","voices/ending-16.mp3":"5ff87b8bukk","voices/ending-17.mp3":"41869dcbzgk","voices/ending-18.mp3":"19406a3416v8","voices/ending-19.mp3":"45f3450djwk","voices/ending-2.mp3":"8befc2cen2k","voices/ending-20.mp3":"68baf434o8k","voices/ending-21.mp3":"974afb65zmk","voices/ending-22.mp3":"8fb54ac6wx8","voices/ending-23.mp3":"5f6236d998k","voices/ending-24.mp3":"e4dc40f9it8","voices/ending-25.mp3":"8911bcc4nyk","voices/ending-26.mp3":"0ffbd72aqqk","voices/ending-27.mp3":"dffe18bf8mk","voices/ending-28.mp3":"493ed7efquk","voices/ending-29.mp3":"828ab749wtw","voices/ending-3.mp3":"dbb4b158q0k","voices/ending-30.mp3":"4ebebf3cl8k","voices/ending-31.mp3":"a4749f217mk","voices/ending-32.mp3":"e6bba3f5oj8","voices/ending-33.mp3":"0abe9dddwyk","voices/ending-34.mp3":"909e192cuzw","voices/ending-35.mp3":"18937efaisk","voices/ending-36.mp3":"760437b8in8","voices/ending-37.mp3":"944f7569hrw","voices/ending-38.mp3":"eb155e53u0k","voices/ending-39.mp3":"588a9370nbw","voices/ending-4.mp3":"7fbd0ad2khw","voices/ending-40.mp3":"7023218cwmk","voices/ending-41.mp3":"43a101ddg6k","voices/ending-42.mp3":"8da865bemuk","voices/ending-43.mp3":"000b3e2df1w","voices/ending-44.mp3":"09369be1th8","voices/ending-45.mp3":"206aef42i0k","voices/ending-46.mp3":"02ac2c70c6k","voices/ending-5.mp3":"bed03aaarvw","voices/ending-6.mp3":"725f57ebqj8","voices/ending-7.mp3":"70959f5enqk","voices/ending-8.mp3":"3f190abbjvw","voices/ending-9.mp3":"39d1b8eanqk","voices/fish-bluegill-1.mp3":"9c6affeb9nw","voices/fish-boss-1.mp3":"0dc29ef9ht8","voices/fish-boss-2.mp3":"0c9c7feekek","voices/fish-catch-1.mp3":"71146ffcbp8","voices/fish-catch-2.mp3":"f57bd6a8a98","voices/fish-catch-3.mp3":"79864fc7a98","voices/fish-catch-4.mp3":"a05ee11da3w","voices/fish-catch-5.mp3":"3cb3ee2bc18","voices/fish-catch-6.mp3":"ed16203aa7w","voices/fish-fantasy-1.mp3":"4994579ejnw","voices/fish-fantasy-2.mp3":"3c7cccf5euk","voices/fish-first-1.mp3":"e8bba1bbh98","voices/fish-fresh-1.mp3":"9ca0392ddyk","voices/fish-fresh-2.mp3":"d3e07949frw","voices/fish-fresh-3.mp3":"a1749407hzw","voices/fish-hook-1.mp3":"602a4f7dbvw","voices/fish-ice-1.mp3":"08ff6584jnw","voices/fish-king-1.mp3":"626f2a44gbw","voices/fish-king-2.mp3":"4bac1639ffw","voices/fish-lobster-1.mp3":"0a436bfcbvw","voices/fish-long-1.mp3":"50b1ad37i6k","voices/fish-marlin-1.mp3":"4bf55a39c18","voices/fish-metre-1.mp3":"a39c7a46frw","voices/fish-prawn-1.mp3":"8827aa13dik","voices/fish-protected-1.mp3":"6da87d7acrw","voices/fish-protected-2.mp3":"f4eb290fbvw","voices/fish-puffer-1.mp3":"4a8731ddbak","voices/fish-quest-1.mp3":"d2ddd4f7bp8","voices/fish-quest-2.mp3":"03b46c47hik","voices/fish-rare-1.mp3":"e6582699fyk","voices/fish-rare-2.mp3":"f3977602d2k","voices/fish-rare-3.mp3":"d5e063d6enw","voices/fish-record-1.mp3":"5d81429bcmk","voices/fish-record-2.mp3":"ddaec96bh2k","voices/fish-record-3.mp3":"09d50e099nw","voices/fish-release-1.mp3":"a38cceab92k","voices/fish-release-2.mp3":"491b616cbbw","voices/fish-release-3.mp3":"ca973dde9nw","voices/fish-release-4.mp3":"8ee304128mk","voices/fish-runs-1.mp3":"1a842e73i6k","voices/fish-shark-1.mp3":"a852e6ddgbw","voices/fish-story-1.mp3":"7b6ff84ce98","voices/fish-story-2.mp3":"c0c779d3cmk","voices/fish-streak-1.mp3":"14f06713gbw","voices/fish-tilapia-1.mp3":"3a30091act8","voices/fish-tuna-1.mp3":"3a68bd2eazw","voices/fish-variant-1.mp3":"19a28658f7w","voices/fish-variant-2.mp3":"be2fbd59dt8","voices/gift-1.mp3":"ab85fce2e0k","voices/gift-10.mp3":"9ad4199eosk","voices/gift-11.mp3":"f831b4dbjd8","voices/gift-12.mp3":"7b8412c0kf8","voices/gift-13.mp3":"ccbecfcer58","voices/gift-14.mp3":"1caac8b2p2k","voices/gift-15.mp3":"8b7e591fk58","voices/gift-2.mp3":"caa485edp5w","voices/gift-3.mp3":"cdacfae6rpw","voices/gift-4.mp3":"9f92f2e9mn8","voices/gift-5.mp3":"69fb9d6fprw","voices/gift-6.mp3":"539fe2a2m58","voices/gift-7.mp3":"7c1abbeepl8","voices/gift-8.mp3":"e4fba7ecv58","voices/gift-9.mp3":"321ddbees9w","voices/gift-again.mp3":"7ad955c8fpw","voices/intro-0.mp3":"67dccfednd8","voices/intro-1.mp3":"f4ead6f2wrw","voices/intro-2.mp3":"e6b6cb5cquk","voices/intro-3.mp3":"f5dc519fnl8","voices/intro-4.mp3":"86d9b8c4ofw","voices/intro-5.mp3":"62a8e40brqk","voices/invite-0.mp3":"c8b76300stw","voices/invite-1.mp3":"3cc8f377kpw","voices/invite-2.mp3":"dfe575a5jqk","voices/invite-3.mp3":"2eed11228f8","voices/invite-4.mp3":"8b36309ej38","voices/lantern-0.mp3":"88bf69517l8","voices/lantern-1.mp3":"f8549132c3w","voices/lantern-2.mp3":"12c06f72ip8","voices/lantern-3.mp3":"c3f0afb8ip8","voices/lantern-4.mp3":"a4c09d85jdw","voices/letter-old.mp3":"cacc6a492wbw","voices/letter-player.mp3":"c3c308e2krw","voices/mer-0.mp3":"fc8aaf69hhw","voices/mer-1.mp3":"a8668e5eeyk","voices/mer-2.mp3":"e2423ffaemk","voices/mer-3.mp3":"381d0cb1i78","voices/mer-4.mp3":"80902d67g0k","voices/mer-5.mp3":"67e6b2bfjj8","voices/mer-6.mp3":"8d69233eiqk","voices/moon-0.mp3":"224018e34bz8","voices/moon-1.mp3":"ac0d29432d7w","voices/moon-2.mp3":"13e4397a2ob8","voices/moon-3.mp3":"398591742etw","voices/moon-4.mp3":"b92304e91zak","voices/moon-5.mp3":"5727f2f2208k","voices/moon-6.mp3":"b0ae90543jpw","voices/moon-7.mp3":"6c308d8f485w","voices/page-c1.mp3":"3c520429369w","voices/page-c2.mp3":"b98e1dbc32ek","voices/page-c3.mp3":"3bcef4bb3e3w","voices/page-c4.mp3":"0274c58e3lyk","voices/page-c5.mp3":"1995304d4s6k","voices/page-c6.mp3":"d3cf76782ijw","voices/page-c7.mp3":"0b81c34d3b58","voices/page-e1.mp3":"a79190901dyk","voices/page-e2.mp3":"415c93161wx8","voices/page-e3.mp3":"d3e6dd1a1euk","voices/page-e4.mp3":"8f5d27cc1jl8","voices/page-e5.mp3":"eebe5f171xt8","voices/page-ice.mp3":"1fd85a2c3fz8","voices/page-lantern.mp3":"76b5484f4j18","wail.mp3":"0489f69fiol"};
     THREE.DefaultLoadingManager.setURLModifier(url=>{
       const digest=revisions[url];
       return digest?url+'?v='+digest.slice(0,8):url;
     });
     // 所有素材走同一條排隊：眼前需要的先下載、失敗自動重試、下載過的長期存在手機（src/asset-net.js）
-    const mirror="https://cdn.jsdelivr.net/gh/onerkk/swamp-angler@26fb816683b3ebe88ffcb49b255e65def25c2644/";
+    const mirror="";
     const net=window.__NET=createAssetNet(window,{revisions,mirror:/\.github\.io$/.test(location.hostname)?mirror:'',report:(kind,msg)=>window.__DIAG?.add?.(kind,msg)});
     let bootLoc='lake';try{bootLoc=SPOTS[JSON.parse(localStorage.getItem('swampAngler.v1')||'{}').spot]?.loc||'lake';}catch(_){}
     net.setLanes(path=>{const W=window.__W,G=window.__G,loc=window.__SEALOC?.()||G?.loc||bootLoc;
@@ -24533,4 +24890,4 @@ requestAnimationFrame(frame);
   catch(e){ console.error(e); showErr('這個瀏覽器無法啟動 WebGL 3D 畫面。<br><small>'+String(e&&e.message||e)+'</small>'); }
 })();
 
-/*ENDAPPV:20261224192836*/
+/*ENDAPPV:20261224205202*/
