@@ -1,4 +1,4 @@
-/*APPV:20261224110854*/
+/*APPV:20261224114815*/
 // A restored species may be known without a measured catch. Keep this state
 // separate from zero, from an undiscovered species and from a measured record.
 const CatchRecords=(()=>{
@@ -4878,8 +4878,7 @@ uniform float uSubmergedOn;
 uniform vec3 uScatter;
 uniform float uWave;
 uniform float uWaterLOD;
-uniform sampler2D uWaveTex;
-uniform sampler2D uFoamTex;
+uniform sampler2D uWaveTex; // R、G＝細波斜率，B＝泡沫。合成一張是因為手機每支著色器最多 16 張貼圖
 uniform sampler2D uIsleTex;
 uniform vec4 uIsle;      // 中心 x、z，1/邊長，開關
 uniform vec3 uIsleGlow;  // 水下發光色（藍洞、熔岩）
@@ -5182,8 +5181,8 @@ void main(){
     { float wcN = noise2(vW.xz*0.35 + vec2(uTime*0.05, uTime*0.03))*0.6 + noise2(vW.xz*1.3 - uTime*0.08)*0.4;
       float wc = smoothstep(.26,.64,vH+wcN*.12)*clamp((uWind.z-.28)*1.35,0.0,1.0)*(1.0 - smoothstep(60.0, 260.0, dist));
       wc *= smoothstep(0.45, 0.8, noise2(vW.xz*0.06 + vec2(uTime*0.02, 0.0)))*smoothstep(0.3, 0.7, noise2(vW.xz*1.7 + vec2(uTime*.15,-uTime*.11)));   // 白沫零星成塊，不會沿著浪的等高線連成一條條白線
-      vec3 lace=texture2D(uFoamTex,p*.17+waveSample.xz*.06).rgb;
-      wc=smoothstep(1.02-wc,1.32-wc,lace.r*.75+lace.b*.35)*step(.02,wc);
+      float lace=texture2D(uWaveTex,p*.17+waveSample.xz*.06).b;
+      wc=smoothstep(1.02-wc,1.32-wc,lace*1.1)*step(.02,wc);
       bodyD = mix(bodyD, vec3(0.86, 0.90, 0.92)*(0.35 + 0.65*uLightK), wc*0.8);F*=1.-wc*.8; }
     #endif
     refl*=mix(vec3(.80,.92,1.),vec3(1.),1.-uPhotoPhase.y);
@@ -5281,12 +5280,12 @@ void main(){
     float sheltered=smoothstep(.15,.75,openSky);
     float puls=noise2(p*.045+3.)*6.28;
     float run=(.5+.5*sin(uTime*.62+puls))*(1.2+1.9*uWind.z)*sheltered;
-    vec3 lace=texture2D(uFoamTex,p*.115+vec2(uTime*.006,-uTime*.004)).rgb;
-    vec3 lace2=texture2D(uFoamTex,p*.33-vec2(uTime*.011,uTime*.008)).rgb;
+    float lace=texture2D(uWaveTex,p*.115+vec2(uTime*.006,-uTime*.004)).b;
+    float lace2=texture2D(uWaveTex,p*.33-vec2(uTime*.011,uTime*.008)).b;
     float edge=exp(-pow(max(0.,abs(shore-run*.55)-.15)*mix(3.2,1.25,sheltered),1.4));
     float trail=smoothstep(4.6+2.4*uWind.z,.2,shore)*(.28+.42*uWind.z)*sheltered;
     float cover=clamp(edge*mix(.35,.95,sheltered)+trail,0.,1.);
-    float f=smoothstep(1.02-cover,1.42-cover,lace.r*.72+lace2.r*.45)*step(.01,cover)*isleK;
+    float f=smoothstep(1.02-cover,1.42-cover,lace*.86+lace2*.54)*step(.01,cover)*isleK;
     foamS=max(foamS,f*mix(.35,1.35,sheltered)*mix(.25,1.,openSky));
   }
   if(uSea<.5&&nearShore>.01&&isleK<.02){
@@ -5393,8 +5392,8 @@ const bedTex=new T.TextureLoader().load('models/home/clean_pebbles_Diffuse.jpg')
 let reefBedTex=null;
 bedTex.wrapS=bedTex.wrapT=T.RepeatWrapping; bedTex.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
 const WU = Object.assign({}, U, {uLakeBed:{value:bedTex}, uRip:{value:rip}, uRipCount:{value:0}, uDeep:{value:new T.Vector3(0.010,0.019,0.011)}, uScatter:{value:new T.Vector3(0.018,0.045,0.026)}, uWave:{value:1.0},
-  uWaveTex:{value:flatTex(128,128,128)},uFoamTex:{value:flatTex(0,0,0)},uIsleTex:{value:flatTex(255,255,255)},uIsle:{value:new T.Vector4(0,0,0,0)},uIsleGlow:{value:V()},uIsleBed:{value:new T.Vector4(.6,.55,.42,1)},uLamp:{value:new T.Vector4(0,0,0,0)},uGlowTide:{value:0} });
-for(const [k,file] of [['uWaveTex','wave.webp'],['uFoamTex','foam.webp']])new T.TextureLoader().load('models/wonders/tex/'+file,t=>{t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());WU[k].value=t;});
+  uWaveTex:{value:flatTex(128,128,0)},uIsleTex:{value:flatTex(255,255,255)},uIsle:{value:new T.Vector4(0,0,0,0)},uIsleGlow:{value:V()},uIsleBed:{value:new T.Vector4(.6,.55,.42,1)},uLamp:{value:new T.Vector4(0,0,0,0)},uGlowTide:{value:0} });
+for(const [k,file] of [['uWaveTex','water.webp']])new T.TextureLoader().load('models/wonders/tex/'+file,t=>{t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());WU[k].value=t;});
 const waterMat = new T.ShaderMaterial({uniforms:WU, vertexShader:SH.waterVS, fragmentShader:SH.common+SH.waterFS, extensions:{derivatives:true}, depthWrite:false});
 // The near grid owns everything inside 139 m. Leave a narrow overlap
 // for the exact radial test instead of rasterising two full water surfaces.
@@ -18382,7 +18381,7 @@ const PWA=(()=>{ let deferred=null, installed=matchMedia('(display-mode: standal
   window.addEventListener('appinstalled',()=>{ installed=true; deferred=null; });
 /* 自動偵測新版本：網頁內建這次部署的版本號，定時（開啟時、每 10 分鐘、切回畫面時）比對伺服器上的 version.json；
    有新版就在畫面上方跳出「有新版本」，玩家按下後清掉舊快取並重新載入（存檔在 localStorage，不受影響） */
-(()=>{ const APP_VER='20261224110854'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
+(()=>{ const APP_VER='20261224114815'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
   { const tag=document.createElement('div'); tag.id='verTag'; tag.textContent='版本 '+APP_VER.slice(4,8)+'-'+APP_VER.slice(8,12); tag.style.cssText='position:fixed;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 6px);z-index:95;font:11px system-ui;color:rgba(255,255,255,.45);pointer-events:none';
     document.body.appendChild(tag); const sb=document.getElementById('startBtn'); if(sb) sb.addEventListener('click',()=>setTimeout(()=>tag.remove(),400)); }   /* 標題畫面右下角顯示版本號：一眼就能確認手機上跑的是不是最新版 */
   const bar=document.createElement('div');bar.id='updateNotice'; bar.style.cssText='position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translateX(-50%);z-index:90;display:none;align-items:center;gap:10px;padding:9px 14px;border-radius:999px;background:rgba(20,30,48,.92);border:1px solid rgba(255,214,120,.6);color:#ffe3a3;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.45);font-family:sans-serif';
@@ -23907,4 +23906,4 @@ requestAnimationFrame(frame);
   catch(e){ console.error(e); showErr('這個瀏覽器無法啟動 WebGL 3D 畫面。<br><small>'+String(e&&e.message||e)+'</small>'); }
 })();
 
-/*ENDAPPV:20261224110854*/
+/*ENDAPPV:20261224114815*/

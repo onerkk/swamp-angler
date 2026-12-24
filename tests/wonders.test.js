@@ -91,3 +91,10 @@ test('岩石與海面著色器：遠景不取法線、主畫面與倒影共用�
   assert.match(W,/uFar>\.5\)return n/);const B=src('b.js');assert.match(B,/uniform sampler2D uIsleTex/);assert.match(B,/uReflOn > 0\.5/);assert.match(B,/else if\(isleK>0\.\)/,'低畫質要有岩壁倒影');
   assert.equal((B.match(/2100/g)||[]).length>=1,true);
 });
+test('水面著色器的貼圖不超過手機上限 16 張',()=>{
+  const B=src('b.js'),i=B.indexOf('common:'),names=new Set();for(const m of B.matchAll(/uniform\s+sampler2D\s+([\w\s,]+);/g))for(const n of m[1].split(','))names.add(n.trim());
+  const water=B.slice(B.indexOf('uniform sampler2D uCoveField')-4000);assert.ok(water.length>1000);void i;
+  // 天空專用、不進水面的貼圖
+  const sky=['uRadianceA','uRadianceB','uReelMoon'];const used=[...names].filter(n=>!sky.includes(n)&&(/^u/.test(n)));assert.ok(used.includes('uIsleTex')&&used.includes('uWaveTex'));
+  assert.ok(used.length<=16,used.length+' 張：'+used.join(' ')+'。完整檢查請跑 python3 tests/check-phone-gpu.py');
+});
