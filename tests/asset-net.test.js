@@ -91,7 +91,7 @@ test('every bundled asset has a fingerprint and size that match the file',()=>{
  const root=path.join(__dirname,'..'),main=fs.readFileSync(path.join(root,'app_main.js'),'utf8'),at=main.indexOf('const revisions={"')+16;
  const rev=JSON.parse(main.slice(at,main.indexOf('}',at)+1)),crypto=require('node:crypto');
  for(const need of['models/yacht.glb','sea_day_band.jpg','models/wonders/arch.json','models/wonders/arch_near.glb','models/wonders/tex/water.webp','vendor/draco/draco_decoder.wasm'])assert.ok(rev[need],need);
- for(const [p,v]of Object.entries(rev)){const f=fs.readFileSync(path.join(root,p));assert.equal(v.slice(0,8),crypto.createHash('md5').update(f).digest('hex').slice(0,8),p);assert.equal(parseInt(v.slice(8),36),f.length,p);}
+ for(const [p,v]of Object.entries(rev)){const f=fs.readFileSync(path.join(root,p));assert.equal(v.slice(0,8),crypto.createHash('sha256').update(f).digest('hex').slice(0,8),p);assert.equal(parseInt(v.slice(8),36),f.length,p);}
 });
 
 /* ---- 抵達畫面 ---- */

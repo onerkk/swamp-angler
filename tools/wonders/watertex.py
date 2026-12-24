@@ -5,8 +5,14 @@ from scipy import ndimage as nd
 from scipy.spatial import cKDTree
 O=os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../models/wonders/tex/')
 N=512;L=16.;r=np.random.RandomState(4);k=np.fft.fftfreq(N,L/N)*2*np.pi;KX,KY=np.meshgrid(k,k);K=np.hypot(KX,KY)+1e-9
-kp=2*np.pi/3.4;S=K**-3.6*np.exp(-1.1*(kp/K)**2)*np.exp(-(K/75)**2);c=KX/K;D=.18+.82*np.abs(c)**3*(c>0)+.25*np.abs(c)**2*(c<=0)
-A=np.sqrt(S*D)*(r.randn(N,N)+1j*r.randn(N,N))/np.sqrt(2);h=np.fft.ifft2(A).real;sx=np.fft.ifft2(1j*KX*A).real;sy=np.fft.ifft2(1j*KY*A).real
+# 能量集中在主波長附近：太寬的波譜每個尺度都一樣強，看起來像雲而不是波浪
+kp=2*np.pi/2.9;c=KX/K;up=(c>0);D=np.where(up,np.abs(c)**5,.05*np.abs(c)**2)+.035
+S=(K/kp)**-6.2*np.exp(-1.25*(kp/K)**2);A=np.sqrt(S*D)*(r.randn(N,N)+1j*r.randn(N,N));A[0,0]=0
+back=lambda q:np.fft.ifft2(q).real;h=back(A);h_=1/h.std();A=A*h_;h=h*h_
+# 尖波峰、寬波谷：水面質點往波峰靠攏
+dx,dy=back(-1j*KX/K*A),back(-1j*KY/K*A);amp=.118;lam=1.15;px=L/N;Y,X=np.mgrid[0:N,0:N].astype(float);u,v=X.copy(),Y.copy();samp=lambda q,x,y:nd.map_coordinates(q,[y.ravel(),x.ravel()],order=1,mode='grid-wrap').reshape(N,N)
+for _ in range(12):u=X-lam*amp*samp(dx,u,v)/px*-1;v=Y-lam*amp*samp(dy,u,v)/px*-1
+H=samp(h,u,v)*amp;H=nd.gaussian_filter(H,.7,mode='wrap');sx=(np.roll(H,-1,1)-np.roll(H,1,1))/(2*px);sy=(np.roll(H,-1,0)-np.roll(H,1,0))/(2*px)
 s=max(sx.std(),sy.std());f=lambda a,q:np.clip(a/q*.5+.5,0,1);slope=[f(sx,s*3.4),f(sy,s*3.4)]
 print('斜率比',sx.std()/s,sy.std()/s,'編碼峰值=3.4σ')
 def cells(n,seed):

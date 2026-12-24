@@ -185,7 +185,11 @@ function setLoc(l){ loc=l; G.loc=l; const sea=l==='sea', ice=l==='ice'; if(sea) 
 /* ---------- 美景事件 ---------- */
 const ev={id:null,t:0,dur:0,shot:false,data:{}}; let evT=rand(20,40), lastRain=0, forced=null, lakeT=0;
 const banner=$('scene');
+/* 海豚、鯨、鯊、飛魚需要開闊的水面：四周 45 公尺內有岩壁（海蝕洞、峰林水道、峽灣邊）就不出現 */
+function roomy(){const w=window.__WON;if(!w||!w.siteAt)return true;const b=base();for(let a=0;a<6.28;a+=.785)for(const r of[12,28,45]){const x=b.x+Math.cos(a)*r,z=b.z+Math.sin(a)*r;if(w.siteAt(x,z)&&w.room(x,z)<2.5)return false;}return true;}
+let roomAt=0;
 function canEv(id,day,wx){
+  if(/^(dolphin|flyfish|whale|shark)$/.test(id)&&!roomy())return false;
   const sea=loc==='sea', p=c.period();
   if(id==='rainbow') return day>.5&&wx.c<.75&&(lastRain>0||Math.random()<.2);
   if(id==='flock') return (p==='day'||p==='dusk'||p==='dawn')&&wx.r<.3;
@@ -230,6 +234,7 @@ function updEv(dt,t,wx,day){
   if(!ev.id){ evT-=dt; if(evT<=0){ evT=loc==='sea'?rand(30,60):rand(45,90); if(c.underwater()) return;
       if(forced&&canEv(forced,day,wx)){ startEv(forced); forced=null; return; } forced=null;
       const ids=Object.keys(SCENES).filter(id=>canEv(id,day,wx)); if(ids.length) startEv(ids[Math.floor(Math.random()*ids.length)]); } return; }
+  if((roomAt-=dt)<0){roomAt=.6;if(/^(dolphin|flyfish|whale|shark)$/.test(ev.id)&&!roomy()){endAll();return;}}   // 船開進洞裡或水道，海豚就留在外海
   ev.t+=dt; const k=ev.t/ev.dur, d=ev.data;
   if(ev.id==='rainbow'){ const sd=W.U.uSunDisk.value; tv.copy(sd).multiplyScalar(-800).add(cw); rainbow.position.copy(tv); rainbow.lookAt(cw); rbMat.uniforms.uA.value=.32*sstep(0,.15,k)*(1-sstep(.8,1,k))*(1-wx.c); }
   else if(ev.id==='flock'){

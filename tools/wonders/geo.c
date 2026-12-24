@@ -141,7 +141,7 @@ F lava_mask(F x,F z){F r=sqrtf(x*x+z*z),a=atan2f(z,x);static const F A[3]={1.15f
 static F volc(F x,F y,F z){F r=sqrtf(x*x+z*z),a=atan2f(z,x);F co=178+22*ns(cosf(a)*1.6f,sinf(a)*1.6f,2)+9*ns(cosf(a)*5,sinf(a)*5,7);
  F s=cl(1-(r-22)/(co-22),-.6f,1.4f);F H=s>0?148*powf(s,1.55f)+8.5f*ss(0,.05f,s):s*60;
  F gul=rg(cosf(a)*3.6f+r*.004f,sinf(a)*3.6f,r*.006f,3);H-=(1-gul)*9*ss(24,70,r)*ss(co,co-60,r)*1.1f;
- F cr=ss(24,15,r);H=mixf(H,112+ns(x*.1f,0,z*.1f),cr);H+=2.5f*ss(30,24,r)*ss(17,23,r)*ns(cosf(a)*6,sinf(a)*6,1)*3;
+ F cr=ss(24,15,r);H=mixf(H,112+ns(x*.1f,0,z*.1f),cr);H+=ss(34,24,r)*ss(17,23,r)*(8.f*ns(cosf(a)*1.25f+4.f,sinf(a)*1.25f,1)+1.5f*ns(cosf(a)*4.f,sinf(a)*4.f,6));
  F m=lava_mask(x,z);H-=2.6f*m*ss(20,30,r);H+=1.7f*fbk(x*.05f,0,z*.05f,4)*ss(20,36,r)*2;
  F d=(y-H)*.55f;d-=1.3f*rg(x*.09f,y*.09f,z*.09f,3)*(1-m)*ss(18,30,r);d+=.55f*fbk(x*.22f,y*.22f,z*.22f,3)*(1-m)+.5f*fabsf(ns(x*.1f,y*.1f,z*.1f));
  F nt=(y-.6f)/1.1f;d+=1.1f*expf(-nt*nt)*ss(co-14,co,r);return mn(d,y+14);}

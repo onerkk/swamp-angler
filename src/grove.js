@@ -49,21 +49,24 @@ function plant(root,A,B,card){
   const CA=card.geometry.attributes.aT,CB=card.geometry.attributes.aK;CA.setUsage(T.DynamicDrawUsage);CB.setUsage(T.DynamicDrawUsage);
   const cx=new T.Vector3();
   /* 選出畫面扇形內的樹並依距離分級。扇形左右各放寬 14 度，轉頭時不會看到樹突然冒出來 */
-  function update(eye,yaw,half,frac,show){
+  function update(eye,yaw,half,frac,show,lim=1e9){
     if(!show){for(const k in sets)sets[k].m.visible=false;card.visible=false;last=null;return;}
     const t=tier(),big=n>6000,R=t==='low'?[0,22,60]:t==='mid'?(big?[13,38,90]:[15,46,120]):big?[20,56,135]:[25,74,195];   // 樹特別多的峰林，距離等級收緊
-    if(last&&Math.hypot(eye.x-last.x,eye.z-last.z)<1.2&&Math.abs(eye.y-last.y)<2&&Math.abs(Math.atan2(Math.sin(yaw-last.yaw),Math.cos(yaw-last.yaw)))<.07&&last.t===t&&last.f===frac)return;
-    last={x:eye.x,y:eye.y,z:eye.z,yaw,t,f:frac};for(const k in sets)sets[k].n=0;let far=0;
+    if(last&&Math.hypot(eye.x-last.x,eye.z-last.z)<1.2&&Math.abs(eye.y-last.y)<2&&Math.abs(Math.atan2(Math.sin(yaw-last.yaw),Math.cos(yaw-last.yaw)))<.07&&last.t===t&&last.f===frac&&last.lim===lim)return;
+    last={x:eye.x,y:eye.y,z:eye.z,yaw,t,f:frac,lim};for(const k in sets)sets[k].n=0;let far=0;
     const w=Math.min(1.55,half+.25),fx=-Math.sin(yaw),fz=-Math.cos(yaw),all=w>=1.5,cw=Math.cos(w),sw=Math.sin(w),N=Math.round(n*frac);
     for(let i=0;i<N;i++){const x=A[i*4]-eye.x,y=A[i*4+1]-eye.y,z=A[i*4+2]-eye.z,s=A[i*4+3];
       if(!all){const f=x*fx+z*fz,r=Math.abs(x*fz-z*fx);if(r*cw-f*sw>s*1.4)continue;}
-      const d=Math.sqrt(x*x+y*y+z*z)-s*.3,l=d<R[0]?0:d<R[1]?1:d<R[2]?2:3,q=ready&&l<3?sets[KIND[B[i*2]|0]+l]:null;
+      const d=Math.sqrt(x*x+y*y+z*z)-s*.3;if(d>lim)continue;const l=d<R[0]?0:d<R[1]?1:d<R[2]?2:3,q=ready&&l<3?sets[KIND[B[i*2]|0]+l]:null;
       if(q&&q.n<cap[l]){const j=q.n++;q.a.array.set(A.subarray(i*4,i*4+4),j*4);q.b.array.set(B.subarray(i*2,i*2+2),j*2);}
       else if(B[i*2]<4.5){CA.array.set(A.subarray(i*4,i*4+4),far*4);CB.array.set(B.subarray(i*2,i*2+2),far*2);far++;}}
     for(const k in sets){const q=sets[k];q.g.instanceCount=q.n;q.m.visible=q.n>0;if(q.n){q.a.updateRange.count=q.n*4;q.b.updateRange.count=q.n*2;q.a.needsUpdate=q.b.needsUpdate=true;}}
     card.geometry.instanceCount=far;card.visible=far>0;CA.updateRange.count=far*4;CB.updateRange.count=far*2;CA.needsUpdate=CB.needsUpdate=true;void cx;
   }
-  return{update,sets,stats:()=>Object.fromEntries(Object.entries(sets).map(([k,q])=>[k,q.n]))};
+  /* 倒影：同一批樹換成最精簡的網格來畫，畫完換回來 */
+  const slim={};
+  function reflect(on){for(const k in sets){const l=+k[1];if(l>1)continue;const q=sets[k],lo=sets[k[0]+'2'];if(!lo)continue;let g=slim[k];if(!g){g=slim[k]=new T.InstancedBufferGeometry();g.index=lo.g.index;for(const a in lo.g.attributes)g.setAttribute(a,lo.g.attributes[a]);g.setAttribute('aT',q.a);g.setAttribute('aK',q.b);}g.instanceCount=q.n;q.m.geometry=on?g:q.g;}}
+  return{update,reflect,sets,stats:()=>Object.fromEntries(Object.entries(sets).map(([k,q])=>[k,q.n]))};
 }
 return{plant,mat};
 }

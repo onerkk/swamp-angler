@@ -115,3 +115,38 @@ test('anchoring at a wonder faces it, and its terrain is part of the arrival gat
     assert.ok((Math.sin(az)*cx-Math.cos(az)*cz)/l>.7,w.id+' looks at open sea');}
   assert.match(d,/WON\.arrived\(SPOTS\[G\.spot\]\?\.id\)/);
 });
+
+/* ---- 自動巡航 ---- */
+const {decodeChart,planRoute,steerRoute}=require('../src/route.js'),{stepBoatMotion}=require('../src/boat-motion.js');
+const CHART=decodeChart(JSON.parse(fs.readFileSync(path.join(root,'models/wonders/chart.json')))),clearSea=(x,z)=>SEA.siteAt(x,z)?SEA.room(x,z):CHART.clear(x,z);
+test('障礙圖完整，而且和每處秘境的航行圖一致',()=>{
+  assert.ok(CHART.complete);let wrong=0,n=0;
+  for(const s of SEA.sites){if(s.w.loc!=='sea')continue;for(let k=0;k<4000;k++){const x=s.cx+(((k*.618034)%1)*2-1)*s.half*.96,z=s.cz+(((k*.754878)%1)*2-1)*s.half*.96,r=SEA.room(x,z),q=CHART.clear(x,z);n++;if(r<.5&&q>5)wrong++;}}
+  assert.ok(wrong/n<.004,'障礙圖過期，請重跑 tools/wonders/chart.py：'+wrong+'/'+n);
+});
+test('自動巡航在每兩處之間都繞開島和礁石，全程不碰岩壁',()=>{
+  const spots=[...SPOTS.filter(s=>s.loc==='sea'&&!s.wonder).map(s=>({id:s.id,x:s.pos[0],z:s.pos[1],head:s.head})),...WONDERS.filter(w=>w.loc==='sea').map(w=>({id:w.id,...start(w),head:SPOTS.find(s=>s.id===w.id).head}))];let worst=99,slow=0,trips=0;
+  for(const a of spots)for(const b of spots){if(a===b||!WONDERS.some(w=>w.id===b.id))continue;trips++;
+    const r=planRoute(a,b,clearSea,{});assert.ok(r,a.id+'→'+b.id+' 找不到航線');
+    const boat={v:0,w:0},p={x:a.x,z:a.z};let head=a.head,t=0,hit=0,min=99;const dt=.05;
+    for(;t<400;t+=dt){if(Math.hypot(b.x-p.x,b.z-p.z)<14)break;const o=steerRoute(r,p,head,boat.v,clearSea);stepBoatMotion(boat,o.thr,o.turn,true,dt);head-=boat.w*dt;p.x-=Math.sin(head)*boat.v*dt;p.z-=Math.cos(head)*boat.v*dt;const q=SEA.pushHull(p,head,true);if(q.hit>.001){hit++;head+=q.turn;boat.v*=Math.max(.2,1-q.hit*2.4);}min=Math.min(min,clearSea(p.x,p.z));}
+    assert.ok(t<400,a.id+'→'+b.id+' 沒有抵達');assert.equal(hit,0,a.id+'→'+b.id+' 撞到岩壁 '+hit+' 次，最近 '+min.toFixed(1)+' 公尺');worst=Math.min(worst,min);slow=Math.max(slow,t/(r.length/16.5));}
+  assert.ok(trips>=60);assert.ok(worst>1.5,'最近離岩壁 '+worst);assert.ok(slow<2.6,'最慢是直線全速的 '+slow.toFixed(2)+' 倍');
+});
+test('被困在封閉水域時老實說找不到路，不會亂開',()=>{
+  assert.equal(planRoute({x:0,z:0},{x:300,z:0},(x,z)=>{const d=Math.abs(Math.hypot(x,z)-60)-6;return d;},{}),null);
+  const r=planRoute({x:-200,z:0},{x:200,z:0},(x,z)=>Math.hypot(x,z)-70,{});assert.ok(r.points.every(p=>Math.hypot(p.x,p.z)>72));assert.ok(r.length>430&&r.length<560,'繞島距離 '+r.length);
+});
+const glbJson=f=>{const b=fs.readFileSync(path.join(root,f));return JSON.parse(b.toString('utf8',20,20+b.readUInt32LE(12)));};
+test('真岩壁：六個秘境的近景都帶兩層岩面座標，貼圖與著色器對得上',()=>{
+  for(const id of['arch','grotto','karst','cave','fjord','volcano']){const j=glbJson('models/wonders/'+id+'_near.glb'),m=j.meshes.filter(q=>/^(lime|bed|joint)$/.test(q.name));assert.ok(m.length,id+' 沒有掃描岩壁');
+    for(const q of m){const a=q.primitives[0].attributes;assert.ok('TEXCOORD_1'in a&&'_SCAN'in a,id+' '+q.name+' 少了岩面座標，交界會出現硬邊');for(const k of['_d','_n'])assert.ok(has('models/wonders/tex/cliff_'+q.name+k+'.webp'));assert.match(cut(W,'const TONE={','function rockMaterial'),new RegExp('\\b'+id+':\\{[^}]*'+q.name+':\\['));}
+    assert.ok(fs.statSync(path.join(root,'models/wonders/'+id+'_near.glb')).size<3.2e6,id+' 近景檔太大，慢網路等太久');}
+});
+test('環景鏡頭貼近水面時都在水上，不會鑽進岩壁',()=>{
+  const P=evalObj(E,'const PATHS=',';\nlet tour=null');
+  for(const w of WONDERS)for(const p of P[w.id]){if(p[1]>5)continue;const d=w.turn||1,k=H(w).sd(w.at[0]+d*p[0],w.at[1]+d*p[2]);assert.ok(k>1.2,`${w.id} ${p.slice(0,3)} 離岸只有 ${k.toFixed(1)} 公尺`);}
+});
+test('樹的距離上限只用在真正的洞穴，狹窄水道兩岸的樹不可消失',()=>{
+  assert.match(W,/\(s\.w\.kind==='cave'\|\|s\.w\.kind==='grotto'\)&&s\.dist<30&&shade<\.7\?46:1e9/);
+});

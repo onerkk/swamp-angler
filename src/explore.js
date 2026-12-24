@@ -37,7 +37,7 @@ const css=document.createElement('style');css.textContent=`
 .wxp h2,.wxp h3,.wxs{font-family:"Noto Serif TC","Songti TC","PMingLiU",serif;font-weight:700;letter-spacing:.06em}
 #wxNav{position:fixed;z-index:24;left:50%;top:calc(72px + env(safe-area-inset-top,0px));transform:translateX(-50%);display:flex;align-items:center;gap:9px;min-height:44px;padding:5px 14px 5px 7px;border-radius:24px;border:1px solid var(--line);background:linear-gradient(180deg,rgba(14,38,48,.82),rgba(6,20,27,.82));box-shadow:0 6px 18px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.12);color:#eef3f0;font-size:14px;white-space:nowrap;touch-action:manipulation}
 #wxNav svg{width:32px;height:32px;flex:none}#wxNav b{font-weight:700}#wxNav small{color:var(--dim);font-size:12px;font-variant-numeric:tabular-nums;margin-left:2px}
-#wxAct{position:fixed;z-index:27;left:50%;bottom:calc(176px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);min-height:52px;padding:0 24px;border-radius:26px;border:1px solid rgba(255,226,160,.7);background:linear-gradient(180deg,#f0cb7c,#bd8a35);color:#2a1a05;font-size:17px;font-weight:800;box-shadow:0 8px 24px rgba(0,0,0,.45),0 0 26px rgba(240,200,110,.45);white-space:nowrap;animation:wxpulse 2.2s ease-in-out infinite;touch-action:manipulation}
+#wxAct{position:fixed;z-index:27;left:50%;bottom:calc(254px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);min-height:52px;padding:0 24px;border-radius:26px;border:1px solid rgba(255,226,160,.7);background:linear-gradient(180deg,#f0cb7c,#bd8a35);color:#2a1a05;font-size:17px;font-weight:800;box-shadow:0 8px 24px rgba(0,0,0,.45),0 0 26px rgba(240,200,110,.45);white-space:nowrap;animation:wxpulse 2.2s ease-in-out infinite;touch-action:manipulation}
 @keyframes wxpulse{50%{box-shadow:0 8px 24px rgba(0,0,0,.45),0 0 44px rgba(255,214,120,.85)}}
 #wxCard{position:fixed;z-index:130;inset:0;display:flex;flex-direction:column;justify-content:flex-end;pointer-events:none;opacity:0;transition:opacity .9s}
 #wxCard.on{opacity:1}#wxCard:before,#wxCard:after{content:"";position:absolute;left:0;right:0;height:0;background:#000;transition:height 1s cubic-bezier(.2,.7,.2,1)}#wxCard:before{top:0}#wxCard:after{bottom:0}#wxCard.on:before,#wxCard.on:after{height:8vh}
@@ -67,7 +67,7 @@ body.wxTouring>*:not(#c):not(#wxTour):not(#toast):not(#fade):not(script):not(sty
 /* 轉動鏡頭出現「回正」時，海圖鈕讓出位置，右側按鈕不會往上疊到對話 */
 #boatCenter:not([hidden])~#boatChart{display:none!important}
 body.wxQuiet #wxNav,body.wxQuiet #wxAct,body.sheetOn #wxNav,body.sheetOn #wxAct,body.navOpen #wxNav{display:none!important}
-@media(orientation:landscape) and (max-height:600px){#wxNav{top:calc(10px + env(safe-area-inset-top,0px))}#wxBody.list{display:grid;grid-auto-rows:max-content;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}#wxBody.list .wxd{margin:0;max-width:none;width:100%}#wxBody.list .im{height:120px}#wxBody.relic{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:14px;align-items:start}#wxBody.relic .wxd{margin:4px 0 0}#wxAtlas header{padding-bottom:4px}#wxAtlas header h2{font-size:19px}#wxAct{bottom:calc(24px + env(safe-area-inset-bottom,0px))}#wxBody.map{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:14px;align-items:start}#wxBody.map .wxd{margin-top:0}#wxCard h2{font-size:34px}#wxCard .in{padding-bottom:calc(9vh + 8px)}#wxCard p{font-size:13.5px;line-height:1.6}.wxg{grid-template-columns:repeat(4,1fr)}#wxLoot{padding-top:34px}}
+@media(orientation:landscape) and (max-height:600px){#wxAct{bottom:calc(150px + env(safe-area-inset-bottom,0px))}#wxNav{top:calc(10px + env(safe-area-inset-top,0px))}#wxBody.list{display:grid;grid-auto-rows:max-content;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}#wxBody.list .wxd{margin:0;max-width:none;width:100%}#wxBody.list .im{height:120px}#wxBody.relic{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:14px;align-items:start}#wxBody.relic .wxd{margin:4px 0 0}#wxAtlas header{padding-bottom:4px}#wxAtlas header h2{font-size:19px}#wxAct{bottom:calc(24px + env(safe-area-inset-bottom,0px))}#wxBody.map{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:14px;align-items:start}#wxBody.map .wxd{margin-top:0}#wxCard h2{font-size:34px}#wxCard .in{padding-bottom:calc(9vh + 8px)}#wxCard p{font-size:13.5px;line-height:1.6}.wxg{grid-template-columns:repeat(4,1fr)}#wxLoot{padding-top:34px}}
 @media(prefers-reduced-motion:reduce){#wxAct{animation:none}#wxCard,#wxLoot{transition:none}}`;
 document.head.appendChild(css);
 const el=(tag,id,html)=>{const e=document.createElement(tag);e.id=id;e.className='wxp';if(html)e.innerHTML=html;e.hidden=true;document.body.appendChild(e);return e;};
@@ -94,14 +94,32 @@ function drawNav(t){
 }
 function site_(w){const s=WON.byId[w.id];return s&&s.st.near&&s.dist<430&&!WON.ready(s)?'　景色下載中':'';}
 nav.addEventListener('click',()=>{c.Snd.click?.();openAtlas('map');});
-/* 自動巡航：沿航標前進，岩壁靠近時自己繞開；碰搖桿就交還給玩家 */
+/* 自動巡航：先規劃整條航線（src/route.js）再出發，繞過島和礁石；碰搖桿就交還給玩家 */
+let chartMap=null,chartAsk=0,course=null;const bumps=[];
+function loadChart(){if(chartMap||chartAsk)return;chartAsk=1;(window.__NET?window.__NET.json('models/wonders/chart.json'):fetch('models/wonders/chart.json').then(r=>r.json())).then(d=>{chartMap=decodeChart(d);course=null;},()=>{chartAsk=0;});}
+function clearWater(x,z){
+  let r=WON.siteAt(x,z)?WON.room(x,z):chartMap&&G.loc==='sea'?chartMap.clear(x,z):30;
+  if(c.water)r=Math.min(r,c.water(x,z));
+  for(const q of bumps)r=Math.min(r,Math.hypot(x-q.x,z-q.z)-q.r);                 // 剛剛撞過的地方
+  return r;
+}
+function plan(w){
+  const p=world(w),r=planRoute({x:G.base.x,z:G.base.z},{x:p[0],z:p[1]},clearWater,{cell:G.loc==='sea'?4:2,margin:G.loc==='sea'?280:70,need:G.loc==='sea'?2.6:1.5});
+  return course=r?Object.assign(r,{id:w.id,full:!!chartMap,map:!!WON.byId[w.id].map,x:G.base.x,z:G.base.z,still:0,tries:course?.id===w.id?course.tries:0}):null;
+}
 function autopilot(KY,dt){
-  if(!G.autoSail)return null;const w=WONDERS.find(q=>q.id===G.autoSail);if(!w||Math.abs(KY.thr)>.12||Math.abs(KY.turn)>.12||G.state!=='idle'){G.autoSail=null;return null;}
-  const p=world(w),dx=p[0]-G.base.x,dz=p[1]-G.base.z,d=Math.hypot(dx,dz);if(d<14){G.autoSail=null;c.toast('⚓ 抵達'+w.name,'good',2400);return{thr:0,turn:0};}
+  if(!G.autoSail){course=null;return null;}const w=WONDERS.find(q=>q.id===G.autoSail);if(!w||Math.abs(KY.thr)>.12||Math.abs(KY.turn)>.12||G.state!=='idle'){G.autoSail=course=null;bumps.length=0;return null;}
+  const p=world(w),d=Math.hypot(p[0]-G.base.x,p[1]-G.base.z),stop=G.loc==='sea'?14:7;if(d<stop){G.autoSail=course=null;bumps.length=0;c.toast('⚓ 抵達'+w.name,'good',2400);return{thr:0,turn:0};}
   // 景色還在下載：在外海放慢等它，不要開到一片空海面
   const site=WON.byId[w.id];if(site&&!WON.ready(site)&&site.dist<230)return{thr:0,turn:0};
-  let a=Math.atan2(-dx,-dz),best=0,bs=-1e9;for(let k=-6;k<=6;k++){const h=a+k*.26,sx=-Math.sin(h),sz=-Math.cos(h);let free=60;for(let r=6;r<60;r+=6)if(WON.sd(G.base.x+sx*r,G.base.z+sz*r)<4.5){free=r;break;}const sc=Math.min(free,d)-Math.abs(k)*3.2;if(sc>bs){bs=sc;best=h;}}
-  const e=Math.atan2(Math.sin(best-G.head),Math.cos(best-G.head));return{thr:clamp(d/60,.28,1)*(Math.abs(e)>.8?.35:1),turn:clamp(-e*1.7,-1,1)};
+  if(G.loc==='sea')loadChart();
+  if(!course||course.id!==w.id||course.full!==!!chartMap||course.map!==!!site.map||course.off>26){if(!plan(w)){G.autoSail=null;c.toast('找不到能通過的航線，請先手動開到開闊的海面','warn',3200);return{thr:0,turn:0};}}
+  const v=G.boatV||0,o=steerRoute(course,G.base,G.head,v,clearWater);
+  // 四秒沒前進：把這個位置記成障礙，倒退一點重新找路
+  course.still+=dt;if(Math.hypot(G.base.x-course.x,G.base.z-course.z)>3){course.x=G.base.x;course.z=G.base.z;course.still=0;}
+  if(course.back>0){course.back-=dt;return{thr:-.6,turn:0};}
+  if(course.still>4){const n=(course.tries||0)+1;bumps.push({x:G.base.x-Math.sin(G.head)*4.5,z:G.base.z-Math.cos(G.head)*4.5,r:3});if(bumps.length>8)bumps.shift();plan(w);if(!course||n>6){G.autoSail=course=null;bumps.length=0;c.toast('這裡太窄，請手動開一段再繼續','warn',3000);return{thr:0,turn:0};}course.tries=n;course.back=1.6;}
+  return o;
 }
 
 /* ---------- 發現 ---------- */
@@ -123,10 +141,10 @@ const PATHS={ // 局部座標：[x,y,z, 看向 x,y,z]
  cave:[[-1,2.3,16,-3,4,-20],[-1,2.4,2,-5,4.4,-32],[-4,3.0,-18,-14,6,-50],[-15,5.5,-40,-10,7,-70],[-7,2.4,-74,4,3.4,-100],[6,2.0,-98,20,3.5,-124],[20,3.4,-126,29,10,-152],[23,6.4,-141,33,8,-153],[32,5,-135,27,17,-155]],
  arch:[[120,7,-120,66,14,0],[78,9,-62,66,15,20],[66,8,-4,60,10,60],[40,18,62,120,16,10],[158,26,58,90,18,-10],[196,34,-60,60,14,0]],
  grotto:[[4,3,86,0,5,30],[0,2.2,46,-1,2.4,0],[0,2.0,18,-1,3,-20],[0,2.0,7,-4,3,-24],[.2,2.2,0,-9,3.2,-24],[5,3.3,-10,-16,3,-22],[-4,4.6,-20,10,2,6],[-14,3.0,-10,6,4,-30]],
- karst:[[-20,8,-214,10,26,-120],[-52,14,-132,40,36,-60],[-96,30,-70,20,30,-40],[-60,62,30,60,30,-60],[34,84,70,0,30,-120],[90,24,86,20,26,10]],
+ karst:[[58,8,-226,48,26,-130],[52,6,-168,26,24,-60],[23,6,-112,8,20,-20],[15,6,-76,-10,20,10],[10,7,-42,-60,30,10],[-22,14,-8,60,30,-70],[-46,62,42,50,30,-70],[14,96,122,8,20,-60]],
  basalt:[[60,9,86,0,12,20],[18,6,64,-4,9,0],[-4,3.4,40,-6,7,-24],[-6,3.2,8,-6,6,-30],[-5,3.4,0,9,5,-4],[-5,3.6,6,-2,6,48],[-4,4.2,34,0,8,80],[-3,8,68,-24,14,60],[-46,16,84,10,14,0],[-104,20,66,0,14,-4]],
- fjord:[[20,8,238,6,60,60],[4,14,130,-40,70,-10],[-20,40,40,40,80,-60],[22,70,-50,-10,70,-240],[8,30,-150,8,80,-310],[30,110,-60,-20,60,200]],
- berg:[[40,6,140,-10,14,-20],[-2,5,46,-10,12,-30],[-8,4,6,-12,8,-60],[-60,18,-20,20,8,40],[-40,40,90,20,6,-40],[70,14,90,24,3,40]],
+ fjord:[[20,8,238,6,60,60],[4,14,130,-40,70,-10],[-20,40,40,40,80,-60],[14,62,-50,-10,60,-240],[8,30,-150,8,70,-310],[26,96,-60,-20,20,160]],
+ berg:[[40,6,140,-10,14,-20],[-2,5,46,-10,12,-30],[-8,4,6,-10,8,-60],[-6,5,-40,-20,14,-110],[-16,9,-72,-90,14,-60],[-42,18,-82,-60,10,0],[-60,30,-42,20,8,10],[-66,46,40,10,8,-10],[10,34,120,14,8,-20]],
  volcano:[[150,8,250,60,60,60],[96,10,214,78,8,150],[30,26,206,40,60,60],[-70,70,170,0,110,0],[-60,150,70,0,112,0],[70,170,80,0,100,0]],
  atoll:[[40,10,-206,28,0,-22],[28,34,-110,28,-6,-22],[70,16,-40,130,4,60],[120,7,34,170,4,90],[40,64,110,20,-4,-20],[-60,22,-60,-92,6,-122]]};
 let tour=null;const curveA=new T.CatmullRomCurve3(),curveB=new T.CatmullRomCurve3();

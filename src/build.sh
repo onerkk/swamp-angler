@@ -2,7 +2,7 @@
 # 組裝 index.html，並替這次部署蓋上同一個版本號：網頁內 APP_VER、version.json、sw.js 的快取版本
 set -e
 cd "$(dirname "$0")"
-JS="catch-records.js conditions.js timing-probe.js walkfeel.js variants.js asset-net.js arrival.js resource-budget.js lod.js batching.js draw-visibility.js crust.js effect-budget.js aquarium-display.js aquarium.js assist.js home-interactions.js home-runtime.js screenshot.js frame-timing.js graphics.js presentation.js physics.js landing.js shop.js water.js optics.js submerged.js godrays.js taa.js wake.js surface-life.js finishes.js material-lighting.js marine.js yacht-layout.js boat-angler.js boat-camera.js boat-motion.js radiance.js b.js mer.js human.js c.js e.js f.js grove.js wonders.js explore.js sealife.js g.js lakeshore.js h.js i.js j.js k.js l.js m.js stars.js n.js o.js p.js q.js r.js s.js t.js u.js score.js story-stage.js v.js mermaid-reward.js mergift.js poster.js hall.js w.js x.js y.js z.js voice-script.js catch-voice.js voice.js fish-foley.js scene-sound.js tut.js sch.js tide.js d.js"
+JS="catch-records.js conditions.js timing-probe.js walkfeel.js variants.js asset-net.js arrival.js route.js resource-budget.js lod.js batching.js draw-visibility.js crust.js effect-budget.js aquarium-display.js aquarium.js assist.js home-interactions.js home-runtime.js screenshot.js frame-timing.js graphics.js presentation.js physics.js landing.js shop.js water.js optics.js submerged.js godrays.js taa.js wake.js surface-life.js finishes.js material-lighting.js marine.js yacht-layout.js boat-angler.js boat-camera.js boat-motion.js radiance.js b.js mer.js human.js c.js e.js f.js grove.js wonders.js explore.js sealife.js g.js lakeshore.js h.js i.js j.js k.js l.js m.js stars.js n.js o.js p.js q.js r.js s.js t.js u.js score.js story-stage.js v.js mermaid-reward.js mergift.js poster.js hall.js w.js x.js y.js z.js voice-script.js catch-voice.js voice.js fish-foley.js scene-sound.js tut.js sch.js tide.js d.js"
 bundle=$(mktemp)
 trap 'rm -f "$bundle"' EXIT
 cat $JS > "$bundle"
@@ -57,8 +57,16 @@ with open('app_main.js','w') as f:
         return s or '0'
     more=['vendor/draco/draco_decoder.js','vendor/draco/draco_decoder.wasm','vendor/draco/draco_wasm_wrapper.js']
     more+=sorted('models/wonders/'+f for f in os.listdir('models/wonders') if f.endswith('.json'))
-    names=dict(out); names.update({f:hashlib.md5(open(f,'rb').read()).hexdigest() for f in more})
-    stamps={name:digest[:8]+b36(os.path.getsize(name)) for name,digest in names.items()}
+    names=sorted(list(out)+more)
+    stamps={name:hashlib.sha256(open(name,'rb').read()).hexdigest()[:8]+b36(os.path.getsize(name)) for name in names}
+    # 鏡像指向「素材和現在完全一樣」的那個提交：素材要先提交，再建置一次。有沒提交的素材就不用鏡像
+    import subprocess
+    git=lambda *a:subprocess.run(['git',*a],capture_output=True,text=True).stdout.strip()
+    dirty=[l for l in git('status','--porcelain','--untracked-files=all').splitlines() if l[3:].strip('"') in stamps]
+    ref='' if dirty else git('rev-parse','HEAD')
+    print('素材鏡像：'+(ref or '停用，有 %d 個素材還沒提交'%len(dirty)))
+    mark="/*ASSET_MIRROR*/''"; assert bundle.count(mark)==1
+    bundle=bundle.replace(mark,json.dumps('https://cdn.jsdelivr.net/gh/onerkk/swamp-angler@'+ref+'/' if ref else ''))
     f.write(bundle.replace(marker,json.dumps(stamps,sort_keys=True,separators=(',',':'))))
 if not unchanged:
     with open('assets.json','w') as f: json.dump(out,f,separators=(',',':'))

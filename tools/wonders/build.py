@@ -69,9 +69,10 @@ def glb(path,meshes):
         if norm:d['normalized']=True
         if ty=='VEC3' and tgt==34962 and ct==5126 and not norm:d['min']=a.min(0).tolist();d['max']=a.max(0).tolist()
         acc.append(d);return len(acc)-1
-    for k,(V,N,F,c,u,u2) in meshes.items():
+    for k,(V,N,F,c,u,u2,*ex) in meshes.items():
         at=dict(POSITION=add(V.astype(np.float32),5126,'VEC3',34962),NORMAL=add(N.astype(np.float32),5126,'VEC3',34962),COLOR_0=add(c.astype(np.uint8),5121,'VEC4',34962,True),TEXCOORD_0=add(u.astype(np.float32),5126,'VEC2',34962))
         if u2 is not None:at['TEXCOORD_1']=add(u2.astype(np.float32),5126,'VEC2',34962)
+        if ex:at['_SCAN']=add(ex[0].astype(np.float32),5126,'VEC3',34962)      # 第二層岩壁紋理座標＋比重
         ms.append(dict(name=k,primitives=[dict(attributes=at,indices=add(F.astype(np.uint32).reshape(-1),5125,'SCALAR',34963))]));nodes.append(dict(mesh=len(ms)-1,name=k))
     while len(buf)%4:buf+=b'\0'
     j=json.dumps(dict(asset=dict(version='2.0',generator='swamp-angler wonders'),scene=0,scenes=[dict(nodes=list(range(len(nodes))))],nodes=nodes,meshes=ms,accessors=acc,bufferViews=bv,buffers=[dict(byteLength=len(buf))])).encode()

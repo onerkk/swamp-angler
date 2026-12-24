@@ -4,3 +4,5 @@ tools/wonders/__pycache__/
 tools/wonders/node_modules/
 tools/trees/.work/
 tools/trees/__pycache__/
+tools/cliffs/__pycache__/
+tools/cliffs/*.so

@@ -5,11 +5,37 @@ from build import *
 from common import *
 R=np.random.RandomState(3)
 L.set_site(1)
-def load(name,node='near'):
-    b=open(RAW+name+'.glb','rb').read();jl=struct.unpack('<I',b[12:16])[0];j=json.loads(b[20:20+jl]);d=b[28+jl:]
+def load(name):
+    """近景岩面（有包真岩壁的用包好的）：位置、法線、三角形、光照色"""
+    p=RAW+name+'_clad.glb';p=p if os.path.exists(p) else RAW+name+'.glb';b=open(p,'rb').read();jl=struct.unpack('<I',b[12:16])[0];j=json.loads(b[20:20+jl]);d=b[28+jl:];out=[];o=0
     def a(i):
         A=j['accessors'][i];v=j['bufferViews'][A['bufferView']];t={5126:'<f4',5121:'u1',5125:'<u4'}[A['componentType']];n={'SCALAR':1,'VEC2':2,'VEC3':3,'VEC4':4}[A['type']];return np.frombuffer(d,t,A['count']*n,v['byteOffset']).reshape(-1,n)
-    m=next(m for m in j['meshes'] if m['name']==node)['primitives'][0];q=m['attributes'];return a(q['POSITION']),a(q['NORMAL']),a(m['indices']).reshape(-1,3),a(q['COLOR_0'])/255.
+    for m in j['meshes']:
+        if m['name']=='far' or not m['primitives'][0]['attributes']:continue
+        m=m['primitives'][0];q=m['attributes'];P=a(q['POSITION']);out.append((P,a(q['NORMAL']),a(m['indices']).reshape(-1,3).astype(np.int64)+o,a(q['COLOR_0'])/255.));o+=len(P)
+    return tuple(np.concatenate([x[k] for x in out]) for k in range(4))
+_under={}
+def root(name,P,s,wid,rot,sheet,sink=.55):
+    """鐘乳石根部要整圈埋進洞頂：在根部範圍內取岩面最高點當根的高度，低的那側自然埋進岩裡。
+    洞頂起伏太大、根會露出來的就縮小再試，還是不行就不放。回傳高度、縮放、可不可用"""
+    if not os.path.exists(RAW+name+'_clad.glb'):return P[:,1].copy(),s,np.ones(len(P),bool)
+    if name not in _under:_under[name]=load(name)[:2]
+    V,N=_under[name];V=V[N[:,1]<-.05];t=cKDTree(V[:,[0,2]]);hi=P[:,1].copy();ok=np.zeros(len(P),bool);s=s.copy()
+    for i,p in enumerate(P):
+        for f in(1.,.72,.5):
+            q=s[i]*f;w=wid[i]*q;c=[p[[0,2]]] if not sheet[i] else [p[[0,2]]+np.array([math.cos(rot[i]),-math.sin(rot[i])])*w*k for k in(-.95,-.5,0,.5,.95)];ys=[]
+            for e in c:
+                j=t.query_ball_point(e,.45 if sheet[i] else max(.35,w*.8));y=V[j,1] if j else np.zeros(0);y=y[np.abs(y-p[1])<2.4]
+                if not len(y):break
+                ys+=[y.max(),y.min()]
+            else:
+                if max(ys)-min(ys)<sink*(.5+q*1.3) and q>.2:hi[i]=max(ys);s[i]=q;ok[i]=True;break
+    return hi,s,ok
+def stick(name,P,up=False,reach=.7,tol=2.6):
+    """把懸掛（或站立）的東西貼到真正的岩面高度。回傳新高度與是否貼得到"""
+    if not os.path.exists(RAW+name+'_clad.glb'):return P[:,1].copy(),np.ones(len(P),bool)
+    if name not in _under:_under[name]=load(name)[:2]
+    V,N=_under[name];k=N[:,1]>.45 if up else N[:,1]<-.12;V=V[k];d,i=cKDTree(V[:,[0,2]]).query(P[:,[0,2]],k=8,distance_upper_bound=reach);ok=np.isfinite(d);i=np.where(ok,i,0);dy=np.where(ok,np.abs(V[i,1]-P[:,1:2]),99.);j=dy.argmin(1);r=np.arange(len(P));return V[i[r,j],1],dy[r,j]<tol
 def scatter(V,N,F,c,per,cond):
     """每 per 平方公尺一點；回傳位置、法線、色"""
     P=V[F].mean(1);n=N[F].mean(1);col=c[F].mean(1);ar=.5*np.linalg.norm(np.cross(V[F[:,1]]-V[F[:,0]],V[F[:,2]]-V[F[:,0]]),axis=1);k=cond(P,n,col);ar=ar*k;tot=ar.sum();m=int(tot/per)
@@ -52,7 +78,7 @@ def spele(name,bounds,n,kinds,dens):
             Q=P.copy();Q[:,1]-=1.6;Q[:,0]+=np.cos(a)*wid*s*sg;Q[:,2]-=np.sin(a)*wid*s*sg;bad=ev(Q.astype(np.float32))<.05;y,h=ray_up(Q.astype(np.float32),45);e=np.maximum(e,np.where(bad|~h,9,np.abs(y-P[:,1])))
         m=e<best;best[m]=e[m];br[m]=a
     rot=np.where(kind==2,br,rot);lift=np.clip(best,0,.5);ok=best<np.where(kind==2,.50,np.where(kind==1,.42,np.where(kind==5,.75,.45)));P[:,1]+=np.where(kind==2,lift*.8,.10*s)
-    return P[ok],s[ok],kind[ok],ir[ok],gl[ok],rot[ok]
+    y,s,on=root(name,P,s,wid,rot,kind==2);P[:,1]=np.where(on,y+.06*s,P[:,1]);ok&=on;return P[ok],s[ok],kind[ok],ir[ok],gl[ok],rot[ok]
 def vines(name,n,gap=1.3,smin=1.6,smax=5.):
     """岩簷下緣的藤蔓：頭頂有岩簷、往外一步就是天空的地方，從簷口垂下"""
     c=CFG[name];init(c[0]);x=R.uniform(c[2]+6,c[3]-6,n);z=R.uniform(c[6]+6,c[7]-6,n);out=[]
@@ -61,6 +87,7 @@ def vines(name,n,gap=1.3,smin=1.6,smax=5.):
         if not len(P):continue
         y,h=ray_up(P,y0+13);k=h&(y>y0+1.5);P=P[k];y=y[k];g,_=grad(P,.4);g[:,1]=0;g/=np.linalg.norm(g,axis=1,keepdims=True)+1e-6;Q=P+g*1.3;_,h2=ray_up(Q.astype(np.float32),y0+15);k=~h2;P=P[k];P[:,1]=y[k];out.append(np.c_[P,np.minimum(y[k]-y0+(y0>1)*3,9)])
     P=np.vstack(out);P=P[R.permutation(len(P))];P=P[thin(P[:,:3],gap)];cl=np.array([math.sin(a*.23+2*math.sin(b*.13))+math.sin(b*.21+a*.09) for a,b in zip(P[:,0],P[:,2])]);P=P[R.rand(len(P))<np.clip(.10+.55*np.maximum(cl,0),0,1)];s=np.minimum(smin+(smax-smin)*R.rand(len(P))**1.5,P[:,3]*.8);V,N,F,col=load(name);_,ii=cKDTree(V).query(P[:,:3],k=3);ir=(col[ii,0]**2).mean(1);k=(ir>.12)&(s>1.1)
+    y,on=stick(name,P);P[:,1]=np.where(on,y+.12,P[:,1]);k&=on
     return np.c_[P[k,:3],s[k],np.full(k.sum(),5.),np.clip(ir[k]*1.5,0,1)]
 def add_vines(b64,V):
     a=np.frombuffer(base64.b64decode(b64),'<i2').reshape(-1,6);return base64.b64encode(np.vstack([a,np.round(V*50).astype('<i2')]).astype('<i2').tobytes()).decode()
@@ -69,7 +96,7 @@ def ground(name,bounds,n):
     for _ in range(60):
         d=ev(P);P[:,1]-=np.where(d>.03,np.maximum(d*.7,.02),0);
         if (P[:,1]<-1).all():break
-    k=(P[:,1]>.12)&(P[:,1]<3)&(ev(P)<.1);P=P[k];Nn,_=grad(P,.3);k=Nn[:,1]>.72;P=P[k];return P[thin(P,.8)]
+    k=(P[:,1]>.12)&(P[:,1]<3)&(ev(P)<.1);P=P[k];Nn,_=grad(P,.3);k=Nn[:,1]>.72;P=P[k];y,on=stick(name,P,True);P[:,1]=y-.04;P=P[on&(y>-.1)];return P[thin(P,.8)]
 def falls():
     init(5);out=[]
     for x0,dirx,z0,h0,w in((-16,0,-1,118,8.5),(-1,-1,-118,128,3.4),(-1,-1,-52,140,4.6),(-1,-1,28,112,2.6),(1,1,-160,132,3.8),(1,1,-22,150,5.2),(1,1,74,92,2.8),(1,1,-34,146,2.2),(1,1,-9,144,1.8)):
@@ -87,14 +114,22 @@ def falls():
             elif e<4 and len(path)>4:pass
             path.append([*q,*(g[[0,2]])]);q=q-np.array([0,1.5,0])
             if q[1]<.2:path.append([q[0],0,q[2],*(g[[0,2]])]);break
-        P=np.array(path);s=P.copy()
+        P=np.array(path)
+        if os.path.exists(RAW+'fjord_clad.glb'):      # 真岩壁往外凸，瀑布要貼在岩面外側
+            V=load('fjord')[0];t=cKDTree(V)
+            for r in P:
+                g=np.array([r[3],0,r[4]]);nb=V[t.query_ball_point(r[:3],5.)]
+                if len(nb):
+                    q=nb-r[:3];lat=np.abs(q@np.array([-g[2],0,g[0]]));m=(lat<w*.5+.6)&(np.abs(q[:,1])<2.2)
+                    if m.any():r[:3]+=g*max(0,(q[m]@g).max()+.5)
+        s=P.copy()
         for k in range(3):s[1:-1]=(s[:-2]+2*s[1:-1]+s[2:])/4
         out.append(dict(w=w,p=[[round(float(v),2) for v in r] for r in s[::3]]+[[round(float(v),2) for v in s[-1]]]))
     return out
 def coves(name,n=26):
     """藏寶點：ledge＝伸手可及的平台；drift＝可漂浮的水面"""
-    z=np.load(RAW+name+'.npz');sd,X,Z=z['sd'],z['X'],z['Z'];V,N,F,c=load(name);P=V[F].mean(1);nn=N[F].mean(1);ar=.5*np.linalg.norm(np.cross(V[F[:,1]]-V[F[:,0]],V[F[:,2]]-V[F[:,0]]),axis=1)
-    k=(nn[:,1]>.86)&(P[:,1]>.35)&(P[:,1]<3.4)&(ar>.03);P=P[k];nav=(sd>2.4);w=np.stack([X[nav],Z[nav]],1)
+    z=np.load(RAW+name+('_nav.npz' if os.path.exists(RAW+name+'_nav.npz') else '.npz'));sd,X,Z=z['sd'],z['X'],z['Z'];V,N,F,c=load(name);P=V[F].mean(1);nn=N[F].mean(1);ar=.5*np.linalg.norm(np.cross(V[F[:,1]]-V[F[:,0]],V[F[:,2]]-V[F[:,0]]),axis=1)
+    k=(nn[:,1]>.70)&(P[:,1]>.35)&(P[:,1]<3.4)&(ar>.03);P=P[k];nav=(sd>2.4);w=np.stack([X[nav],Z[nav]],1)
     if len(P):
         d,_=cKDTree(w).query(P[:,[0,2]]);P=P[d<7.5]
         if len(P):P=P[R.permutation(len(P))];P=P[thin(P,9)][:n]

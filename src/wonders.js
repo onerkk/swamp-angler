@@ -156,12 +156,12 @@ LOOK.gneiss=`
   vec3 e0=vec3(blk);e0-=vec3(f3(q*vec3(.075,.052,.075)+vec3(3.09,3.,3.)),f3(q*vec3(.075,.052,.075)+vec3(3.,3.09,3.)),f3(q*vec3(.075,.052,.075)+vec3(3.,3.,3.09)));
   wn=normalize(wn+(e0-wn*dot(e0,wn))*3.4*(1.-uFar*.4));
   vary(q*.034,1.1);vec3 A=triV(uA,q*.034,w);float la=dot(A,vec3(.33));vec3 fine=triC(uA,q*.19,w);
-  alb=mix(vec3(la),A,.35)*mix(vec3(3.0,3.15,3.4),vec3(4.4,4.05,3.6),smoothstep(.35,.65,fol));alb*=mix(vec3(1.),fine*9.,.45);
+  alb=mix(vec3(la),A,.35)*mix(vec3(3.0,3.15,3.35),vec3(3.9,3.85,3.65),smoothstep(.35,.65,fol));alb*=mix(vec3(1.),fine*9.,.45);
   wn=triVN(uN,q*.034,w,wn,1.35);wn=normalize(mix(wn,triN(uN,q*.19,w,wn,1.),.5));
   alb*=mix(.52,1.30,smoothstep(.30,.68,blk));alb*=1.-.45*smoothstep(.045,.0,abs(fol-.5));
   alb*=mix(1.,.40,smoothstep(.52,.72,st)*(1.-smoothstep(.3,.7,wn.y)));alb=mix(alb,vec3(.30,.27,.22),smoothstep(.68,.86,st2)*.30);
   float lichen=smoothstep(.60,.78,f3(q*.16+9.))*smoothstep(4.,16.,q.y);alb=mix(alb,vec3(.16,.17,.085)*(.6+.8*n3(q*1.3)),lichen*.55);
-  float gz=smoothstep(.27,.58,wn.y+.34*(f3(q*.09)-.5)+.10*(blk-.5))*smoothstep(3.,9.,q.y);alb=mix(alb,triC(uG,q*.05,w)*mix(vec3(.50,.78,.28),vec3(.70,.68,.32),smoothstep(60.,130.,q.y))*(.45+.95*n3(q*.25)),gz*.95);
+  float gz=smoothstep(.27,.58,wn.y+.34*(f3(q*.09)-.5)+.10*(blk-.5))*smoothstep(3.,9.,q.y);alb=mix(alb,triC(uG,q*.05,w)*mix(vec3(.36,.62,.25),vec3(.52,.62,.30),smoothstep(60.,130.,q.y))*(.45+.95*n3(q*.25)),gz*mix(.95,.72,uFar));
   float sn=smoothstep(.32,.55,wn.y+.4*(f3(q*.05)-.5))*smoothstep(118.,168.,q.y+34.*(big-.5));alb=mix(alb,vec3(.86,.90,.95),sn);rgh=mix(.80,.62,sn);`;
 LOOK.ice=`
   vec3 q=vWP;float thin=vU2.x,deep=vU2.y,la=f3(vec3(q.x*.05,q.y*.38+.6*n3(q*.08)*4.,q.z*.05));
@@ -177,12 +177,12 @@ LOOK.lava=`
   vec3 q=vWP;vec2 mu=(q.xz-uMapAt.xy)*uMapAt.z+.5;float m=uMapAt.w>.5?texture2D(uMap,vec2(clamp(mu.x*.5+.5,.501,.999),mu.y)).b:vU2.x;m=smoothstep(.22,.80,m+.10*(n3(q*.35)-.5));float big=f3(q*.02);vec3 lp=q*.10;lp.y+=.045*(q.x-q.z)+.8*n3(q*.045);vary(lp,.32);vec3 A=triV(uA,lp,w);float fl=n3(vec3(atan(q.z-uMapAt.y,q.x-uMapAt.x)*9.,q.y*.012,3.)),ash=smoothstep(.42,.70,f3(q*.045+11.));alb=mix(vec3(dot(A,vec3(.33))),A,.38)*mix(vec3(2.1,2.0,2.0),vec3(2.9,2.45,2.2),fl)*(.50+.85*big);alb=mix(alb,vec3(.085,.075,.070)*(.7+.6*n3(q*2.3)),ash*.55);alb*=mix(vec3(1.),triC(uA,q*.43,w)*9.,.35*nearK);wn=triVN(uN,lp,w,wn,1.3);
   alb=mix(alb,vec3(.17,.072,.042)*(.5+n3(q*.7)),smoothstep(.55,.8,f3(q*.035+7.))*.6*smoothstep(20.,90.,q.y));
   alb=mix(alb,vec3(.42,.36,.10),smoothstep(.72,.86,f3(q*.12+3.))*smoothstep(112.,138.,q.y)*.7); // 火口硫磺
-  float gz=smoothstep(.55,.8,baseN.y)*smoothstep(.56,.75,f3(q*.03+1.))*smoothstep(60.,20.,q.y)*(1.-smoothstep(0.,.1,m));alb=mix(alb,triC(uG,q*.12,w)*vec3(.6,.95,.35),gz*.8);rgh=.92;
+  float gz=smoothstep(.70,.88,baseN.y+.2*(n3(q*.9)-.5))*smoothstep(.60,.74,f3(q*.05+1.))*smoothstep(44.,16.,q.y)*(1.-smoothstep(0.,.1,m));alb=mix(alb,triC(uG,q*.30,w)*vec3(.44,.52,.24),gz*.6);rgh=.92;
   if(m>.03){ // 熔岩：流動的裂殼
     float dw=uT*.085;vec2 rd=normalize(q.xz+.001);vec3 fq=vec3(q.x-rd.x*dw*4.,q.y*.5+dw*3.,q.z-rd.y*dw*4.);
-    float a=n3(fq*.42),b=n3(fq*1.05+3.),d=n3(fq*2.9+8.),cr=abs(a-.5)*1.25+abs(b-.5)*.75+abs(d-.5)*.42;float heat=m*(1.10-smoothstep(.015,.27,cr))+.13*m*(.6+.8*n3(fq*.2));heat*=.88+.12*sin(uT*.7+q.x*.2);
+    float a=n3(fq*.62),b=n3(fq*1.55+3.),d=n3(fq*4.1+8.),cr=abs(a-.5)*1.25+abs(b-.5)*.75+abs(d-.5)*.42;float heat=m*(1.02-smoothstep(.015,.29,cr))+.15*m*smoothstep(.42,.78,n3(fq*.24+5.));heat*=.88+.12*sin(uT*.7+q.x*.2);
     vec3 hot=vec3(1.,.075,.004)*smoothstep(.10,.60,heat)*1.35+vec3(1.,.36,.03)*pow(smoothstep(.55,1.05,heat),2.)*1.9+vec3(1.,.80,.35)*pow(smoothstep(.92,1.2,heat),2.)*1.5;
-    emi+=hot*uEmber;alb*=1.-m*.6;}
+    emi+=hot*uEmber;alb*=1.-m*.72;}
   emi+=vec3(1.,.24,.05)*vC4.a*vC4.a*.55*uEmber*(alb*3.+.02);`;
 LOOK.sand=`
   vec3 q=vWP;float rock=vU2.x;alb=triC(uA,q*.35,w)*vec3(2.5,2.42,2.15)*(.86+.22*f3(q*.12));wn=triN(uN,q*.35,w,wn,.55);
@@ -190,42 +190,69 @@ LOOK.sand=`
   alb=mix(alb,triC(uB,q*.3,w)*vec3(.85,.80,.70),rock);wn=normalize(mix(wn,triN(uM,q*.3,w,baseN,1.),rock));
   float gz=smoothstep(.95,1.5,q.y+.7*(f3(q*.3)-.5))*smoothstep(.45,.62,f3(q*.22+3.))*(1.-rock);alb=mix(alb,triC(uG,q*.4,w)*vec3(.95,1.15,.45),gz*.85);
   float damp=smoothstep(.55,.08,q.y+.12*n3(q*1.2));alb*=mix(1.,.52,damp);rgh=mix(.95,.32,damp);`;
+/* 真岩壁：實地掃描的懸崖（tools/cliffs）。一張連續貼圖取代三向投影，比原本少取樣、細節卻多十倍 */
+LOOK.clad=`
+  vec3 q=vWP,dx=dFdx(vWP),dy=dFdy(vWP),nB;vec2 ga=dFdx(vU2),gb=dFdy(vU2),gc=dFdx(vU3.xy),gd=dFdy(vU3.xy);vec3 nx=texture2D(uN,vU2).rgb;float cav=nx.b;
+  alb=scanA(texture2D(uA,vU2).rgb,uLookK);wn=scanN(nx,ga,gb,baseN,dx,dy);
+  if(vU3.z>.004){ // 兩片岩壁交界：凸出來的石面蓋過凹下去的那一片，接縫變成自然的裂隙
+    bool ot=vU3.y>1.;vec2 ub=vec2(vU3.x,vU3.y-(ot?1.:0.));vec3 nb=ot?TG(uO,ub,gc,gd).rgb:TG(uN,ub,gc,gd).rgb,ab=ot?scanA(TG(uC,ub,gc,gd).rgb,uLookB):scanA(TG(uA,ub,gc,gd).rgb,uLookK);
+    float k=vU3.z,t=smoothstep(.30,.70,k+(nb.b-nx.b)*2.4*k*(1.-k));alb=mix(alb,ab,t);cav=mix(cav,nb.b,t);wn=normalize(mix(wn,scanN(nb,gc,gd,baseN,dx,dy),t));}
+  { // 浮雕陡面上紋理會被拉長成一條條：用畫面微分算出拉長幾倍，超過就改用三向投影的同一張岩面
+    vec3 fc=cross(dx,dy);float dn=abs(ga.x*gb.y-ga.y*gb.x)/max(length(fc),1e-9)*uScanW*uScanW,sx=smoothstep(.40,.18,dn);
+    if(sx>.01){vec3 gn=fc/max(length(fc),1e-9),w3=pow(abs(gn),vec3(4.)),p3=q/uScanW;gn*=sign(dot(gn,cameraPosition-vWP));w3/=w3.x+w3.y+w3.z;vec3 c3=triC(uA,p3*1.7,w3);float l3=dot(c3,vec3(.3,.55,.15));alb=mix(alb,mix(vec3(l3),c3,uLookK.w)*uLookK.rgb,sx);wn=normalize(mix(wn,triN(uN,p3*1.7,w3,normalize(gn+baseN),.8),sx));cav=mix(cav,.75,sx);}}
+  float big=f3(q*.045);alb*=mix(.78,1.24,big);
+  alb*=mix(1.,.74+.52*n3(q*19.),nearK);alb*=mix(.38,1.,cav);rgh=mix(.74,.93,cav);
+  float in_=smoothstep(.55,.22,irr)*uInside;
+  float st=n3(vec3(q.x*.38,q.y*.03,q.z*.38));alb*=1.-.45*smoothstep(.56,.80,st)*(1.-smoothstep(.2,.7,wn.y))*(1.-in_);      // 雨水沖下來的深色水痕
+  if(in_>.01){float dr=smoothstep(.50,.78,n3(vec3(q.x*.9,q.y*.10,q.z*.9)+3.));alb=mix(alb,alb*mix(vec3(1.05,.86,.62),vec3(1.45,1.30,1.05),dr),in_*.8);wet=in_*(.45+.55*dr)*cav;rgh=mix(rgh,.26,wet*.8);}
+  float ledge=smoothstep(.50,.72,wn.y+.22*(n3(q*1.7)-.5))*smoothstep(2.4,5.,q.y)*(1.-in_)*max(0.,uLookG);if(uLookG<0.){ // 火山：緩坡積著火山灰與碎渣，氧化的地方偏鐵鏽色
+    float ash=smoothstep(.74,.90,wn.y+.30*(f3(q*.22)-.5))*smoothstep(1.6,5.,q.y);vec3 cn=vec3(.115,.100,.092)*(.55+.9*n3(q*3.7))*(.8+.4*n3(q*.4));alb=mix(alb,cn,ash*.85);alb=mix(alb,alb*vec3(2.1,1.05,.70)+vec3(.020,.004,0.),smoothstep(.54,.74,f3(q*.034+7.)+.16*(n3(q*.8)-.5)+.08*(n3(q*3.1)-.5))*smoothstep(12.,60.,q.y)*.70);alb=mix(alb,vec3(.30,.26,.10)*(.4+n3(q*2.9)),smoothstep(.62,.84,f3(q*.12+3.)+.22*(n3(q*2.3)-.5))*smoothstep(112.,136.,q.y)*.55*cav);rgh=mix(rgh,.96,ash);}
+  if(ledge>.01){vec3 gr=triC(uG,q*.33,w);alb=mix(alb,gr*mix(vec3(.40,.74,.27),vec3(.68,.80,.35),n3(q*.31))*(.55+.9*n3(q*1.1)),ledge*.9);rgh=mix(rgh,.95,ledge);}
+  if(uLookG>0.&&uLookG<.9){float sn=smoothstep(.36,.62,wn.y+.4*(f3(q*.05)-.5))*smoothstep(118.,168.,q.y+34.*(f3(q*.012)-.5));alb=mix(alb,vec3(.86,.90,.95),sn);rgh=mix(rgh,.62,sn);}   // 峽灣高處積雪，和遠景接得起來`;
 LOOK.spel=`
   vec3 q=vWP;float band=n3(vec3(q.x*.42,q.y*.05,q.z*.42)+2.),tone=f3(q*.085+5.),ring=n3(vec3(q.x*.9,q.y*2.6,q.z*.9));vec3 fl=triC(uB,q*.31,w);float fg=dot(fl,vec3(.33)),mic=dot(triC(uB,q*1.1+.2,w),vec3(.33));
   vec3 calc=mix(vec3(1.14,.90,.62),vec3(1.10,.66,.35),smoothstep(.40,.70,band+.22*(vVar-.5)));calc=mix(calc,vec3(1.04,.97,.84),smoothstep(.45,.80,tone+.35*(vVar-.5))*.8);
   alb=clamp(calc*(.48+3.1*fg)*mix(1.,.45+3.4*mic,.3+.5*nearK)*(.80+.34*ring)*.70,0.,.92);
   wn=triN(uM,q*.31,w,wn,.95);wn=normalize(wn+vec3(0.,(ring-.5)*.35,0.));if(nearK>.02)wn=normalize(wn+(triN(uM,q*1.1+.2,w,wn,.8)-wn)*nearK*.7);rgh=mix(.46,.16,smoothstep(.35,.7,f3(q*1.1)));wet=1.;`;
+const SCAN=`
+vec3 scanA(vec3 d,vec4 k){d*=d;return mix(vec3(dot(d,vec3(.3,.55,.15))),d,k.w)*k.rgb;}
+vec3 scanN(vec3 x,vec2 a,vec2 b,vec3 n,vec3 dx,vec3 dy){vec3 c2=cross(dy,n),c1=cross(n,dx),t=c2*a.x+c1*b.x,u=c2*a.y+c1*b.y;float im=inversesqrt(max(max(dot(t,t),dot(u,u)),1e-20));vec2 m=(x.xy*2.-1.)*1.08;return normalize((t*m.x+u*m.y)*im+n*sqrt(max(.05,1.-dot(m,m))));}`;
 const MAPS={lime:['lime','lime','cave','cave'],cave:['lime','lime','cave','cave'],grotto:['lime','lime','cave','cave'],chalk:['chalk','chalk','chalk','chalk'],basalt:['basalt','basalt','basalt','basalt'],
   gneiss:['gneiss','gneiss','gneiss','gneiss'],ice:['snow','snow','snow','snow'],lava:['lava','lava','lava','lava'],sand:['sand','sand','chalk','chalk'],spel:['cave','cave','cave','cave']};
 const mats={},blank=new T.DataTexture(new Uint8Array([128,128,255,255]),1,1,T.RGBAFormat);blank.needsUpdate=true;
-function rockMaterial(kind,wonder,far=false){
-  const key=kind+(wonder?.id||'')+(far?'-far':'');if(mats[key])return mats[key];
+/* 每個秘境把同一批真岩壁調成當地的岩性：倍率（紅綠藍）、飽和度、平台長草的程度 g（負的是火山灰），w 是岩片平均寬度 */
+const TONE={arch:{lime:[4.6,4.25,3.6,.30],bed:[2.65,2.62,2.42,.28],g:1,w:18},grotto:{lime:[2.45,2.26,1.90,.58],bed:[1.72,1.60,1.36,.45],g:1,w:12},karst:{lime:[3.5,3.34,2.96,.42],bed:[2.0,1.98,1.82,.35],g:1,w:21},
+  cave:{lime:[2.7,2.35,1.85,.7],bed:[1.55,1.38,1.12,.55],g:1,w:11},fjord:{joint:[1.35,1.42,1.52,.30],g:.8,w:42},volcano:{joint:[.52,.48,.47,.30],g:-1,w:30}};
+function rockMaterial(kind,wonder,far=false,sheet=''){
+  const key=kind+sheet+(wonder?.id||'')+(far?'-far':'');if(mats[key])return mats[key];
   const m=new T.MeshStandardMaterial({color:0xffffff,roughness:.9,metalness:0,side:T.FrontSide});
-  const M=MAPS[kind],inst=kind==='spel',has2=kind==='basalt'||kind==='ice'||kind==='lava'||kind==='sand';
+  const M=MAPS[kind],inst=kind==='spel',has2=kind==='clad'||kind==='basalt'||kind==='ice'||kind==='lava'||kind==='sand';
   const dt=n=>tex((far?'s/':'')+n+'_d.jpg'),nt=n=>far?blank:tex(n+'_n.jpg');   // 遠景只用 256 小圖、不取法線貼圖；和近景同一支著色器，靠近時不必重新編譯
-  const own={uFar:{value:far?1:0},uA:{value:dt(M[0])},uN:{value:nt(M[1])},uB:{value:dt(M[2])},uM:{value:nt(M[3])},uG:{value:dt('grass')},uH:{value:nt('grass')},
+  const TN=wonder&&TONE[wonder.id]||{},mate=sheet&&(['lime','bed'].find(k=>k!==sheet&&TN[k])||sheet),tone=TN[sheet]||[1.5,1.5,1.5,.5],clad=(k,n)=>tex('cliff_'+k+n+'.webp');
+  const own=sheet?{uFar:{value:0},uA:{value:clad(sheet,'_d')},uN:{value:clad(sheet,'_n')},uC:{value:clad(mate,'_d')},uO:{value:clad(mate,'_n')},uLookB:{value:new T.Vector4(...(TN[mate]||tone))},uG:{value:tex('grass_d.jpg')},uLookK:{value:new T.Vector4(...tone)},uLookG:{value:TONE[wonder.id]?.g??1},uScanW:{value:TONE[wonder.id]?.w||18},uInside:{value:/cave|grotto/.test(wonder.kind)?1:0},uGlowC:{value:new T.Vector3(...(wonder.glow||[0,0,0]))},uDir:{value:wonder.turn||1},uMap:{value:null},uMapAt:{value:new T.Vector4()}}:
+   {uFar:{value:far?1:0},uA:{value:dt(M[0])},uN:{value:nt(M[1])},uB:{value:dt(M[2])},uM:{value:nt(M[3])},uG:{value:dt('grass')},uH:{value:nt('grass')},
     uInside:{value:kind==='cave'||kind==='grotto'?1:0},uGlowC:{value:new T.Vector3(...(wonder?.glow||[0,0,0]))},uDir:{value:wonder?.turn||1},uMap:{value:null},uMapAt:{value:new T.Vector4()}};
-  if(wonder)m.userData.own=own;
+  if(wonder)m.userData.own=own;if(sheet)for(const k of['uA','uN','uC','uO'])own[k].value.anisotropy=mobile?4:8;
   m.userData.wonder=true;
   m.onBeforeCompile=sh=>{
     Object.assign(sh.uniforms,X,own);
     sh.vertexShader=sh.vertexShader.replace('#include <common>',`#include <common>
-      attribute vec4 aCol;${has2?'attribute vec2 aUv2;varying vec2 vU2;':''}${inst?'attribute vec4 aInst;varying float vVar;':''}varying vec3 vWP;varying vec3 vWN;varying vec4 vC4;varying vec2 vBent;`)
+      attribute vec4 aCol;${has2?'attribute vec2 aUv2;varying vec2 vU2;':''}${kind==='clad'?'attribute vec3 aScan;varying vec3 vU3;':''}${inst?'attribute vec4 aInst;varying float vVar;':''}varying vec3 vWP;varying vec3 vWN;varying vec4 vC4;varying vec2 vBent;`)
       .replace('#include <begin_vertex>',`#include <begin_vertex>
       mat4 wM=modelMatrix;${inst?'wM=modelMatrix*instanceMatrix;':''}vWP=(wM*vec4(transformed,1.)).xyz;vWN=normalize(mat3(wM)*normal);vC4=aCol;vBent=uv;
-      ${inst?'vVar=aInst.z;vC4.r=sqrt(clamp(aInst.x*(.35+.65*aCol.b),0.,1.));vC4.b=aInst.x;vC4.a=aInst.y;':''}${has2?'vU2=aUv2;':''}`);
+      ${inst?'vVar=aInst.z;vC4.r=sqrt(clamp(aInst.x*(.35+.65*aCol.b),0.,1.));vC4.b=aInst.x;vC4.a=aInst.y;':''}${has2?'vU2=aUv2;':''}${kind==='clad'?'vU3=aScan;':''}`);
     sh.fragmentShader=sh.fragmentShader.replace('#include <common>',`#include <common>
-      uniform sampler2D uA,uN,uB,uM,uG,uH;${kind==='lava'?'uniform sampler2D uMap;uniform vec4 uMapAt;':''}uniform float uT,uSunK,uNight,uLight,uRainK,uDet,uInside,uWorm,uEmber,uDir;uniform vec3 uSun,uGlowC,uTideGlow;uniform vec4 uLamp;
-      varying vec3 vWP;varying vec3 vWN;varying vec4 vC4;varying vec2 vBent;${has2?'varying vec2 vU2;':''}${inst?'varying float vVar;':''}
+      uniform sampler2D ${kind==='clad'?'uA,uN,uC,uO,uG;uniform vec4 uLookK,uLookB;uniform float uLookG,uScanW':'uA,uN,uB,uM,uG,uH'};${kind==='lava'?'uniform sampler2D uMap;uniform vec4 uMapAt;':''}uniform float uT,uSunK,uNight,uLight,uRainK,uDet,uInside,uWorm,uEmber,uDir;uniform vec3 uSun,uGlowC,uTideGlow;uniform vec4 uLamp;
+      varying vec3 vWP;varying vec3 vWN;varying vec4 vC4;varying vec2 vBent;${has2?'varying vec2 vU2;':''}${kind==='clad'?'varying vec3 vU3;':''}${inst?'varying float vVar;':''}
       vec3 alb,emi=vec3(0.),wn;float rgh=.9,wet=0.,irr,sunCone;
-      ${HAZE}${NOISE}${TRI}
+      ${HAZE}${NOISE}${TRI}${kind==='clad'?SCAN:''}
       float caus(vec2 p,float t){vec2 q=p*1.7+.8*vec2(n3(vec3(p*.35,t*.12)),n3(vec3(p*.35+5.,t*.1)));float a=abs(sin(q.x*2.3+t*.8)+sin(q.y*2.1-t*.7)+sin((q.x-q.y)*1.6+t*.6));return pow(clamp(1.-a*.42,0.,1.),2.6)*.55;}`)
     .replace('#include <map_fragment>',`
       vec3 baseN=normalize(vWN);wn=baseN;irr=vC4.r*vC4.r;vec3 w=pow(abs(baseN),vec3(5.));w/=w.x+w.y+w.z;
       float camD=length(vWP-cameraPosition),nearK=(1.-smoothstep(16.,60.,camD))*uDet*(1.-uFar);
       ${LOOK[kind]}
       ${kind==='ice'||kind==='sand'||kind==='spel'?'':LOOK.sea}
-      alb*=mix(.55,1.,vC4.g);rgh=mix(rgh,rgh*.62,uRainK*.8*smoothstep(.2,.6,irr));alb*=1.-.28*uRainK*smoothstep(.2,.6,irr);
+      ${kind==='clad'?'irr=mix(irr/(1.-.52*(1.-irr)),irr,uInside);   // 淺色岩壁之間會互相打光，背光面不會死黑\n      ':''}alb*=mix(${kind==='clad'?'.76':'.55'},1.,vC4.g);rgh=mix(rgh,rgh*.62,uRainK*.8*smoothstep(.2,.6,irr));alb*=1.-.28*uRainK*smoothstep(.2,.6,irr);
       vec3 bent=octB(vBent);bent.xz*=uDir;float ap=asin(sqrt(clamp(vC4.b,0.,.9999)));sunCone=${inst?'smoothstep(.25,.8,irr)':'smoothstep(ap+.22,ap-.16,acos(clamp(dot(bent,uSun),-1.,1.)))'};
       diffuseColor.rgb=alb;`)
     .replace('#include <roughnessmap_fragment>','float roughnessFactor=clamp(rgh,.06,1.);')
@@ -241,12 +268,12 @@ function rockMaterial(kind,wonder,far=false){
         float up=clamp(.55-wn.y*.6,0.,1.)*smoothstep(11.,.2,vWP.y)*step(-.3,vWP.y);
         if(up>.01&&uDet>.5&&camD<70.){float ca=caus(vWP.xz*.9+vWP.y*.7,uT)+.5*caus(vWP.zx*1.7+vWP.y*.9,uT*1.1);
           reflectedLight.directDiffuse+=alb*up*ca*(vec3(.75,.95,.9)*uSunK*uLight*smoothstep(.03,.45,irr)*mix(.30,.045,smoothstep(.3,.7,irr))+uGlowC*vC4.a*1.4+vec3(1.,.74,.45)*uLamp.w*.25/(1.+dot(uLamp.xyz-vWP,uLamp.xyz-vWP)*.02));}}
-      emi+=${kind==='lava'?'vec3(0.)':'uGlowC*vC4.a*vC4.a*1.15*(alb*1.5+.03)*uLight'}+uTideGlow*smoothstep(3.5,.1,vWP.y)*alb;
+      emi+=${kind==='lava'?'vec3(0.)':'uGlowC*vC4.a*vC4.a*(.30+1.5*clamp(.42-.8*wn.y,0.,1.))*(alb*1.7+.01)*uLight'}+uTideGlow*smoothstep(3.5,.1,vWP.y)*alb;
       ${kind==='cave'||kind==='spel'?'emi+=vec3(.003,.022,.028)*uWorm*alb*smoothstep(-226.,-236.,vWP.z)*smoothstep(-268.,-258.,vWP.z)*(1.-smoothstep(.02,.2,irr));':''}
       emi+=alb*vec3(.010,.014,.020)*uInside*smoothstep(.3,.0,irr);
       reflectedLight.directDiffuse+=emi;`)
     .replace('#include <tonemapping_fragment>',`#include <tonemapping_fragment>
-if(toneMappingExposure>=0.)gl_FragColor.rgb=mix(gl_FragColor.rgb,wHaze(gl_FragColor.rgb,vWP),${inst||kind==='cave'||kind==='grotto'?'smoothstep(.05,.55,irr)':'1.'});`);
+if(toneMappingExposure>=0.)gl_FragColor.rgb=mix(gl_FragColor.rgb,wHaze(gl_FragColor.rgb,vWP),${kind==='clad'?'mix(1.,smoothstep(.05,.55,irr),uInside)':inst||kind==='cave'||kind==='grotto'?'smoothstep(.05,.55,irr)':'1.'});`);
   };
   m.customProgramCacheKey=()=>'wonder-'+kind+(gl2?2:1);
   return mats[key]=m;
@@ -254,6 +281,7 @@ if(toneMappingExposure>=0.)gl_FragColor.rgb=mix(gl_FragColor.rgb,wHaze(gl_FragCo
 function dressGeometry(g){ // GLTFLoader 的欄位改名，避免 three 內建的頂點色與 uv2 流程介入
   if(g.attributes.color){g.setAttribute('aCol',g.attributes.color);g.deleteAttribute('color');}
   if(g.attributes.uv2){g.setAttribute('aUv2',g.attributes.uv2);g.deleteAttribute('uv2');}
+  if(g.attributes._scan){g.setAttribute('aScan',g.attributes._scan);g.deleteAttribute('_scan');}
   return g;
 }
 /* 可見集合：離線算好每個位置看得到哪些 16 公尺區塊，洞裡轉個彎就不畫被擋住的岩壁與鐘乳石 */
@@ -419,6 +447,9 @@ const sites=WONDERS.map(w=>{
   return{w,dir,root,near,far,fx,cx:w.at[0]+dir*w.map[0],cz:w.at[1]+dir*w.map[1],half:w.map[2]/2,dist:1e9,st:{},retry:0};
 });
 const byId=Object.fromEntries(sites.map(s=>[s.w.id,s]));
+/* 一處秘境近景用到的岩面貼圖。貼圖沒到齊之前不換上近景，不讓人看到沒有紋理的岩體 */
+const skins=(s,far=false)=>[rockMaterial(s.w.kind,s.w,far),...(far?[]:s.real||[])].flatMap(m=>['uA','uN','uB','uM','uC','uO','uG','uH'].map(k=>m.userData.own[k]?.value).filter(Boolean));
+const dressed=(s,far=false)=>{const k=far?'farOn':'nearOnce';return s.st[k]||(skins(s,far).every(t=>!!t.image)&&(s.st[k]=1));};
 function loadFar(s){if(s.st.far)return;s.st.far=1;gltf(s.w.id+(s.w.single?'_near.glb':'_far.glb'),g=>{g.scene.traverse(m=>{if(m.isMesh){const q=new T.Mesh(dressGeometry(m.geometry),rockMaterial(s.w.kind,s.w,true));q.userData.farRock=true;q.renderOrder=-3;s.far.add(q);}});s.st.farReady=1;s.w.dress?.far?.(s);},()=>{s.st.far=0;s.retry=G.t+8;});}
 function loadMap(s){if(s.st.map)return;s.st.map=1;const im=new Image();let own='';im.onload=()=>{if(own)URL.revokeObjectURL(own);
     const cv=document.createElement('canvas');cv.width=im.width;cv.height=im.height;const g=cv.getContext('2d',{willReadFrequently:true});g.drawImage(im,0,0);const d=g.getImageData(0,0,im.width,im.height).data,N=im.height,a=new Uint8Array(N*N*3);
@@ -435,14 +466,14 @@ function canopyShade(g,A){
 function loadNear(s){if(s.st.near)return;s.st.near=1;const fail=()=>{s.st.near=s.st.nearReady?1:0;s.retry=G.t+8;};
   const dressUp=d=>{
     if(d.trees&&!s.trees){s.trees=plantTrees(s,d.trees);s.root.add(s.trees);}
-    if(d.spel)hangSpel(s,d.spel);
+    if(d.spel&&s.w.id!=='grotto')hangSpel(s,d.spel);   // 海蝕洞不長鐘乳石
     if(d.falls){d.falls.forEach((f,i)=>s.fx.add(waterfall(f,i)));const b=[];for(const f of d.falls){const e=f.p[f.p.length-1];for(let k=0;k<Math.ceil(f.w);k++)b.push([e[0]+e[3]*3,0,e[2]+e[4]*3]);}s.falls=d.falls.map(f=>f.p[f.p.length-1]);s.fx.add(puffs('mist',b,mobile?70:130));s.fx.add(puffs('cloud',[[-66,92,-40],[74,104,-120],[-70,84,60],[50,112,-236],[76,88,40]],mobile?40:70));}
     s.w.dress?.near?.(s,d);
   };
   // 先拿擺設（含可見集合與樹的位置），再切岩壁
   getJSON(PATH+s.w.id+'.json').then(d=>{const first=!s.data;s.data=d;if(first)dressUp(d);
-    gltf(s.w.id+'_near.glb',g=>{let geo=null;g.scene.traverse(m=>{if(m.isMesh)geo=dressGeometry(m.geometry);});
-      if(!geo)return;if(s.treeA&&geo.attributes.aCol)canopyShade(geo,s.treeA);s.near.add(chunks(geo,rockMaterial(s.w.kind,s.w),s.w.id==='cave'?7:5,d.pvs));
+    gltf(s.w.id+'_near.glb',g=>{let geo=null;const real=[];g.scene.traverse(m=>{if(!m.isMesh)return;const q=dressGeometry(m.geometry),k=(m.name+' '+m.parent.name).match(/\b(lime|bed|joint)\b/)?.[1];if(k)real.push([k,q]);else geo=q;});
+      if(!geo)return;if(s.treeA&&geo.attributes.aCol)canopyShade(geo,s.treeA);s.near.add(chunks(geo,rockMaterial(s.w.kind,s.w),s.w.id==='cave'?7:5,d.pvs));for(const [k,q]of real)s.near.add(chunks(q,rockMaterial('clad',s.w,false,k),s.w.id==='cave'?7:5,d.pvs));s.real=real.map(r=>rockMaterial('clad',s.w,false,r[0]));
       if(s.w.id==='cave'){s.fx.add(glowworms(s,geo));s.fx.add(lightShaft(28,-151,25,5.0));s.fx.add(lightShaft(-15,-45,16,1.7));}
       s.st.nearReady=1;},fail);
   }).catch(fail);}
@@ -525,18 +556,18 @@ const visTier=()=>window.__gfxStatus?.level??7;
 function update(dt,t){
   const sea=W.isSea(),ice=G.loc==='ice',on=!ice&&G.state!=='home';
   W.camera.getWorldPosition(eye);const fly=api.view,bx=fly?fly.x:G.base.x,bz=fly?fly.z:G.base.z;drawHaze(t);
-  X.uHazeK.value=.00105+U.uFogDen.value*(sea?.055:.16)+Math.max(0,U.uMist.value-.5)*.0012+U.uRain.value*.0016;
+  X.uHazeK.value=.00062+U.uFogDen.value*(sea?.040:.16)+Math.max(0,U.uMist.value-.5)*.0010+U.uRain.value*.0016;
   slowT-=dt;const scan=slowT<=0;if(scan)slowT=.35;
   W.camera.getWorldDirection(gd3);const camYaw=Math.atan2(-gd3.x,-gd3.z),pitch=Math.abs(gd3.y),camHalf=pitch>.72?3:Math.atan(Math.tan(W.camera.fov*Math.PI/360)*W.camera.aspect)/Math.max(.35,1-pitch*1.1);
   let best=null,bd=1e9;
   if(scan)sites.sort((a,b)=>a.dist-b.dist);   // 近的先下載
   for(const s of sites){
-    const here=on&&(s.w.loc==='sea')===sea;s.root.visible=here&&(s.st.farReady||s.st.nearReady)?true:false;if(!here)continue;
+    const here=on&&(s.w.loc==='sea')===sea;s.root.visible=!!(here&&(s.st.farReady&&dressed(s,true)||s.st.nearReady&&dressed(s)));if(!here)continue;
     const dx=Math.max(0,Math.abs(bx-s.cx)-s.half*.72),dz=Math.max(0,Math.abs(bz-s.cz)-s.half*.72);s.dist=Math.hypot(dx,dz);if(s.dist<bd){bd=s.dist;best=s;}
     if(scan&&t>s.retry){loadFar(s);if(s.dist<430||s.w.id==='volcano')loadMap(s);if(s.dist<300||G.autoSail===s.w.id)loadNear(s);}
-    const wantNear=s.st.nearReady&&s.dist<(s.nearOn?250:215)*(tier()==='low'?.75:1);s.nearOn=wantNear;
+    const wantNear=s.st.nearReady&&dressed(s)&&s.dist<(s.nearOn?250:215)*(tier()==='low'?.75:1);s.nearOn=wantNear;
     s.near.visible=wantNear;s.far.visible=!!s.st.farReady&&!wantNear;s.fx.visible=!!s.data&&s.dist<520;
-    if(s.trees)s.grove.update(ge.set(s.dir*(eye.x-s.w.at[0]),eye.y,s.dir*(eye.z-s.w.at[1])),camYaw+(s.dir<0?Math.PI:0),camHalf,(tier()==='low'?.4:tier()==='mid'?.72:1)*(s.dist>260?.6:1),s.dist<900);
+    if(s.trees)s.grove.update(ge.set(s.dir*(eye.x-s.w.at[0]),eye.y,s.dir*(eye.z-s.w.at[1])),camYaw+(s.dir<0?Math.PI:0),camHalf,(tier()==='low'?.4:tier()==='mid'?.72:1)*(s.dist>260?.6:1),s.dist<900,(s.w.kind==='cave'||s.w.kind==='grotto')&&s.dist<30&&shade<.7?46:1e9);   // 進了洞，只剩洞口與天窗邊的樹看得到
     if(s.nearOn&&s.data?.pvs)visibleSet(s,s.dir*(eye.x-s.w.at[0]),s.dir*(eye.z-s.w.at[1]));
     if(!s.nearOn&&s.w.id==='cave')s.fx.visible=false;
   }
@@ -555,10 +586,10 @@ function update(dt,t){
   if(grotto&&!glowSaid){glowSaid=true;c.toast?.(fly?'等眼睛適應黑暗，洞頂亮起一片藍光…':'船燈熄了。抬頭看，洞頂亮起一片藍光…','good',3800);}else if(!byId.cave.nearOn)glowSaid=false;
   dusk+=((grotto?1:0)-dusk)*Math.min(1,dt*.7);lampK+=((boat?Math.max(W.caveDark,U.uNight.value*.65)*(1-.93*dusk):0)-lampK)*Math.min(1,dt*1.2);
   {const s=Math.sin(G.head),q=Math.cos(G.head),f=sea?-1.2:-1.4;WU.uLamp.value.set(bx+s*f,sea?2.15:1.35,bz+q*f,lampK*(sea?1.25:1.0));}
-  if(scan)for(const s of sites)if(s.nearOn&&s.spel){const hd=tier()==='low'?5:tier()==='mid'?9:14;for(const m of s.spel){const q=m.userData.spel;if(!q.lo)continue;const x=s.w.at[0]+s.dir*q.c.x,z=s.w.at[1]+s.dir*q.c.z,d=Math.hypot(x-eye.x,z-eye.z)-q.r*.6;const g=d<hd?q.hi:q.lo;if(m.geometry!==g)m.geometry=g;}}
+  if(scan)for(const s of sites)if(s.nearOn&&s.spel){const hd=tier()==='low'?5:tier()==='mid'?8:12;for(const m of s.spel){const q=m.userData.spel;if(!q.lo)continue;const x=s.w.at[0]+s.dir*q.c.x,z=s.w.at[1]+s.dir*q.c.z,d=Math.hypot(x-eye.x,z-eye.z)-q.r*.6;const g=d<hd?q.hi:q.lo;if(m.geometry!==g)m.geometry=g;}}
   W.caveDeep=byId.cave.nearOn&&shade<.12&&sky<.06;
   // 離開很遠的秘境：貼圖從顯示卡釋放，回來時自動重新上傳
-  if(scan)for(const s of sites)if(s.st.nearReady){if(s.dist<300)s.live=true;else if(s.live&&s.dist>520){s.live=false;const o=rockMaterial(s.w.kind,s.w).userData.own,use=new Set();for(const q of sites)if(q!==s&&q.live){const p=rockMaterial(q.w.kind,q.w).userData.own;for(const k of['uA','uN','uB','uM','uG','uH'])use.add(p[k].value);}for(const k of['uA','uN','uB','uM','uG','uH'])if(!use.has(o[k].value))o[k].value.dispose();}}
+  if(scan)for(const s of sites)if(s.st.nearReady){if(s.dist<300)s.live=true;else if(s.live&&s.dist>520){s.live=false;const use=new Set();for(const q of sites)if(q!==s&&q.live)skins(q).forEach(t=>use.add(t));for(const t of skins(s))if(!use.has(t))t.dispose();}}
   X.uWorm.value=byId.cave.nearOn?.35+1.25*dusk:0;
   // 天窗光柱
   if(byId.cave.nearOn){const d=U.uSunDir.value,k=U.uSunVis.value*sstep(.12,.55,d.y)*(1-U.uRain.value*.8)+.10*U.uLightK.value;for(const m of shafts){m.material.uniforms.uK.value=k;m.material.uniforms.uC.value.set(m.getWorldPosition(gd3).x,gd3.z,m.material.uniforms.uC.value.z,m.material.uniforms.uC.value.w);m.material.uniforms.uTilt.value.set(clamp(d.x/Math.max(d.y,.45),-.7,.7)*.35,clamp(d.z/Math.max(d.y,.45),-.7,.7)*.35);}}
@@ -573,13 +604,16 @@ function update(dt,t){
 }
 function ambience(sky){const o={};if(G.loc==='ice')return o;for(const s of sites){if(!s.root.visible)continue;const k=sstep(230,20,s.dist);if(k<=0)continue;let v=k;if(s.w.id==='fjord'&&s.falls){let d=1e9;for(const e of s.falls)d=Math.min(d,Math.hypot(s.dir*e[0]+s.w.at[0]-G.base.x,s.dir*e[2]+s.w.at[1]-G.base.z));v=k*(.12+.88*sstep(210,16,d));}if(s.w.id==='cave'||s.w.id==='grotto')v=sstep(.75,.25,sky);if(s.w.id==='basalt')v=k*(.3+.7*sstep(.8,.3,sky));if(s.w.id==='volcano')v=sstep(150,0,s.dist);o[s.w.bedSound]=Math.max(o[s.w.bedSound]||0,v);if(s.w.id==='berg')o.penguins=sstep(70,12,Math.hypot(G.base.x-s.w.at[0]-30,G.base.z-s.w.at[1]-50))*.8;}return o;}
 /* 倒影用簡化地形；在洞裡必須用近景，否則洞壁不會映在水上 */
-W.onReflection=on=>{for(const s of sites){if(!s.nearOn||!s.st.farReady)continue;if(shade<.9||(s.w.kind==='cave'||s.w.kind==='grotto')&&s.dist<46)continue;   // 洞口前要用近景倒影，遠景沒有洞內，會透出山頂的樹
+W.onReflection=on=>{for(const s of sites){if(!s.nearOn)continue;
+    // 水面倒影本來就被波紋打散：鐘乳石、樹用最精簡的一級
+    if(s.spel)for(const m of s.spel){const q=m.userData.spel;if(!q.lo)continue;if(on){q.was=m.geometry;m.geometry=q.lo;}else if(q.was){m.geometry=q.was;q.was=null;}}
+    s.grove?.reflect(on);if(!s.st.farReady)continue;if(shade<.9||(s.w.kind==='cave'||s.w.kind==='grotto')&&s.dist<46)continue;   // 洞口前要用近景倒影，遠景沒有洞內，會透出山頂的樹
     s.near.visible=!on;s.far.visible=on;}};
-const api={update,sites,byId,sd,ceiling,openSky,slope,siteAt,pushHull,navigable,keepWet,reach,active:()=>active,shade:()=>shade,rockMaterial,tex,HAZE,X,puffs,treeMaterial,loadFar,loadNear,loadMap,
-  drawHaze,ready:s=>!!(s.st.nearReady&&s.map&&s.data),
+const api={update,sites,byId,sd,room,ceiling,openSky,slope,siteAt,pushHull,navigable,keepWet,reach,active:()=>active,shade:()=>shade,rockMaterial,tex,HAZE,X,puffs,treeMaterial,loadFar,loadNear,loadMap,
+  drawHaze,ready:s=>!!(s.st.nearReady&&s.map&&s.data&&dressed(s)),
   /* 直接前往某個秘境：地形、航行圖、岩壁貼圖都到了才算抵達 */
   arrived(id){const s=byId[id];if(!s)return true;if(!s.st.near||!s.st.map||!s.st.far){loadFar(s);loadMap(s);loadNear(s);}
-    if(!api.ready(s))return false;const o=rockMaterial(s.w.kind,s.w).userData.own;return ['uA','uN','uB','uM','uG','uH'].every(k=>!o[k]?.value||!!o[k].value.image);},
+    return api.ready(s);},
   /* 算不算「到了」：進入範圍，或就在入口航標旁。發現、海域名稱都用這一條 */
   at:(s,x=G.base.x,z=G.base.z)=>s.dist<30||Math.hypot(s.w.at[0]+s.dir*s.w.view[0]-x,s.w.at[1]+s.dir*s.w.view[1]-z)<48,
   farFiles:()=>WONDERS.filter(w=>w.loc==='sea').map(w=>PATH+w.id+(w.single?'_near.glb':'_far.glb')),

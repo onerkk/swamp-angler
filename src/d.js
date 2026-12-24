@@ -1050,7 +1050,7 @@ window.__MOON=createMoonBay(W,{G,save,persist,toast,Snd,vib,hour:()=>((G.hour%24
 window.__TAL=createTalents({save,persist,toast,Snd,vib,setCoins,addXP:x=>META.addXP(x),loc:()=>G.loc||'lake',zoneId:()=>WL.zoneId?WL.zoneId():'',period:()=>period(G.hour)}); window.__SEA=SEA;
 const WON=createWonders(W,P,{G,save,persist,toast:(...a)=>toast(...a),Snd,ambience:v=>window.SceneSound?.wonder?.(v),drop:(v,pan)=>window.SceneSound?.play?.('drop',v,pan)});window.__WON=WON;PH.reach=WON.reach;
 /* 秘境：探索、寶箱、海圖與生態。XPL 只透過這組介面碰主程式 */
-const XPL=createExplore(W,P,WON,{G,save,persist:()=>persist(),toast,Snd,vib,setCoins,addXP:x=>META.addXP(x),pan:cinePan,goSpot:i=>goSpot(i),voyageStop:()=>stopVoyage(),
+const XPL=createExplore(W,P,WON,{G,water:(x,z)=>{const r=shoreLimit(x,z)-6-Math.hypot(x,z);if(G.loc==='sea'){if(SPOTS[G.spot].id!=='reef')return r;let d=r;for(const q of [[-7,-14,3.4],[5,-21,4],[-11,-29,3.2],[11,-36,4.4]])d=Math.min(d,Math.hypot(x-q[0],z-q[1])-q[2]);return d;}return Math.min(WON.navigable(x,z)?30:r,Math.max(Math.abs(x)-2.4,-4.8-z,z-7.2));},save,persist:()=>persist(),toast,Snd,vib,setCoins,addXP:x=>META.addXP(x),pan:cinePan,goSpot:i=>goSpot(i),voyageStop:()=>stopVoyage(),
   startVoyage:()=>{ const s=SPOTS[G.spot]; if(G.voyaging)return; if(s.yacht&&G.boatStation!=='helm')switchBoatStation(); else if(!G.voyaging)beginVoyage(); },sound:id=>window.SceneSound?.play?.(id)}); window.__XPL=XPL;
 const LIFE=createSeaLife(W,P,WON,{G,toast,met:XPL.met,treasureNear:XPL.treasureNear,puff:k=>window.FishFoley&&Snd.fish('drip'),splash:v=>Snd.splash(v)}); window.__LIFE=LIFE;
 { const s=SPOTS[save.spot]; G.spot=save.spot; G.base.set(s.pos[0],0,s.pos[1]); G.head=s.head; WL.setSpot(save.spot); SEA.setLoc(s.loc||'lake'); }
@@ -1865,11 +1865,12 @@ requestAnimationFrame(frame);
       return digest?url+'?v='+digest.slice(0,8):url;
     });
     // 所有素材走同一條排隊：眼前需要的先下載、失敗自動重試、下載過的長期存在手機（src/asset-net.js）
-    const net=window.__NET=createAssetNet(window,{revisions,report:(kind,msg)=>window.__DIAG?.add?.(kind,msg)});
+    const mirror=/*ASSET_MIRROR*/'';
+    const net=window.__NET=createAssetNet(window,{revisions,mirror:/\.github\.io$/.test(location.hostname)?mirror:'',report:(kind,msg)=>window.__DIAG?.add?.(kind,msg)});
     let bootLoc='lake';try{bootLoc=SPOTS[JSON.parse(localStorage.getItem('swampAngler.v1')||'{}').spot]?.loc||'lake';}catch(_){}
     net.setLanes(path=>{const W=window.__W,G=window.__G,loc=window.__SEALOC?.()||G?.loc||bootLoc;
-      const now=W?.photoFiles&&G?W.photoFiles(G.hour):null;
-      return assetLane(path,{loc,site:window.__WON?.focus?.(),arrive:window.__ARRIVAL?.active()?SPOTS[G?.spot]?.id:null,sky:now&&(p=>now.includes(p))});});
+      const now=W?.photoFiles&&G?W.photoFiles(G.hour):null,next=now&&W.photoFiles(G.hour,true);
+      return assetLane(path,{loc,site:window.__WON?.focus?.(),arrive:window.__ARRIVAL?.active()?SPOTS[G?.spot]?.id:null,sky:now&&(p=>now.includes(p)),next:next&&(p=>next.includes(p))});},()=>!window.__ARRIVAL||window.__ARRIVAL.active()||window.__G?.state==='intro');
     installAssetNet(THREE,net,window);
     // 大部分模型都經過 Draco 幾何壓縮（體積約剩 1/4）：每個 GLTF 載入器自動接上同一個 Draco 解壓器
     let resourceSave={};try{resourceSave=JSON.parse(localStorage.getItem('swampAngler.v1')||'{}');}catch(_){}const previous=readDiagnosticJournal();const recovery=!!(previous&&!previous.clean&&Date.now()-previous.at<600000&&((previous.started&&previous.visible!==false)||previous.recovery));window.__resourcePolicy=deviceResourcePolicy(navigator.userAgent,resourceSave.gfx||'auto',recovery);window.__imageBudget=createImageBudget(window.__resourcePolicy);installImageBudget(THREE,window.__imageBudget);

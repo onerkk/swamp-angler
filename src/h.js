@@ -29,6 +29,8 @@ const YAW=.25; U.uYaw.value=YAW;
 const mgr=new T.LoadingManager();
 const tl=new T.TextureLoader(mgr);
 const prep=t=>{ t.generateMipmaps=false; t.minFilter=T.LinearFilter; t.magFilter=T.LinearFilter; t.wrapS=T.RepeatWrapping; t.wrapT=T.ClampToEdgeWrapping; return t; };
+// 海面倒影要用模糊的天空：全景小圖帶完整的縮圖層級
+const soft=t=>{t.generateMipmaps=true;t.minFilter=T.LinearMipmapLinearFilter;return t;};
 const tex={}, env={};
 // 遠處水面的霧色帶：取全景照片地平線上方 0.5°～6° 那一段，每個方位取平均，再左右各模糊約 17°，做成 256×1 的色帶。
 // 照片裡遠山、樹叢剪影的邊緣不會再讓水面霧色一刀變色
@@ -77,7 +79,7 @@ function loadKey(k,fullOnly=false){
     if(cloudPending)cloudPhoto=photo;
     else done();
   }
-  if(!photo.full)photo.full=prep(panoLoad(prefix+k+'_full.jpg',done,failed));
+  if(!photo.full){photo.full=prep(panoLoad(prefix+k+'_full.jpg',done,failed));if(SET==='sea')soft(photo.full);}
   if(fullOnly)return;
   photo.band=prep(panoLoad(prefix+k+'_band.jpg',t=>{
     if(tex[id]!==photo)return;
@@ -113,7 +115,7 @@ const sunDir=(m,o)=>{ const th=(m.u-YAW)*Math.PI*2, e=m.el*Math.PI/180; return o
   U.uOvcA.value=ld('sky_ovc_light.jpg'); U.uOvcB.value=ld('sky_ovc_heavy.jpg'); }
 // Reuse the photographic cumulus field. Only its blue-to-red contrast
 // contributes to cloud density, so the baked sun never becomes a second disc.
-U.uCloudPlate.value=prep(panoLoad('sea_day_full.jpg',()=>{
+U.uCloudPlate.value=soft(prep(panoLoad('sea_day_full.jpg',()=>{
   cloudPending=false;
   if(cloudPhoto&&++cloudPhoto.n===2)cloudPhoto.ready=true;
   cloudPhoto=null;
@@ -122,7 +124,7 @@ U.uCloudPlate.value=prep(panoLoad('sea_day_full.jpg',()=>{
   cloudPending=false;cloudFailed=true;
   if(cloudPhoto)cloudPhoto.retryAt=Date.now()+5000;
   cloudPhoto=null;
-}));
+})));
 /* Start the saved view before requesting woodland props or speculative fish. */
 if(Number.isFinite(initialHour)){
   const [a,b]=sched(initialHour);
@@ -130,7 +132,7 @@ if(Number.isFinite(initialHour)){
 }
 /* 目前這個地點、這個時段要用的實拍照片是不是都載好了（換地點時黑幕等這個） */
 /* 現在這個時段的天空照片（素材排隊時算急件） */
-W.photoFiles=h=>{ const [a,b]=sched(h),pre=SETS[SET].pre; return [a,b].flatMap(k=>[pre+k+'_band.jpg',pre+k+'_full.jpg']); };
+W.photoFiles=(h,next)=>{ const [a,b,m]=sched(h),pre=SETS[SET].pre; return (next?[b]:m>.02||a===b?[a,b]:[a]).flatMap(k=>[pre+k+'_band.jpg',pre+k+'_full.jpg']); };
 /* 某個地點、某個時段會用到的照片：還在湖邊時先存好出海要用的 */
 W.photoFilesFor=(set,h)=>{ const [a,b]=sched(h),pre=SETS[set]?.pre; return pre==null?[]:[...new Set([a,b])].flatMap(k=>[pre+k+'_band.jpg',pre+k+'_full.jpg']); };
 W.photoReady=h=>{ try{ const [a,b]=sched(h); loadKey(a); loadKey(b); const A=tex[SET+'_'+a], B=tex[SET+'_'+b]; return !!(A&&A.ready&&B&&B.ready); }catch(e){ return true; } };

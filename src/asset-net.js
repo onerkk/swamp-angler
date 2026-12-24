@@ -4,14 +4,17 @@
    現在所有素材都經過這裡：
    1. 依「眼前需要」排先後（車道 0 最急），急件來了，還沒下載多少的慢件先讓路。
    2. 斷線、停滯、伺服器忙碌會一直重試；只有檔案真的不存在才回報失敗。
-   3. 下載好的檔案依內容指紋存進手機，更新版本後只重抓有變的檔案。 */
+   3. 下載好的檔案依內容指紋存進手機，更新版本後只重抓有變的檔案。
+   4. 有些電信網路連 GitHub 每秒只有幾十 KB。同一份檔案另外可以從 jsDelivr（鏡像這個公開倉庫的固定版本）拿，
+      邊下載邊量兩邊速度，走快的那一條；鏡像來的檔案一律核對 SHA-256，不符就改回本站。 */
 function createAssetNet(host,options={}){
-const {revisions={},cacheName='swamp-angler-assets',limit=8,stall=20000,report=()=>{}}=options;
+const {revisions={},cacheName='swamp-angler-assets',limit=8,stall=20000,mirror='',report=()=>{}}=options;
 const setT=(f,ms)=>host.setTimeout(f,ms),clearT=t=>host.clearTimeout(t),clock=()=>host.performance?host.performance.now():Date.now();
 const LAZY=2;            // 這個車道以後的檔案不是眼前要看的
 const jobs=new Map(),queue=[],running=new Set();
+const LINE={site:{base:'',rate:0,at:0,bad:0,off:0,n:0},mirror:{base:mirror,rate:0,at:0,bad:0,off:mirror?0:Infinity,n:0}};
 const stats={requests:0,cached:0,downloaded:0,bytes:0,retries:0,stalls:0,yielded:0,failed:0,lastError:''};
-let seq=0,paused=false,laneOf=()=>1,slots=limit,lookups=0;const lookQ=[];
+let seq=0,paused=false,laneOf=()=>1,gate=()=>true,slots=limit,lookups=0;const lookQ=[];
 
 /* ---------- 網址 ---------- */
 function pathOf(url){
@@ -59,18 +62,31 @@ async function sweep(){
 }
 
 /* ---------- 下載一次 ---------- */
+/* 選線路：先各試一次，之後走比較快的；這個檔案剛在某條線失敗，就換另一條 */
+function route(job){
+  const t=tag(job.path),m=LINE.mirror;if(!t||m.off>clock()||!m.base)return'site';
+  if(job.line&&job.failed)return job.line==='site'?'mirror':'site';
+  if(!m.n)return'mirror';if(!LINE.site.n)return'site';
+  return m.rate>=LINE.site.rate?'mirror':'site';
+}
+async function genuine(blob,digest){
+  const c=host.crypto&&host.crypto.subtle;if(!c)return false;
+  const h=new Uint8Array(await c.digest('SHA-256',await blob.arrayBuffer()));return[...h.slice(0,4)].map(v=>v.toString(16).padStart(2,'0')).join('')===digest;
+}
 class HTTPError extends Error{constructor(status,after){super('HTTP '+status);this.status=status;this.after=after;}}
 async function attempt(job){
-  const ctl=job.ctl=new host.AbortController();let timer,dead=false;
+  const ctl=job.ctl=new host.AbortController(),name=job.line=route(job),line=LINE[name];let timer,dead=false,quiet=clock(),began=clock(),got=0;line.n++;
   const arm=()=>{clearT(timer);timer=setT(()=>{
       // 畫面在背景時瀏覽器會暫停連線，回來再重新計時
       if(host.document&&host.document.hidden){arm();return;}
+      // 慢網路上伺服器會一個檔案接一個檔案送：這條線還有別的檔案在前進，就只是還沒輪到它，不能中斷重來
+      if(clock()-line.at<stall*.75&&clock()-quiet<stall*6){timer=null;arm();return;}
       dead=true;stats.stalls++;ctl.abort();},stall);};
   arm();
   // 斷線或讓路之後從中斷的地方接著下載。伺服器上的檔案若已換版，If-Range 會讓它改回完整的新檔
-  const from=job.parts&&job.etag?job.loaded:0;
+  const from=job.parts&&job.etag&&name==='site'?job.loaded:0;
   try{
-    const r=await host.fetch(target(job.path),{signal:ctl.signal,cache:from?'no-store':job.tries>1?'reload':'default',credentials:'same-origin',priority:job.now<=0?'high':'low',
+    const r=await host.fetch(line.base+(name==='site'?target(job.path):job.path),{signal:ctl.signal,cache:from?'no-store':job.tries>1&&name==='site'?'reload':'default',credentials:'same-origin',priority:job.now<=0?'high':'low',
       ...(from?{headers:{Range:'bytes='+from+'-','If-Range':job.etag}}:{})});
     if(r.status===416){job.parts=null;job.loaded=0;throw new Error('續傳位置不符');}
     if(!r.ok)throw new HTTPError(r.status,Number(r.headers&&r.headers.get&&r.headers.get('retry-after'))||0);
@@ -84,16 +100,30 @@ async function attempt(job){
     let blob;
     if(r.body&&r.body.getReader){
       const reader=r.body.getReader(),parts=job.parts;arm();
-      for(;;){const {done,value}=await reader.read();if(done)break;arm();parts.push(value);job.loaded+=value.byteLength;for(const w of job.waiters)if(w.progress)w.progress(job.loaded,job.total);}
+      for(;;){const {done,value}=await reader.read();if(done)break;quiet=line.at=clock();arm();parts.push(value);got+=value.byteLength;job.loaded+=value.byteLength;for(const w of job.waiters)if(w.progress)w.progress(job.loaded,job.total);}
       if(length&&job.loaded!==job.total)throw new Error('下載不完整');
       blob=new host.Blob(parts,{type});job.parts=null;
     }else blob=await r.blob();
     if(!blob.size)throw new Error('空檔案');
+    if(name==='mirror'){const t=tag(job.path);if(t.size&&blob.size!==t.size||!await genuine(blob,t.digest))throw Object.assign(new Error('鏡像內容不符'),{mirror:true});}
+    measure(line,got||blob.size,clock()-began);line.bad=0;job.failed=false;
     return blob;
-  }catch(e){if(dead)throw new Error('下載停滯');throw e;}
+  }catch(e){
+    if(!job.yield&&job.waiters.length){job.failed=true;line.bad++;
+      if(name==='mirror'){if(e&&e.mirror||e&&e.status>=400||line.bad>=3){line.off=clock()+600000;report('asset-mirror',job.path+' '+(e&&e.message||e));}job.parts=null;job.loaded=0;job.etag='';}}
+    if(name==='mirror'&&e&&e.status)throw new Error('鏡像 HTTP '+e.status);        // 鏡像沒有不代表檔案不存在
+    if(dead)throw new Error('下載停滯');throw e;}
   finally{clearT(timer);job.ctl=null;}
 }
 
+/* 量速度：慢網路同時開太多檔案，每一個都拖很久；改成少量依序，重要的先完整到手 */
+let flow=0;const recent=[];
+function measure(line,bytes,ms){
+  const r=bytes/Math.max(ms,60);line.rate=line.rate?line.rate*.6+r*.4:r;
+  const now=clock();recent.push([now,bytes]);while(recent.length&&now-recent[0][0]>12000)recent.shift();
+  const span=Math.max(1500,now-recent[0][0]+ms*.5),sum=recent.reduce((a,b)=>a+b[1],0);flow=sum/span;           // 位元組／毫秒 ＝ KB／秒
+  slots=Math.min(limit,flow<70?2:flow<220?3:flow<600?5:limit);
+}
 /* ---------- 排隊 ---------- */
 const lane=job=>{let v=Infinity;for(const w of job.waiters)v=Math.min(v,w.lane==null?laneOf(job.path):w.lane);return v===Infinity?9:v;};
 function settle(job,error,blob){
@@ -109,10 +139,11 @@ function pump(){
   let urgent=0,soon=0,lazy=0;for(const j of running){j.now=lane(j);if(j.now<=0)urgent++;else if(j.now<LAZY)soon++;else lazy++;}
   const want=queue.filter(j=>j.now<=0).length;
   // 眼前必要的東西在等：其他全部讓出頻寬。下載到一半的先停，之後從中斷處接著下載；快好的就讓它做完
-  if(want)for(const j of [...running])if(j.now>0&&j.ctl&&!j.yield&&(j.etag||!j.loaded)&&j.loaded<.8*(j.total||1e9)){j.yield=true;stats.yielded++;j.ctl.abort();}
+  const strict=gate();
+  if(want&&strict)for(const j of [...running])if(j.now>0&&j.ctl&&!j.yield&&(j.etag||!j.loaded)&&j.loaded<.8*(j.total||1e9)){j.yield=true;stats.yielded++;j.ctl.abort();}
   while(queue.length){
     const j=queue[0];if(running.size>=slots&&!(j.now<=0&&urgent<6))break;      // 名額滿了，急件還是可以立刻開始
-    if(j.now>0&&urgent>0)break;                    // 急件還沒到齊前，其他先不開始
+    if(j.now>0&&urgent>0&&(strict||running.size>=Math.max(2,slots-1)))break;   // 抵達前：急件到齊才開始其他的。抵達後：急件只是優先，不能讓岩壁貼圖一直等
     if(j.now>=LAZY&&soon>0&&lazy>=2)break;          // 眼前的景色還沒到齊，魚和音效只留兩條
     queue.shift();if(j.now<=0)urgent++;else if(j.now<LAZY)soon++;else lazy++;
     run(j);
@@ -122,7 +153,6 @@ async function run(job){
   running.add(job);job.tries++;
   try{
     const blob=await attempt(job);running.delete(job);stats.downloaded++;stats.bytes+=blob.size;job.done=true;keep(job.path,blob);
-    if(slots<limit)slots++;
     settle(job,null,blob);
   }catch(e){
     running.delete(job);if(!job.etag){job.parts=null;job.loaded=0;}
@@ -132,7 +162,7 @@ async function run(job){
     stats.lastError=job.path+' '+(e&&e.message||e);
     if(gone&&job.tries>=3){stats.failed++;report('asset-missing',stats.lastError);settle(job,e);return;}
     stats.retries++;if(job.tries===3)report('asset-slow',stats.lastError);
-    if(status===429||status>=500)slots=Math.max(2,slots>>1);
+    if(status===429||status>=500)slots=2;
     const wait=Math.max((e&&e.after||0)*1000,Math.min(15000,600*Math.pow(2,job.tries-1)));
     const again=()=>{if(!job.sleep)return;clearT(job.sleep);job.sleep=null;job.seq=++seq;queue.push(job);pump();};
     job.wake=again;job.sleep=setT(again,wait);
@@ -166,8 +196,8 @@ async function prefetch(list){let n=0;for(const p of list){const t=tag(p);if(!t|
 /* 眼前必要的檔案還差多少 */
 function pending(max=0){let items=0,loaded=0,total=0;const waiting=[];for(const j of jobs.values()){if(lane(j)>max)continue;items++;loaded+=Math.min(j.loaded,j.total||j.loaded);total+=j.total||j.loaded;waiting.push(j.path);}return{items,loaded,total,waiting,retrying:[...jobs.values()].some(j=>j.sleep&&lane(j)<=max)};}
 return{handles,pathOf,target,blob,buffer,text,json,fetch:fetchLike,prefetch,pending,sweep,forget,pump,stats,
-  setLanes(fn){laneOf=fn;pump();},pause(v){paused=!!v;if(!v)pump();},
-  snapshot:()=>({...stats,queue:queue.length,running:[...running].map(j=>j.path),slots})};
+  setLanes(fn,hold){laneOf=fn;if(hold)gate=hold;pump();},lines:LINE,pause(v){paused=!!v;if(!v)pump();},
+  snapshot:()=>({...stats,queue:queue.length,running:[...running].map(j=>j.path),slots,flow:Math.round(flow),site:Math.round(LINE.site.rate),mirror:mirror?LINE.mirror.off>clock()?-1:Math.round(LINE.mirror.rate):0})};
 }
 
 /* 接上 three.js 的載入器：FileLoader（模型、HDR、解壓縮程式）與 ImageLoader（貼圖） */
@@ -204,7 +234,7 @@ function assetLane(path,scope){
   if(/^models\/wonders\/tex\/water\.webp$|^models\/(human|arms|rod_real2)/.test(p))return 0;
   if(p==='models/yacht.glb')return l==='sea'?0:3;
   if(p==='models/canoe.glb')return l==='sea'||l==='ice'?3:0;
-  if(/^[^/]*_(band|full)\.jpg$/.test(p))return scope.sky?(scope.sky(p)?0:2):p.startsWith(l+'_')?0:2;
+  if(/^[^/]*_(band|full)\.jpg$/.test(p))return scope.sky?(scope.sky(p)?0:scope.next&&scope.next(p)?.8:2):p.startsWith(l+'_')?0:2;
   if(/^models\/wonders\//.test(p)){
     if(scope.arrive&&(p.startsWith('models/wonders/'+scope.arrive+'.')||p.startsWith('models/wonders/'+scope.arrive+'_near')||scope.arrive===scope.site&&/\/tex\/[^/]+$/.test(p)))return 0;
     if(scope.site&&p.startsWith('models/wonders/'+scope.site))return l==='sea'||scope.site==='cave'?.5:1;

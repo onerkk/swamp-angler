@@ -195,7 +195,14 @@ vec3 photoS(sampler2D band, sampler2D full, vec3 d, float offset){
   float u = fract(atan(d.x, -d.z)*0.15915494 + uYaw + offset);
   float e = asin(clamp(d.y, -1.0, 1.0));
   float vb = (e + 0.2094395)/1.0471976;
-  if(envSoft > .5) return pow(texture2D(full, vec2(u, e*0.31830989 + 0.5)).rgb, vec3(2.2));
+  if(envSoft > .5){
+    // 真實海面每個波面上還有更細的毛細波，雲的倒影是一團柔光，不是一塊塊有硬邊的雲。依粗糙度取模糊層級
+    #if __VERSION__ >= 300
+    return pow(textureLod(full, vec2(u, e*0.31830989 + 0.5), envSoft).rgb, vec3(2.2));
+    #else
+    return pow(texture2D(full, vec2(u, e*0.31830989 + 0.5)).rgb, vec3(2.2));
+    #endif
+  }
   vec3 c = (vb > 0.003 && vb < 0.997) ? texture2D(band, vec2(u, vb)).rgb : texture2D(full, vec2(u, e*0.31830989 + 0.5)).rgb;
   return pow(c, vec3(2.2));
 }
@@ -389,10 +396,11 @@ vec3 photoPost(vec3 c, vec3 d){
   g=dot(c,vec3(.3,.59,.11));
   if(d.y > 0.0 && uCloud > 0.35){
     vec2 cuv = d.xz/(d.y + 0.10)*0.6 - uCloudOff;
-    float n = fbm5(cuv);
-    float cov = smoothstep(0.66 - uCloud*0.38, 0.95 - uCloud*0.3, n)*clamp((uCloud - 0.35)*1.8, 0.0, 1.0)*(1.0 - 0.85*uOvcK);   // 已換成實拍雲層時，程式雲幾乎不疊
+    float blur = step(.5, envSoft);   // 海面倒影裡的雲也要柔：只取大塊，邊緣放寬
+    float n = blur>.5 ? fbm3(cuv*.6) : fbm5(cuv);
+    float cov = smoothstep(0.66 - uCloud*0.38 - .22*blur, 0.95 - uCloud*0.3 + .22*blur, n)*clamp((uCloud - 0.35)*1.8, 0.0, 1.0)*(1.0 - 0.85*uOvcK);   // 已換成實拍雲層時，程式雲幾乎不疊
     if(cov>0.){
-      float n2 = fbm3(cuv + uSunDir.xz*0.08);
+      float n2 = blur>.5 ? n-.08 : fbm3(cuv + uSunDir.xz*0.08);
       float lit = clamp(0.55 + (n - n2)*2.8, 0.0, 1.0);
       c = mix(c, mix(vec3(g*0.55), vec3(g*1.15), lit), cov*smoothstep(0.0, 0.16, d.y)*0.92);
     }
@@ -625,8 +633,8 @@ void main(){
     vec2 cr=vec2(-wd.y,wd.x),q=vec2(dot(p,wd),dot(p,cr));
     float force=mix(.42,1.28,clamp(uWind.z,0.,1.))*(.74+.52*gust)*(1.-.3*uRain);
     vec2 s=waveSlope(q/19.-vec2(uTime*.052,0.),.0)*.30;
-    s+=waveSlope(q/6.3-vec2(uTime*.13,-uTime*.021),.62)*.27*(1.-smoothstep(.35,1.6,footprint));
-    if(uWaterLOD<1.5)s+=waveSlope(q/2.1-vec2(uTime*.27,uTime*.04),-.41)*.21*(1.-smoothstep(.09,.5,footprint));
+    s+=waveSlope(q/6.3-vec2(uTime*.13,-uTime*.021),.62)*.30*(1.-smoothstep(.35,1.6,footprint));
+    if(uWaterLOD<1.5)s+=waveSlope(q/2.3-vec2(uTime*.27,uTime*.04),-.41)*.30*(1.-smoothstep(.09,.5,footprint));
     s*=force;g+=s.x*wd+s.y*cr;
     seaRough=clamp((.055+.12*force)*(.55+.45*smoothstep(.02,.9,footprint)),.05,.26);
   }
@@ -679,6 +687,8 @@ void main(){
     g+=(ng.x*wd+.45*ng.y*vec2(-wd.y,wd.x))*(.024+.052*uWind.z)*(.7+gust)*(1.0-smoothstep(.05,.31,footprint));
   }
   vec3 N = normalize(vec3(-g.x, 1.0, -g.y));
+  // 透過水面看海床：小波紋只輕輕晃動影像，不把海床切成碎邊
+  vec2 gl=mix(g,waveSample.xz,.72);vec3 Nl=normalize(vec3(-gl.x,1.0,-gl.y));
   float NdV = max(dot(N, V), 0.0);
   float F = (0.02 + 0.98*pow(1.0 - NdV, 5.0))*(1.0 - 0.3*uRain*uSea);   // 雨中的海面粗糙，鏡面反光變弱，浪坡不會反出一條條亮線
   if(uSea>.5){
@@ -687,7 +697,7 @@ void main(){
     F*=1.-.3*uRain;
   }
   vec3 R = reflect(-V, N); R.y = abs(R.y)*.9+.015+seaRough*uSea*(.35+.9*smoothstep(20.,240.,dist)); R = normalize(R);
-  envSoft=uSea;
+  envSoft=uSea*mix(5.4,6.4,smoothstep(.05,.24,seaRough));
   vec3 refl = envRay(vW, R, false, true);
   envSoft=0.;
   refl*=openSky;
@@ -703,10 +713,12 @@ void main(){
     float reflectionReach=mix(.22,.65,uSea)*clamp(dist*.12,1.0,4.0);
     vec4 displaced=uReflMat*vec4(vW.x+N.x*reflectionReach,vW.y*hullBand,vW.z+N.z*reflectionReach,1.0);
     vec2 ruv=displaced.xy/max(displaced.w,.001);
-    float inReflection=step(0.0,ruv.x)*step(ruv.x,1.0)*step(0.0,ruv.y)*step(ruv.y,1.0)*step(.001,displaced.w);
+    // 波面把取樣點推出畫面邊緣時沿用最邊上的倒影，否則畫面左右會出現一條鋸齒亮邊
+    vec2 over=max(vec2(0.),abs(ruv-.5)-.5);
+    float inReflection=(1.-smoothstep(.10,.24,max(over.x,over.y)))*step(.001,displaced.w);
     vec4 rc = texture2D(uRefl, clamp(ruv, 0.002, 0.998));
     if(uSea>.5||isleK>.0){ // 波面把倒影上下拉長
-      float st=.006+.05*seaRough*clamp(dist*.03,.2,1.);
+      float st=.011+.05*seaRough*clamp(dist*.04,.35,1.);
       rc=rc*.4+.22*(texture2D(uRefl,clamp(ruv+vec2(st*.18,st),.002,.998))+texture2D(uRefl,clamp(ruv-vec2(st*.15,st),.002,.998)))+.16*texture2D(uRefl,clamp(ruv+vec2(-st*.3,st*2.1),.002,.998));rc.rgb/=max(rc.a,.001)*step(.001,rc.a)+step(rc.a,.001);} rc.rgb = pow(max(rc.rgb, vec3(0.0)), vec3(2.2));
     float reflectedObject=clamp(rc.a,0.,1.)*inReflection*(1.-.35*uRain);
     refl = mix(refl,TM(rc.rgb)*.92,reflectedObject);
@@ -779,7 +791,7 @@ void main(){
     if(uReef>.01 && dist<125.0){
       // A coarse bathymetry lookup locates channels in world space, even on
       // mobile. A second refracted ray resolves sand, weed and coral rubble.
-      vec3 ray=refract(-V,N,.75);
+      vec3 ray=refract(-V,Nl,.75);
       float invCos=1.0/max(-ray.y,.35);
       vec2 probe=p+ray.xz*4.8*invCos;
       float shelf=.67*noise2(probe*.072+7.3)+.33*noise2(probe*.23+vec2(1.7,-.8));
@@ -825,13 +837,15 @@ void main(){
   }
   if(isleK>.001){
     float solarI=max(0.,uSunDir.y)*uSunVis*csh;
-    vec3 ray=refract(-V,N,.75);float invC=1./max(-ray.y,.38);
+    vec3 ray=refract(-V,Nl,.75);float invC=1./max(-ray.y,.38);
     float dep=min(isleDepth,max(.05,shore*1.15+.12))+.18*waveSample.y;dep=max(dep,.03);
     vec2 bp=p+ray.xz*dep*invC;
-    vec3 rub=texture2D(uLakeBed,bp*.21).rgb,rub2=texture2D(uLakeBed,mat2(.8,-.6,.6,.8)*bp*.067).rgb;
-    float grain=dot(rub*.6+rub2*.4,vec3(.33,.38,.29));
-    vec3 bed=uIsleBed.rgb*clamp(.25+1.6*grain,.4,1.5);
-    float caus=(causF(bp*.62,uTime)+.6*causF(bp*1.31+7.,uTime*1.15))*solarI*exp(-dep*.16);
+    // 海床：大片沙地與成塊的礁石、海草，近處才看得到沙紋和碎石；越深越柔和
+    float seaBedA=noise2(bp*.052+3.1),seaBedB=noise2(bp*.17-1.7),patchy=smoothstep(.50,.68,seaBedA*.62+seaBedB*.38);
+    float soft=exp(-dep*.30);vec3 bed=uIsleBed.rgb*(.84+.30*seaBedB);bed=mix(bed,bed*vec3(.30,.36,.30),patchy*.85);
+    if(soft>.12&&dist<45.){float grit=dot(texture2D(uLakeBed,bp*.33).rgb,vec3(.33,.38,.29)),rip=sin(dot(bp,vec2(4.1,1.7))+3.2*noise2(bp*.6)+1.3*noise2(bp*1.7));
+      bed*=mix(1.,clamp(.45+1.25*grit,.5,1.35),soft*(1.-smoothstep(20.,45.,dist)));bed*=1.+.10*rip*soft*(1.-patchy)*(1.-smoothstep(12.,30.,dist));}
+    float caus=(causF(bp*.62,uTime)+.6*causF(bp*1.31+7.,uTime*1.15))*solarI*exp(-dep*.22)*smoothstep(.0,1.2,dep)*.8;
     vec3 trans=exp(-vec3(.42,.115,.085)*uIsleBed.w*(dep*invC+dep*.6));
     float lit=(.10+.90*uLightK)*openSky*mix(1.,.34,uNight);
     vec3 inscat=uSea>.5?mix(vec3(.008,.098,.112),uSeaCol*vec3(.5,.72,.95),smoothstep(1.5,12.,dep)):mix(vec3(.006,.050,.042),vec3(.004,.024,.024),smoothstep(1.,7.,dep));
@@ -841,9 +855,11 @@ void main(){
     shallow+=(bed*trans*trans+inscat*.30*(1.-trans))*vec3(1.,.74,.46)*uLamp.w*(.62/(1.+ld*.055));
     bodyD=mix(bodyD*mix(1.,openSky,isleK),shallow,isleK*smoothstep(21.,13.,dep));
     if(isleGlow>.004){
-      float shimmer=.78+.5*causF(bp*.5,uTime*.8)+.22*noise2(p*.5+uTime*.1);
-      float up=.35+.65*pow(max(0.,V.y),.6);
-      bodyD+=uIsleGlow*pow(isleGlow,1.6)*shimmer*up*1.35;F*=1.-.6*isleGlow;
+      // 光從水下洞口折射進來：水越深越藍、浪坡朝向鏡頭的那面透出更多光；洞頂的暗影仍然倒映在水面上
+      float shimmer=.62+.34*causF(bp*.5,uTime*.8)+.30*noise2(p*.23+uTime*.05);
+      float up=.25+.75*pow(max(0.,V.y),.55),lean=clamp(1.+2.6*dot(N.xz,V.xz),.45,1.7);
+      vec3 deepBlue=mix(uIsleGlow,uIsleGlow*vec3(.4,.62,1.),smoothstep(1.5,9.,dep));
+      bodyD+=deepBlue*pow(isleGlow,2.1)*shimmer*up*lean*.98;F*=1.-.22*isleGlow;
     }
   }
   if(uSea<.5 && uCoveUV.z>0.){
@@ -871,7 +887,9 @@ void main(){
   float surfaceRough=clamp(.12+.3*uWind.z+.2*uRain,.12,.65);
   F*=1.0-surfaceRough*.42;
   float slopeLight=clamp(.8+.32*dot(N,normalize(vec3(uSunDir.x,.7,uSunDir.z))),.52,1.15);
-  vec3 col=mix(bodyD*slopeLight,refl,F);
+  vec3 body_=bodyD*slopeLight,col=mix(body_,refl,F);
+  // 天空的反射本來就比水色亮很多。在顯示色彩裡直接混合會把它壓沒，波紋就看不見、水面像一塊布；改在線性光裡混合
+  if(uSea>.5||isleK>0.){vec3 lin=sqrt(mix(body_*body_,refl*refl,F));col=mix(col,lin,max(uSea,isleK));}
   col+=max(vec3(0.0),vec3(1.0)-col)*TM(glint*(.15+.85*F));
   float crestLight=smoothstep(.04,.2,length(waveSample.xz))*(.02+.045*uWind.z);
   col+=TM(mix(uHorizon,vec3(.32,.48,.5),.6)*crestLight)*(1.0-F*.7)*mix(1.,openSky,isleK);

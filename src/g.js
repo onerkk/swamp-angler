@@ -180,7 +180,8 @@ function update(dt,t){
   flies.u.uA.value=(1-sstep(.12,.4,day))*(1-clamp(wx.r*2,0,1))*(lakeLife?.9:0);
   // 微塵：晴天白天，跟著鏡頭
   motes.p.position.copy(cw); motes.p.rotation.y=W.player.rotation.y;
-  motes.u.uA.value=clamp(day*1.2-.3,0,1)*(1-wx.c*.8)*(1-wx.r)*.55; motes.u.uCol.value.setRGB(light,light*.95,light*.85);
+  motes.u.uA.value=W.isSea()?0:clamp(day*1.2-.3,0,1)*(1-wx.c*.8)*(1-wx.r)*.55;motes.p.visible=motes.u.uA.value>.002;   // 林間才有陽光下的微塵；海上對著深藍天空看起來像白天的星星
+  motes.u.uCol.value.setRGB(light,light*.95,light*.85);
   const sc=window.innerHeight*W.getPR()/(2*Math.tan(W.camera.fov*Math.PI/360)); flies.u.uScale.value=sc; motes.u.uScale.value=sc;
   // 蜻蜓
   const dfOn=day>.55&&wx.r<.2&&wd.s<.6&&lakeLife;

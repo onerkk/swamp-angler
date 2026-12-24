@@ -119,7 +119,8 @@ void main(){
   #endif
   vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w;
 }`;
-const NOISE=`float h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
+const NOISE=`// 離原點幾百公尺時，座標乘上大數字會超出單精度，雜訊變成一塊塊方格。先把格子編號繞回小範圍再雜湊
+float h21(vec2 p){ p=mod(p,289.); vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
 float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y); }
 // Different scales move at different rates. Keep most of the foam still in
 // world space instead of scrolling a texture with the transom.
