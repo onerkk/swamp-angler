@@ -14,21 +14,23 @@ const mat=new T.ShaderMaterial({side:T.DoubleSide,extensions:{derivatives:true},
     p+=aQ.b*aQ.g*vec3(sin(uT*3.1+aQ.a*40.+p.x*2.),sin(uT*3.9+aQ.a*61.)*.7,cos(uT*2.7+aQ.a*33.+p.z*2.))*.045*g;
     p.xz=M*p.xz;vec3 n=normal;n.xz=M*n.xz;vec4 w=modelMatrix*vec4(aT.xyz+p-vec3(0.,.06*s,0.),1.);
     vWP=w.xyz;vN=normalize(mat3(modelMatrix)*n);vUv=uv;vQ=aQ;vK=vec3(aK.y,fract(a*5.13),s);gl_Position=projectionMatrix*viewMatrix*w;}`,
-  fragmentShader:`uniform sampler2D uLf,uLn,uBk;uniform vec3 uLC,uHz,uZe,uSun;uniform float uSunK,uLight,uNight,uRainK;uniform vec4 uLamp;varying vec2 vUv;varying vec3 vWP,vN;varying vec4 vQ;varying vec3 vK;varying float vI5;
+  fragmentShader:`uniform sampler2D uLf,uLn,uBk;uniform vec3 uLC,uHz,uZe,uSun;uniform float uSunK,uLight,uNight,uRainK,uSnow;uniform vec4 uLamp;varying vec2 vUv;varying vec3 vWP,vN;varying vec4 vQ;varying vec3 vK;varying float vI5;
    ${HAZE}
-   void main(){vec3 V=normalize(cameraPosition-vWP),N=normalize(vN),n=N,al;float ao=vQ.r,leaf=step(.5,vQ.b),far=clamp(length(vWP-cameraPosition)/140.,0.,1.);
+   void main(){vec3 V=normalize(cameraPosition-vWP),N=normalize(vN),n=N,al;float snowy=0.,ao=vQ.r,leaf=step(.5,vQ.b),far=clamp(length(vWP-cameraPosition)/140.,0.,1.);
     if(leaf>.5){vec3 q=texture2D(uLn,vUv).rgb;if(q.b<mix(.46,.27,far)+vI5*.10)discard;
       vec3 q0=dFdx(vWP),q1=dFdy(vWP);vec2 s0=dFdx(vUv),s1=dFdy(vUv);vec3 tx=normalize(q0*s1.y-q1*s0.y+1e-6),ty=normalize(q1*s0.x-q0*s1.x+1e-6);
       n=normalize(N+(tx*(q.x*2.-1.)+ty*(q.y*2.-1.))*mix(.85,.35,far));
       al=texture2D(uLf,vUv).rgb;al*=al;al*=mix(vec3(.62,.92,.52),vec3(.98,1.0,.50),vK.y*vK.y)*mix(.78,1.14,vQ.a)*1.06*mix(1.,.66,vI5);}
     else{al=texture2D(uBk,vUv*vec2(vK.z)*.5).rgb;al*=al*vec3(.95,.90,.84);}
+    if(uSnow>0.){float q=fract(sin(dot(floor(vWP*vec3(9.,5.,9.)),vec3(12.9,78.2,37.7)))*43758.5),sn=smoothstep(.22,.70,mix(n.y,.40+.35*N.y,far)+.40*(q-.5)*(1.-far*.6))*uSnow*(.35+.6*ao);al=mix(al*mix(1.,.62,uSnow),vec3(.76,.83,.92),sn);snowy=sn;}   // 積雪壓在枝葉朝上的一面
     // 樹冠自己的陰影：背光面與內部葉子較暗，向陽面亮；逆光時葉片透光
     float nl=dot(n,uSun),side=smoothstep(-.55,.50,dot(N,uSun)),lit=side*mix(.30,1.,ao);
-    float dif=max(nl*.72+.28,0.)*lit,back=pow(max(0.,dot(-V,uSun)*.5+.5),4.)*leaf*mix(.25,1.,ao)*smoothstep(-.9,.2,dot(N,uSun)+.4);
+    float dif=max(nl*.72+.28,0.)*lit,back=pow(max(0.,dot(-V,uSun)*.5+.5),4.)*leaf*(1.-snowy)*mix(.25,1.,ao)*smoothstep(-.9,.2,dot(N,uSun)+.4);
     vec3 sky=mix(uHz,uZe,.5+.42*n.y)*mix(.42,1.,n.y*.5+.5),gnd=vec3(.16,.19,.08)*(.5-.5*n.y)*uLight;
     float open=ao*mix(.45,1.,vK.x),wet=uRainK*.6;
     vec3 col=al*((sky*.98+gnd)*open*mix(1.,.45,uNight)+uLC*uSunK*(dif*1.02+back*vec3(.95,1.15,.32)*.85)*mix(.35,1.,vK.x));
     vec3 H=normalize(V+uSun);col+=uLC*uSunK*pow(max(dot(n,H),0.),mix(22.,60.,wet))*leaf*lit*(.055+.12*wet);
+    col+=al*vec3(.036,.055,.092)*uNight*(.5+.5*n.y)*mix(.55,1.,ao)*2.1;
     vec3 L=uLamp.xyz-vWP;col+=al*vec3(1.,.74,.45)*uLamp.w*(.6+.4*dot(n,normalize(L)))/(1.+dot(L,L)*.02);
     gl_FragColor=vec4(col,1.);
     #include <tonemapping_fragment>
@@ -39,7 +41,7 @@ function load(f){if(geo)return f(geo);wait.push(f);if(asked)return;asked=1;
   new T.GLTFLoader().load(path+'trees.glb',g=>{const o={};g.scene.traverse(m=>{if(!m.isMesh)return;const k=(m.name.match(/[a-e][0-2]/)||m.parent.name.match(/[a-e][0-2]/)||[])[0],q=m.geometry;if(!k)return;if(q.attributes.color){q.setAttribute('aQ',q.attributes.color);q.deleteAttribute('color');}o[k]=q;});geo=o;wait.splice(0).forEach(f=>f(o));},undefined,()=>{asked=0;});}
 /* 每個地點一片林子。A：x,y,z,高度；B：種類(0–4),受光。種類 0、1 闊葉樹，2 灌木，3、4 冷杉，5 岩簷垂下的藤蔓 */
 const KIND=['a','b','c','d','d','e'];
-function plant(root,A,B,card){
+function plant(root,A,B,card,opt){
   const n=A.length/4,sets={};let ready=false,last=null;const cap=[Math.min(n,520),Math.min(n,2600),Math.min(n,7000)];
   load(G=>{
     for(const k of new Set(Array.from({length:n},(_,i)=>KIND[B[i*2]|0])))for(let l=0;l<3;l++){const src=G[k+l];if(!src)continue;const g=new T.InstancedBufferGeometry();g.index=src.index;for(const a in src.attributes)g.setAttribute(a,src.attributes[a]);
@@ -47,17 +49,18 @@ function plant(root,A,B,card){
       const m=new T.Mesh(g,mat);m.frustumCulled=false;m.renderOrder=-3;m.name='Grove-'+k+l;m.visible=false;root.add(m);sets[k+l]={m,g,a,b,n:0};}
     ready=true;last=null;});
   const CA=card.geometry.attributes.aT,CB=card.geometry.attributes.aK;CA.setUsage(T.DynamicDrawUsage);CB.setUsage(T.DynamicDrawUsage);
-  const cx=new T.Vector3();
+  const cx=new T.Vector3(),leaves=()=>!!(mat.uniforms.uLf.value.image&&mat.uniforms.uLn.value.image);
   /* 選出畫面扇形內的樹並依距離分級。扇形左右各放寬 14 度，轉頭時不會看到樹突然冒出來 */
   function update(eye,yaw,half,frac,show,lim=1e9){
     if(!show){for(const k in sets)sets[k].m.visible=false;card.visible=false;last=null;return;}
-    const t=tier(),big=n>6000,R=t==='low'?[0,22,60]:t==='mid'?(big?[13,38,90]:[15,46,120]):big?[20,56,135]:[25,74,195];   // 樹特別多的峰林，距離等級收緊
-    if(last&&Math.hypot(eye.x-last.x,eye.z-last.z)<1.2&&Math.abs(eye.y-last.y)<2&&Math.abs(Math.atan2(Math.sin(yaw-last.yaw),Math.cos(yaw-last.yaw)))<.07&&last.t===t&&last.f===frac&&last.lim===lim)return;
-    last={x:eye.x,y:eye.y,z:eye.z,yaw,t,f:frac,lim};for(const k in sets)sets[k].n=0;let far=0;
+    const t=tier(),big=n>6000,R=opt?.ring||(t==='low'?[0,22,60]:t==='mid'?(big?[13,38,90]:[15,46,120]):big?[20,56,135]:[25,74,195]);   // 樹特別多的峰林，距離等級收緊
+    const full=ready&&leaves();   // 葉片貼圖還沒到，近處也先用拍好的整樹圖
+    if(last&&last.full===full&&Math.hypot(eye.x-last.x,eye.z-last.z)<1.2&&Math.abs(eye.y-last.y)<2&&Math.abs(Math.atan2(Math.sin(yaw-last.yaw),Math.cos(yaw-last.yaw)))<.07&&last.t===t&&last.f===frac&&last.lim===lim)return;
+    last={full,x:eye.x,y:eye.y,z:eye.z,yaw,t,f:frac,lim};for(const k in sets)sets[k].n=0;let far=0;
     const w=Math.min(1.55,half+.25),fx=-Math.sin(yaw),fz=-Math.cos(yaw),all=w>=1.5,cw=Math.cos(w),sw=Math.sin(w),N=Math.round(n*frac);
     for(let i=0;i<N;i++){const x=A[i*4]-eye.x,y=A[i*4+1]-eye.y,z=A[i*4+2]-eye.z,s=A[i*4+3];
       if(!all){const f=x*fx+z*fz,r=Math.abs(x*fz-z*fx);if(r*cw-f*sw>s*1.4)continue;}
-      const d=Math.sqrt(x*x+y*y+z*z)-s*.3;if(d>lim)continue;const l=d<R[0]?0:d<R[1]?1:d<R[2]?2:3,q=ready&&l<3?sets[KIND[B[i*2]|0]+l]:null;
+      const d=Math.sqrt(x*x+y*y+z*z)-s*.3;if(d>lim)continue;const l=d<R[0]?0:d<R[1]?1:d<R[2]?2:3,q=full&&l<3?sets[KIND[B[i*2]|0]+l]:null;
       if(q&&q.n<cap[l]){const j=q.n++;q.a.array.set(A.subarray(i*4,i*4+4),j*4);q.b.array.set(B.subarray(i*2,i*2+2),j*2);}
       else if(B[i*2]<4.5){CA.array.set(A.subarray(i*4,i*4+4),far*4);CB.array.set(B.subarray(i*2,i*2+2),far*2);far++;}}
     for(const k in sets){const q=sets[k];q.g.instanceCount=q.n;q.m.visible=q.n>0;if(q.n){q.a.updateRange.count=q.n*4;q.b.updateRange.count=q.n*2;q.a.needsUpdate=q.b.needsUpdate=true;}}

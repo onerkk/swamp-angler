@@ -104,6 +104,11 @@ def check(browser, url):
 
     tap("startBtn")
     page.wait_for_function("__W.scene.children.some(g=>g.children.some(c=>c.userData.hullCap))")
+    for _ in range(80):   # 岸邊的立體山林分批生成，黑幕會等它
+        advance()
+        if page.evaluate("__SHORE.ready() && __G.state==='idle'"):
+            break
+        page.wait_for_timeout(120)
     advance()
     drive()
     # Two fingers zoom, one finger pans, neither turns the hull.
@@ -147,8 +152,8 @@ def check(browser, url):
     assert page.evaluate('''() => {
       const W=__W, view=W.camera.getWorldDirection(new THREE.Vector3());
       return view.z>.79 && W.U.uCoveField.value.isDataTexture && W.U.uCoveUV.value.z>0 &&
-        ['CoveBank','CoveTrunks','CoveCanopy','FarBank','CoveSedges'].every(name=>
-          W.scene.getObjectByName(name)?.visible);
+        ['CoveBank','CoveSedges','Shore-lake'].every(name=>
+          W.scene.getObjectByName(name)?.visible) && __SHORE.sets.lake.n>4000;
     }''')
     tap("boatCenter")
     advance(36)
@@ -183,7 +188,7 @@ def check(browser, url):
     first_person()
     assert page.evaluate("!__G.voyaging && __G.boatV===0")
     assert page.evaluate("__W.U.uMoonTide.value===0 && __W.U.uBoat.value.w===0")
-    assert page.evaluate("""['CoveBank','CoveCanopy','FarBank','CoveSedges'].every(name=>
+    assert page.evaluate("""['CoveBank','CoveSedges','Shore-lake'].every(name=>
       __W.scene.getObjectByName(name)?.visible===false)""")
     page.evaluate("__MOONPH.fix(null)")
     tap("boatStation")

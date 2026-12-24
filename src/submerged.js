@@ -174,6 +174,7 @@ function createSubmergedRenderer({renderer:R,scene,camera,U,WU}){
   function patch(mat,solid){
     if(patched.has(mat))return;patched.add(mat);
     const prev=mat.onBeforeCompile,key=mat.customProgramCacheKey.bind(mat);
+    const clear=!!mat.userData.clearWater;   // 熱帶礁盤的水很清：珊瑚不能像湖底的東西那樣兩公尺就看不見
     solid=!!solid;const solidU={value:solid?1:0};if(solid){
       solidMats.set(mat,solidU);
       mat.addEventListener('dispose',function detach(){
@@ -202,14 +203,14 @@ function createSubmergedRenderer({renderer:R,scene,camera,U,WU}){
         if(uSubPass==0.0){if(subDepth>0.0)discard;}
         else if(uSubPass>.5){
           if(subDepth<=0.0)discard;
-          float waterFade=exp(-subDepth*mix(1.05,.5,uSubSea));
-          gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.025,.09,.075),1.0-exp(-subDepth*.55));
+          float waterFade=exp(-subDepth*${clear?'.13':'mix(1.05,.5,uSubSea)'});
+          gl_FragColor.rgb=mix(gl_FragColor.rgb,${clear?'vec3(.03,.20,.19)':'vec3(.025,.09,.075)'},1.0-exp(-subDepth*${clear?'.15':'.55'}));
           gl_FragColor.a*=waterFade;
           if(uSubSolid>.5)gl_FragColor.rgb*=gl_FragColor.a;
         }
       }`);
     };
-    mat.customProgramCacheKey=()=>key()+(solid?'|submerged-v2s':'|submerged-v2');mat.needsUpdate=true;
+    mat.customProgramCacheKey=()=>key()+(solid?'|submerged-v2s':'|submerged-v2')+(clear?'c':'');mat.needsUpdate=true;
   }
   function add(root,opt){
     if(!root)return;roots.add(root);const solid=!!(opt&&opt.solid);root.traverse(o=>{

@@ -77,6 +77,25 @@ function shadeTimber(shader){
     vec3 woodN=inverseTransformDirection(normal,viewMatrix);
     reflectedLight.indirectDiffuse+=diffuseColor.rgb*uTimberSky*(.65+.35*max(0.,woodN.y));`);
 }
+/* 掃描船的貼圖一公尺只有幾十個像素，坐在船裡看是糊的。用實拍木紋（Poly Haven dark_wood）補上近看的紋理：
+   座標取船身的真實公尺數、木紋順著每塊料的長邊走，明暗與凹凸都跟著紋理；掃描貼圖留著管整體髒污與接縫 */
+const GRAIN={value:null};
+function shadeCanoe(axis){return function(shader){
+  shadeTimber(shader);shader.uniforms.uGrain=GRAIN;
+  const uv={z:['q.zy','(q.z<-1.02&&q.y>.55?q.xz:q.zx)','q.xy'],x:['q.zy*vec2(1.,1.)','q.xz','q.xy'],y:['q.yz','q.xz','q.yx']}[axis];
+  shader.vertexShader='attribute vec3 aBoat;varying vec3 vBoat,vBoatN;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvBoat=aBoat;vBoatN=normal;');
+  shader.fragmentShader='uniform sampler2D uGrain;varying vec3 vBoat,vBoatN;float grainH=0.;\n'+shader.fragmentShader
+    .replace('#include <map_fragment>',`#include <map_fragment>
+    {vec3 q=vBoat*vec3(1.)+vec3(.13,.37,0.),k=pow(abs(normalize(cross(dFdx(vBoat),dFdy(vBoat)))),vec3(5.));k/=k.x+k.y+k.z;vec2 s=vec2(.92,1.75);
+     vec3 g=texture2D(uGrain,${uv[0]}*s).rgb*k.x+texture2D(uGrain,${uv[1]}*s+.31).rgb*k.y+texture2D(uGrain,${uv[2]}*s+.67).rgb*k.z;g*=g;
+     float l=dot(g,vec3(.3,.5,.2))/.0245;grainH=l;float base=dot(diffuseColor.rgb,vec3(.33));
+     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(base)*vec3(1.30,.98,.74),.35)*mix(.30,1.,clamp(l,0.,1.9)*.62+.12)*1.72;}`)
+    .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=clamp(roughnessFactor*.92-.10*(grainH-1.),.42,1.);')
+    .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+    {vec3 p=-vViewPosition,sx=dFdx(p),sy=dFdy(p),R1=cross(sy,normal),R2=cross(normal,sx);float det=dot(sx,R1);vec2 dh=vec2(dFdx(grainH),dFdy(grainH))*.0011*smoothstep(3.2,.5,length(p));
+     vec3 gr=sign(det)*(dh.x*R1+dh.y*R2);normal=normalize(abs(det)*normal-gr);}`)
+    .replace('reflectedLight.indirectDiffuse+=diffuseColor.rgb*uTimberSky*(.65','reflectedLight.indirectDiffuse+=diffuseColor.rgb*uTimberSky*(.98');
+};}
 // Intersect the planking with the cap plane in boat space. Using the widest
 // neighbouring slice left invisible wedges hanging outside the pointed bow.
 function canoeCap(T,hull,level){
@@ -244,10 +263,11 @@ let [boardingHull,boardingMask]=skiffTimber();
 boat.add(boardingHull,boardingMask,bowPainter());
 canoeLighting=createHullLighting(T,boat,boardingHull,false);
 /* 木船：「Wooden Boat」by donnichols（Sketchfab，CC BY 4.0），實拍質感的老木划艇（原檔附的兩支槳拿掉了，用遊戲自己的槳）。載入後取代內建木船；船頭朝 −Z */
-if(T.GLTFLoader) new T.GLTFLoader().load('models/canoe.glb',g=>{ const o=g.scene; o.traverse(x=>{ if(x.isMesh){ const source=x.material,mp=source.map; if(mp){ tuneTextureSampling(T,mp,W.renderer.capabilities.getMaxAnisotropy()); } x.material=new T.MeshStandardMaterial({map:mp||null,normalMap:source.normalMap||null,roughnessMap:source.roughnessMap||null,vertexColors:!mp&&!!x.geometry.attributes.color,roughness:.91,metalness:0,side:T.DoubleSide}); x.material.onBeforeCompile=shadeTimber;   /* 木船的船殼、艙底只有一層、法線朝外：坐在船裡看到的都是背面，不雙面畫就會整片被剔除，直接看穿到湖水 */ x.castShadow=x.receiveShadow=true; } });
+if(T.GLTFLoader) new T.GLTFLoader().load('models/canoe.glb',g=>{ const o=g.scene; o.traverse(x=>{ if(x.isMesh){ const source=x.material,mp=source.map; if(mp){ tuneTextureSampling(T,mp,W.renderer.capabilities.getMaxAnisotropy()); } x.material=new T.MeshStandardMaterial({map:mp||null,normalMap:source.normalMap||null,roughnessMap:source.roughnessMap||null,vertexColors:!mp&&!!x.geometry.attributes.color,roughness:.91,metalness:0,side:T.DoubleSide}); {const axis=/Cross|Bench|Rear/.test(x.name+x.parent.name)?'x':/SideSupport|Holder/.test(x.name+x.parent.name)?'y':'z';x.material.onBeforeCompile=shadeCanoe(axis);x.material.customProgramCacheKey=()=>'canoe-'+axis;}   /* 木船的船殼、艙底只有一層、法線朝外：坐在船裡看到的都是背面，不雙面畫就會整片被剔除，直接看穿到湖水 */ x.castShadow=x.receiveShadow=true; } });
   const w=new T.Group(); w.add(o); w.rotation.y=Math.PI; w.updateMatrixWorld(true); let b=new T.Box3().setFromObject(w); const sz=b.getSize(new T.Vector3()); w.scale.setScalar(4.0/Math.max(sz.z,1e-6));   // 依真實比例等比縮放：長 4 公尺（寬約 1.55、深約 0.6 公尺），不再壓扁
   w.updateMatrixWorld(true); b=new T.Box3().setFromObject(w); const c=b.getCenter(new T.Vector3()); w.position.set(-c.x,-.2-b.min.y,-.35-c.z);
-  o.traverse(x=>{ if(x.isMesh) x.renderOrder=-2; });
+  GRAIN.value=new T.TextureLoader().load('models/home/dark_wood_diff.jpg');GRAIN.value.wrapS=GRAIN.value.wrapT=T.RepeatWrapping;GRAIN.value.anisotropy=Math.min(8,W.renderer.capabilities.getMaxAnisotropy());
+  w.updateMatrixWorld(true);o.traverse(x=>{ if(!x.isMesh)return;x.renderOrder=-2;const p=x.geometry.attributes.position,a=new Float32Array(p.count*3),v=new T.Vector3();for(let i=0;i<p.count;i++)v.fromBufferAttribute(p,i).applyMatrix4(x.matrixWorld).toArray(a,i*3);x.geometry.setAttribute('aBoat',new T.BufferAttribute(a,3)); });
   const cap=hullMask(w),lighting=createHullLighting(T,boat,w,false);
   // The paddler may already be sitting here when the scan arrives.
   // Swap only the two temporary pieces, retaining the crew and painter.

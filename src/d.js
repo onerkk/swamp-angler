@@ -1055,6 +1055,7 @@ const LURE=createLure(W,P,{G,toast,Snd,mood:()=>{ const p=period(G.hour), wx=WL.
 window.__MOON=createMoonBay(W,{G,save,persist,toast,Snd,vib,hour:()=>((G.hour%24)+24)%24,zoneId:()=>WL.zoneId?WL.zoneId():'',period:()=>period(G.hour),giveRod:()=>{ const i=GEAR.rod.findIndex(r=>r.req==='moon'); if(i>=0&&save.gear.rod.indexOf(i)<0){ save.gear.rod.push(i); persist(); } }});
 window.__TAL=createTalents({save,persist,toast,Snd,vib,setCoins,addXP:x=>META.addXP(x),loc:()=>G.loc||'lake',zoneId:()=>WL.zoneId?WL.zoneId():'',period:()=>period(G.hour)}); window.__SEA=SEA;
 const WON=createWonders(W,P,{G,save,persist,toast:(...a)=>toast(...a),Snd,drop:(v,x,z)=>window.Soundscape?.drip(x,z,v)});window.__WON=WON;PH.reach=WON.reach;
+const SHORE=createShores(W,WON,{G,cove:W.coveTrees});window.__SHORE=SHORE;
 /* 秘境：探索、寶箱、海圖與生態。XPL 只透過這組介面碰主程式 */
 const XPL=createExplore(W,P,WON,{G,water:(x,z)=>{const r=shoreLimit(x,z)-6-Math.hypot(x,z);if(G.loc==='sea'){if(SPOTS[G.spot].id!=='reef')return r;let d=r;for(const q of [[-7,-14,3.4],[5,-21,4],[-11,-29,3.2],[11,-36,4.4]])d=Math.min(d,Math.hypot(x-q[0],z-q[1])-q[2]);return d;}return Math.min(WON.navigable(x,z)?30:r,Math.max(Math.abs(x)-2.4,-4.8-z,z-7.2));},save,persist:()=>persist(),toast,Snd,vib,setCoins,addXP:x=>META.addXP(x),pan:cinePan,goSpot:i=>goSpot(i),voyageStop:()=>stopVoyage(),
   startVoyage:()=>{ const s=SPOTS[G.spot]; if(G.voyaging)return; if(s.yacht&&G.boatStation!=='helm')switchBoatStation(); else if(!G.voyaging)beginVoyage(); },sound:id=>window.SceneSound?.play?.(id)}); window.__XPL=XPL;
@@ -1249,6 +1250,7 @@ function sceneMissing(){
   if(W.photoReady&&!W.photoReady(G.hour))need.push('天空');
   if(W.waterReady&&!W.waterReady()&&SEA.loc()!=='ice')need.push('水面');
   if(!WON.arrived(SPOTS[G.spot]?.id))need.push('地形與岩壁');
+  if(!sea&&!SHORE.ready())need.push('岸邊樹林');
   return need;
 }
 /* 在湖邊時先把出海要用的船、天空、遠景存進手機，出發時就不用等。開啟「節省數據」時不預先下載 */
@@ -1704,7 +1706,7 @@ function update(dt,elapsed=dt){
   if(st!=='fight'&&st!=='wait'&&st!=='lure') { if(st!=='bite') P.shadow.material.opacity=Math.max(0,P.shadow.material.opacity-dt); }
   const showing=st==='land'||st==='catch';
   practice.update(G.state,G.snag);
-  P.updateFx(dt,info.light); UW.update(dt); WL.update(dt,G.t); AT.update(dt,G.t); FUN.update(dt,elapsed); SEA.update(dt,G.t); WON.update(dt,G.t); LIFE.update(dt,G.t); XPL.update(dt,G.t); SCAPE?.update(dt); KK.update(dt,G.t); MDL.update(dt); SCH.update(dt,G.t);
+  P.updateFx(dt,info.light); UW.update(dt); WL.update(dt,G.t); AT.update(dt,G.t); FUN.update(dt,elapsed); SEA.update(dt,G.t); WON.update(dt,G.t); SHORE.update(); LIFE.update(dt,G.t); XPL.update(dt,G.t); SCAPE?.update(dt); KK.update(dt,G.t); MDL.update(dt); SCH.update(dt,G.t);
   { const z=WL.zoneId?WL.zoneId():'dock'; if(z!==G.wzone&&G.loc!=='sea'){ G.wzone=z; const T2={dock:[[.010,.019,.011],[.018,.045,.026]],lily:[[.010,.026,.010],[.028,.07,.028]],wood:[[.020,.019,.009],[.05,.044,.02]],deep:[[.006,.015,.017],[.012,.034,.04]],moon:[[.007,.017,.02],[.016,.04,.05]]}[z]; if(T2&&W.setWaterTint) W.setWaterTint(T2[0],T2[1]); } if(W.tintTick) W.tintTick(dt); } try{ fightFx(dt); }catch(e){} try{ ambUpdate(dt); }catch(e){ console.warn('amb',e); } updMag(); if(G.spook>0){ const was=G.spook; G.spook=Math.max(0,G.spook-dt*.03);
     // 警戒退下來時，嚇跑的魚群從外側游回剛才的落水點附近
     if(was>=.15&&G.spook<.15&&G.spookAt&&(G.loc==='lake'||G.loc==='sea')){ if(SCH.comeBack(G.spookAt.x,G.spookAt.z)) toast('🐟 剛才嚇跑的魚慢慢游回來了，可以再試試','good',2200); G.spookAt=null; } } if(!save.lookTip&&W.info.day<.15&&G.state==='idle'&&G.t>20){ save.lookTip=1; persist(); toast('🌌 上下拖曳畫面可以抬頭看星空','good',3500); }

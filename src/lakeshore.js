@@ -100,7 +100,7 @@ function lakeCove(T){
   }
   return {geometry:g,tex,uvMap,surface,shoreZ,shade};
 }
-if(typeof module!=='undefined'&&module.exports)module.exports={lakeCove,coveSedges};
+if(typeof module!=='undefined'&&module.exports)module.exports={lakeCove,coveSedges,coveTrees};
 
 // One batched fringe of curved sedges. Roots follow the triangulated bank.
 // The water depth test hides the submerged part of the lowest blades.
@@ -153,182 +153,14 @@ function coveSedges(T,cove,U){
   mats.forEach((m,i)=>sedges.setMatrixAt(i,m));return sedges;
 }
 
-// A cluster of fine branchlets is shared by the trees, not a flat image of
-// a tree. Each crown grows on a different set of 3D forks. Coverage in
-// distant mip levels is preserved by testing before lighting the leaf.
-function coveGrove(T,cove,U,farBank){
+// 碼頭後方樹林的位置：樹形本身是實物掃描（grove.js），這裡只決定種在哪、多高，並把樹下的泥地染暗。
+// 回傳 [x, 地面高度, z, 高度, 是否為灌木]
+function coveTrees(cove){
   let seed=3894;
-  const rand=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
-  const cv=document.createElement('canvas');cv.width=cv.height=256;
-  const brush=cv.getContext('2d');
-  // Draw from a common stem near the bottom, with backlit tips.
-  function twig(x,y,dir,len,n){
-    const a=x+Math.sin(dir)*len,b=y-Math.cos(dir)*len;
-    brush.strokeStyle='#68523e';brush.lineWidth=.6+n*.74;
-    brush.beginPath();brush.moveTo(x,y);brush.lineTo(a,b);brush.stroke();
-    if(n){
-      for(let i=-1;i<=1;i++)twig(a,b,dir+.59*i+(rand()-.5)*.72,len*(.54+rand()*.25),n-1);
-    }else{
-      for(let i=0;i<17;i++){
-        const v=rand()*6.283,r=Math.sqrt(rand())*(13+rand()*11);
-        const light=(.45+rand()*.82)*(.69+.57*(1-b/256));
-        brush.fillStyle='rgb('+Math.round(light*108)+','+Math.round(light*126)+','+Math.round(light*69)+')';
-        brush.beginPath();brush.ellipse(a+r*Math.cos(v),b+r*Math.sin(v),1.2+rand()*1.6,2+rand()*5,v*.6,0,6.29);brush.fill();
-      }
-    }
-  }
-  for(let i=-1;i<=1;i++)twig(128,250,i*.52,54,4);
-  // Keep a broken outline even at the outermost tips of the spray.
-  brush.globalCompositeOperation='destination-in';
-  const vignette=brush.createRadialGradient(128,140,83,128,140,126);
-  vignette.addColorStop(0,'#fff');vignette.addColorStop(1,'rgba(255,255,255,0)');
-  brush.fillStyle=vignette;brush.fillRect(0,0,256,256);
-  const tex=new T.CanvasTexture(cv);tex.encoding=T.sRGBEncoding;
-  const barkP=[],barkC=[],barkI=[],leafP=[],leafC=[],leafUV=[],leafI=[];
-  const barkEnds=[],leafEnds=[];
-  const V=(x,y,z)=>new T.Vector3(x,y,z);
-  function limb(a,b,r,s){
-    const axis=b.clone().sub(a).normalize();
-    const x=V(1,0,0).cross(axis).normalize(),z=axis.clone().cross(x);
-    const base=barkP.length/3;
-    for(let i=0;i<5;i++){
-      const theta=i*Math.PI*.4,offset=x.clone().multiplyScalar(Math.cos(theta)).addScaledVector(z,Math.sin(theta));
-      const k=.38+rand()*.5;
-      for(const [v,t] of [[a,r],[b,s]]){
-        barkP.push(v.x+t*offset.x,v.y+t*offset.y,v.z+t*offset.z);
-        barkC.push(.183*k,.119*k,.074*k);
-      }
-      const curr=base+2*i,next=base+2*((i+1)%5);
-      barkI.push(curr,next,curr+1,next,next+1,curr+1);
-    }
-  }
-  function spray(root,angle,reach,hue){
-    const dx=Math.cos(angle),dz=Math.sin(angle),r=reach*(.51+.39*rand());
-    const extension=.24+rand()*.92;
-    const tip=root.clone().add(V(dx*reach*extension,reach*(.36+rand()*.72),dz*reach*extension));
-    const start=leafP.length/3;
-    for(const t of [0,1]){
-      const p=t?tip:root,l=hue*(t?1.28:.47);
-      for(const side of [-1,1]){
-        leafP.push(p.x+side*dz*r,p.y,p.z-side*dx*r);
-        leafC.push(1.12*l,l,1.46*l);leafUV.push((side+1)*.5,t);
-      }
-    }
-    leafI.push(start,start+1,start+2,start+2,start+1,start+3);
-  }
-  function tree(x,z,h,shrub){
-    const y=cove.surface(x,z);
-    if(y<.07||Math.abs(x)<2.4&&z<12)return;
-    const base=V(x,y-.05*h,z);
-    const fork=base.clone().add(V((rand()-.5)*h*.25,h*(shrub?.14:.38),(rand()-.5)*h*.12));
-    const size=h*(shrub?.034:.012);
-    limb(base,fork,size*1.53,size);
-    cove.shade(x,z,h*.5,.53);
-    const a=rand()*6.28,hue=.64+rand()*.63;
-    for(let i=0;i<(shrub?4:7);i++){
-      const angle=a+2.4*i+rand()*.78;
-      const dx=Math.cos(angle),dz=Math.sin(angle),t=i/7;
-      const d=h*(shrub?.38:.26)*(.63+rand()*.65)*(1-.68*t);
-      const start=base.clone().lerp(fork,.49+rand()*.51);
-      const knuckle=start.clone().add(V(dx*d*.62,h*(.03+rand()*.27),dz*d*(.36+rand()*.53)));
-      const tip=fork.clone().add(V(dx*d,h*(.18+rand()*.17+t*.21),dz*d));
-      limb(start,knuckle,size*.54,size*.32);limb(knuckle,tip,size*.32,size*.1);
-      for(let j=0;j<(shrub?5:8);j++){
-        const root=knuckle.clone().lerp(tip,j<3?.16+rand()*.4:.91);
-        spray(root,angle+j*2.4+rand(),h*(shrub?.61:.268)*(.68+rand()*.47),hue*(.72+t*.46));
-      }
-    }
-    // Preserve each complete tree as an independently cullable index run.
-    barkEnds.push(barkI.length);leafEnds.push(leafI.length);
-  }
-  // Crown clumps are irregular in both depth and height. Keep sight lines
-  // down the pier, and leave small coves of exposed wet soil in between.
-  for(let i=0;i<84;i++){
-    const x=-40+rand()*81;
-    tree(x,i<38?cove.shoreZ(x)+4.4+rand()*10:9+rand()*29,4.2+rand()*8.9,false);
-  }
-  for(let i=0;i<128;i++){
-    const x=-40+rand()*81;
-    tree(x,cove.shoreZ(x)+1+rand()*6,.52+rand()*2.42,true);
-  }
-  // The far bank shares this same draw and wind. At distance the thickets
-  // only need a few interlocking sprays, with their roots buried in the ridge.
-  for(const [x,y,z,size] of farBank){
-    const a=rand()*6.28,k=.43+.38*rand();
-    for(let j=0;j<6;j++)spray(V(x,y-.28*size,z),a+j*2.4,size*(.7+.45*rand()),k);
-    leafEnds.push(leafI.length);
-  }
-  function mesh(name,coords,colors,indices,uv){
-    const geo=new T.BufferGeometry();
-    geo.setAttribute('position',new T.Float32BufferAttribute(coords,3));
-    geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
-    geo.setIndex(indices);geo.computeVertexNormals();
-    geo.userData.shoreEnds=uv?leafEnds:barkEnds;
-    const mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
-    if(uv){
-      geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));mat.map=tex;mat.alphaTest=.28;
-    }
-    // Ambient sky reaches both sides of fine foliage. Let the distant
-    // canopy scatter the same haze as the lake, even on low detail.
-    mat.onBeforeCompile=sh=>{
-      sh.uniforms.bankClock=U.uTime;sh.uniforms.bankWind=U.uWind;
-      sh.uniforms.bankLight=U.uLightK;sh.uniforms.bankSky=U.uHorizon;
-      sh.vertexShader='uniform float bankClock;uniform vec3 bankWind;varying float bankDist;\n'+sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
-        #ifdef USE_MAP
-          float gust=sin(dot(position.xz,vec2(.6,.94))+bankClock*(1.35+bankWind.z));
-          transformed.xz+=bankWind.xy*(.08+.065*gust)*bankWind.z*uv.y;
-        #endif
-        bankDist=distance(cameraPosition,position);`);
-      sh.fragmentShader='uniform float bankLight;uniform vec3 bankSky;varying float bankDist;\n'+sh.fragmentShader.replace('#include <tonemapping_fragment>',`
-        #ifdef USE_MAP
-          gl_FragColor.rgb=gl_FragColor.rgb*.82+bankLight*diffuseColor.rgb*vec3(.33,.36,.42);
-        #endif
-        vec3 scatter=(vec3(.041,.069,.092)+bankSky*.18)*bankLight;
-        gl_FragColor.rgb=mix(gl_FragColor.rgb,scatter,smoothstep(4.,105.,bankDist)*.59);
-        #include <tonemapping_fragment>`);
-    };
-    const obj=new T.Mesh(geo,mat);obj.name=name;obj.renderOrder=-2;obj.userData.lake=true;
-    return obj;
-  }
-  return [mesh('CoveTrunks',barkP,barkC,barkI),mesh('CoveCanopy',leafP,leafC,leafI,leafUV)];
-}
-
-// Narrow ridges on the wooded side of the lake break up the ruler-straight
-// intersection of the infinite photographic backdrop and the water plane.
-// Keep all relief beyond the playable boundary. Both ends taper underwater.
-function distantShore(T,radius,soil,farBank){
-  const geom=new T.BufferGeometry(),points=[],uv=[],colors=[],indices=[];
-  const n=560,sections=[-1.2,1.45,3.6,8,14,27,38],w=sections.length;
-  for(let i=0;i<=n;i++){
-    const a=1.26+i/n*3.93,b=Math.atan2(Math.sin(a),Math.cos(a));
-    // Smooth the catchment across the wrapped -pi/pi heading.
-    const t=Math.max(0,Math.min(1,(a-3.04)/.21));
-    const r=radius(a)*(1-t)+radius(a-Math.PI*2)*t;
-    const fringe=Math.min(1,i/35,(n-i)/53);
-    const dune=3.4+1.22*Math.sin(a*12)+.94*Math.sin(a*21)+.72*Math.cos(a*39);
-    for(let j=0;j<w;j++){
-      const scatter=Math.sin(a*67+j*.81)*.46+Math.sin(a*139+j)*.24+Math.sin(i*4.41+j*.9)*.28;
-      const dist=r+5+sections[j]+scatter*1.2;
-      const h=[-1.35,.35,1.16,dune*.62,dune,dune*.75,-1.35][j];
-      const y=h+(j<=1?.28:1.3)*scatter-(1-fringe)*12;
-      const x=Math.sin(b)*dist,z=-Math.cos(b)*dist;
-      points.push(x,y,z);
-      if((j===4||j===2&&i%2===0)&&y>.29){
-        const size=(j===4?6.9:3.3)*(1+.42*scatter+.19*Math.sin(a*17));
-        farBank.push([x,y,z,size*fringe]);
-      }
-      uv.push(i*.3+scatter*.07,j*.74);
-      const k=(.39+.16*scatter)*(j<=1?.48:1);
-      colors.push((j>2?.64:.84)*k,k,(j>2?.82:.87)*k);
-      const m=i*w+j;
-      if(i&&j)indices.push(m-w-1,m-1,m,m-w-1,m,m-w);
-    }
-  }
-  geom.setAttribute('position',new T.Float32BufferAttribute(points,3));
-  geom.setAttribute('color',new T.Float32BufferAttribute(colors,3));
-  geom.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
-  geom.setIndex(indices);geom.computeVertexNormals();
-  const shore=new T.Mesh(geom,soil);shore.userData.lake=true;
-  shore.name='FarBank';shore.renderOrder=-3;
-  return shore;
+  const rand=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296),out=[];
+  const plant=(x,z,h,bush)=>{const y=cove.surface(x,z);if(y<.07||Math.abs(x)<2.4&&z<12)return;cove.shade(x,z,h*.5,.53);out.push([x,y,z,h,bush?1:0]);};
+  // 樹叢疏密不一；棧橋正後方留出視線，岸邊幾處小灣露出濕泥
+  for(let i=0;i<84;i++){const x=-40+rand()*81;plant(x,i<38?cove.shoreZ(x)+4.4+rand()*10:9+rand()*29,5.2+rand()*7.6,false);}
+  for(let i=0;i<128;i++){const x=-40+rand()*81;plant(x,cove.shoreZ(x)+1+rand()*6,.7+rand()*1.9,true);}
+  return out;
 }

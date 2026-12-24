@@ -235,6 +235,8 @@ function assetLane(path,scope){
   if(p==='models/yacht.glb')return l==='sea'?0:3;
   if(p==='models/canoe.glb')return l==='sea'||l==='ice'?3:0;
   if(/^[^/]*_(band|full)\.jpg$/.test(p))return scope.sky?(scope.sky(p)?0:scope.next&&scope.next(p)?.8:2):p.startsWith(l+'_')?0:2;
+  if(l!=='sea'&&/^models\/wonders\/tex\/(trees|trees_n)\.webp$|^models\/wonders\/tex\/s\/(lime|grass|snow)_d/.test(p))return 0;   // 湖岸山林：樹與地面
+  if(l!=='sea'&&/^models\/wonders\/(trees\.glb|tex\/(leaf_|bark_|lime_|grass_d|snow_d))/.test(p))return .5;
   if(/^models\/wonders\//.test(p)){
     if(scope.arrive&&(p.startsWith('models/wonders/'+scope.arrive+'.')||p.startsWith('models/wonders/'+scope.arrive+'_near')||scope.arrive===scope.site&&/\/tex\/[^/]+$/.test(p)))return 0;
     if(scope.site&&p.startsWith('models/wonders/'+scope.site))return l==='sea'||scope.site==='cave'?.5:1;

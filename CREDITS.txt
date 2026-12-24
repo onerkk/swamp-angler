@@ -19,4 +19,7 @@ scream_main.mp3 / scream_b.mp3 / wail.mp3 / gasp.mp3：OpenGameArt CC0（Screams
 - 古代密寶（實物 3D 掃描）：Smithsonian Open Access（CC0）
   跪姿有翼獸 F1916.345、青花仕女瓶 F1980.191、饕餮紋方彝 F1930.54、博山爐 F1947.15 — National Museum of Asian Art
   幾何紋雙耳陶盃 1971-48-12 — Cooper Hewitt, Smithsonian Design Museum
+- 珊瑚（標本 3D 掃描，去掉展示台座後重新上色）：Smithsonian Open Access（CC0），National Museum of Natural History
+  Pocillopora damicornis USNM 46926、Acropora secale USNM 268、Acropora valenciennesi USNM 47056、Favia danai USNM 32、Agaricia lamarcki USNM 47581
+- 船艙木紋：dark_wood — Poly Haven（CC0）；椰子樹葉與樹皮貼圖、湖岸與雪山地形由 tools/wonders/palm.py 與 src/shores.js 產生
 - 聲音：Freesound（CC0），逐項列在 sfx/scene/README.md

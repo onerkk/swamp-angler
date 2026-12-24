@@ -207,6 +207,13 @@
   合成的蛙、鳥、鷹叫與底噪已拿掉（錄音到了就把 `hiss` 整組關掉）；`scene-sound.js` 只剩道具聲與回憶過場。設定裡有「環繞聲：耳機／喇叭」（`save.hrtf`）。
   驗聲音的方法：把 `AudioContext` 換成 `OfflineAudioContext`，每 .1 秒 suspend 一次讓遊戲走 .1 秒，再把輸出畫成頻譜圖看左右音量；新增聲音先照這樣量，不要憑感覺調。
 
+- 2026-12-25 場景（第 2 段）：
+  - `src/shores.js`＝湖岸山林與冰湖雪山：極座標地形（岸線 → 林地 → 稜線 → 遠山，半徑 1 公里），樹用 grove.js 的掃描樹（`WON.plantArrays`），岸邊蘆葦、灌木叢；冰湖同一套公式另一組參數，`X.uSnow` 讓樹與地面積雪。分批生成（黑幕時每幀 26ms、平常 6ms），抵達判斷多一項「岸邊樹林」。原本的合成樹與遠岸土丘（coveGrove／distantShore）已刪；`coveTrees` 只剩位置表。
+  - 霧色：湖與冰湖取前後 37 度平均（`hazeSpread`），遠山不會有直線；水上秘境照舊。
+  - 木船：`shadeCanoe` 用 dark_wood 依船身公尺座標補近看木紋（頂點屬性 aBoat）。
+  - `src/palms.js`＋`tools/wonders/palm.py`＝椰子樹；`src/corals.js`＋`tools/wonders/coral.py`（coral.mjs、coralsimp.mjs 放到 WONDER_NODE 跑）＝五種珊瑚，種在 REEF 表裡的秘境與近海礁岩。航行圖多解一個水深通道（cell 第 3 格）。`mat.userData.clearWater`＝清澈海水的衰減。
+  - 測試 `tests/scenery.test.js`。`check-boat-view.py` 會等 `__SHORE.ready()`。
+
 ## 待做（依序）
 1.（進行中：已做小屋陰影有變化才重算、小物不投影、戶外靜止時陰影 0.5 秒一次、換地點與新模型載入後預先編譯著色器 window.__warm）全面 FPS 優化（不減特效，優化不必要計算）：診斷顯示資源累積（lake→sea→ice→home 幾何 113→431、程式 238）、長任務來自著色器編譯與貼圖上傳、小屋陰影圖每秒 30 次、potted_plant 卵石 32k 三角形投影。下一段先做：靜態場景陰影改成有變化才更新、離開地點釋放幾何貼圖、預先編譯著色器、裝飾物不投影
 0.（已完成 god rays、TAA）畫面技術移植（參考 VictorZakharov/threejs-nanites，WebGPU 專案，只移植 WebGL 能做的）：

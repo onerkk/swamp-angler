@@ -132,7 +132,7 @@ test('canoe depth mask covers the cabin but stays inside the tapered bow',async(
   const scene=await staticGLB(require.resolve('../models/canoe.glb'));
   const boat=new T.Group(),source=fs.readFileSync(require.resolve('../src/f.js'),'utf8');
   let load;
-  const ctx={T:{...T,GLTFLoader:class{load(path,cb){load=()=>cb({scene});}}},boat,padG:null,
+  const ctx={W:{renderer:{capabilities:{getMaxAnisotropy:()=>1}}},T:{...T,TextureLoader:class{load(){return new T.Texture();}},GLTFLoader:class{load(path,cb){load=()=>cb({scene});}}},boat,padG:null,
     createHullLighting:require('../src/wake.js').createHullLighting,
     mergeMeshesByMaterial:require('../src/batching.js').mergeMeshesByMaterial};
   vm.createContext(ctx);

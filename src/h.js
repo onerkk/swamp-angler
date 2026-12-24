@@ -200,7 +200,7 @@ if(P.dockMats){ const {plankMat,postMat,beamMat}=P.dockMats;
 
 /* ---------- 岸邊泥灘（實拍泥土落葉材質） ---------- */
 const mud={map:rep(tl.load('mud_diff.jpg'),1.12,1.12,true),normalMap:rep(tl.load('mud_nor.jpg'),1.12,1.12),roughnessMap:rep(tl.load('mud_rough.jpg'),1.12,1.12)};
-const mudMat=new T.MeshStandardMaterial(Object.assign({roughness:1,vertexColors:true,envMapIntensity:.58},mud));
+W.mudTex=mud.map;const mudMat=new T.MeshStandardMaterial(Object.assign({roughness:1,vertexColors:true,envMapIntensity:.58},mud));
 // Rain-darkened grain and soil. Reuse texture luminance to leave a broken, glossier film
 // in the darker parts of the material. Preserve any earlier board UV randomisation.
 function rainFilm(mat){
@@ -225,12 +225,8 @@ bank.name='CoveBank';bank.receiveShadow=true;bank.userData.lake=true;
 bank.visible=!(W.isSea&&W.isSea());bank.renderOrder=-3;
 W.scene.add(bank);W.drawVisibility?.shore(bank);
 W.coveShoreZ=x=>x>=-43&&x<=45?cove.shoreZ(x):Infinity;
-const fringe=[],ridge=distantShore(T,W.lakeRadius,mudMat,fringe);
-for(const stand of [...coveGrove(T,cove,U,fringe),coveSedges(T,cove,U),ridge]){
-  stand.visible=bank.visible;W.scene.add(stand);
-  if(stand.isInstancedMesh)W.drawVisibility?.add(stand,.65);
-  else if(stand!==ridge)W.drawVisibility?.shore(stand,.2);
-}
+W.coveTrees=coveTrees(cove);
+{const reeds=coveSedges(T,cove,U);reeds.visible=bank.visible;W.scene.add(reeds);W.reedMesh=reeds;W.drawVisibility?.add(reeds,.65);}
 U.uCoveField.value=cove.tex;U.uCoveUV.value.copy(cove.uvMap);
 if(W.fishingPhysics){
   const box=(l,r,z)=>W.fishingPhysics.addBox({x:l,y:-1,z},{x:r,y:4,z:69},()=>bank.visible,'岸');
@@ -271,7 +267,7 @@ if(T.GLTFLoader){
           m.material=Array.isArray(m.material)?m.material.map(wet):wet(m.material);});
       }
       W.scene.add(c);if(/trunk|stump|branches|rock/.test(file)){W.optics.add(c);W.submerged.add(c,{staticLake:true});} if(/trunk|stump|branches|rock/.test(file)) W.fishingPhysics.addObject(c,()=>c.visible,file.includes("rock")?"岸邊岩石":"倒木樹枝"); } });
-  place('dead_tree_trunk_02.glb',[[-5.8,-.2,-9.5,.6,0,.05,1.1],[7.5,-.25,-16,-1.1,0,0,1.0],[-13,-.15,-22,2.2,0,0,1.2],[2,-.3,-26,.2,0,0,1.3]]);
+  place('dead_tree_trunk_02.glb',[[-5.8,-.2,-9.5,.6,0,.05,1.1],[7.5,-.25,-16,-1.1,1.18,.25,1.0],[-13,-.15,-22,2.2,-.42,.55,1.35],[2,-.3,-26,.2,.9,-.7,.85]]);   // 同一根枯木：傾角、倒向、粗細都不同，不會看出是複製的
   place('tree_stump_01.glb',[[3.9,-.14,-7.6,1,0,0,1.0],[-8.2,-.12,-14,2,0,0,1.3],[10,-.18,-24,0,0,0,1.4],[-3,-.2,-30,1.2,0,0,1.5]]);
   place('tree_stump_02.glb',[[-3.4,-.12,-5.2,.4,0,0,.8],[12.5,-.12,-11,1.7,0,0,1.1],[5.5,-.15,-34,2.5,0,0,1.6]]);
   place('dry_branches_medium_01.glb',[[-1.6,.03,-13,.4,0,0,1.6],[4.6,.03,-19,1.2,0,0,1.8],[-4.0,.03,-20,2.6,0,0,1.5],[1.2,.03,-9,2.0,0,0,1.2]]);

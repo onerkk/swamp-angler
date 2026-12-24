@@ -16,7 +16,7 @@ function png(file){const b=fs.readFileSync(path.join(root,file));let p=8,w,h,bpp
   return{w,h,bpp,d:o};}
 /* 把正式的取樣、推船、落點函式接上正式的航行圖 */
 function harness(sea){
-  const sites=WONDERS.map(w=>{const im=png('models/wonders/'+w.id+'.png'),N=im.h,a=new Uint8Array(N*N*3);assert.equal(im.w,N*2);for(let y=0;y<N;y++)for(let x=0;x<N;x++){const i=(y*im.w+x)*im.bpp,j=i+N*im.bpp,k=(y*N+x)*3;a[k]=im.d[i];a[k+1]=im.d[i+2];a[k+2]=im.d[j];}
+  const sites=WONDERS.map(w=>{const im=png('models/wonders/'+w.id+'.png'),N=im.h,a=new Uint8Array(N*N*4);assert.equal(im.w,N*2);for(let y=0;y<N;y++)for(let x=0;x<N;x++){const i=(y*im.w+x)*im.bpp,j=i+N*im.bpp,k=(y*N+x)*4;a[k]=im.d[i];a[k+1]=im.d[i+2];a[k+2]=im.d[j];}
     const dir=w.turn||1;return{w,dir,cx:w.at[0]+dir*w.map[0],cz:w.at[1]+dir*w.map[1],half:w.map[2]/2,map:{N,a}};});
   const code=cut(W,'function cell(','/* ---------- 洞穴光線');
   return vm.runInNewContext('(sites,W,clamp,mix)=>{'+code+';return{sites,sd,ceiling,openSky,slope,siteAt,pushHull,navigable,keepWet,reach,room};}',{Math})(sites,{isSea:()=>sea},(x,a,b)=>x<a?a:x>b?b:x,(a,b,t)=>a+(b-a)*t);

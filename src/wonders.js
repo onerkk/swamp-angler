@@ -45,15 +45,17 @@ function tex(name,srgb=false){
 /* ---------- 遠景霧色：把天空照片地平線那一圈畫成一條 128 格色帶，山體融入的顏色和海平線完全一致 ---------- */
 const hazeRT=new T.WebGLRenderTarget(128,1,{minFilter:T.LinearFilter,magFilter:T.LinearFilter,depthBuffer:false});
 hazeRT.texture.wrapS=T.RepeatWrapping;
+/* 湖的全景照片地平線上有明有暗（近山、樹、天空），直接拿來當霧色會在遠山上留下一道道直線；湖與冰湖取前後 37 度的平均 */
+const hazeSpread={value:0};
 const hazeScene=new T.Scene(),hazeCam=new T.Camera();
-{ const m=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({uniforms:U,depthTest:false,depthWrite:false,toneMapped:false,
+{ const m=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({uniforms:Object.assign({uSpread:hazeSpread},U),depthTest:false,depthWrite:false,toneMapped:false,
     vertexShader:'varying float vA;void main(){vA=uv.x;gl_Position=vec4(position.xy,0.,1.);}',
-    fragmentShader:SH.common+'varying float vA;void main(){float a=(vA-.5)*6.2831853;vec3 d=normalize(vec3(sin(a),.03,-cos(a)));vec3 h=uPhoto>.5?photoHaze(d):fogColor(d);gl_FragColor=vec4(sqrt(clamp(h,0.,1.)),1.);}'}));
+    fragmentShader:SH.common+'uniform float uSpread;varying float vA;void main(){float a=(vA-.5)*6.2831853;vec3 d=normalize(vec3(sin(a),.03,-cos(a)));vec3 h;if(uPhoto>.5){h=vec3(0.);for(int k=-4;k<=4;k++){float b=a+float(k)*.16*uSpread;h+=photoHaze(normalize(vec3(sin(b),.03,-cos(b))));}h/=9.;}else h=fogColor(d);gl_FragColor=vec4(sqrt(clamp(h,0.,1.)),1.);}'}));
   m.frustumCulled=false;hazeScene.add(m); }
 let hazeAt=-9;
 function drawHaze(t,now){
   if(now)hazeAt=-9;
-  if(t-hazeAt<.6&&t>=hazeAt)return;hazeAt=t;
+  if(t-hazeAt<.6&&t>=hazeAt)return;hazeAt=t;hazeSpread.value=W.isSea()?0:1;
   const old=R.getRenderTarget(),auto=R.shadowMap.autoUpdate,need=R.shadowMap.needsUpdate;R.shadowMap.autoUpdate=R.shadowMap.needsUpdate=false;
   try{R.setRenderTarget(hazeRT);R.render(hazeScene,hazeCam);}catch(e){}finally{R.setRenderTarget(old);R.shadowMap.autoUpdate=auto;R.shadowMap.needsUpdate=need;}
 }
@@ -64,7 +66,7 @@ function noiseTex(){const N=256,d=new Uint8Array(N*N*4),r=new Uint8Array(N*N);le
 /* ---------- 共用著色器片段 ---------- */
 const X={ // 全部岩石共用的即時參數
   uHaze:{value:hazeRT.texture},uHazeK:{value:.00125},uT:U.uTime,uSun:U.uSunDir,uSunK:U.uSunVis,uNight:U.uNight,uLight:U.uLightK,uRainK:U.uRain,
-  uLamp:WU.uLamp,uTideGlow:{value:new T.Vector3()},uDet:U.uDetail,uWorm:{value:0},uEmber:{value:1},uNz:{value:noiseTex()},uCau:WU.uLakeBed};
+  uLamp:WU.uLamp,uTideGlow:{value:new T.Vector3()},uDet:U.uDetail,uSnow:{value:0},uWorm:{value:0},uEmber:{value:1},uNz:{value:noiseTex()},uCau:WU.uLakeBed};
 const HAZE=`
 uniform sampler2D uHaze;uniform float uHazeK;
 vec3 wHaze(vec3 col,vec3 wp){vec3 d=wp-cameraPosition;float L=length(d);vec3 q=texture2D(uHaze,vec2(atan(d.x,-d.z)*.15915494+.5,.5)).rgb;
@@ -191,6 +193,7 @@ LOOK.lava=`
   emi+=vec3(1.,.24,.05)*vC4.a*vC4.a*.55*uEmber*(alb*3.+.02);`;
 LOOK.sand=`
   vec3 q=vWP;float rock=vU2.x;alb=triC(uA,q*.35,w)*vec3(2.5,2.42,2.15)*(.86+.22*f3(q*.12));wn=triN(uN,q*.35,w,wn,.55);
+  if(nearK>.02){vec3 f1=triC(uA,q*1.9+.3,w);alb*=mix(1.,.35+.65*dot(f1,vec3(.33))/.20,nearK*.85);float rp=sin(dot(q.xz,vec2(5.6,2.9))+3.2*n3(q*.55)+1.4*n3(q*1.7)),lee=smoothstep(.9,.3,q.y);wn=normalize(wn+vec3(.88,0.,.46)*cos(dot(q.xz,vec2(5.6,2.9))+3.2*n3(q*.55)+1.4*n3(q*1.7))*.11*(1.-lee)*nearK);alb*=1.+.06*rp*(1.-lee)*nearK;}   // 近看的沙粒與風紋
   float shellz=smoothstep(.74,.9,n3(q*5.));alb*=1.+.25*shellz;
   alb=mix(alb,triC(uB,q*.3,w)*vec3(.85,.80,.70),rock);wn=normalize(mix(wn,triN(uM,q*.3,w,baseN,1.),rock));
   float gz=smoothstep(.95,1.5,q.y+.7*(f3(q*.3)-.5))*smoothstep(.45,.62,f3(q*.22+3.))*(1.-rock);alb=mix(alb,triC(uG,q*.4,w)*vec3(.95,1.15,.45),gz*.85);
@@ -326,13 +329,15 @@ function treeMaterial(){
       void main(){float s=aT.w,k=aK.x;vec3 p=position*s;p.x*=k>2.5?.62:1.;float a=fract(sin(dot(aT.xz,vec2(12.9,78.2)))*43758.5)*6.283;vS=fract(a*7.3);float c=cos(a),d=sin(a);p.xz=mat2(c,d,-d,c)*p.xz;vN0=normalize(vec3(mat2(c,d,-d,c)*normal.xz,0.)).xzy;vA=vec3(c,0.,d);
       float sway=position.y*position.y*.035*s*(.25+uWindV.z);p.x+=sin(uT*1.3+aT.x*.3+aT.z*.2)*sway;p.z+=cos(uT*1.1+aT.x*.2)*sway*.7;
       vec4 w=modelMatrix*vec4(aT.xyz+p-vec3(0.,.05*s,0.),1.);vWP=w.xyz;vC=position.xy;vC.x=dot(position.xz,vec2(1.));float u=uv.x;if(vS>.5)u=1.-u;vUv=vec2((k+clamp(u,.004,.996))/5.,uv.y);vI=aK.y;gl_Position=projectionMatrix*viewMatrix*w;}`,
-    fragmentShader:`uniform sampler2D uTr,uTn;uniform vec3 uLC,uHz,uZe,uSun;uniform float uSunK,uLight,uNight,uRainK,uExpoK;uniform vec4 uLamp;varying vec2 vUv;varying vec2 vC;varying vec3 vWP,vA,vN0;varying float vI,vS;
+    fragmentShader:`uniform sampler2D uTr,uTn;uniform vec3 uLC,uHz,uZe,uSun;uniform float uSunK,uLight,uNight,uRainK,uExpoK,uSnow;uniform vec4 uLamp;varying vec2 vUv;varying vec2 vC;varying vec3 vWP,vA,vN0;varying float vI,vS;
       ${HAZE}
       void main(){vec4 t=texture2D(uTr,vUv);if(t.a<.42)discard;vec3 al=t.rgb*t.rgb*mix(vec3(.80,1.05,.58),vec3(1.08,1.0,.52),vS)*2.5;
       vec3 q=texture2D(uTn,vUv).rgb*2.-1.;vec3 V=normalize(cameraPosition-vWP);vec3 rt=normalize(cross(vec3(0.,1.,0.),V));
       vec3 dome=normalize(rt*vC.x*1.5+vec3(0.,1.,0.)*(vC.y-.42)*1.5+V*.62);vec3 n=normalize(dome+(rt*q.x+vec3(0.,1.,0.)*q.y+V*q.z)*.42);
       float nl=dot(n,uSun),wrap=max(0.,nl*.75+.25),back=pow(max(0.,dot(-V,uSun)),4.)*.55;float dep=mix(.45,1.,smoothstep(.12,.75,vC.y))*mix(.6,1.,smoothstep(.0,.28,abs(vC.x)+.1));
+      if(uSnow>0.){float sn=smoothstep(.34,.86,t.g*1.05+.42*q.y+.30*dome.y+.16*vS)*uSnow;al=mix(al*.62,vec3(.76,.83,.92),sn*.86);back*=1.-sn;}
       vec3 sky=mix(uHz,uZe,.5+.4*n.y);vec3 c=al*(sky*(.72+.38*n.y)*mix(1.,.45,uNight)*vI+uLC*uSunK*(wrap*.95+back*vec3(1.,1.1,.4))*vI*.62)*dep;
+      c+=al*vec3(.036,.055,.092)*uNight*(.55+.45*n.y)*dep*2.1;
       vec3 L=uLamp.xyz-vWP;c+=al*vec3(1.,.74,.45)*uLamp.w/(1.+dot(L,L)*.02);
       gl_FragColor=vec4(c,1.);
       #include <tonemapping_fragment>
@@ -350,9 +355,12 @@ function plantTrees(site,data){
   // 打亂順序：低畫質只畫前面一部分時，疏密仍然均勻
   const o=[...Array(n).keys()];let s=7;for(let i=n-1;i>0;i--){s=(s*16807)%2147483647;const j=s%(i+1);[o[i],o[j]]=[o[j],o[i]];}
   o.forEach((i,k)=>{A.set([a[i*6],a[i*6+1],a[i*6+2],a[i*6+3]],k*4);B.set([a[i*6+4],a[i*6+5]],k*2);bb.expandByPoint(tv.set(a[i*6],a[i*6+1],a[i*6+2]));});
-  const g=new T.InstancedBufferGeometry();g.index=treeCard.index;for(const k in treeCard.attributes)g.setAttribute(k,treeCard.attributes[k]);
+  return plantArrays(site,A,B,bb);
+}
+function plantArrays(site,A,B,bb,opt){
+  const n=A.length/4,g=new T.InstancedBufferGeometry();g.index=treeCard.index;for(const k in treeCard.attributes)g.setAttribute(k,treeCard.attributes[k]);
   g.setAttribute('aT',new T.InstancedBufferAttribute(A,4));g.setAttribute('aK',new T.InstancedBufferAttribute(B,2));g.instanceCount=n;bb.expandByScalar(12);g.boundingBox=bb;g.boundingSphere=bb.getBoundingSphere(new T.Sphere());
-  const m=new T.Mesh(g,treeMaterial());m.frustumCulled=false;m.renderOrder=-3;m.name='WonderTrees';site.treeA=A.slice();site.grove=grove.plant(site.root,site.treeA,B.slice(),m);return m;
+  const m=new T.Mesh(g,treeMaterial());m.frustumCulled=false;m.renderOrder=-3;m.name='WonderTrees';site.treeA=A.slice();site.grove=grove.plant(site.root,site.treeA,B.slice(),m,opt);return m;
 }
 
 /* ---------- 鐘乳石與石筍 ---------- */
@@ -466,8 +474,8 @@ const skins=(s,far=false)=>[rockMaterial(s.w.kind,s.w,far),...(far?[]:s.real||[]
 const dressed=(s,far=false)=>{const k=far?'farOn':'nearOnce';return s.st[k]||(skins(s,far).every(t=>!!t.image)&&(s.st[k]=1));};
 function loadFar(s){if(s.st.far)return;s.st.far=1;gltf(s.w.id+(s.w.single?'_near.glb':'_far.glb'),g=>{g.scene.traverse(m=>{if(m.isMesh){const q=new T.Mesh(dressGeometry(m.geometry),rockMaterial(s.w.kind,s.w,true));q.userData.farRock=true;q.renderOrder=-3;s.far.add(q);}});s.st.farReady=1;s.w.dress?.far?.(s);},()=>{s.st.far=0;s.retry=G.t+8;});}
 function loadMap(s){if(s.st.map)return;s.st.map=1;const im=new Image();let own='';im.onload=()=>{if(own)URL.revokeObjectURL(own);
-    const cv=document.createElement('canvas');cv.width=im.width;cv.height=im.height;const g=cv.getContext('2d',{willReadFrequently:true});g.drawImage(im,0,0);const d=g.getImageData(0,0,im.width,im.height).data,N=im.height,a=new Uint8Array(N*N*3);
-    for(let y=0;y<N;y++)for(let x=0;x<N;x++){const i=(y*im.width+x)*4,j=(y*im.width+x+N)*4,k=(y*N+x)*3;a[k]=d[i];a[k+1]=d[i+2];a[k+2]=d[j];}   // 岸距、天光、洞頂
+    const cv=document.createElement('canvas');cv.width=im.width;cv.height=im.height;const g=cv.getContext('2d',{willReadFrequently:true});g.drawImage(im,0,0);const d=g.getImageData(0,0,im.width,im.height).data,N=im.height,a=new Uint8Array(N*N*4);
+    for(let y=0;y<N;y++)for(let x=0;x<N;x++){const i=(y*im.width+x)*4,j=(y*im.width+x+N)*4,k=(y*N+x)*4;a[k]=d[i];a[k+1]=d[i+2];a[k+2]=d[j];a[k+3]=d[i+1];}   // 岸距、天光、洞頂、水深
     s.map={N,a};const t=s.tex=new T.Texture(im);t.flipY=false;t.generateMipmaps=false;t.minFilter=t.magFilter=T.LinearFilter;t.needsUpdate=true;for(const own of[rockMaterial(s.w.kind,s.w).userData.own,rockMaterial(s.w.kind,s.w,true).userData.own]){own.uMap.value=t;own.uMapAt.value.set(s.cx,s.cz,s.dir/s.w.map[2],1);}};
   im.onerror=()=>{s.st.map=0;s.retry=G.t+8;};const src=PATH+s.w.id+'.png';if(net)net.blob(src).then(b=>{im.src=own=URL.createObjectURL(b);},im.onerror);else im.src=src;}
 /* 樹蔭：依每棵樹的位置把樹下的岩面與草地壓暗，樹才會「站」在地上 */
@@ -493,39 +501,28 @@ function loadNear(s){if(s.st.near)return;s.st.near=1;const fail=()=>{s.st.near=s
   }).catch(fail);}
 byId.volcano.w.dress={far(s){const top=[[0,112,0],[5,113,3],[-5,112,-4]];s.plume=puffs('smoke',top,mobile?34:54);s.root.add(s.plume);},near(s){s.steam=puffs('steam',s.data.mouths,mobile?40:76);s.fx.add(s.steam);}};
 
-/* 椰子樹：彎曲的樹幹、十七片垂弧羽葉，葉片隨海風搖動 */
-const frondTex=(()=>{const cv=document.createElement('canvas');cv.width=512;cv.height=128;const g=cv.getContext('2d');let s=3;const rnd=()=>(s=(s*16807)%2147483647)/2147483647;
-  /* 羽狀葉：一片片由寬變尖、往葉尖斜出的小葉，中間留縫，光才透得過去 */
-  const M=54;for(let i=0;i<M;i++){const u=.05+.93*i/M,len=61*Math.pow(Math.sin(Math.PI*Math.min(1,u*.90+.10)),.6);for(const d of[-1,1]){const x=u*512+(d>0?4:0),k=rnd(),L=len*(.90+.14*k),sk=26+12*rnd(),wb=4.6+1.3*rnd(),gr=g.createLinearGradient(x,64,x+sk,64+d*L),h=76+k*24,l=21+k*13;gr.addColorStop(0,`hsl(${h-12},44%,${l+8}%)`);gr.addColorStop(.7,`hsl(${h},48%,${l}%)`);gr.addColorStop(1,`hsl(${h-30},46%,${l+6}%)`);g.fillStyle=gr;g.beginPath();g.moveTo(x-wb*.6,64);g.quadraticCurveTo(x+sk*.30-wb,64+d*L*.5,x+sk,64+d*L);g.quadraticCurveTo(x+sk*.55+wb*.7,64+d*L*.45,x+wb,64);g.fill();}}
-  g.strokeStyle='#a79a52';g.lineWidth=4;g.beginPath();g.moveTo(0,64);g.lineTo(505,64);g.stroke();const t=new T.CanvasTexture(cv);t.encoding=T.sRGBEncoding;t.anisotropy=4;return t;})();
-function palmGeometry(seed){
-  let s=seed*977+13;const rnd=()=>(s=(s*16807)%2147483647)/2147483647;const lean=.16+.22*rnd(),tr={p:[],n:[],u:[],i:[]},lf={p:[],n:[],u:[],i:[]},H=1;
-  const cx=t=>lean*Math.pow(t,1.7),R=8,Sg=14;for(let k=0;k<=Sg;k++){const t=k/Sg,r=(.021*(1-t)+.0125*t+.017*Math.exp(-t*15))*(1+.05*(k%2));for(let j=0;j<=R;j++){const a=j/R*6.2832;tr.p.push(cx(t)+Math.cos(a)*r,t*H,Math.sin(a)*r);tr.n.push(Math.cos(a),.05,Math.sin(a));tr.u.push(j/R*2,t*7);}if(k)for(let j=0;j<R;j++){const a=(k-1)*(R+1)+j,b=a+R+1;tr.i.push(a,b,a+1,a+1,b,b+1);}}
-  const top=[cx(1),H,0];
-  for(let f=0;f<17;f++){const az=f*2.39996+rnd()*.3,el=1.12-1.75*(f/17)+.2*rnd(),L=.56+.11*rnd(),w=.098+.02*rnd(),N=10;let x=0,y=0,e=el;const base=lf.p.length/3;const ca=Math.cos(az),sa=Math.sin(az);
-    for(let k=0;k<=N;k++){const t=k/N,wd=w*Math.pow(Math.sin(Math.PI*Math.min(1,.10+t*.86)),.6),dr=.30+.25*t;for(const q of[-1,0,1]){const ox=q*wd,oy=y-Math.abs(q)*wd*dr;lf.p.push(top[0]+ca*x-sa*ox,top[1]+oy,top[2]+sa*x+ca*ox);const nx=Math.sin(-e)*.8,ny=Math.cos(e);lf.n.push(ca*nx*.4-sa*q*.35,Math.max(.35,ny),sa*nx*.4+ca*q*.35);lf.u.push(t,.5+q*.5);}
-      if(k)for(const q of[0,1]){const a=base+(k-1)*3+q,b=a+3;lf.i.push(a,b,a+1,a+1,b,b+1);}x+=Math.cos(e)*L/N;y+=Math.sin(e)*L/N;e-=(.16+.20*t)*(1.1-.35*(el/1.3));}}
-  const mk=o=>{const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(o.p,3));g.setAttribute('normal',new T.Float32BufferAttribute(o.n,3));g.setAttribute('uv',new T.Float32BufferAttribute(o.u,2));g.setIndex(o.i);return g;};return[mk(tr),mk(lf),top];}
-function plantPalms(s,list){
-  const bark=tl.load('models/home/bark_brown_02_Diffuse.jpg');bark.wrapS=bark.wrapT=T.RepeatWrapping;bark.encoding=T.sRGBEncoding;
-  const trunkM=new T.MeshStandardMaterial({map:bark,color:new T.Color(2.0,1.85,1.6),roughness:.95,envMapIntensity:.7}),leafM=new T.MeshStandardMaterial({map:frondTex,alphaTest:.46,side:T.DoubleSide,roughness:.62,envMapIntensity:.65}),nutM=new T.MeshStandardMaterial({color:0x5d5a24,roughness:.7});
-  leafM.onBeforeCompile=sh=>{sh.uniforms.uT=U.uTime;sh.uniforms.uWindV=U.uWind;sh.uniforms.uSun=U.uSunDir;sh.uniforms.uSunK=U.uSunVis;sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nuniform float uT;uniform vec3 uWindV;varying vec3 vPw;').replace('#include <begin_vertex>','#include <begin_vertex>\nfloat id=instanceMatrix[3][0]*.7+instanceMatrix[3][2];float far_=length(position.xz);float gu=.25+uWindV.z;transformed.y+=(sin(uT*1.7+id+position.x*7.+position.z*5.)*.022+sin(uT*4.3+position.x*17.)*.006)*far_*gu*2.2;transformed.x+=sin(uT*.9+id)*.016*gu;vPw=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;');
-    sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform vec3 uSun;uniform float uSunK;varying vec3 vPw;').replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*vec3(.55,.75,.15)*pow(max(0.,dot(normalize(vPw-cameraPosition),uSun)),3.)*uSunK*.8;');};
-  leafM.customProgramCacheKey=()=>'palm-leaf';const V=3;
-  for(let v=0;v<V;v++){const L=list.filter((_,i)=>i%V===v),[a,b,top]=palmGeometry(v+1);if(!L.length)continue;const nut=new T.SphereGeometry(.021,7,6),parts=[[a,trunkM],[b,leafM],[nut,nutM]];
-    for(const [g,m]of parts){const n=g===nut?L.length*4:L.length,im=new T.InstancedMesh(g,m,n);const bb=new T.Box3();L.forEach((p,i)=>{const [x,y,z,h,ry]=p;tq.setFromAxisAngle(tv2.set(0,1,0),ry);if(g!==nut){tm.compose(tv.set(x,y-.12,z),tq,new T.Vector3(h,h,h));im.setMatrixAt(i,tm);bb.expandByPoint(tv);}else for(let k=0;k<4;k++){const q=new T.Vector3(top[0]+Math.cos(k*1.7)*.034,top[1]-.035-.01*(k%2),top[2]+Math.sin(k*1.7)*.034).multiplyScalar(h).applyQuaternion(tq);tm.compose(q.add(tv.set(x,y-.12,z)),tq,new T.Vector3(h,h,h));im.setMatrixAt(i*4+k,tm);bb.expandByPoint(q);}});
-      bb.expandByScalar(9);im.geometry.boundingBox=bb;im.geometry.boundingSphere=bb.getBoundingSphere(new T.Sphere());im.castShadow=g!==nut;im.receiveShadow=true;im.renderOrder=-3;s.near.add(im);}}
+const palms=createPalms(T,{U,tex,range:()=>tier()==='low'?26:tier()==='mid'?45:75});
+/* 溫暖海域的礁盤：每個秘境幾株 */
+const REEF={atoll:1500,arch:420,karst:420,grotto:300,basalt:200},corals=createCorals(T,W,{path:PATH,range:()=>tier()==='low'?[4,18]:tier()==='mid'?[7,28]:[10,42]});
+function growReef(s){const at=(x,z)=>[s.w.at[0]+s.dir*x,s.w.at[1]+s.dir*z];s.reef=1;s.corals=corals.plant(s,(x,z)=>{const p=at(x,z),v=cell(s,p[0],p[1],3);return v===null?0:v/255*20;},(x,z)=>{const p=at(x,z);return sd(p[0],p[1],s);},REEF[s.w.id]);}
+/* 近海礁岩：沒有秘境地形，礁盤就在釣點四周的淺水 */
+let openReef=null;
+function nearReef(){
+  const on=G.loc==='sea'&&SPOTS[G.spot]?.id==='reef'&&Math.hypot(G.base.x,G.base.z)<120;
+  if(on&&!openReef){const root=new T.Group();root.name='OpenReef';S.add(root);openReef={root,corals:corals.plant({near:root,w:{id:'reef',map:[0,-14,104]}},(x,z)=>2.2+1.2*Math.sin(x*.09+1)*Math.sin(z*.11)+.6*Math.sin(x*.31+z*.23),(x,z)=>Math.hypot(x,z)<3.4||SPOTS[G.spot].yacht&&Math.abs(x)<1.8&&z<4&&z>-4?0:5,760)};}
+  if(openReef){openReef.root.visible=on;if(on)openReef.corals?.update(eye,camYawNow,camHalfNow);}
 }
+let camYawNow=0,camHalfNow=1;
 /* 擱淺在礁盤上的古帆船 */
 function placeWreck(s,x,y,z,ry,tilt){new T.GLTFLoader().load(PATH+'wreck.glb',g=>{const o=g.scene,h=new T.Group();o.updateMatrixWorld(true);const b=new T.Box3().setFromObject(o),q=b.getSize(new T.Vector3()),k=b.getCenter(new T.Vector3());o.position.set(-k.x,-b.min.y,-k.z);h.add(o);h.scale.setScalar(27/Math.max(q.x,q.z));h.position.set(x,y,z);h.rotation.set(tilt[0],ry,tilt[1],'YXZ');h.name='Wreck';
     h.traverse(m=>{if(m.isMesh){m.renderOrder=-3;m.castShadow=true;m.receiveShadow=true;const M=m.material;M.envMapIntensity=.55;M.onBeforeCompile=sh=>{sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vPw;').replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvPw=(modelMatrix*vec4(transformed,1.)).xyz;');sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vPw;'+NOISE).replace('#include <map_fragment>','#include <map_fragment>\nfloat rot=f3(vPw*1.3);diffuseColor.rgb*=mix(vec3(.62,.60,.56),vec3(1.05),rot);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.045,.060,.022),smoothstep(2.2,.1,vPw.y+rot*1.4)*.85);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.40,.39,.34),smoothstep(.62,.75,f3(vPw*3.1+4.))*smoothstep(3.4,.6,vPw.y)*.6);');sh.uniforms.uNz=X.uNz;};M.customProgramCacheKey=()=>'wreck';}});
     s.near.add(h);s.wreck=h;s.root.updateMatrixWorld(true);W.fishingPhysics.addObject(h,()=>s.nearOn&&W.isSea(),'沉船');});}
-byId.atoll.w.dress={near(s,d){plantPalms(s,d.palms);placeWreck(s,-92,-1.9,-122,.55,[.10,.33]);}};
+byId.atoll.w.dress={near(s,d){s.palms=palms.plant(s.near,d.palms);placeWreck(s,-92,-1.9,-122,.55,[.10,.33]);}};
 byId.karst.w.dress={near(s){placeWreck(s,-104,-2.6,-104,2.2,[-.16,.42]);}};
 
 /* ---------- 航行圖取樣（CPU） ---------- */
 let active=null;
-function cell(s,x,z,k){const m=s.map;if(!m)return null;const u=(s.dir*(x-s.cx)/s.w.map[2]+.5)*m.N-.5,v=(s.dir*(z-s.cz)/s.w.map[2]+.5)*m.N-.5;if(u<0||v<0||u>=m.N-1||v>=m.N-1)return null;const i=u|0,j=v|0,a=u-i,b=v-j,q=(j*m.N+i)*3+k,d=m.a,n=m.N*3;return (d[q]*(1-a)+d[q+3]*a)*(1-b)+(d[q+n]*(1-a)+d[q+n+3]*a)*b;}
+function cell(s,x,z,k){const m=s.map;if(!m)return null;const u=(s.dir*(x-s.cx)/s.w.map[2]+.5)*m.N-.5,v=(s.dir*(z-s.cz)/s.w.map[2]+.5)*m.N-.5;if(u<0||v<0||u>=m.N-1||v>=m.N-1)return null;const i=u|0,j=v|0,a=u-i,b=v-j,q=(j*m.N+i)*4+k,d=m.a,n=m.N*4;return (d[q]*(1-a)+d[q+4]*a)*(1-b)+(d[q+n]*(1-a)+d[q+n+4]*a)*b;}
 function siteAt(x,z){const sea=W.isSea();for(const s of sites)if((s.w.loc==='sea')===sea&&s.map&&Math.abs(x-s.cx)<s.half&&Math.abs(z-s.cz)<s.half)return s;return null;}
 function sd(x,z,s=siteAt(x,z)){if(!s)return 24;const v=cell(s,x,z,0);return v===null?24:v/255*32-8;}
 function openSky(x,z){const s=siteAt(x,z);if(!s)return 1;const v=cell(s,x,z,1);return v===null?1:(v/255)*(v/255);}
@@ -603,6 +600,9 @@ function update(dt,t){
   /* 由近到遠畫：近處岩壁先寫深度，後面被擋住的岩壁、樹就不必再算光影。船（-2）最近，所以排在岩壁前面 */
   if(scan)for(const s of sites){if(!s.root.visible)continue;const o=s.w.at,D=s.dir,ord=m=>{const b=m.geometry?.boundingSphere;if(!b)return;const x=o[0]+D*b.center.x-eye.x,y=b.center.y-eye.y,z=o[1]+D*b.center.z-eye.z;m.renderOrder=-1.95+Math.min(900,Math.max(0,Math.hypot(x,y,z)-b.radius*.8))*2e-4;};
     for(const g of s.near.children)if(g.isGroup)for(const m of g.children)ord(m);else if(g.isMesh)ord(g);if(s.grove){const q=s.grove.sets;for(const k in q)q[k].m.renderOrder=-1.95+[8,34,80][+k[1]]*2e-4;s.trees.renderOrder=-1.95+.034;}s.far.traverse(m=>{if(m.isMesh)m.renderOrder=-1.95+Math.min(900,s.dist)*2e-4;});}
+  camYawNow=camYaw;camHalfNow=camHalf;nearReef();
+  for(const s of sites)if(s.nearOn){if(!s.reef&&s.map&&REEF[s.w.id])growReef(s);if(s.corals)s.corals.update(ge.set(s.dir*(eye.x-s.w.at[0]),eye.y,s.dir*(eye.z-s.w.at[1])),camYaw+(s.dir<0?Math.PI:0),camHalf);}
+  if(scan)for(const s of sites)if(s.nearOn&&s.palms)s.palms.update(ge.set(s.dir*(eye.x-s.w.at[0]),eye.y,s.dir*(eye.z-s.w.at[1])));
   if(scan)for(const s of sites)if(s.nearOn&&s.spel){const hd=tier()==='low'?5:tier()==='mid'?8:12;for(const m of s.spel){const q=m.userData.spel;if(!q.lo)continue;const x=s.w.at[0]+s.dir*q.c.x,z=s.w.at[1]+s.dir*q.c.z,d=Math.hypot(x-eye.x,z-eye.z)-q.r*.6;const g=d<hd?q.hi:q.lo;if(m.geometry!==g)m.geometry=g;}}
   W.caveDeep=byId.cave.nearOn&&shade<.12&&sky<.06;
   // 離開很遠的秘境：貼圖從顯示卡釋放，回來時自動重新上傳
@@ -624,7 +624,7 @@ W.onReflection=on=>{for(const s of sites){if(!s.nearOn)continue;
     if(s.spel)for(const m of s.spel){const q=m.userData.spel;if(!q.lo)continue;if(on){q.was=m.geometry;m.geometry=q.lo;}else if(q.was){m.geometry=q.was;q.was=null;}}
     s.grove?.reflect(on);if(!s.st.farReady)continue;if(shade<.9||(s.w.kind==='cave'||s.w.kind==='grotto')&&s.dist<46)continue;   // 洞口前要用近景倒影，遠景沒有洞內，會透出山頂的樹
     s.near.visible=!on;s.far.visible=on;}};
-const api={update,sites,byId,sd,room,ceiling,openSky,slope,siteAt,pushHull,navigable,keepWet,reach,active:()=>active,shade:()=>shade,rockMaterial,tex,HAZE,X,puffs,treeMaterial,loadFar,loadNear,loadMap,
+const api={update,sites,byId,sd,room,ceiling,openSky,slope,siteAt,pushHull,navigable,keepWet,reach,active:()=>active,shade:()=>shade,rockMaterial,tex,HAZE,NOISE,TRI,X,puffs,plantArrays,tier,treeMaterial,loadFar,loadNear,loadMap,
   drawHaze,ready:s=>!!(s.st.nearReady&&s.map&&s.data&&dressed(s)),
   /* 直接前往某個秘境：地形、航行圖、岩壁貼圖都到了才算抵達 */
   arrived(id){const s=byId[id];if(!s)return true;if(!s.st.near||!s.st.map||!s.st.far){loadFar(s);loadMap(s);loadNear(s);}
