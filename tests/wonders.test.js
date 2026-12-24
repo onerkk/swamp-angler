@@ -98,3 +98,10 @@ test('水面著色器的貼圖不超過手機上限 16 張',()=>{
   const sky=['uRadianceA','uRadianceB','uReelMoon'];const used=[...names].filter(n=>!sky.includes(n)&&(/^u/.test(n)));assert.ok(used.includes('uIsleTex')&&used.includes('uWaveTex'));
   assert.ok(used.length<=16,used.length+' 張：'+used.join(' ')+'。完整檢查請跑 python3 tests/check-phone-gpu.py');
 });
+test('立體樹與可見集合的資料齊全',()=>{
+  for(const f of['trees.glb','tex/leaf_d.webp','tex/leaf_n.webp','tex/bark_d.jpg','tex/water.webp'])assert.ok(has('models/wonders/'+f),f);
+  const V=JSON.parse(fs.readFileSync(path.join(root,'models/wonders/cave.json'))).pvs,b=Buffer.from(V.b,'base64');assert.equal(b.length,V.ax*V.az*V.n);const at=(x,z)=>(Math.floor((z-V.z)/V.s)*V.ax+Math.floor((x-V.x)/V.s))*V.n;
+  // 洞口外、第一大廳、螢火蟲通道、天窗大廳都要有可見清單；洞外看得到的岩壁比通道裡多
+  const cnt=(x,z)=>{let n=0;const o=at(x,z);assert.ok(b[o]&1,x+','+z+' 沒有可見清單');for(let k=1;k<=V.nx*V.nz;k++)if(b[o+(k>>3)]>>(k&7)&1)n++;return n;};
+  const out=cnt(0,44);for(const p of[[-1,4],[-11,-44],[5,-98],[24,-138]]){const n=cnt(...p);assert.ok(n>=4&&n<V.nx*V.nz*.5,p+' 看得到 '+n);}assert.ok(out>12);
+});

@@ -6,7 +6,7 @@ from PIL import Image
 from common import *
 OUT=os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../models/wonders/');RAW=os.path.join(WORK,'raw/');os.makedirs(OUT,exist_ok=True);os.makedirs(RAW,exist_ok=True)
 #      site voxel  xmin xmax ymin ymax zmin zmax   近 遠 射線 反彈 反照率 地圖中心x,z 邊長
-CFG={'cave':(1,.42,-78,92,-3.2,64,-196,30,150000,14000,110,4,.62,(0,-78),256),
+CFG={'cave':(1,.32,-78,92,-3.2,64,-196,30,320000,16000,110,4,.62,(0,-78),256),
 'karst':(2,1.0,-215,205,-3,114,-215,150,130000,16000,56,1,.4,(-5,-32),448),
 'grotto':(3,.55,-76,76,-3.2,42,-72,44,80000,9000,110,4,.6,(0,-10),192),
 'arch':(4,.8,-165,165,-3,56,-70,75,110000,12000,64,2,.55,(0,0),384),
@@ -32,6 +32,20 @@ def islands(V,F,minf=60):
     from scipy.sparse import coo_matrix;from scipy.sparse.csgraph import connected_components as cc
     e=np.vstack([F[:,[0,1]],F[:,[1,2]]]);m=coo_matrix((np.ones(len(e)),(e[:,0],e[:,1])),shape=(len(V),)*2);k,l=cc(m,False)
     c=np.bincount(l[F[:,0]],minlength=k);keep=c[l[F[:,0]]]>=minf;F=F[keep];u,i=np.unique(F,return_inverse=True);return V[u],i.reshape(-1,3).astype(np.int32)
+TUBE={'cave':[(0,1.8,14,7.5,6.2),(-1,1.6,-6,6.2,5.2),(-7,1.8,-26,6.5,6),(-14,4.5,-50,17,12.5),(-8,2.4,-76,8,6.4),(4,1.2,-96,6.5,5),(17,1.4,-116,7,5.2),(26,6.5,-146,23,18),(15,2.4,-176,9,7)],'grotto':None}
+def inside(name,P):
+    """面在洞裡嗎：離通道中心線夠近就算"""
+    if name=='grotto':return (np.abs(P[:,0])<27)&(P[:,2]<30)&(P[:,2]>-36)&(P[:,1]<14.5)&~((P[:,2]>26))
+    d=np.full(len(P),1e9)
+    for a,b in zip(TUBE[name][:-1],TUBE[name][1:]):
+        a=np.array(a);b=np.array(b);ab=b[:3]-a[:3];t=np.clip(((P-a[:3])@ab)/(ab@ab),0,1);c=a[:3]+t[:,None]*ab;r=a[3]+(b[3]-a[3])*t;v=a[4]+(b[4]-a[4])*t;q=(P-c)/np.stack([r,v,r],1);d=np.minimum(d,(np.linalg.norm(q,axis=1)-1)*np.minimum(r,v))
+    return (d<7)|((np.hypot(P[:,0]-29,P[:,2]+150)<7.5)&(P[:,1]<30))
+def simp_zones(name,V,F,tin,tout,tbed):
+    import subprocess;c=V[F].mean(1);z=np.where(c[:,1]<-.7,2,np.where(inside(name,c),0,1));p=os.path.join(WORK,'zone_'+name);V.astype(np.float32).tofile(p+'.v')
+    for i in range(3):F[z==i].astype(np.uint32).tofile(f'{p}.{i}.f')
+    node=os.environ.get('WONDER_NODE',os.path.dirname(os.path.abspath(__file__)));print(subprocess.check_output(['node',os.path.join(node,'simp.mjs'),p,str(tin),str(tout),str(tbed)],text=True).strip())
+    f=np.concatenate([np.fromfile(f'{p}.{i}.o',np.uint32).reshape(-1,3) for i in range(3)]);u,i=np.unique(f,return_inverse=True);return V[u],i.reshape(-1,3).astype(np.int32)
+ZONES={'cave':(330000,100000,14000),'grotto':(150000,40000,8000)}
 def simp(V,F,t,agg=4):
     if len(F)<=t:return V,F
     v,f=fs.simplify(V.astype(np.float32),F,target_reduction=1-t/len(F),agg=agg);return v.astype(np.float32),f.astype(np.int32)
@@ -81,10 +95,21 @@ def solidmap(c,R=512):
     for y in np.arange(1.5,40,1.0)[::-1]:ce=np.where(f(y)<0,y,ce)
     return solid,nd.gaussian_filter(np.where(solid,0,dep),1.5),ce,X,Z
 def q16(a,s):return base64.b64encode(np.clip(np.round(a*s),-32767,32767).astype('<i2').tobytes()).decode()
+def visible_sets(name,c,G,w=16.,step=6.):
+    """每 6 公尺一格相機位置，記下看得到哪些 16 公尺岩壁區塊；執行時只畫看得到的"""
+    g,o,h,n=G;x0,x1,z0,z1=c[2],c[3],c[6],c[7];cx,cz=int(np.ceil((x1-x0)/w)),int(np.ceil((z1-z0)/w));ax,az=int(np.ceil((x1-x0)/step)),int(np.ceil((z1+30-z0)/step));cam=[];cell=[]
+    for j in range(az):
+        for i in range(ax):
+            for dx,dz in((.5,.5),(.15,.15),(.85,.85),(.15,.85),(.85,.15)):
+                for y in(.7,2.2,4.5,8.,13.):cam.append((x0+(i+dx)*step,y,z0+(j+dz)*step));cell.append(j*ax+i)
+    cam=np.array(cam,np.float32);cell=np.array(cell,np.int32);k=ev(cam)>.35;cam,cell=np.ascontiguousarray(cam[k]),np.ascontiguousarray(cell[k]);out=np.zeros(ax*az*cx*cz,np.uint8)
+    L.pvs(fp(g),*[C.c_float(float(v)) for v in o],C.c_float(h),*n,fp(cam),cell.ctypes.data_as(ip),len(cam),2600,C.c_float(x0),C.c_float(z0),C.c_float(w),cx,cz,out.ctypes.data_as(C.c_char_p))
+    m=out.reshape(ax*az,-1);ok=np.zeros(ax*az,bool);ok[cell]=True;bits=np.packbits(np.hstack([ok[:,None],m]),axis=1,bitorder='little');json.dump(dict(x=x0,z=z0,w=w,nx=cx,nz=cz,s=step,ax=ax,az=az,n=bits.shape[1],b=base64.b64encode(bits.tobytes()).decode()),open(RAW+name+'_pvs.json','w'),separators=(',',':'))
+    print('  可見集合：相機格',int(ok.sum()),'平均看得到',round(float(m[ok].sum(1).mean()),1),'/',int((m.sum(0)>0).sum()),'塊')
 def main(name):
     t0=time.time();c=CFG[name];init(c[0]);G=grid(c);V,F=nets(*G);V,F=islands(V,F,80);V,F=drop_low(V,F,-1.6);print(name,'原始',len(F),round(time.time()-t0));res={}
     for lod,t in(('near',c[8]),('far',c[9])):
-        v,f=simp(V,F,t,6 if lod=="near" else 9)
+        v,f=simp_zones(name,V,F,*ZONES[name]) if lod=="near" and name in ZONES else simp(V,F,t,6 if lod=="near" else 9)
         if lod=='far' and name=='cave':k=(v[f].mean(1));f=f[(np.abs(k[:,0]-8)/74)**2+(np.abs(k[:,2]+88)/99)**2+((k[:,1]+6)/58)**2>.62];u,i=np.unique(f,return_inverse=True);v,f=v[u],i.reshape(-1,3)
         v,n=project(v,c[1]);l=light(G,v,n,c[10] if lod=='near' else 48,c[11],c[12])
         m=np.clip(l[:,6],0,1)
@@ -104,6 +129,7 @@ def main(name):
     if name=='volcano':
         lm=np.empty(X.size,np.float32);P=np.stack([X.ravel()*.97,0*X.ravel(),Z.ravel()*.97],1).astype(np.float32);L.lava_eval(fp(np.ascontiguousarray(P)),X.size,fp(lm));r=np.hypot(X,Z);lm=lm.reshape(X.shape)*(r>150);ex[0]=nd.gaussian_filter(lm,5)*1.5
         l2=np.empty(X.size,np.float32);P=np.stack([X.ravel(),0*X.ravel(),Z.ravel()],1).astype(np.float32);L.lava_eval(fp(np.ascontiguousarray(P)),X.size,fp(l2));ex[1]=l2.reshape(X.shape)   # 熔岩河的位置，著色器逐像素讀
+    if name=='cave':visible_sets(name,c,G)
     sd,X,Z,irr=seamap(name,c,G,solid,dep,ce,ex);np.savez_compressed(RAW+name+'.npz',sd=sd,X=X,Z=Z,ce=ce,irr=irr);print('  完成',round(time.time()-t0))
 if __name__=='__main__':
     for n in sys.argv[1:]:main(n)

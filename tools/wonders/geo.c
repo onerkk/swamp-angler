@@ -41,8 +41,11 @@ static F cave(F x,F y,F z){
  F sx=wx-29-.06f*y,sz=wz+150;F sh=sqrtf(sx*sx+sz*sz)-(5.2f+.9f*ns(x*.2f,y*.12f,z*.2f)+.05f*mx(y-18,0));sh=smax(sh,14-y,3);v=smin(v,sh,5);
  F sx2=wx+15,sz2=wz+45;F s2=sqrtf(sx2*sx2*1.6f+sz2*sz2)-1.9f;s2=smax(s2,12-y,2);v=smin(v,s2,2.5f);
  /* 流石帷幕：洞壁垂直溝槽，往下變密 */
- F fl=ns(x*.55f+.5f*ns(x*.2f,y*.1f,z*.2f),y*.07f,z*.55f);F drape=.55f*fabsf(fl)*ss(16,3,y)+.32f*fbk(x*.5f,y*.35f,z*.5f,3);
- v+=drape;
+ F wa=x+.9f*ns(x*.17f,y*.09f,z*.17f),wb=z+.9f*ns(x*.17f+9,y*.09f,z*.17f);
+ F n1=ns(wa*.30f,y*.045f,wb*.30f),n2=ns(wa*.92f,y*.075f,wb*.92f),n3=ns(wa*2.3f,y*.16f+4,wb*2.3f);F big=expf(-11*n1*n1),rib=expf(-13*n2*n2),fine=expf(-12*n3*n3); /* 圓滑的流石肋條 */
+ F ph=y*.62f+1.7f*ns(x*.13f,y*.05f,z*.13f)+.5f*ns(x*.45f,2,z*.45f),st=ph-floorf(ph);F shelf=(1-st)*st*st*3.2f*ss(-.15f,.3f,ns(x*.09f+5,y*.07f,z*.09f)); /* 流石一階階往外鼓、下緣收成裙邊 */
+ F low=ss(17,2.5f,y);v+=(.90f*big+.40f*rib+.12f*fine)*(.35f+.65f*low)+.62f*shelf*low+.30f*fbk(x*.5f,y*.4f,z*.5f,4)-.42f;
+ v+=.10f*ss(.22f,0,wor(x*.8f,y*.8f,z*.8f))*ss(6,14,y); /* 洞頂溶蝕小窩 */
  /* 河岸：右側留一條淺灘 */
  F bed=-3.4f+1.5f*ns(x*.08f,0,z*.08f)+.5f*ns(x*.3f,3,z*.3f);
  F isl=ell(x-31,y+1.2f,z+153,9.5f,3.4f,7);bed=y-bed;bed=smin(bed,isl+.35f*fbk(x*.4f,y*.4f,z*.4f,3),1.6f);
@@ -55,8 +58,9 @@ static F cave(F x,F y,F z){
  void_=smax(void_,-col,1.6f);
  /* 外部山體 */
  F hx=x-8,hz=z+88;F e=ell(hx,y+6,hz,74,58,99);
- F ridge=5.5f*rg(x*.028f,y*.02f,z*.028f,3)+2.2f*fbk(x*.09f,y*.05f,z*.09f,3);F strata=.6f*sinf(y*.9f+2.6f*ns(x*.05f,0,z*.05f));
- F hill=e*.85f-ridge+strata+.7f*ss(.1f,0,wor(x*.07f,y*.02f,z*.07f))+1.5f*fabsf(ns(x*.15f,y*.025f,z*.15f))-3.1f*rg(x*.05f,y*.022f,z*.05f,3)+1.5f+1.9f*expf(-((y-.8f)/1.2f)*((y-.8f)/1.2f));
+ F ridge=5.5f*rg(x*.028f,y*.02f,z*.028f,3)+2.2f*fbk(x*.09f,y*.05f,z*.09f,3);F lay=y*.21f+1.1f*ns(x*.028f,0,z*.028f),lf=lay-floorf(lay);F strata=1.25f*ss(0,.10f,lf)*ss(1,.42f,lf)*(.5f+.9f*fabsf(ns(x*.04f,floorf(lay)*3.f,z*.04f)))-.5f; /* 石灰岩層理：一層層外凸的岩簷 */
+ strata=-strata;
+ F hill=e*.85f-ridge+strata+.7f*ss(.1f,0,wor(x*.07f,y*.02f,z*.07f))+1.5f*fabsf(ns(x*.15f,y*.025f,z*.15f))-3.1f*rg(x*.05f,y*.022f,z*.05f,3)-1.15f*rg(x*.17f,y*.05f,z*.17f,3)+.42f*fabsf(ns(x*.62f,y*.07f,z*.62f))-.35f*fbk(x*.5f,y*.5f,z*.5f,3)+2.1f+1.9f*expf(-((y-.8f)/1.2f)*((y-.8f)/1.2f));
  hill=smax(hill,-(z-19+4*ns(x*.06f,y*.05f,1))*-1.f,4); /* 正面削成崖 */
  F g=smin(hill,y+3.6f-.9f*ns(x*.05f,0,z*.05f),1);
  return smax(g,-void_,1.1f);}
@@ -216,3 +220,13 @@ void preview(const F*cam,const F*fwd,const F*right,const F*up,F fov,int w,int h,
    F sun=mx(0,.45f*nx+.62f*ny+.64f*nz)*sh,amb=.35f+.25f*ny;F c=headlamp?mx(0,-(nx*dx+ny*dy+nz*dz))*(headlamp/(1+t*t*.012f))+.05f:sun*.75f+amb*.6f;F base=.78f;r=c*base;g=c*base*.95f;bl=c*base*.86f;}
   F f=headlamp?0:1-expf(-t*.0011f);if(hit||t==tw){r=mixf(r,.65f,f);g=mixf(g,.74f,f);bl=mixf(bl,.84f,f);}
   uint8_t*p=o+(j*w+i)*3;p[0]=255*sqrtf(cl(r,0,1));p[1]=255*sqrtf(cl(g,0,1));p[2]=255*sqrtf(cl(bl,0,1));}}
+/* 可見集合：從每個相機格往四面八方射線（碰到水面會反射一次），記下看得到哪些岩壁區塊 */
+void pvs(const F*g,F ox,F oy,F oz,F h,int nx,int ny,int nz,const F*cam,const int*cell,int nc,int rays,F x0,F z0,F w,int cx,int cz,unsigned char*out){
+ GG=g;GO[0]=ox;GO[1]=oy;GO[2]=oz;GH=h;GN[0]=nx;GN[1]=ny;GN[2]=nz;
+#pragma omp parallel for schedule(dynamic,2)
+ for(int i=0;i<nc;i++){unsigned char*o=out+(size_t)cell[i]*cx*cz;for(int r=0;r<rays;r++){F y=1-2*(r+.5f)/rays,s=sqrtf(mx(0,1-y*y)),a=r*2.399963f+i;F d[3]={cosf(a)*s,y,sinf(a)*s},q[3],p[3]={cam[i*3],cam[i*3+1],cam[i*3+2]};/* 相機在取樣範圍外：先走到範圍邊界再開始 */
+  F t0=0,t1=1e4;const F lo[3]={ox+h,oy+h,oz+h},hi[3]={ox+(nx-2)*h,oy+(ny-2)*h,oz+(nz-2)*h};int out_=0;for(int a=0;a<3;a++){if(p[a]<lo[a]||p[a]>hi[a])out_=1;F iv=1/(fabsf(d[a])<1e-6f?1e-6f:d[a]),u=(lo[a]-p[a])*iv,v=(hi[a]-p[a])*iv;t0=mx(t0,mn(u,v));t1=mn(t1,mx(u,v));}
+  if(out_){if(t0>=t1)continue;for(int a=0;a<3;a++)p[a]+=d[a]*(t0+h*.5f);}
+  int k=march(p[0],p[1],p[2],d[0],d[1],d[2],400,q);
+  if(k==2){d[1]=-d[1];p[0]=q[0];p[1]=.05f;p[2]=q[2];k=march(p[0],p[1],p[2],d[0],d[1],d[2],400,q);}
+  if(k==1)for(int e=0;e<4;e++){int X=(int)floorf((q[0]-x0+(e&1?1.6f:-1.6f))/w),Z=(int)floorf((q[2]-z0+(e&2?1.6f:-1.6f))/w);if(X>=0&&Z>=0&&X<cx&&Z<cz)o[(size_t)Z*cx+X]=1;} /* 三角形會跨過區塊邊界，左右各放寬 1.6 公尺 */}}}

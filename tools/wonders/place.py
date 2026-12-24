@@ -42,7 +42,17 @@ def spele(name,bounds,n,kinds,dens):
         if k[i]:
             for j in t.query_ball_point(P[i,[0,2]],.85*s[i]+.18):
                 if j>i:k[j]=False
-    P,kind,s=P[k],kind[k],s[k];V,N,F,c=load(name);_,ii=cKDTree(V).query(P,k=5);ir=(c[ii,0]**2).mean(1);gl=c[ii,3].mean(1);return P,s,kind,ir,gl
+    P,kind,s=P[k],kind[k],s[k];V,N,F,c=load(name);_,ii=cKDTree(V).query(P,k=5);ir=(c[ii,0]**2).mean(1);gl=c[ii,3].mean(1)
+    # 只長在洞裡：照得到天光的岩簷不長；石幔順著洞頂起伏的方向轉，兩端都要貼住洞頂，貼不住就縮小
+    k=ir<.24;P,s,kind,ir,gl=P[k],s[k],kind[k],ir[k],gl[k];rot=R.rand(len(P))*6.283;ok=np.ones(len(P),bool);wid=np.array([.45,.9,1.9,0,0,1.0])[kind]
+    best=np.full(len(P),9.);br=rot.copy()
+    for a in np.arange(0,np.pi,np.pi/8):
+        e=np.zeros(len(P))
+        for sg in(-1,1):
+            Q=P.copy();Q[:,1]-=1.6;Q[:,0]+=np.cos(a)*wid*s*sg;Q[:,2]-=np.sin(a)*wid*s*sg;bad=ev(Q.astype(np.float32))<.05;y,h=ray_up(Q.astype(np.float32),45);e=np.maximum(e,np.where(bad|~h,9,np.abs(y-P[:,1])))
+        m=e<best;best[m]=e[m];br[m]=a
+    rot=np.where(kind==2,br,rot);lift=np.clip(best,0,.5);ok=best<np.where(kind==2,.50,np.where(kind==1,.42,np.where(kind==5,.75,.45)));P[:,1]+=np.where(kind==2,lift*.8,.10*s)
+    return P[ok],s[ok],kind[ok],ir[ok],gl[ok],rot[ok]
 def ground(name,bounds,n):
     init(CFG[name][0]);x=R.uniform(bounds[0],bounds[1],n);z=R.uniform(bounds[2],bounds[3],n);P=np.stack([x,np.full(n,3.2),z],1).astype(np.float32);ok=ev(P)>.35;P=P[ok]
     for _ in range(60):
@@ -90,13 +100,14 @@ def main(only=()):
         elif n=='basalt':d['trees'],m=trees(n,70,17,[1,2],1.3,2.6,.8,3)
         else:m=0
         if n in('cave','grotto'):
-            b=(-36,52,-182,14) if n=='cave' else (-28,28,-38,22);P,s,kd,ir,gl=spele(n,b,60000 if n=='cave' else 9000,None,.42 if n=='cave' else .10);g=ground(n,b,40000 if n=='cave' else 9000);_,ii=cKDTree(P).query(g) if len(P) else (0,0)
+            b=(-36,52,-182,14) if n=='cave' else (-28,28,-38,22);P,s,kd,ir,gl,rt=spele(n,b,60000 if n=='cave' else 9000,None,.42 if n=='cave' else .10);g=ground(n,b,40000 if n=='cave' else 9000);_,ii=cKDTree(P).query(g) if len(P) else (0,0)
             V,N,F,c=load(n);_,jj=cKDTree(V).query(g,k=5);gi=(c[jj,0]**2).mean(1);gg=c[jj,3].mean(1);gk=R.choice([3,3,4],len(g));gs=.3+.75*R.rand(len(g))**1.7;m2=min(len(g),190 if n=='cave' else 24);o=R.permutation(len(g))[:m2]
-            A=np.concatenate([P,g[o]]);S=np.concatenate([s,gs[o]]);K=np.concatenate([kd,gk[o]]);I=np.concatenate([ir,gi[o]]);Gl=np.concatenate([gl,gg[o]])
-            d['spel']=pack(A,np.stack([S,R.rand(len(A))*6.28,K.astype(float),I,Gl],1));print(n,'鐘乳石',len(P),'石筍',m2)
+            A=np.concatenate([P,g[o]]);S=np.concatenate([s,gs[o]]);K=np.concatenate([kd,gk[o]]);I=np.concatenate([ir,gi[o]]);Gl=np.concatenate([gl,gg[o]]);Rt=np.concatenate([rt,R.rand(m2)*6.28])
+            d['spel']=pack(A,np.stack([S,Rt,K.astype(float),I,Gl],1));print(n,'鐘乳石',len(P),'石筍',m2)
         if n=='fjord':d['falls']=falls();print('瀑布',[len(f['p']) for f in d['falls']])
         if n=='volcano':
             z=np.load(RAW+'volcano.npz');X,Z,sd=z['X'],z['Z'],z['sd'];lm=np.empty(X.size,np.float32);Q=np.stack([X.ravel()*.985,0*X.ravel(),Z.ravel()*.985],1).astype(np.float32);L.lava_eval(fp(np.ascontiguousarray(Q)),X.size,fp(lm));k=(lm.reshape(X.shape)>.5)&(np.abs(sd)<1.2);d['mouths']=[[round(float(a),1),.4,round(float(b),1)] for a,b in zip(X[k],Z[k])][::3]
+        if os.path.exists(RAW+n+'_pvs.json'):d['pvs']=json.load(open(RAW+n+'_pvs.json'))
         print(n,'樹',m,'平台',len(L_),'漂浮',len(D_));json.dump(d,open(OUT+n+'.json','w'),separators=(',',':'))
     if only:return
     # 裝飾單件

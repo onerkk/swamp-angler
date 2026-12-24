@@ -5,7 +5,7 @@ const HERE=path.dirname(fileURLToPath(import.meta.url)),RAW=path.join(process.en
 const io=new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({'draco3d.encoder':await draco3d.createEncoderModule(),'draco3d.decoder':await draco3d.createDecoderModule()});
 const kb=f=>Math.round(fs.statSync(f).size/1024)+'KB';
 for(const n of process.argv.slice(2)){
-  if(n==='speleo'||n==='critters'){const d=await io.read(RAW+n+'.glb');await d.transform(draco({quantizePosition:12,quantizeNormal:9,quantizeTexcoord:n==='speleo'?8:12}));await io.write(O+n+'.glb',d);console.log(n,kb(O+n+'.glb'));continue;}
+  if(n==='speleo'||n==='critters'||n==='trees'){const d=await io.read(RAW+n+'.glb');await d.transform(draco({quantizePosition:12,quantizeNormal:9,quantizeTexcoord:n==='speleo'?8:12}));await io.write(O+n+'.glb',d);console.log(n,kb(O+n+'.glb'));continue;}
   for(const lod of['near','far']){if(n==='atoll'&&lod==='far')continue;const e=await io.read(RAW+n+'.glb');
     for(const nd of e.getRoot().listNodes())if(nd.getName()!==lod){const m=nd.getMesh();for(const p of m.listPrimitives()){for(const a of p.listAttributes())a.dispose();p.getIndices().dispose();p.dispose();}m.dispose();nd.dispose();}
     if(!e.getRoot().listMeshes().length)continue;if(n!=='basalt')dropFloating(e,n+' '+lod);
