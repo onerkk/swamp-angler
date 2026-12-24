@@ -138,8 +138,8 @@ test('被困在封閉水域時老實說找不到路，不會亂開',()=>{
   const r=planRoute({x:-200,z:0},{x:200,z:0},(x,z)=>Math.hypot(x,z)-70,{});assert.ok(r.points.every(p=>Math.hypot(p.x,p.z)>72));assert.ok(r.length>430&&r.length<560,'繞島距離 '+r.length);
 });
 const glbJson=f=>{const b=fs.readFileSync(path.join(root,f));return JSON.parse(b.toString('utf8',20,20+b.readUInt32LE(12)));};
-test('真岩壁：六個秘境的近景都帶兩層岩面座標，貼圖與著色器對得上',()=>{
-  for(const id of['arch','grotto','karst','cave','fjord','volcano']){const j=glbJson('models/wonders/'+id+'_near.glb'),m=j.meshes.filter(q=>/^(lime|bed|joint)$/.test(q.name));assert.ok(m.length,id+' 沒有掃描岩壁');
+test('真岩壁：七個秘境的近景都帶兩層岩面座標，貼圖與著色器對得上',()=>{
+  for(const id of['arch','grotto','karst','cave','fjord','volcano','berg']){const j=glbJson('models/wonders/'+id+'_near.glb'),m=j.meshes.filter(q=>/^(lime|bed|joint)$/.test(q.name));assert.ok(m.length,id+' 沒有掃描岩壁');
     for(const q of m){const a=q.primitives[0].attributes;assert.ok('TEXCOORD_1'in a&&'_SCAN'in a,id+' '+q.name+' 少了岩面座標，交界會出現硬邊');for(const k of['_d','_n'])assert.ok(has('models/wonders/tex/cliff_'+q.name+k+'.webp'));assert.match(cut(W,'const TONE={','function rockMaterial'),new RegExp('\\b'+id+':\\{[^}]*'+q.name+':\\['));}
     assert.ok(fs.statSync(path.join(root,'models/wonders/'+id+'_near.glb')).size<3.2e6,id+' 近景檔太大，慢網路等太久');}
 });
@@ -149,4 +149,10 @@ test('環景鏡頭貼近水面時都在水上，不會鑽進岩壁',()=>{
 });
 test('樹的距離上限只用在真正的洞穴，狹窄水道兩岸的樹不可消失',()=>{
   assert.match(W,/\(s\.w\.kind==='cave'\|\|s\.w\.kind==='grotto'\)&&s\.dist<30&&shade<\.7\?46:1e9/);
+});
+test('水底光網與亂數都合成在既有貼圖裡，水面著色器不多佔貼圖',()=>{
+  const B=src('b.js');assert.ok(has('models/wonders/tex/caustic.webp'));assert.match(B,/textureLod\(uLakeBed,u,l\)\.a/);assert.match(B,/textureLod\(uWaveTex,\(i\+f\+\.5\)\*\.001953125,0\.\)\.a/);assert.equal((B.match(/uniform sampler2D uCau/g)||[]).length,0);
+});
+test('手機上蓋在 3D 畫面的按鈕不做背景模糊，看不見的眩光層整個拿掉',()=>{
+  const A=src('a.html'),g=src('g.js');assert.match(A,/@media \(pointer:coarse\)\{[^}]*#joy[^}]*backdrop-filter:none!important/);assert.doesNotMatch(A,/#flare\{[^}]*mix-blend-mode/);assert.match(g,/fl\.style\.display=op>0\?'block':'none'/);
 });

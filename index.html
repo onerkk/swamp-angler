@@ -40,7 +40,7 @@
 if(typeof fetch==='function'&&typeof AbortController==='function'){
   const controller=new AbortController();
   const manual=new URL(location.href).searchParams.has('bootRetry');
-  const request=fetch('app_main.js?v=20261224172330',{
+  const request=fetch('app_main.js?v=20261224192227',{
     signal:controller.signal,mode:'same-origin',cache:manual?'reload':'force-cache',priority:'high'
   });
   request.catch(()=>{});
@@ -48,8 +48,8 @@ if(typeof fetch==='function'&&typeof AbortController==='function'){
 }
 </script>
 <script defer src="vendor/three.min.js"></script>
-<script defer src="vendor/GLTFLoader.js?v=20261224172330"></script>
-<script defer src="vendor/DRACOLoader.js?v=20261224172330"></script>
+<script defer src="vendor/GLTFLoader.js?v=20261224192227"></script>
+<script defer src="vendor/DRACOLoader.js?v=20261224192227"></script>
 <script defer src="vendor/SkeletonUtils.js"></script>
 <script defer src="vendor/RGBELoader.js"></script>
 <link rel="manifest" href="manifest.webmanifest">
@@ -217,8 +217,10 @@ button.chip{color:var(--fg);font-family:inherit;cursor:pointer}
 body.catching #top,body.catching #top2{opacity:0;pointer-events:none}
 #top,#top2{transition:opacity .25s}
 #vig{position:fixed;top:0;right:0;bottom:0;left:0;pointer-events:none;z-index:1;background:radial-gradient(ellipse 85% 75% at 50% 42%,rgba(0,0,0,0) 55%,rgba(0,0,0,.38) 100%)}
-#drops{position:fixed;top:0;right:0;bottom:0;left:0;width:100%;height:100%;pointer-events:none;z-index:2;opacity:0;transition:opacity .6s}
-#flare{position:fixed;top:0;right:0;bottom:0;left:0;pointer-events:none;z-index:2;opacity:0;mix-blend-mode:screen}
+#drops{position:fixed;top:0;right:0;bottom:0;left:0;width:100%;height:100%;pointer-events:none;z-index:2;opacity:0;visibility:hidden;transition:opacity .6s}
+/* 手機：蓋在 3D 畫面上的按鈕不做背景模糊。瀏覽器得把整個畫面多複製、多模糊好幾次，每一幀都要付出代價；玻璃感改由底色和邊框表現 */
+@media (pointer:coarse){.chip,.ib,#fight,#actBtn,#joy,#tour,#dragDock,#storyBtn,#mer #merTx,#homeUI .hb{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}}
+#flare{position:fixed;top:0;right:0;bottom:0;left:0;pointer-events:none;z-index:2;opacity:0;display:none}
 #flare i{position:absolute;left:0;top:0;border-radius:50%;will-change:transform}
 #flare .fg{width:360px;height:360px;margin:-180px 0 0 -180px;background:radial-gradient(circle,rgba(255,240,210,.55),rgba(255,200,140,.18) 30%,rgba(255,180,120,0) 65%)}
 #flare .gh{width:90px;height:90px;margin:-45px 0 0 -45px;background:radial-gradient(circle,rgba(160,220,255,0) 40%,rgba(160,220,255,.16) 62%,rgba(160,220,255,0) 72%)}
@@ -953,7 +955,7 @@ window.__entry=(()=>{
   const el=id=>document.getElementById(id);
   const cover=el('intro'),wait=el('entryWait'),bar=el('entryBar'),value=el('entryValue');
   const label=el('entryStage'),clock=el('entryClock'),note=el('loadNote'),button=el('startBtn');
-  const total=Number('2210775');
+  const total=Number('2218939');
   let since=0,timer,previous=-1,entering=false;
   function tick(){
     const seconds=Math.floor((performance.now()-since)/1000);
@@ -1008,7 +1010,7 @@ window.__entry=(()=>{
 /* The document and game script can come from separate cache generations.
    Fetch in parallel with the deferred engine, but start only one matching pair. */
 (async function loadGame(){
-  const version='20261224172330';
+  const version='20261224192227';
   const note=document.getElementById('loadNote'),button=document.getElementById('startBtn');
   const ui=window.__entry;
   const current=new URL(location.href);

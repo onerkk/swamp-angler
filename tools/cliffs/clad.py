@@ -24,6 +24,7 @@ SITE={
  'cave':dict(h=.27,soft=1.0,mix={'bed':.55,'lime':.45},wide=14.,tight=9.5,amp=.78,tris=280000,reach=80,top=45),
  'fjord':dict(h=.95,soft=3.0,mix={'joint':1.},wide=44.,tight=34.,amp=.95,tris=210000,reach=150,top=260),
  'volcano':dict(h=.75,soft=2.0,mix={'joint':1.},wide=30.,tight=18.,amp=.9,tris=190000,reach=400,top=200,flat=.985),
+ 'berg':dict(h=.42,soft=1.0,mix={'joint':.58,'bed':.42},wide=20.,tight=13.,amp=.55,tris=190000,reach=400,top=80,flat=.88),   # 冰崖斷面的裂塊和岩壁節理同一種形狀，表面改用冰的著色
 }
 R=np.random.RandomState(20261224)
 nz=lambda v:v/np.maximum(np.linalg.norm(v,axis=-1,keepdims=True),1e-9)
@@ -109,22 +110,32 @@ def main(name):
     p=os.path.join(WORK,'clad_'+name);np.hstack([X2,uv2*Wd.mean()*.25,(fl[F].max(1)*0+0).reshape(-1)[:1].repeat(len(X2)).reshape(-1,1).astype(np.float32)]).astype(np.float32).tofile(p+'.v')
     for q in range(3):F2[zone==q].astype(np.uint32).tofile(f'{p}.{q}.f')
     node=os.environ.get('WONDER_NODE',os.path.join(HERE,'../wonders'));print(subprocess.check_output(['node',os.path.join(node,'simp2.mjs'),p]+[str(int(q)) for q in qt],text=True).strip());t=np.concatenate([np.fromfile(f'{p}.{q}.o',np.uint32).reshape(-1,3) for q in range(3)]).astype(np.int64)
-    lb=(uk%(m+1)-1)[t[:,0]];pts=np.unique(t);bv=vi[pts];L_=light(G,V[bv]+N[bv]*np.maximum(best[bv],0)[:,None],N[bv],c[10],c[11],c[12]);mask=np.clip(L_[:,6],0,1);tm('光照')
+    lb=(uk%(m+1)-1)[t[:,0]];pts=np.unique(t);bv=vi[pts];lp=(V[bv]+N[bv]*np.maximum(best[bv],0)[:,None]).astype(np.float32)
+    # 岩面是抹平後的形狀，有些點會落在原本地形裡面，直接算光會是全黑、岩壁上出現一塊塊污漬。先沿法線推到外面再算
+    for _ in range(4):q=ev(lp);lp=(lp+N[bv]*np.clip(.45-q,0,1.2)[:,None]).astype(np.float32)
+    q=ev(lp);tm(f'光照點仍埋在岩裡 {float((q<.05).mean()):.4f}');L_=light(G,lp,N[bv],c[10],c[11],c[12])
+    bad=np.where(q<.05)[0]
+    if len(bad):good=np.where(q>=.05)[0];_,gi=cKDTree(V[bv][good]).query(V[bv][bad],k=4);L_[bad]=L_[good][gi].mean(1)
+    mask=np.clip(L_[:,6],0,1);tm('光照')
     if name=='grotto':mask=np.sqrt(np.clip(L_[:,6]*1.1,0,1))
     if name=='volcano':mask=np.sqrt(np.clip(L_[:,6]*2.5,0,1))
+    if name=='berg':      # 薄的地方透光：往冰裡量厚度
+        th=np.zeros(len(bv));pv,pn=V[bv],N[bv]
+        for q in(1.,2.,4.,7.):th+=np.clip(-ev((pv-pn*q).astype(np.float32))/q,0,1)*.25
+        mask=1-th
     # 第二層：簡化後的三角形各自找第二名岩片，比重＝兩片分數的差
     t0v=np.ascontiguousarray(vi[t],np.int32);lb=lb.astype(np.int32);l2=np.empty(len(t),np.int32);uvb=np.zeros((len(t),3,2),np.float32);sb=np.empty((len(t),3),np.float32);sa=np.empty((len(t),3),np.float32);Q3.pick(ip(t0v),len(t),ip(lb),ip(cp),fp(cu),fp(cv),fp(cf),K,ip(l2),fp(uvb),fp(sb));Q3.score(ip(t0v),len(t),ip(lb),ip(cp),fp(cf),K,fp(sa))
     wb=np.clip(.5+(sb-sa)/.22,0,1);off=(l2<0)|(lb<0)|(wb.max(1)<=.004);l2[off]=-1;wb[off]=0;uvb=sheetuv(l2,uvb);sk=np.array([KIND[k] for k in sheet]);other=(~off)&(sk[np.maximum(l2,0)]!=sk[np.maximum(lb,0)]);uvb[...,1]+=other[:,None];uvb[off]=0;tm(f'兩層混合的面 {float((~off).mean()):.3f}')
     cc=colors(L_,mask);oc=octa(L_[:,1:4]);at=np.zeros(len(X2),np.int64);at[pts]=np.arange(len(pts));out={}
     for n_,sel_ in[('near',lb<0)]+[(k,(lb>=0)&(sheet[np.maximum(lb,0)]==k)) for k in names]:
         f=t[sel_];ky=(f*(m+1)+(l2[sel_][:,None]+1)).ravel();_,a1,iv=np.unique(ky,return_index=True,return_inverse=True);w=f.ravel()[a1];ub=np.concatenate([uvb[sel_].reshape(-1,2),wb[sel_].reshape(-1,1)],1)[a1];A=at[w];u2=uv2[w]
-        if n_=='near':u2=np.stack([lm[vi[w]],np.clip(L_[A,6]*3,0,1)],1) if name=='volcano' else None
+        if n_=='near':u2=np.stack([lm[vi[w]],np.clip(L_[A,6]*3,0,1)],1) if name=='volcano' else np.stack([mask[A],1-mask[A]],1) if name=='berg' else None
         out[n_]=(X2[w],N[vi[w]],iv.reshape(-1,3).astype(np.int32),cc[A],oc[A],u2)+(() if n_=='near' else (ub,));print('    ',n_,len(f),'三角形',len(w),'頂點')
     
     # 遠景直接由包好的岩面再簡化：換級時輪廓、明暗都接得起來
     tt=vi[t];w,i1,iv=np.unique(tt.ravel(),return_index=True,return_inverse=True);A=at[t.ravel()[i1]];np.hstack([X[w].astype(np.float32),np.zeros((len(w),3),np.float32)]).astype(np.float32).tofile(p+'_far.v');iv.astype(np.uint32).tofile(p+'_far.0.f');print(subprocess.check_output(['node',os.path.join(node,'simp2.mjs'),p+'_far',str(c[9])],text=True).strip())
     f=np.fromfile(p+'_far.0.o',np.uint32).reshape(-1,3).astype(np.int64);q=np.unique(f);re=np.zeros(len(w),np.int64);re[q]=np.arange(len(q));B=A[q];ov=w[q];old=place_far(name)
-    out['far']=(X[ov].astype(np.float32),N[ov],re[f].astype(np.int32),cc[B],oc[B],np.stack([lm[ov],np.clip(L_[B,6]*3,0,1)],1) if name=='volcano' else None if old[5] is None else np.zeros((len(q),2),np.float32));print('     far',len(f),'三角形');glb(RAW+name+'_clad.glb',out);nav(name,c,G,X2[pts],N[vi[pts]],z,t0)
+    out['far']=(X[ov].astype(np.float32),N[ov],re[f].astype(np.int32),cc[B],oc[B],np.stack([lm[ov],np.clip(L_[B,6]*3,0,1)],1) if name=='volcano' else np.stack([mask[B],1-mask[B]],1) if name=='berg' else None if old[5] is None else np.zeros((len(q),2),np.float32));print('     far',len(f),'三角形');glb(RAW+name+'_clad.glb',out);nav(name,c,G,X2[pts],N[vi[pts]],z,t0)
 def rawmesh(name,node):
     b=open(RAW+name+'.glb','rb').read();jl=struct.unpack('<I',b[12:16])[0];j=json.loads(b[20:20+jl]);d=b[28+jl:]
     def a(i):

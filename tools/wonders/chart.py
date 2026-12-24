@@ -14,7 +14,7 @@ for w in W:
 f=g.ravel();e=np.flatnonzero(np.diff(f))+1;s=np.r_[0,e];l=np.diff(np.r_[s,len(f)]);o=bytearray()
 for v,k in zip(f[s],l):          # 每段：高 2 位元是級別，低 6 位元是長度；長度 63 之後接續
     k=int(k)
-    while k>63*1024:o+=bytes([v<<6|63,255,255]);k-=63+65535
+    while k>=63+65535:o+=bytes([v<<6|63,255,255]);k-=63+65535      # 門檻要等於一次能寫下的長度，少一點就會多寫、整張圖錯位
     while k>0:
         if k<=62:o.append(v<<6|k);k=0
         else:m=min(k-63,65535);o+=bytes([v<<6|63,m&255,m>>8]);k-=63+m

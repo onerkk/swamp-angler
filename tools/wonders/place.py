@@ -86,8 +86,9 @@ def vines(name,n,gap=1.3,smin=1.6,smax=5.):
         P=np.stack([x,np.full(n,y0),z],1).astype(np.float32);d=ev(P);k=(d>.25)&(d<3.2);P=P[k]
         if not len(P):continue
         y,h=ray_up(P,y0+13);k=h&(y>y0+1.5);P=P[k];y=y[k];g,_=grad(P,.4);g[:,1]=0;g/=np.linalg.norm(g,axis=1,keepdims=True)+1e-6;Q=P+g*1.3;_,h2=ray_up(Q.astype(np.float32),y0+15);k=~h2;P=P[k];P[:,1]=y[k];out.append(np.c_[P,np.minimum(y[k]-y0+(y0>1)*3,9)])
-    P=np.vstack(out);P=P[R.permutation(len(P))];P=P[thin(P[:,:3],gap)];cl=np.array([math.sin(a*.23+2*math.sin(b*.13))+math.sin(b*.21+a*.09) for a,b in zip(P[:,0],P[:,2])]);P=P[R.rand(len(P))<np.clip(.10+.55*np.maximum(cl,0),0,1)];s=np.minimum(smin+(smax-smin)*R.rand(len(P))**1.5,P[:,3]*.8);V,N,F,col=load(name);_,ii=cKDTree(V).query(P[:,:3],k=3);ir=(col[ii,0]**2).mean(1);k=(ir>.12)&(s>1.1)
-    y,on=stick(name,P);P[:,1]=np.where(on,y+.12,P[:,1]);k&=on
+    P=np.vstack(out);P=P[R.permutation(len(P))];P=P[thin(P[:,:3],gap)];cl=np.array([math.sin(a*.23+2*math.sin(b*.13))+math.sin(b*.21+a*.09) for a,b in zip(P[:,0],P[:,2])]);P=P[R.rand(len(P))<np.clip(.10+.55*np.maximum(cl,0),0,1)];s=np.minimum(smin+(smax-smin)*R.rand(len(P))**1.5,P[:,3]*.8);V,N,F,col=load(name)
+    # 根要長在岩面上：移到最近的一塊懸垂或直立岩面、稍微露出表面，不可以掛在半空。那一點底下還要有空間垂下去
+    j=np.where((N[:,1]<.30)&(V[:,1]>2.))[0];d,i=cKDTree(V[j]).query(P[:,:3]);q=j[i];P[:,:3]=V[q]+N[q]*.10;ir=col[q,0]**2;_,ii=cKDTree(V).query(P[:,:3],k=6);ir=np.maximum(ir,(col[ii,0]**2).mean(1));t=cKDTree(V);low=P[:,:3]-np.array([0,1,0])*(s*.55)[:,None]+N[q]*.25;dd,_=t.query(low);k=(d<3.2)&(ir>.12)&(s>1.1)&(dd>.18)&(P[:,1]-s*.9>.4)
     return np.c_[P[k,:3],s[k],np.full(k.sum(),5.),np.clip(ir[k]*1.5,0,1)]
 def add_vines(b64,V):
     a=np.frombuffer(base64.b64decode(b64),'<i2').reshape(-1,6);return base64.b64encode(np.vstack([a,np.round(V*50).astype('<i2')]).astype('<i2').tobytes()).decode()

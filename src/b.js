@@ -416,7 +416,7 @@ vec3 envRay(vec3 P, vec3 dir, bool disks, bool lite){
 `;
 SH.skyVS = `
 varying vec3 vDir;
-void main(){ vec4 wp = modelMatrix*vec4(position, 1.0); vDir = wp.xyz - cameraPosition; gl_Position = projectionMatrix*viewMatrix*wp; }
+void main(){ vec4 wp = modelMatrix*vec4(position, 1.0); vDir = wp.xyz - cameraPosition; gl_Position = projectionMatrix*viewMatrix*wp; gl_Position.z = gl_Position.w; }   // 固定在最遠的深度
 `;
 SH.skyFS = `
 varying vec3 vDir;
@@ -529,10 +529,17 @@ uniform float uGlowTide; // 藍眼淚
 vec2 waveSlope(vec2 uv,float turn){ float c=cos(turn),s=sin(turn); vec2 t=(texture2D(uWaveTex,mat2(c,s,-s,c)*uv).xy-.5)*2.; return mat2(c,-s,s,c)*t; }
 varying vec3 vW;
 vec3 TM(vec3 x){ if(uPhoto < 0.5) return x; x *= uExpo; return clamp((x*(2.51*x + 0.03))/(x*(2.43*x + 0.59) + 0.14), 0.0, 1.0); }
+float gFoot=.01;   // 一個像素涵蓋幾公尺
 float causF(vec2 p, float t){
-  vec2 q = p*1.7 + 0.8*vec2(noise2(p*0.35 + t*0.12), noise2(p*0.35 - t*0.1 + 5.3));
-  float a = abs(sin(q.x*2.3 + t*0.8) + sin(q.y*2.1 - t*0.7) + sin((q.x - q.y)*1.6 + t*0.6));
-  return pow(clamp(1.0 - a*0.5, 0.0, 1.0), 5.0);
+  // 光網是離線讓陽光真的穿過波面折射算出來的（tools/wonders/caustic.py），放在水底貼圖的透明度通道。
+  // 兩層往不同方向漂、取較暗的那個，亮線就會像真的一樣斷開、接上、游動
+  vec2 u=p*.21+vec2(t*.021,t*.013),v=mat2(.8,.6,-.6,.8)*p*.163+vec2(-t*.017,t*.019);
+  #if __VERSION__ >= 300
+  float l=log2(max(gFoot*88.,1.)),a=textureLod(uLakeBed,u,l).a,b=textureLod(uLakeBed,v,l).a;
+  #else
+  float a=texture2D(uLakeBed,u).a,b=texture2D(uLakeBed,v).a;
+  #endif
+  float c=min(a,b)*1.75;return c*c*.95+.06*c;
 }
 vec2 wv(vec2 p, vec2 d, float len, float amp, float dist){
   float k = 6.2831853/len; float w = sqrt(9.81*k);
@@ -569,7 +576,7 @@ void main(){
   // One pixel can cover several capillary waves at grazing angles.
   // Filter the surface in world space, so distant crests do not sparkle at random.
   vec2 span=fwidth(p);
-  float footprint=max(span.x,span.y);
+  float footprint=max(span.x,span.y);gFoot=footprint;
   // 不再畫程式產生的浮萍：真實路線下它看起來像一片假綠毯，也省下每個像素好幾次雜訊計算
   float dw=0.0;
   vec2 wd = length(uWind.xy)>.001 ? normalize(uWind.xy) : vec2(1.0,0.0);
@@ -1039,14 +1046,31 @@ sky.renderOrder = -10; sky.frustumCulled = false; sky.position.set(0, EYE_Y, 0);
 function flatTex(r,g,b){const t=new T.DataTexture(new Uint8Array([r,g,b,255]),1,1,T.RGBAFormat);t.needsUpdate=true;return t;}
 // 水面：形狀貼合岸線的圓盤
 const rip = []; for(let i=0;i<12;i++) rip.push(new T.Vector4(0,0,0,0));
-const bedTex=new T.TextureLoader().load('models/home/clean_pebbles_Diffuse.jpg');
+/* 水底：石頭貼圖＋光網合成一張（光網放透明度），不多佔貼圖 */
+let causticIm=null;const beds=[];
+function bedTexture(file,aniso){const N=512,d=new Uint8Array(N*N*4).fill(120),t=new T.DataTexture(d,N,N,T.RGBAFormat);for(let i=3;i<d.length;i+=4)d[i]=0;
+  t.wrapS=t.wrapT=T.RepeatWrapping;t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=Math.min(aniso,renderer.capabilities.getMaxAnisotropy());t.needsUpdate=true;
+  const px=im=>{const cv=document.createElement('canvas');cv.width=cv.height=N;const g=cv.getContext('2d',{willReadFrequently:true});g.drawImage(im,0,0,N,N);return g.getImageData(0,0,N,N).data;};
+  const b={light(im){const q=px(im);for(let i=0;i<q.length;i+=4)d[i+3]=q[i];t.needsUpdate=true;}};beds.push(b);if(causticIm)b.light(causticIm);
+  new T.ImageLoader().load(file,im=>{const q=px(im);for(let i=0;i<q.length;i+=4){d[i]=q[i];d[i+1]=q[i+1];d[i+2]=q[i+2];}t.needsUpdate=true;});return t;}
+new T.ImageLoader().load('models/wonders/tex/caustic.webp',im=>{causticIm=im;beds.forEach(b=>b.light(im));});
+const bedTex=bedTexture('models/home/clean_pebbles_Diffuse.jpg',8);
 let reefBedTex=null;
-bedTex.wrapS=bedTex.wrapT=T.RepeatWrapping; bedTex.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
 const WU = Object.assign({}, U, {uLakeBed:{value:bedTex}, uRip:{value:rip}, uRipCount:{value:0}, uDeep:{value:new T.Vector3(0.010,0.019,0.011)}, uScatter:{value:new T.Vector3(0.018,0.045,0.026)}, uWave:{value:1.0},
   uWaveTex:{value:flatTex(128,128,0)},uIsleTex:{value:flatTex(255,255,255)},uIsle:{value:new T.Vector4(0,0,0,0)},uIsleGlow:{value:V()},uIsleBed:{value:new T.Vector4(.6,.55,.42,1)},uLamp:{value:new T.Vector4(0,0,0,0)},uGlowTide:{value:0} });
 let waterRelief=false;
-for(const [k,file] of [['uWaveTex','water.webp']])new T.TextureLoader().load('models/wonders/tex/'+file,t=>{t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());WU[k].value=t;waterRelief=true;});
-const waterMat = new T.ShaderMaterial({uniforms:WU, vertexShader:SH.waterVS, fragmentShader:SH.common+SH.waterFS, extensions:{derivatives:true}, depthWrite:false});
+/* 水面用到三十多次雜訊，每次現算要六十幾個運算。改成查表：把 512×512 的亂數放進波浪貼圖沒用到的透明度通道，不多佔一張貼圖。
+   圖還沒下載到以前，先用只有亂數的同尺寸貼圖頂著 */
+const waveData=(()=>{const N=512,d=new Uint8Array(N*N*4);let s=20261225;for(let i=0;i<N*N;i++){s=(Math.imul(s,1103515245)+12345)>>>0;d[i*4]=d[i*4+1]=128;d[i*4+3]=s>>>16&255;}return d;})();
+function waveTexture(im){const N=512,d=waveData;if(im){const cv=document.createElement('canvas');cv.width=cv.height=N;const g=cv.getContext('2d',{willReadFrequently:true});g.drawImage(im,0,0,N,N);const q=g.getImageData(0,0,N,N).data;
+  for(let y=0;y<N;y++)for(let x=0;x<N;x++){const i=(y*N+x)*4,j=((N-1-y)*N+x)*4;d[i]=q[j];d[i+1]=q[j+1];d[i+2]=q[j+2];}}
+  const t=new T.DataTexture(d,N,N,T.RGBAFormat);t.wrapS=t.wrapT=T.RepeatWrapping;t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());t.needsUpdate=true;return t;}
+WU.uWaveTex.value=waveTexture();
+new T.ImageLoader().load('models/wonders/tex/water.webp',im=>{const old=WU.uWaveTex.value;WU.uWaveTex.value=waveTexture(im);old.dispose();waterRelief=true;});
+const NOISE2=/float noise2\(vec2 p\)\{[^}]*\}/;
+const waterFS=renderer.capabilities.isWebGL2?SH.common.replace(NOISE2,`uniform sampler2D uWaveTex;
+float noise2(vec2 p){vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return textureLod(uWaveTex,(i+f+.5)*.001953125,0.).a;}`)+SH.waterFS.replace(/uniform sampler2D uWaveTex;[^\n]*\n/,''):SH.common+SH.waterFS;
+const waterMat = new T.ShaderMaterial({uniforms:WU, vertexShader:SH.waterVS, fragmentShader:waterFS, extensions:{derivatives:true}, depthWrite:false});
 // The near grid owns everything inside 139 m. Leave a narrow overlap
 // for the exact radial test instead of rasterising two full water surfaces.
 const SEG = 256, wpos = [], widx = [];
@@ -1057,7 +1081,7 @@ for(let i=0;i<=SEG;i++){
 }
 const wgeo = new T.BufferGeometry(); wgeo.setAttribute('position', new T.Float32BufferAttribute(wpos,3)); wgeo.setIndex(widx);
 const water = new T.Mesh(wgeo, waterMat); water.frustumCulled = false; scene.add(water);
-const seaMat = new T.ShaderMaterial({uniforms:WU, vertexShader:SH.seaVS, fragmentShader:SH.common+SH.waterFS, defines:{SEAGRID:1}, extensions:{derivatives:true}, depthWrite:false});
+const seaMat = new T.ShaderMaterial({uniforms:WU, vertexShader:SH.seaVS, fragmentShader:waterFS, defines:{SEAGRID:1}, extensions:{derivatives:true}, depthWrite:false});
 const seaGrid = new T.Mesh(makeWaterGrid(T), seaMat); seaGrid.visible=true; seaGrid.frustumCulled=false; scene.add(seaGrid);
 
 // 光源
@@ -1330,9 +1354,10 @@ function render(){prepareScene(scene);const updateWorld=scene.autoUpdate;const o
     shadowView.capture(camera,U.uSunDir.value,scene);
   }
   const shadowNow=renderer.shadowMap.needsUpdate;
+  gpuTimer.begin();
   if(water.visible||seaGrid.visible){
-    pass('sub',()=>submerged.render());
-    if(reflEnabled){try{pass('refl',renderRefl);}catch(e){reflEnabled=false;WU.uReflOn.value=0;console.warn('refl off',e);}}
+    gpuTimer.mark('水下');pass('sub',()=>submerged.render());
+    gpuTimer.mark('倒影');if(reflEnabled){try{pass('refl',renderRefl);}catch(e){reflEnabled=false;WU.uReflOn.value=0;console.warn('refl off',e);}}
   }else{
     // Ice owns its hole and surface. No material reads the open-water targets.
     WU.uSubmergedOn.value=WU.uReflOn.value=0;
@@ -1340,7 +1365,7 @@ function render(){prepareScene(scene);const updateWorld=scene.autoUpdate;const o
     const a=passStats.sub,b=passStats.refl;
     a.calls=a.tris=a.ms=b.calls=b.tris=b.ms=0;
   }
-  frameGrab.next();
+  gpuTimer.mark('其他');frameGrab.next();
   if(stage)pass('main',()=>stage.render(()=>radiance.render(scene,camera)));
   else{
   { const on=taaOn(); try{ taa.begin(camera,on); }catch(e){ window.__noTAA=true; } }
@@ -1349,18 +1374,25 @@ function render(){prepareScene(scene);const updateWorld=scene.autoUpdate;const o
   const eyeY=camera.matrixWorld.elements[13];
   const clipSky=eyeY>.20&&eyeY<20&&water.visible&&seaGrid.visible;
   if(clipSky)sky.geometry.setDrawRange(0,48*(3+12*6));
+  // 岩壁常擋掉大半天空：外海與洞裡先畫岩壁和樹，天空只補剩下露出來的地方，同一個像素不必算兩次
+  const skyLate=clipSky&&(U.uSea.value>.5||api.caveDark>.3);if(skyLate){sky.renderOrder=-1.6;skyMat.depthTest=true;}
+  gpuTimer.mark('實體');
   try{pass('main',()=>drawVisibility.draw(camera,()=>submerged.drawFish(camera,()=>radiance.render(scene,camera))));}
-  finally{if(clipSky)sky.geometry.setDrawRange(0,Infinity);}
+  finally{if(clipSky)sky.geometry.setDrawRange(0,Infinity);if(skyLate){sky.renderOrder=-10;skyMat.depthTest=false;}}
+  gpuTimer.mark('後製');
   { const on=taaOn(); try{ taa.resolve(camera,on); }catch(e){ window.__noTAA=true; console.warn('taa off',e); } }
   { const rp=raysParams(); if(rp){ try{ godRays.render(rp); }catch(e){ window.__noRays=true; console.warn('rays off',e); } } }
   }
   // In exterior navigation the game has hidden both hands and tackle.
   // Don't clear depth or traverse the whole lake for an empty overlay.
-  if(stage||heldCatch||!window.__G?.boatExterior||window.__G.state!=='idle')renderViewModel();
+  if(stage||heldCatch||!window.__G?.boatExterior||window.__G.state!=='idle'){gpuTimer.mark('手持');renderViewModel();}
+  gpuTimer.end();
   passStats.main.shadow=shadowNow;passStats.main.shadowSize=renderer.shadowMap.enabled?sunLight.shadow.mapSize.x:0;passStats.refl.w=reflRT.width;passStats.refl.h=reflRT.height;passStats.sub.w=submerged.target.width;passStats.sub.h=submerged.target.height;passStats.sub.on=WU.uSubmergedOn.value>0;passStats.refl.on=WU.uReflOn.value>0;
- }finally{cover?.end();scene.autoUpdate=updateWorld;for(const [o,mask] of catchLayers)o.layers.mask=mask;catchLayers.clear();scene.environment=oldEnv;renderer.shadowMap.autoUpdate=auto;renderer.shadowMap.needsUpdate=request;}
+ }finally{gpuTimer.end();cover?.end();scene.autoUpdate=updateWorld;for(const [o,mask] of catchLayers)o.layers.mask=mask;catchLayers.clear();scene.environment=oldEnv;renderer.shadowMap.autoUpdate=auto;renderer.shadowMap.needsUpdate=request;}
 }
 // 每個繪製階段的提交時間與繪製次數，給診斷報告判斷瓶頸在哪一個階段（倒影、水下、主畫面＋陰影）
+const gpuTimer=window.__gpuTimer=createGpuTimer(renderer.getContext());
+sky.onBeforeRender=()=>gpuTimer.mark('天空');sky.onAfterRender=()=>gpuTimer.mark('實體');water.onBeforeRender=seaGrid.onBeforeRender=()=>gpuTimer.mark('水面');water.onAfterRender=seaGrid.onAfterRender=()=>gpuTimer.mark('特效');
 const passStats=window.__passStats={sub:{ms:0,calls:0,tris:0},refl:{ms:0,calls:0,tris:0},main:{ms:0,calls:0,tris:0,shadow:false,shadowSize:0}};
 function pass(name,fn){const info=renderer.info,c0=info.render.calls,t0=info.render.triangles,n0=performance.now();fn();const st=passStats[name];st.ms=+(performance.now()-n0).toFixed(2);st.calls=info.render.calls-c0;st.tris=info.render.triangles-t0;}
 
@@ -1369,9 +1401,7 @@ function resetGraphics(){suspendEffects();if(envRT){envRT.dispose();envRT=null;s
 function setIce(on){if(on)ripS.clear();water.visible=!on;seaGrid.visible=!on;}
 function setSea(on){
   if(on&&!reefBedTex){
-    reefBedTex=new T.TextureLoader().load('models/home/coral_gravel_Diffuse.jpg');
-    reefBedTex.wrapS=reefBedTex.wrapT=T.RepeatWrapping;
-    reefBedTex.anisotropy=Math.min(4,bedTex.anisotropy);
+    reefBedTex=bedTexture('models/home/coral_gravel_Diffuse.jpg',4);
   }
   WU.uLakeBed.value=on?reefBedTex:bedTex;
   if(!!on!==!!seaMode)ripS.clear(); seaMode=on; U.uSea.value=on?1:0; seaGrid.visible=water.visible; if(on){ WU.uDeep.value.set(.006,.03,.06); WU.uScatter.value.set(.02,.10,.12); } else { WU.uDeep.value.set(.010,.019,.011); WU.uScatter.value.set(.018,.045,.026); } }

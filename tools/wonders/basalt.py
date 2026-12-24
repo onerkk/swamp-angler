@@ -27,7 +27,8 @@ def shape(x,z):
 def cells():
     s=1.32;I,J=np.meshgrid(np.arange(-88,108),np.arange(-46,50));x=(I+.5*(J&1))*s;z=J*s*.866;x=x.ravel()+rs.uniform(-.21,.21,x.size)*s;z=z.ravel()+rs.uniform(-.21,.21,z.size)*s;return x,z,s
 def main():
-    t0=time.time();x,z,s=cells();top,ceil,e=shape(x,z);n=len(x);r1=rs.rand(n);top=top+(r1-.5)*np.where(top<9,1.5,.75);ceil=np.where(ceil>0,ceil+(rs.rand(n)-.5)*1.1,ceil);top=np.where(ceil>0,np.maximum(top,ceil+2.6),top);keep=top>-2.4
+    t0=time.time();x,z,s=cells();top,ceil,e=shape(x,z);n=len(x);r1=rs.rand(n);top=top+(r1-.5)*np.where(top<9,1.5,.75);cl=nz(x+31,z-12,.16,3);top=np.where(top>9,top-3.4*np.clip(cl-.10,0,1)**.7*(.6+.8*rs.rand(n))*np.clip((e-.80)/.05,0,1)+1.1*nz(x,z,.33,2)*np.clip((e-.80)/.05,0,1),top);   # 柱頂成群斷落，高低不是均勻的鋸齒
+    ceil=np.where(ceil>0,ceil+(rs.rand(n)-.5)*1.1,ceil);top=np.where(ceil>0,np.maximum(top,ceil+2.6),top);keep=top>-2.4
     vor=Voronoi(np.stack([x,z],1));V=[];N=[];F=[];U=[];nv=0
     def quad(P,nn,uv):
         nonlocal nv
@@ -39,7 +40,7 @@ def main():
     for (a,b),rv in zip(vor.ridge_points,vor.ridge_vertices):
         if -1 in rv or not(keep[a] or keep[b]) or (capped[a] and capped[b] and ceil[a]<0 and ceil[b]<0):continue
         p,q=vor.vertices[rv[0]],vor.vertices[rv[1]];ed=q-p;ln=np.hypot(*ed)
-        if ln<.04 or ln>4:continue
+        if ln<.002 or ln>4:continue      # 再窄的面也要補上，不然洞裡會看到一條條透光的縫
         for i,j in((a,b),(b,a)):
             if not keep[i]:continue
             nn=np.array([x[j]-x[i],0,z[j]-z[i]]);nn/=np.linalg.norm(nn)
@@ -53,7 +54,12 @@ def main():
                 a0=lambda P:max(y0 if (n0 or y0<-2.9) else H_(i,y0,P),-1.4);a1=lambda P:y1 if n1 else H_(i,y1,P)
                 P=np.array([[p[0],a0(p),p[1]],[q[0],a0(q),q[1]],[q[0],a1(q),q[1]],[p[0],a1(p),p[1]]]);
                 if np.dot(np.cross(P[1]-P[0],P[2]-P[0]),nn)<0:P=P[[1,0,3,2]]
-                quad(P,nn,np.array([[r1[i],0],[r1[i],1],[r1[i],1],[r1[i],0]]))
+                # 稜邊磨圓：一面切成三條，兩側往內收、法線轉向稜角
+                w_=np.linalg.norm(P[1,[0,2]]-P[0,[0,2]])
+                if w_<.16:quad(P,nn,np.array([[r1[i],0],[r1[i],1],[r1[i],1],[r1[i],0]]));continue
+                bv=min(.085/w_,.2);tg=(P[1]-P[0])*[1,0,1]/w_;A0=P[0]+(P[1]-P[0])*bv;A1=P[0]+(P[1]-P[0])*(1-bv);B0=P[3]+(P[2]-P[3])*bv;B1=P[3]+(P[2]-P[3])*(1-bv);ins=0*nn      # 稜角位置不動，柱與柱之間才不會露出縫，只讓法線轉向
+                Q=np.array([P[0]-ins,A0,A1,P[1]-ins,P[3]-ins,B0,B1,P[2]-ins]);NN=np.tile(nn,(8,1)).astype(float);NN[[0,4]]-=tg*.85;NN[[3,7]]+=tg*.85;c_=r1[i];U.append(np.array([[c_,0],[c_,bv],[c_,1-bv],[c_,1],[c_,0],[c_,bv],[c_,1-bv],[c_,1]]));V.append(Q);N.append(NN)
+                F.append(np.array([[0,1,5],[0,5,4],[1,2,6],[1,6,5],[2,3,7],[2,7,6]])+nv);nv+=8
     for i in range(n):
         if not keep[i] or (hi[i]-lo[i]<.05):continue
         reg=vor.regions[vor.point_region[i]]
@@ -67,7 +73,7 @@ def main():
             f=np.array([[0,(m+1)%k+1,m+1] if up>0 else [0,m+1,(m+1)%k+1] for m in range(k)])
             V.append(P);N.append(nrm);U.append(np.vstack([[r1[i],.5]]+[[r1[i],0]]*k));F.append(f+nv);nv+=k+1
     # 草坡蓋：在柱頂上方的平滑高度場
-    gx=np.arange(-66,68,2.2);gz=np.arange(-54,42,2.2);X,Z=np.meshgrid(gx,gz);tp,ce,ee=shape(X.ravel(),Z.ravel());H=(tp+.9+1.6*nz(X.ravel(),Z.ravel(),.07)+3.2*np.clip(.72-ee,0,1)).reshape(X.shape);H=nd.gaussian_filter(H,1);ins=(ee<.86).reshape(X.shape);idx=-np.ones(X.shape,int);idx[ins]=np.arange(ins.sum());P=np.stack([X[ins],np.where(ee[ins.ravel()]>.80,H[ins]-2.2,H[ins]),Z[ins]],1)
+    gx=np.arange(-66,68,2.2);gz=np.arange(-54,42,2.2);X,Z=np.meshgrid(gx,gz);tp,ce,ee=shape(X.ravel(),Z.ravel());H=(tp+.55+1.6*nz(X.ravel(),Z.ravel(),.07)+3.2*np.clip(.72-ee,0,1)).reshape(X.shape);H=nd.gaussian_filter(H,1);ins=(ee<.86).reshape(X.shape);idx=-np.ones(X.shape,int);idx[ins]=np.arange(ins.sum());P=np.stack([X[ins],np.where(ee[ins.ravel()]>.80,H[ins]-2.2,H[ins]),Z[ins]],1)
     f=[]
     for a in range(X.shape[0]-1):
         for b in range(X.shape[1]-1):
@@ -76,12 +82,16 @@ def main():
     f=np.array(f);nn=np.zeros_like(P);cr=np.cross(P[f[:,1]]-P[f[:,0]],P[f[:,2]]-P[f[:,0]]);
     for k in range(3):np.add.at(nn,f[:,k],cr)
     nn/=np.linalg.norm(nn,axis=1,keepdims=True);V.append(P);N.append(nn);U.append(np.full((len(P),2),2.));F.append(f+nv);nv+=len(P)
-    V=np.vstack(V).astype(np.float32);N=np.vstack(N);N/=np.linalg.norm(N,axis=1,keepdims=True);N=N.astype(np.float32);U=np.vstack(U);F=np.vstack(F).astype(np.int32);print('面',len(F),'點',len(V),round(time.time()-t0))
+    V=np.vstack(V).astype(np.float32);N=np.vstack(N);N/=np.linalg.norm(N,axis=1,keepdims=True);N=N.astype(np.float32);U=np.vstack(U);F=np.vstack(F).astype(np.int32)
+    # 熔岩冷卻面不平，整群柱子會一起往不同方向傾斜；水面處不動（航行圖不變）。
+    # 只能隨高度成比例地斜：相鄰兩面的邊高低不同，用彎的會各走各的直線，中間裂開透光
+    V0=V.copy();hy=V[:,1];a=nz(V[:,0],V[:,2],.017,2);b=nz(V[:,2]+50,V[:,0],.015,2);V[:,0]+=hy*.20*a;V[:,2]+=hy*.18*b
+    print('面',len(F),'點',len(V),round(time.time()-t0))
     # 光照用體素：柱體佔據 → 有向距離
     h=.55;o=np.array([-125,-3,-66],np.float32);dim=[int(255/h),int(38/h),int(122/h)];gx=o[0]+np.arange(dim[0])*h;gz=o[2]+np.arange(dim[2])*h;X,Z=np.meshgrid(gx,gz)
     from scipy.spatial import cKDTree;_,ii=cKDTree(np.stack([x,z],1)).query(np.stack([X.ravel(),Z.ravel()],1));LO=np.where(keep,lo,-3)[ii].reshape(X.shape);HI=np.where(keep,hi,-3)[ii].reshape(X.shape);y=o[1]+np.arange(dim[1])*h
     occ=(y[None,:,None]<HI[:,None,:])&((y[None,:,None]>LO[:,None,:])|(LO[:,None,:]<=-2.9)&(y[None,:,None]<HI[:,None,:]));g=((nd.distance_transform_edt(~occ)-nd.distance_transform_edt(occ))*h).astype(np.float32).ravel().copy();G=(g,o,h,dim)
-    l=light(G,V+N*.45,N,72,3,.35);cav=np.ones(len(V));l[:,4]=np.where(U[:,0]>1.5,1,np.clip(.55+.45*l[:,0],0,1))
+    l=light(G,V0+N*.45,N,72,3,.35);cav=np.ones(len(V));l[:,4]=np.where(U[:,0]>1.5,1,np.clip(.55+.45*l[:,0],0,1))
     res={'near':(V,N,F,colors(l,np.where(U[:,0]>1.5,1.,0.)),octa(l[:,1:4]),U)}
     # 遠景：由體素重建後簡化
     v2,f2=nets(g,o,h,dim);v2,f2=drop_low(v2,f2,-1.4);v2,f2=simp(v2,f2,12000,8);nn=np.zeros_like(v2);cr=np.cross(v2[f2[:,1]]-v2[f2[:,0]],v2[f2[:,2]]-v2[f2[:,0]])

@@ -237,7 +237,7 @@ function update(dt,t){
   Snd.setAmb(outdoorMix(window.__G?.loc||'lake',wd.s,per,wx.r,wx.c,uw,ctx.spot()===0));
   // 螢幕雨滴
   const rk=(window.__effectBudget?.rainOverlay===false||uw||(window.__G&&window.__G.loc==='ice'))?0:W.U.uRain.value;
-  if(rk>.05){ if(!dOn){ dOn=true; dc.style.opacity='1'; }
+  if(rk>.05){ if(!dOn){ dOn=true; dc.style.visibility='visible'; dc.style.opacity='1'; }
     const maxDrops=Math.round(42*(window.__effectBudget?.particleScale??1));
     if(Math.random()<dt*rk*7&&drops.length<maxDrops) drops.push({x:Math.random()*dW,y:Math.random()*dH*.9,r:rand(3,9)*dW/600,v:0,life:rand(4,10),sl:Math.random()<.35});
     dx.clearRect(0,0,dW,dH);
@@ -247,7 +247,7 @@ function update(dt,t){
       // 水珠外觀預先畫成一張小圖重複貼上，不再每顆每幀重建漸層（手機上這是雨天掉幀的主因）
       const ry=d.r*(d.sl?1.25:1); dx.drawImage(dropSprite(),d.x-d.r,d.y-ry,d.r*2,ry*2); }
     dx.globalAlpha=1; drops=drops.filter(d=>d.life>0&&d.y<dH+20);
-  } else if(dOn){ dOn=false; dc.style.opacity='0'; setTimeout(()=>{ if(!dOn){ drops=[]; dx.clearRect(0,0,dW,dH); } },700); }
+  } else if(dOn){ dOn=false; dc.style.opacity='0'; setTimeout(()=>{ if(!dOn){ drops=[]; dx.clearRect(0,0,dW,dH); dc.style.visibility='hidden'; } },700); }
   // 太陽眩光
   let op=0;
   if(!uw&&window.__effectBudget?.lensFlare!==false){ tv.copy(cw).addScaledVector(W.U.uSunDisk.value,500).project(W.camera);
@@ -256,7 +256,7 @@ function update(dt,t){
       if(op>.01){ const X=(tv.x*.5+.5)*innerWidth, Y=(-tv.y*.5+.5)*innerHeight, cx=innerWidth/2, cy=innerHeight/2;
         fg.style.transform=`translate(${X.toFixed(0)}px,${Y.toFixed(0)}px)`;
         [.45,.8,1.25].forEach((f,i)=>{ ghs[i].style.transform=`translate(${(cx+(cx-X)*f).toFixed(0)}px,${(cy+(cy-Y)*f).toFixed(0)}px)`; }); } } }
-  op=Math.round(op*50)/50; if(op!==flOp){ flOp=op; fl.style.opacity=op; }
+  op=Math.round(op*50)/50; if(op!==flOp){ flOp=op; fl.style.display=op>0?'block':'none'; fl.style.opacity=op;/* 看不見時整層拿掉，瀏覽器不必每幀多疊一次全螢幕 */ }
 }
 return {update,ring};
 }
