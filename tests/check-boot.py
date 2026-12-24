@@ -137,7 +137,8 @@ def check(browser, origin, case, output, realtime):
             start.tap()
             if not realtime:
                 page.evaluate("stepGame(6)")
-            page.wait_for_function("window.__G?.state==='idle' && document.querySelector('#intro.hidden')")
+            # 岸邊的立體山林要靠連續幾幀分批生成，等待時得繼續推進遊戲
+            page.wait_for_function(("" if realtime else "stepGame(2)||")+"window.__G?.state==='idle' && document.querySelector('#intro.hidden')", polling=100)
             assert page.locator('#lvN').inner_text() == '64'
             assert page.evaluate("window.__SAVE_KEY") == KEY
             if output and not realtime:

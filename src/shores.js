@@ -128,14 +128,15 @@ function* build(kind){
 const eye=new T.Vector3(),dir=new T.Vector3();
 /* 先用小圖、大圖到了再換：慢網路時地面不會是一片黑 */
 const swap=(u,name)=>{const small=WON.tex('s/'+name),big=WON.tex(name);u.value=small;late.push([u,big]);};const late=[];
-let pics=false;
+let pics=false,lastAt=0;
 function update(){
   const loc=G.loc||'lake',want=G.state==='home'?null:loc==='ice'?'ice':loc==='lake'?'lake':null;
   X.uSnow.value=want==='ice'?1:0;
   if(want&&!pics){pics=true;const u=GROUND.uniforms;swap(u.uRk,'lime_d.jpg');swap(u.uGr,'grass_d.jpg');swap(u.uSw,'snow_d.jpg');u.uRn.value=WON.tex('lime_n.jpg');u.uSo.value=W.mudTex;}
   for(let i=late.length;i--;)if(late[i][1].image){late[i][0].value=late[i][1];late.splice(i,1);}
-  if(want&&!sets[want]){   // 遮著黑幕時多做一點，畫面看得到時每幀最多 6 毫秒
-    const job=jobs[want]||(jobs[want]=build(want)),stop=performance.now()+(G.state==='travel'||G.state==='intro'?26:6);while(performance.now()<stop)if(job.next().done){delete jobs[want];break;}}
+  const now=performance.now(),gap=lastAt?now-lastAt:16;lastAt=now;
+  if(want&&!sets[want]){   // 遮著黑幕時多做一點；畫面看得到時每幀最多 6 毫秒。很慢的裝置照比例多給，不會因為幀數少就等很久
+    const job=jobs[want]||(jobs[want]=build(want)),stop=now+(G.state==='travel'||G.state==='intro'?clamp(gap*.6,26,500):clamp(gap*.12,6,16));while(performance.now()<stop)if(job.next().done){delete jobs[want];break;}}
   for(const k in sets){const on=k===want;sets[k].root.visible=on;}
   if(!want||!sets[want])return;const s=sets[want];W.camera.getWorldPosition(eye);W.camera.getWorldDirection(dir);
   const yaw=Math.atan2(-dir.x,-dir.z),pitch=Math.abs(dir.y),half=pitch>.72?3:Math.atan(Math.tan(W.camera.fov*Math.PI/360)*W.camera.aspect)/Math.max(.35,1-pitch*1.1),q=WON.tier();

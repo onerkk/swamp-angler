@@ -1,4 +1,4 @@
-/*APPV:20261224215703*/
+/*APPV:20261224220517*/
 // A restored species may be known without a measured catch. Keep this state
 // separate from zero, from an undiscovered species and from a measured record.
 const CatchRecords=(()=>{
@@ -11024,14 +11024,15 @@ function* build(kind){
 const eye=new T.Vector3(),dir=new T.Vector3();
 /* 先用小圖、大圖到了再換：慢網路時地面不會是一片黑 */
 const swap=(u,name)=>{const small=WON.tex('s/'+name),big=WON.tex(name);u.value=small;late.push([u,big]);};const late=[];
-let pics=false;
+let pics=false,lastAt=0;
 function update(){
   const loc=G.loc||'lake',want=G.state==='home'?null:loc==='ice'?'ice':loc==='lake'?'lake':null;
   X.uSnow.value=want==='ice'?1:0;
   if(want&&!pics){pics=true;const u=GROUND.uniforms;swap(u.uRk,'lime_d.jpg');swap(u.uGr,'grass_d.jpg');swap(u.uSw,'snow_d.jpg');u.uRn.value=WON.tex('lime_n.jpg');u.uSo.value=W.mudTex;}
   for(let i=late.length;i--;)if(late[i][1].image){late[i][0].value=late[i][1];late.splice(i,1);}
-  if(want&&!sets[want]){   // 遮著黑幕時多做一點，畫面看得到時每幀最多 6 毫秒
-    const job=jobs[want]||(jobs[want]=build(want)),stop=performance.now()+(G.state==='travel'||G.state==='intro'?26:6);while(performance.now()<stop)if(job.next().done){delete jobs[want];break;}}
+  const now=performance.now(),gap=lastAt?now-lastAt:16;lastAt=now;
+  if(want&&!sets[want]){   // 遮著黑幕時多做一點；畫面看得到時每幀最多 6 毫秒。很慢的裝置照比例多給，不會因為幀數少就等很久
+    const job=jobs[want]||(jobs[want]=build(want)),stop=now+(G.state==='travel'||G.state==='intro'?clamp(gap*.6,26,500):clamp(gap*.12,6,16));while(performance.now()<stop)if(job.next().done){delete jobs[want];break;}}
   for(const k in sets){const on=k===want;sets[k].root.visible=on;}
   if(!want||!sets[want])return;const s=sets[want];W.camera.getWorldPosition(eye);W.camera.getWorldDirection(dir);
   const yaw=Math.atan2(-dir.x,-dir.z),pitch=Math.abs(dir.y),half=pitch>.72?3:Math.atan(Math.tan(W.camera.fov*Math.PI/360)*W.camera.aspect)/Math.max(.35,1-pitch*1.1),q=WON.tier();
@@ -19085,7 +19086,7 @@ const PWA=(()=>{ let deferred=null, installed=matchMedia('(display-mode: standal
   window.addEventListener('appinstalled',()=>{ installed=true; deferred=null; });
 /* 自動偵測新版本：網頁內建這次部署的版本號，定時（開啟時、每 10 分鐘、切回畫面時）比對伺服器上的 version.json；
    有新版就在畫面上方跳出「有新版本」，玩家按下後清掉舊快取並重新載入（存檔在 localStorage，不受影響） */
-(()=>{ const APP_VER='20261224215703'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
+(()=>{ const APP_VER='20261224220517'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
   { const tag=document.createElement('div'); tag.id='verTag'; tag.textContent='版本 '+APP_VER.slice(4,8)+'-'+APP_VER.slice(8,12); tag.style.cssText='position:fixed;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 6px);z-index:95;font:11px system-ui;color:rgba(255,255,255,.45);pointer-events:none';
     document.body.appendChild(tag); const sb=document.getElementById('startBtn'); if(sb) sb.addEventListener('click',()=>setTimeout(()=>tag.remove(),400)); }   /* 標題畫面右下角顯示版本號：一眼就能確認手機上跑的是不是最新版 */
   const bar=document.createElement('div');bar.id='updateNotice'; bar.style.cssText='position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translateX(-50%);z-index:90;display:none;align-items:center;gap:10px;padding:9px 14px;border-radius:999px;background:rgba(20,30,48,.92);border:1px solid rgba(255,214,120,.6);color:#ffe3a3;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.45);font-family:sans-serif';
@@ -24966,7 +24967,7 @@ requestAnimationFrame(frame);
       return digest?url+'?v='+digest.slice(0,8):url;
     });
     // 所有素材走同一條排隊：眼前需要的先下載、失敗自動重試、下載過的長期存在手機（src/asset-net.js）
-    const mirror="";
+    const mirror="https://cdn.jsdelivr.net/gh/onerkk/swamp-angler@f527c32a29c18fae5707a0a129e269fc989d7886/";
     const net=window.__NET=createAssetNet(window,{revisions,mirror:/\.github\.io$/.test(location.hostname)?mirror:'',report:(kind,msg)=>window.__DIAG?.add?.(kind,msg)});
     let bootLoc='lake';try{bootLoc=SPOTS[JSON.parse(localStorage.getItem('swampAngler.v1')||'{}').spot]?.loc||'lake';}catch(_){}
     net.setLanes(path=>{const W=window.__W,G=window.__G,loc=window.__SEALOC?.()||G?.loc||bootLoc;
@@ -25003,4 +25004,4 @@ requestAnimationFrame(frame);
   catch(e){ console.error(e); showErr('這個瀏覽器無法啟動 WebGL 3D 畫面。<br><small>'+String(e&&e.message||e)+'</small>'); }
 })();
 
-/*ENDAPPV:20261224215703*/
+/*ENDAPPV:20261224220517*/
