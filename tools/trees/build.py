@@ -126,6 +126,19 @@ if __name__=='__main__':
     fd=os.path.join(WORK,'fir');fo=[x for x in load(f'{fd}/fir.gltf') if x[0].startswith('fir_sapling_medium_a')];ft=tex(fd,'twig.png');fb=tex(fd,'bark.png')
     for n,(lf,tw,tr,K,cells,tt,fl) in dict(a=(*a,(150,56,20),5,(1100,260,70),0),b=(*b,(120,46,16),3,(900,220,60),0),c=([g['leaf']],[g['twig'],g['trunk']],[g['trunk']],(90,34,12),4,(900,200,44),0),d=([(*x[2:],ft) for x in fo if 'twigs' in x[1]],[(*x[2:],fb) for x in fo if x[1].endswith('_branches')],[(*x[2:],fb) for x in fo if x[1].endswith('_branches')],(120,44,20),4,(420,120,30),1)).items():
         for li,m in enumerate(species(n,lf,tw,tr,K,cells,1.,tt,fl)):res[f'{n}{li}']=m
+    # 藤蔓：從岩簷垂下的枝條，葉簇用灌木那幾格真葉片（長度正規化為 1，往下長）
+    for li,(ns,nc) in enumerate(((13,9),(9,5),(6,3))):
+        r=np.random.RandomState(5);V=[];N=[];U=[];Q=[];T=[]
+        for st in range(ns):
+            a=r.rand()*6.283;b=np.array([np.cos(a),0,np.sin(a)*.4])*.46*np.sqrt(r.rand());ln=1.0 if st==0 else .16+.72*r.rand()**1.6;out=np.array([.10*(r.rand()-.5),0,.16*r.rand()]);line=lambda t:b+out*np.sin(t*2.2)+np.array([0,-ln*t+.04,0])+np.array([np.sin(t*7+st)*.018,0,np.cos(t*6+st)*.018])
+            for k in range(nc):
+                t=(k+.6)/nc;c=line(t);h=ln/nc*.80;w=(.030+.030*r.rand())*(1.15-.55*t);yaw=r.rand()*6.283
+                for q in range(2 if li<2 else 1):
+                    u=np.array([np.cos(yaw+q*1.57),0,np.sin(yaw+q*1.57)]);n=np.cross(u,[0,1,0]);cell=8+r.randint(4);cu,cv=cell%4,cell//4;n0=len(V);fl=r.choice([-1,1])
+                    for x,y in((-1,-1),(1,-1),(1,1),(-1,1)):
+                        V.append(c+u*x*w+np.array([0,y*h,0])+n*.012*x*y);nn=np.array([b[0],.25,abs(b[2])+.35])+n*.25*x;N.append(nn/np.linalg.norm(nn));U.append(((cu+.5-.5*x*fl*.98)*CELL[0]/ATW,(cv+.5+.5*y*.98)*CELL[1]/1024));Q.append((.72-.25*t,min(1,.25+t),1,r.rand()))
+                    T+=[(n0,n0+1,n0+2),(n0,n0+2,n0+3)]
+        res[f'e{li}']=(np.array(V,np.float32),np.array(N,np.float32),np.array(U,np.float32),np.array(T,np.uint32),(np.clip(np.array(Q),0,1)*255).astype(np.uint8));print('藤蔓 LOD',li,'三角形',len(T))
     # 貼圖集：左 4×4 格葉簇、右側 128 像素直條是樹皮（上下可連續）
     alb=np.zeros((1024,ATW,3),np.float32);nm=np.zeros((1024,ATW,3),np.float32);nm[...,:2]=.5
     for i,((c,n,al),half) in enumerate(TILES[:16]):

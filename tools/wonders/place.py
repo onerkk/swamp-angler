@@ -1,5 +1,5 @@
 """擺設點：樹、鐘乳石、瀑布、藏寶點 → models/wonders/<id>.json"""
-import os,json,sys,numpy as np,struct
+import base64,os,json,sys,numpy as np,struct
 from scipy.spatial import cKDTree
 from build import *
 from common import *
@@ -53,6 +53,17 @@ def spele(name,bounds,n,kinds,dens):
         m=e<best;best[m]=e[m];br[m]=a
     rot=np.where(kind==2,br,rot);lift=np.clip(best,0,.5);ok=best<np.where(kind==2,.50,np.where(kind==1,.42,np.where(kind==5,.75,.45)));P[:,1]+=np.where(kind==2,lift*.8,.10*s)
     return P[ok],s[ok],kind[ok],ir[ok],gl[ok],rot[ok]
+def vines(name,n,gap=1.3,smin=1.6,smax=5.):
+    """岩簷下緣的藤蔓：頭頂有岩簷、往外一步就是天空的地方，從簷口垂下"""
+    c=CFG[name];init(c[0]);x=R.uniform(c[2]+6,c[3]-6,n);z=R.uniform(c[6]+6,c[7]-6,n);out=[]
+    for y0 in(.5,5.,11.,18.,27.):
+        P=np.stack([x,np.full(n,y0),z],1).astype(np.float32);d=ev(P);k=(d>.25)&(d<3.2);P=P[k]
+        if not len(P):continue
+        y,h=ray_up(P,y0+13);k=h&(y>y0+1.5);P=P[k];y=y[k];g,_=grad(P,.4);g[:,1]=0;g/=np.linalg.norm(g,axis=1,keepdims=True)+1e-6;Q=P+g*1.3;_,h2=ray_up(Q.astype(np.float32),y0+15);k=~h2;P=P[k];P[:,1]=y[k];out.append(np.c_[P,np.minimum(y[k]-y0+(y0>1)*3,9)])
+    P=np.vstack(out);P=P[R.permutation(len(P))];P=P[thin(P[:,:3],gap)];cl=np.array([math.sin(a*.23+2*math.sin(b*.13))+math.sin(b*.21+a*.09) for a,b in zip(P[:,0],P[:,2])]);P=P[R.rand(len(P))<np.clip(.10+.55*np.maximum(cl,0),0,1)];s=np.minimum(smin+(smax-smin)*R.rand(len(P))**1.5,P[:,3]*.8);V,N,F,col=load(name);_,ii=cKDTree(V).query(P[:,:3],k=3);ir=(col[ii,0]**2).mean(1);k=(ir>.12)&(s>1.1)
+    return np.c_[P[k,:3],s[k],np.full(k.sum(),5.),np.clip(ir[k]*1.5,0,1)]
+def add_vines(b64,V):
+    a=np.frombuffer(base64.b64decode(b64),'<i2').reshape(-1,6);return base64.b64encode(np.vstack([a,np.round(V*50).astype('<i2')]).astype('<i2').tobytes()).decode()
 def ground(name,bounds,n):
     init(CFG[name][0]);x=R.uniform(bounds[0],bounds[1],n);z=R.uniform(bounds[2],bounds[3],n);P=np.stack([x,np.full(n,3.2),z],1).astype(np.float32);ok=ev(P)>.35;P=P[ok]
     for _ in range(60):
@@ -94,11 +105,12 @@ def main(only=()):
         d={};L_,D_=coves(n);d['ledge'],d['drift']=L_,D_
         if n=='karst':d['trees'],m=trees(n,3.6,4.2,[0,1,2,0,1],3.0,7.2,.10,1.5)
         elif n=='cave':d['trees'],m=trees(n,7,4.0,[0,1,2],3.5,8.5,.2)
-        elif n=='grotto':d['trees'],m=trees(n,30,7,[1,2],2.2,4.6)
+        elif n=='grotto':d['trees'],m=trees(n,13,5.5,[0,1,2,2],2.4,5.4)
         elif n=='arch':d['trees'],m=trees(n,60,26,[1,2],1.4,3.0,.8,2.5)
         elif n=='fjord':d['trees'],m=trees(n,46,3,[3,3,4],7,15,.22,2.4,lambda P:P[:,1]<132)
         elif n=='basalt':d['trees'],m=trees(n,70,17,[1,2],1.3,2.6,.8,3)
         else:m=0
+        if n in('cave','karst','grotto','arch'):vv=vines(n,{'cave':60000,'karst':260000,'grotto':50000,'arch':60000}[n],{'arch':4.5}.get(n,1.9),*((.8,1.8) if n=='arch' else (1.3,4.2)));d['trees']=add_vines(d['trees'],vv);m+=len(vv);print('  藤蔓',len(vv))
         if n in('cave','grotto'):
             b=(-36,52,-182,14) if n=='cave' else (-28,28,-38,22);P,s,kd,ir,gl,rt=spele(n,b,60000 if n=='cave' else 9000,None,.42 if n=='cave' else .10);g=ground(n,b,40000 if n=='cave' else 9000);_,ii=cKDTree(P).query(g) if len(P) else (0,0)
             V,N,F,c=load(n);_,jj=cKDTree(V).query(g,k=5);gi=(c[jj,0]**2).mean(1);gg=c[jj,3].mean(1);gk=R.choice([3,3,4],len(g));gs=.3+.75*R.rand(len(g))**1.7;m2=min(len(g),190 if n=='cave' else 24);o=R.permutation(len(g))[:m2]

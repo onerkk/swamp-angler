@@ -51,7 +51,9 @@ test('抵達點在水面上、頭頂淨空足夠，而且能一路開到外面',
 test('洞穴型秘境真的能把船開進有洞頂的地方',()=>{
   for(const[id,min]of[['cave',2500],['grotto',250],['basalt',60],['arch',60],['berg',40]]){const w=WONDERS.find(q=>q.id===id),q=H(w),s=q.sites.find(v=>v.w===w),p=start(w);const step=2,key=(x,z)=>Math.round(x/step)+','+Math.round(z/step);const seen=new Set([key(p.x,p.z)]),Q=[[p.x,p.z]];let roof=0;
     while(Q.length){const[x,z]=Q.pop();if(q.ceiling(x,z)<60)roof+=step*step;for(const[a,b]of[[step,0],[-step,0],[0,step],[0,-step]]){const X=x+a,Z=z+b;if(Math.abs(X-s.cx)<s.half-2&&Math.abs(Z-s.cz)<s.half-2&&!seen.has(key(X,Z))&&q.room(X,Z)>1.25){seen.add(key(X,Z));Q.push([X,Z]);}}}
-    assert.ok(roof>min,id+' 有洞頂的可航行面積只有 '+roof);}
+    assert.ok(roof>min,id+' 有洞頂的可航行面積只有 '+roof);
+    // 一定要到得了最裡面，不是只在洞口打轉
+    for(const[x,z]of{cave:[[-11,-44],[5,-98],[22,-134]],grotto:[[-3,-14]],basalt:[[-5,0]],arch:[[66,0]],berg:[[-8,6]]}[id]){const X=w.at[0]+(w.turn||1)*x,Z=w.at[1]+(w.turn||1)*z;let hit=false;for(let a=-3;a<=3&&!hit;a++)for(let b=-3;b<=3&&!hit;b++)hit=seen.has(key(X+a*step,Z+b*step));assert.ok(hit,id+' 開不到 '+[x,z]);}}
 });
 test('亂開 27 萬步：船身不會陷進岩壁、不會算出 NaN',()=>{
   let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;

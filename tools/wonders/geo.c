@@ -76,7 +76,8 @@ static F karst(F x,F y,F z){F bed=y+7-2*ns(x*.03f,0,z*.03f);F d=1e3f;
  if(d<14){F flute=ns(x*.17f+.6f*ns(y*.05f,x*.05f,3),y*.022f,z*.17f);d-=2.3f*rg(x*.055f,y*.03f,z*.055f,3)-.8f;d+=1.25f*fabsf(flute);
   d+=1.3f*ss(.16f,0,wor(x*.075f,y*.03f,z*.075f));d+=.35f*fbk(x*.33f,y*.25f,z*.33f,2);
   F nt=(y-.9f)/1.5f;d+=2.4f*expf(-nt*nt); /* 潮蝕凹槽 */
-  d+=.45f*sinf(y*.62f+3*ns(x*.03f,0,z*.03f))*ss(2,8,y);
+  {F lay=y*.155f+1.25f*ns(x*.022f,0,z*.022f),lf=lay-floorf(lay);d-=1.7f*ss(0,.12f,lf)*ss(1,.40f,lf)*fabsf(ns(x*.035f,floorf(lay)*3.f,z*.035f))*1.9f*ss(3,9,y)-.35f;} /* 層理岩簷：寬窄不一、有時中斷 */
+  d-=.85f*rg(x*.16f,y*.045f,z*.16f,3)-.30f;d+=.42f*fabsf(ns(x*.62f,y*.055f,z*.62f))-.12f;d-=.30f*fbk(x*.55f,y*.45f,z*.55f,3);
   /* 兩座穿洞 */
   F t1[5]={-2,1,46,9,10.5f},t2[5]={6,1,10,8,10};d=smax(d,-tun(x+1.5f*ns(x*.1f,y*.1f,z*.1f),y,z,t1,t2),2.2f);}
  return smin(d,bed,2);}
@@ -84,12 +85,13 @@ static F karst(F x,F y,F z){F bed=y+7-2*ns(x*.03f,0,z*.03f);F d=1e3f;
 /* ---- 3 藍洞 ---- 入口 +z */
 static F grot(F x,F y,F z){F e=ell(x,y+4,z+14,66,37,50);
  e=e*.9f-5*rg(x*.035f,y*.03f,z*.035f,3)-1.8f*fbk(x*.1f,y*.06f,z*.1f,3)+1.f*ss(.14f,0,wor(x*.1f,y*.06f,z*.1f))+.5f*sinf(y*.8f+2*ns(x*.05f,0,z*.05f))+2.2f*expf(-((y-1)/1.4f)*((y-1)/1.4f));
+ {F lay=y*.24f+1.1f*ns(x*.03f,0,z*.03f),lf=lay-floorf(lay);e-=1.0f*ss(0,.12f,lf)*ss(1,.42f,lf)*fabsf(ns(x*.05f,floorf(lay)*3.f,z*.05f))*1.8f-.25f;}e-=.55f*rg(x*.2f,y*.06f,z*.2f,3)-.2f;e+=.30f*fabsf(ns(x*.8f,y*.08f,z*.8f));
  e=smax(e,z-31+3*ns(x*.08f,y*.08f,2),3);
  F wx=x+1.4f*ns(x*.1f,y*.1f,z*.1f),wy=y+.8f*ns(x*.12f+9,y*.12f,z*.12f),wz=z+1.4f*ns(x*.1f,y*.1f+7,z*.1f);
- F a[5]={0,.4f,40,5.4f,4.5f},b[5]={0,.3f,8,5.f,4.2f};F v=tun(wx,wy,wz,a,b);
+ F a[5]={0,.4f,40,5.4f,4.5f},b[5]={-.6f,.5f,-3,5.6f,4.9f};F v=tun(wx,wy,wz,a,b); /* 通道一直伸進大廳，頸部才不會窄到船過不去 */
  v=smin(v,ell(wx+2,wy-.5f,wz+15,24,10.5f,17),3.5f);v=smin(v,ell(wx-17,wy-.2f,wz+30,9,6,8),3);
  F u1[5]={-15,-5.5f,-10,6,3.2f},u2[5]={-24,-6,40,8,3.6f};v=smin(v,tun(wx,wy,wz,u1,u2),1.5f);
- v+=.3f*fbk(x*.45f,y*.45f,z*.45f,3)+.25f*fabsf(ns(x*.7f,y*.12f,z*.7f));
+ {F wa=x+.8f*ns(x*.2f,y*.1f,z*.2f),wb=z+.8f*ns(x*.2f+9,y*.1f,z*.2f),n1=ns(wa*.42f,y*.09f,wb*.42f),n2=ns(wa*1.2f,y*.14f,wb*1.2f);v+=.55f*expf(-10*n1*n1)+.24f*expf(-12*n2*n2)-.22f+.36f*fbk(x*.5f,y*.5f,z*.5f,4);} /* 藍洞內壁：被海浪磨圓的肋條 */
  F shelf=ell(x+9,y+.9f,z+30,8,2.6f,4);v=smax(v,-(shelf+.25f*fbk(x*.5f,y*.5f,z*.5f,2)),.8f);
  return smax(smin(e,y+9.5f-ns(x*.05f,0,z*.05f),2),-v,.9f);}
 
@@ -98,7 +100,7 @@ static F arch(F x,F y,F z){F ax=x+7*ns(x*.012f,0,4),b=z-10*sinf(x*.02f);F top=40
  F wid=17+8*ns(x*.025f,8,0)+18*ss(-40,-120,x);F e=smax(fabsf(b)-wid+.10f*y,y-top,5);e=smax(e,x-112,6);e=smax(e,-146-x+5*ns(z*.05f,y*.03f,2)+.12f*y,9); /* 內陸端也收成崖壁，繞到背後不會看到切面 */
  F dn=x-142,dz=z-7;F need=sqrtf(dn*dn+dz*dz)-(10.5f-.17f*y+1.2f*ns(y*.12f,3,1));need=smax(need,y-47,2);e=smin(e,need,2);
  F st=0;{F q=y*.26f+1.5f*ns(x*.014f,y*.05f,z*.014f)+.5f*ns(3,y*.35f,9);int L=(int)floorf(q);F f=q-L;st=(.25f+.95f*h1(L,3,3))*ss(0,.12f,f)*ss(1,.8f,f)*(.55f+.9f*fabsf(ns(x*.05f,y*.1f,z*.05f)));} /* 水平岩層 */
- e-=st;e-=3.4f*rg(x*.032f,y*.014f,z*.032f,4)-1.2f;e+=1.5f*fabsf(ns(x*.13f,y*.02f,z*.13f));e+=.9f*ss(.13f,0,wor(x*.07f,y*.025f,z*.07f));e+=.28f*fbk(x*.4f,y*.4f,z*.4f,2);
+ e-=st;e-=3.4f*rg(x*.032f,y*.014f,z*.032f,4)-1.2f;e+=1.5f*fabsf(ns(x*.13f,y*.02f,z*.13f));e+=.9f*ss(.13f,0,wor(x*.07f,y*.025f,z*.07f));e+=.55f*ss(.11f,0,wor(x*.15f,y*.10f,z*.15f));e-=.45f*rg(x*.19f,y*.10f,z*.19f,3)-.16f;e+=.22f*fabsf(ns(x*.7f,y*.06f,z*.7f));e+=.34f*fbk(x*.4f,y*.4f,z*.4f,3);
  F px=(x-66)/15.5f,py=(y+3)/(27.f);F v=(powf(powf(fabsf(px),2.4f)+powf(fabsf(py),2.4f),1/2.4f)-1)*13;v+=.7f*fbk(x*.16f,y*.16f,z*.16f,3)*2;e=smax(e,-v,2.5f);
  F p2=(x+18)/7.5f,q2=(y+2)/12.5f;F v2=(sqrtf(p2*p2+q2*q2)-1)*7;v2=smax(v2,-(z-1),3);e=smax(e,-(v2+.8f*fbk(x*.2f,y*.2f,z*.2f,2)),1.5f);
  e+=1.7f*expf(-((y-.7f)/1.2f)*((y-.7f)/1.2f));

@@ -107,13 +107,14 @@ const LOOK={
   float moss=wn.y*1.15+.55*(f3(q*.35)-.5)+.40*(n3(q*2.1)-.5)-.55*(hi-.42);moss=smoothstep(.40,.56,moss)*smoothstep(1.8,4.2,q.y);
   vec3 gr=triC(uG,q*.17,w),gr2=triC(uG,q*.61+.4,w);vec3 lawn=gr*mix(vec3(1.),gr2*6.5,.55)*mix(vec3(.46,.66,.24),vec3(.66,.62,.30),n3(q*.21))*(.45+.95*n3(q*.9));
   alb=mix(alb,lawn,moss*.96);wn=normalize(mix(wn,triN(uH,q*.61+.4,w,baseN,1.25),moss*.8));rgh=mix(.86,.96,moss);
-  float ivy=smoothstep(.62,.74,f3(q*vec3(.28,.17,.28)+21.))*smoothstep(3.,6.,q.y)*(1.-moss)*smoothstep(.75,.35,wn.y);alb=mix(alb,lawn*vec3(.62,.86,.55),ivy*.85*step(.36,n3(q*3.1)));`,
+  float ivy=smoothstep(.62,.74,f3(q*vec3(.28,.17,.28)+21.))*smoothstep(3.,6.,q.y)*(1.-moss)*smoothstep(.75,.35,wn.y);alb=mix(alb,alb*vec3(.50,.52,.40),ivy*.55);`,
  sea:`
   float tide=smoothstep(1.5,.35,vWP.y+.5*(n3(vWP*.9)-.5));float splash=smoothstep(3.2,.6,vWP.y+1.4*(n3(vWP*.35)-.5));
   alb=mix(alb,alb*vec3(.34,.33,.27),splash*.55);alb=mix(alb,vec3(.030,.034,.018)*(.5+1.2*n3(vWP*6.)),tide*.8);rgh=mix(rgh,.30,max(tide,splash*.45));`
 };
-LOOK.cave=LOOK.lime+`
-  {float in_=smoothstep(.62,.30,irr)*uInside;if(in_>.01){
+LOOK.cave=`
+  float in_=smoothstep(.62,.30,irr)*uInside;if(in_<.985){${LOOK.lime}}   // 完全在洞裡就不必再算外牆的草皮與石灰岩
+  {vec3 q=vWP;if(in_>.01){
    // 流石：礦物顏色隨水流方向成帶；一條條細肋靠法線起伏，近看再疊一層晶粒
    float dt=max(.02,camD*.0035);vec3 rp=vec3(q.x*1.55,q.y*.11,q.z*1.55);rp.xz+=.8*vec2(n3(q*.33),n3(q*.33+7.));
    float ribN0=n3(rp),ribN1=n3(rp+vec3(.16,0.,0.)),ribN2=n3(rp+vec3(0.,0.,.16)),band=n3(vec3(q.x*.42,q.y*.05,q.z*.42)+2.),tone=f3(q*.085+5.);
@@ -550,7 +551,7 @@ function update(dt,t){
   if(grotto&&!glowSaid){glowSaid=true;c.toast?.(fly?'等眼睛適應黑暗，洞頂亮起一片藍光…':'船燈熄了。抬頭看，洞頂亮起一片藍光…','good',3800);}else if(!byId.cave.nearOn)glowSaid=false;
   dusk+=((grotto?1:0)-dusk)*Math.min(1,dt*.7);lampK+=((boat?Math.max(W.caveDark,U.uNight.value*.65)*(1-.93*dusk):0)-lampK)*Math.min(1,dt*1.2);
   {const s=Math.sin(G.head),q=Math.cos(G.head),f=sea?-1.2:-1.4;WU.uLamp.value.set(bx+s*f,sea?2.15:1.35,bz+q*f,lampK*(sea?1.25:1.0));}
-  if(scan)for(const s of sites)if(s.nearOn&&s.spel){const hd=tier()==='low'?6:tier()==='mid'?13:20;for(const m of s.spel){const q=m.userData.spel;if(!q.lo)continue;const x=s.w.at[0]+s.dir*q.c.x,z=s.w.at[1]+s.dir*q.c.z,d=Math.hypot(x-eye.x,z-eye.z)-q.r*.6;const g=d<hd?q.hi:q.lo;if(m.geometry!==g)m.geometry=g;}}
+  if(scan)for(const s of sites)if(s.nearOn&&s.spel){const hd=tier()==='low'?5:tier()==='mid'?9:14;for(const m of s.spel){const q=m.userData.spel;if(!q.lo)continue;const x=s.w.at[0]+s.dir*q.c.x,z=s.w.at[1]+s.dir*q.c.z,d=Math.hypot(x-eye.x,z-eye.z)-q.r*.6;const g=d<hd?q.hi:q.lo;if(m.geometry!==g)m.geometry=g;}}
   W.caveDeep=byId.cave.nearOn&&shade<.12&&sky<.06;
   // 離開很遠的秘境：貼圖從顯示卡釋放，回來時自動重新上傳
   if(scan)for(const s of sites)if(s.st.nearReady){if(s.dist<300)s.live=true;else if(s.live&&s.dist>520){s.live=false;const o=rockMaterial(s.w.kind,s.w).userData.own,use=new Set();for(const q of sites)if(q!==s&&q.live){const p=rockMaterial(q.w.kind,q.w).userData.own;for(const k of['uA','uN','uB','uM','uG','uH'])use.add(p[k].value);}for(const k of['uA','uN','uB','uM','uG','uH'])if(!use.has(o[k].value))o[k].value.dispose();}}

@@ -7,9 +7,9 @@ from common import *
 OUT=os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../models/wonders/');RAW=os.path.join(WORK,'raw/');os.makedirs(OUT,exist_ok=True);os.makedirs(RAW,exist_ok=True)
 #      site voxel  xmin xmax ymin ymax zmin zmax   近 遠 射線 反彈 反照率 地圖中心x,z 邊長
 CFG={'cave':(1,.32,-78,92,-3.2,64,-196,30,320000,16000,110,4,.62,(0,-78),256),
-'karst':(2,1.0,-215,205,-3,114,-215,150,130000,16000,56,1,.4,(-5,-32),448),
-'grotto':(3,.55,-76,76,-3.2,42,-72,44,80000,9000,110,4,.6,(0,-10),192),
-'arch':(4,.8,-165,165,-3,56,-70,75,110000,12000,64,2,.55,(0,0),384),
+'karst':(2,.80,-215,205,-3,114,-215,150,230000,18000,56,1,.4,(-5,-32),448),
+'grotto':(3,.42,-76,76,-3.2,42,-72,44,80000,9000,110,4,.6,(0,-10),192),
+'arch':(4,.62,-165,165,-3,56,-70,75,180000,14000,64,2,.55,(0,0),384),
 'fjord':(5,1.8,-292,292,-3,238,-350,268,150000,19000,56,2,.35,(0,-40),640),
 'berg':(6,.9,-188,188,-3,46,-188,152,110000,12000,56,2,.8,(0,-18),416),
 'volcano':(7,1.35,-216,216,-3,182,-216,216,120000,14000,56,1,.12,(0,0),512)}
@@ -45,7 +45,7 @@ def simp_zones(name,V,F,tin,tout,tbed):
     for i in range(3):F[z==i].astype(np.uint32).tofile(f'{p}.{i}.f')
     node=os.environ.get('WONDER_NODE',os.path.dirname(os.path.abspath(__file__)));print(subprocess.check_output(['node',os.path.join(node,'simp.mjs'),p,str(tin),str(tout),str(tbed)],text=True).strip())
     f=np.concatenate([np.fromfile(f'{p}.{i}.o',np.uint32).reshape(-1,3) for i in range(3)]);u,i=np.unique(f,return_inverse=True);return V[u],i.reshape(-1,3).astype(np.int32)
-ZONES={'cave':(330000,100000,14000),'grotto':(150000,40000,8000)}
+ZONES={'cave':(330000,100000,14000),'grotto':(120000,90000,8000)}
 def simp(V,F,t,agg=4):
     if len(F)<=t:return V,F
     v,f=fs.simplify(V.astype(np.float32),F,target_reduction=1-t/len(F),agg=agg);return v.astype(np.float32),f.astype(np.int32)

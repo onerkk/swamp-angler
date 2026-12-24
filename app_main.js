@@ -1,4 +1,4 @@
-/*APPV:20261224123939*/
+/*APPV:20261224130651*/
 // A restored species may be known without a measured catch. Keep this state
 // separate from zero, from an undiscovered species and from a measured record.
 const CatchRecords=(()=>{
@@ -9667,20 +9667,20 @@ function createGrove(T,c){
 const {X,U,HAZE,tex,path,tier}=c;let geo=null,wait=[],asked=0;
 const mat=new T.ShaderMaterial({side:T.DoubleSide,extensions:{derivatives:true},
   uniforms:Object.assign({uLf:{value:tex('leaf_d.webp')},uLn:{value:tex('leaf_n.webp')},uBk:{value:tex('bark_d.jpg')},uLC:U.uLightCol,uHz:U.uHorizon,uZe:U.uZenith,uWindV:U.uWind},X),
-  vertexShader:`attribute vec4 aQ;attribute vec4 aT;attribute vec2 aK;uniform float uT;uniform vec3 uWindV;varying vec2 vUv;varying vec3 vWP,vN;varying vec4 vQ;varying vec3 vK;
-   void main(){float s=aT.w,a=fract(sin(dot(aT.xz,vec2(12.9,78.2)))*43758.5)*6.283,cc=cos(a),sn=sin(a);mat2 M=mat2(cc,sn,-sn,cc);
+  vertexShader:`attribute vec4 aQ;attribute vec4 aT;attribute vec2 aK;uniform float uT;uniform vec3 uWindV;varying vec2 vUv;varying vec3 vWP,vN;varying vec4 vQ;varying vec3 vK;varying float vI5;
+   void main(){vI5=step(4.5,aK.x);float s=aT.w,a=fract(sin(dot(aT.xz,vec2(12.9,78.2)))*43758.5)*6.283,cc=cos(a),sn=sin(a);mat2 M=mat2(cc,sn,-sn,cc);
     vec3 p=position*s;p.xz*=.86+.3*fract(a*3.7);
     float g=.22+uWindV.z,lean=position.y*position.y;p.x+=sin(uT*1.15+aT.x*.21+aT.z*.17)*lean*s*.022*g;p.z+=cos(uT*.93+aT.x*.19)*lean*s*.017*g;
     p+=aQ.b*aQ.g*vec3(sin(uT*3.1+aQ.a*40.+p.x*2.),sin(uT*3.9+aQ.a*61.)*.7,cos(uT*2.7+aQ.a*33.+p.z*2.))*.045*g;
     p.xz=M*p.xz;vec3 n=normal;n.xz=M*n.xz;vec4 w=modelMatrix*vec4(aT.xyz+p-vec3(0.,.06*s,0.),1.);
     vWP=w.xyz;vN=normalize(mat3(modelMatrix)*n);vUv=uv;vQ=aQ;vK=vec3(aK.y,fract(a*5.13),s);gl_Position=projectionMatrix*viewMatrix*w;}`,
-  fragmentShader:`uniform sampler2D uLf,uLn,uBk;uniform vec3 uLC,uHz,uZe,uSun;uniform float uSunK,uLight,uNight,uRainK;uniform vec4 uLamp;varying vec2 vUv;varying vec3 vWP,vN;varying vec4 vQ;varying vec3 vK;
+  fragmentShader:`uniform sampler2D uLf,uLn,uBk;uniform vec3 uLC,uHz,uZe,uSun;uniform float uSunK,uLight,uNight,uRainK;uniform vec4 uLamp;varying vec2 vUv;varying vec3 vWP,vN;varying vec4 vQ;varying vec3 vK;varying float vI5;
    ${HAZE}
    void main(){vec3 V=normalize(cameraPosition-vWP),N=normalize(vN),n=N,al;float ao=vQ.r,leaf=step(.5,vQ.b),far=clamp(length(vWP-cameraPosition)/140.,0.,1.);
-    if(leaf>.5){vec3 q=texture2D(uLn,vUv).rgb;if(q.b<mix(.46,.27,far))discard;
+    if(leaf>.5){vec3 q=texture2D(uLn,vUv).rgb;if(q.b<mix(.46,.27,far)+vI5*.10)discard;
       vec3 q0=dFdx(vWP),q1=dFdy(vWP);vec2 s0=dFdx(vUv),s1=dFdy(vUv);vec3 tx=normalize(q0*s1.y-q1*s0.y+1e-6),ty=normalize(q1*s0.x-q0*s1.x+1e-6);
       n=normalize(N+(tx*(q.x*2.-1.)+ty*(q.y*2.-1.))*mix(.85,.35,far));
-      al=texture2D(uLf,vUv).rgb;al*=al;al*=mix(vec3(.62,.92,.52),vec3(.98,1.0,.50),vK.y*vK.y)*mix(.78,1.14,vQ.a)*1.06;}
+      al=texture2D(uLf,vUv).rgb;al*=al;al*=mix(vec3(.62,.92,.52),vec3(.98,1.0,.50),vK.y*vK.y)*mix(.78,1.14,vQ.a)*1.06*mix(1.,.66,vI5);}
     else{al=texture2D(uBk,vUv*vec2(vK.z)*.5).rgb;al*=al*vec3(.95,.90,.84);}
     // 樹冠自己的陰影：背光面與內部葉子較暗，向陽面亮；逆光時葉片透光
     float nl=dot(n,uSun),side=smoothstep(-.55,.50,dot(N,uSun)),lit=side*mix(.30,1.,ao);
@@ -9696,22 +9696,22 @@ const mat=new T.ShaderMaterial({side:T.DoubleSide,extensions:{derivatives:true},
     #include <encodings_fragment>
    }`});
 function load(f){if(geo)return f(geo);wait.push(f);if(asked)return;asked=1;
-  new T.GLTFLoader().load(path+'trees.glb',g=>{const o={};g.scene.traverse(m=>{if(!m.isMesh)return;const k=(m.name.match(/[a-d][0-2]/)||m.parent.name.match(/[a-d][0-2]/)||[])[0],q=m.geometry;if(!k)return;if(q.attributes.color){q.setAttribute('aQ',q.attributes.color);q.deleteAttribute('color');}o[k]=q;});geo=o;wait.splice(0).forEach(f=>f(o));},undefined,()=>{asked=0;});}
-/* 每個地點一片林子。A：x,y,z,高度；B：種類(0–4),受光。種類 0、1 闊葉樹，2 灌木，3、4 冷杉 */
-const KIND=['a','b','c','d','d'];
+  new T.GLTFLoader().load(path+'trees.glb',g=>{const o={};g.scene.traverse(m=>{if(!m.isMesh)return;const k=(m.name.match(/[a-e][0-2]/)||m.parent.name.match(/[a-e][0-2]/)||[])[0],q=m.geometry;if(!k)return;if(q.attributes.color){q.setAttribute('aQ',q.attributes.color);q.deleteAttribute('color');}o[k]=q;});geo=o;wait.splice(0).forEach(f=>f(o));},undefined,()=>{asked=0;});}
+/* 每個地點一片林子。A：x,y,z,高度；B：種類(0–4),受光。種類 0、1 闊葉樹，2 灌木，3、4 冷杉，5 岩簷垂下的藤蔓 */
+const KIND=['a','b','c','d','d','e'];
 function plant(root,A,B,card){
-  const n=A.length/4,sets={};let ready=false;const cap=[Math.min(n,520),Math.min(n,2600),Math.min(n,7000)];
+  const n=A.length/4,sets={};let ready=false,last=null;const cap=[Math.min(n,520),Math.min(n,2600),Math.min(n,7000)];
   load(G=>{
     for(const k of new Set(Array.from({length:n},(_,i)=>KIND[B[i*2]|0])))for(let l=0;l<3;l++){const src=G[k+l];if(!src)continue;const g=new T.InstancedBufferGeometry();g.index=src.index;for(const a in src.attributes)g.setAttribute(a,src.attributes[a]);
       const a=new T.InstancedBufferAttribute(new Float32Array(cap[l]*4),4),b=new T.InstancedBufferAttribute(new Float32Array(cap[l]*2),2);a.setUsage(T.DynamicDrawUsage);b.setUsage(T.DynamicDrawUsage);g.setAttribute('aT',a);g.setAttribute('aK',b);g.instanceCount=0;
       const m=new T.Mesh(g,mat);m.frustumCulled=false;m.renderOrder=-3;m.name='Grove-'+k+l;m.visible=false;root.add(m);sets[k+l]={m,g,a,b,n:0};}
     ready=true;last=null;});
-  let last=null;const CA=card.geometry.attributes.aT,CB=card.geometry.attributes.aK;CA.setUsage(T.DynamicDrawUsage);CB.setUsage(T.DynamicDrawUsage);
+  const CA=card.geometry.attributes.aT,CB=card.geometry.attributes.aK;CA.setUsage(T.DynamicDrawUsage);CB.setUsage(T.DynamicDrawUsage);
   const cx=new T.Vector3();
   /* 選出畫面扇形內的樹並依距離分級。扇形左右各放寬 14 度，轉頭時不會看到樹突然冒出來 */
   function update(eye,yaw,half,frac,show){
     if(!show){for(const k in sets)sets[k].m.visible=false;card.visible=false;last=null;return;}
-    const t=tier(),R=t==='low'?[0,24,70]:t==='mid'?[15,48,130]:[26,82,215];
+    const t=tier(),big=n>6000,R=t==='low'?[0,22,60]:t==='mid'?(big?[13,38,90]:[15,46,120]):big?[20,56,135]:[25,74,195];   // 樹特別多的峰林，距離等級收緊
     if(last&&Math.hypot(eye.x-last.x,eye.z-last.z)<1.2&&Math.abs(eye.y-last.y)<2&&Math.abs(Math.atan2(Math.sin(yaw-last.yaw),Math.cos(yaw-last.yaw)))<.07&&last.t===t&&last.f===frac)return;
     last={x:eye.x,y:eye.y,z:eye.z,yaw,t,f:frac};for(const k in sets)sets[k].n=0;let far=0;
     const w=Math.min(1.55,half+.25),fx=-Math.sin(yaw),fz=-Math.cos(yaw),all=w>=1.5,cw=Math.cos(w),sw=Math.sin(w),N=Math.round(n*frac);
@@ -9719,7 +9719,7 @@ function plant(root,A,B,card){
       if(!all){const f=x*fx+z*fz,r=Math.abs(x*fz-z*fx);if(r*cw-f*sw>s*1.4)continue;}
       const d=Math.sqrt(x*x+y*y+z*z)-s*.3,l=d<R[0]?0:d<R[1]?1:d<R[2]?2:3,q=ready&&l<3?sets[KIND[B[i*2]|0]+l]:null;
       if(q&&q.n<cap[l]){const j=q.n++;q.a.array.set(A.subarray(i*4,i*4+4),j*4);q.b.array.set(B.subarray(i*2,i*2+2),j*2);}
-      else{CA.array.set(A.subarray(i*4,i*4+4),far*4);CB.array.set(B.subarray(i*2,i*2+2),far*2);far++;}}
+      else if(B[i*2]<4.5){CA.array.set(A.subarray(i*4,i*4+4),far*4);CB.array.set(B.subarray(i*2,i*2+2),far*2);far++;}}
     for(const k in sets){const q=sets[k];q.g.instanceCount=q.n;q.m.visible=q.n>0;if(q.n){q.a.updateRange.count=q.n*4;q.b.updateRange.count=q.n*2;q.a.needsUpdate=q.b.needsUpdate=true;}}
     card.geometry.instanceCount=far;card.visible=far>0;CA.updateRange.count=far*4;CB.updateRange.count=far*2;CA.needsUpdate=CB.needsUpdate=true;void cx;
   }
@@ -9836,13 +9836,14 @@ const LOOK={
   float moss=wn.y*1.15+.55*(f3(q*.35)-.5)+.40*(n3(q*2.1)-.5)-.55*(hi-.42);moss=smoothstep(.40,.56,moss)*smoothstep(1.8,4.2,q.y);
   vec3 gr=triC(uG,q*.17,w),gr2=triC(uG,q*.61+.4,w);vec3 lawn=gr*mix(vec3(1.),gr2*6.5,.55)*mix(vec3(.46,.66,.24),vec3(.66,.62,.30),n3(q*.21))*(.45+.95*n3(q*.9));
   alb=mix(alb,lawn,moss*.96);wn=normalize(mix(wn,triN(uH,q*.61+.4,w,baseN,1.25),moss*.8));rgh=mix(.86,.96,moss);
-  float ivy=smoothstep(.62,.74,f3(q*vec3(.28,.17,.28)+21.))*smoothstep(3.,6.,q.y)*(1.-moss)*smoothstep(.75,.35,wn.y);alb=mix(alb,lawn*vec3(.62,.86,.55),ivy*.85*step(.36,n3(q*3.1)));`,
+  float ivy=smoothstep(.62,.74,f3(q*vec3(.28,.17,.28)+21.))*smoothstep(3.,6.,q.y)*(1.-moss)*smoothstep(.75,.35,wn.y);alb=mix(alb,alb*vec3(.50,.52,.40),ivy*.55);`,
  sea:`
   float tide=smoothstep(1.5,.35,vWP.y+.5*(n3(vWP*.9)-.5));float splash=smoothstep(3.2,.6,vWP.y+1.4*(n3(vWP*.35)-.5));
   alb=mix(alb,alb*vec3(.34,.33,.27),splash*.55);alb=mix(alb,vec3(.030,.034,.018)*(.5+1.2*n3(vWP*6.)),tide*.8);rgh=mix(rgh,.30,max(tide,splash*.45));`
 };
-LOOK.cave=LOOK.lime+`
-  {float in_=smoothstep(.62,.30,irr)*uInside;if(in_>.01){
+LOOK.cave=`
+  float in_=smoothstep(.62,.30,irr)*uInside;if(in_<.985){${LOOK.lime}}   // 完全在洞裡就不必再算外牆的草皮與石灰岩
+  {vec3 q=vWP;if(in_>.01){
    // 流石：礦物顏色隨水流方向成帶；一條條細肋靠法線起伏，近看再疊一層晶粒
    float dt=max(.02,camD*.0035);vec3 rp=vec3(q.x*1.55,q.y*.11,q.z*1.55);rp.xz+=.8*vec2(n3(q*.33),n3(q*.33+7.));
    float ribN0=n3(rp),ribN1=n3(rp+vec3(.16,0.,0.)),ribN2=n3(rp+vec3(0.,0.,.16)),band=n3(vec3(q.x*.42,q.y*.05,q.z*.42)+2.),tone=f3(q*.085+5.);
@@ -10279,7 +10280,7 @@ function update(dt,t){
   if(grotto&&!glowSaid){glowSaid=true;c.toast?.(fly?'等眼睛適應黑暗，洞頂亮起一片藍光…':'船燈熄了。抬頭看，洞頂亮起一片藍光…','good',3800);}else if(!byId.cave.nearOn)glowSaid=false;
   dusk+=((grotto?1:0)-dusk)*Math.min(1,dt*.7);lampK+=((boat?Math.max(W.caveDark,U.uNight.value*.65)*(1-.93*dusk):0)-lampK)*Math.min(1,dt*1.2);
   {const s=Math.sin(G.head),q=Math.cos(G.head),f=sea?-1.2:-1.4;WU.uLamp.value.set(bx+s*f,sea?2.15:1.35,bz+q*f,lampK*(sea?1.25:1.0));}
-  if(scan)for(const s of sites)if(s.nearOn&&s.spel){const hd=tier()==='low'?6:tier()==='mid'?13:20;for(const m of s.spel){const q=m.userData.spel;if(!q.lo)continue;const x=s.w.at[0]+s.dir*q.c.x,z=s.w.at[1]+s.dir*q.c.z,d=Math.hypot(x-eye.x,z-eye.z)-q.r*.6;const g=d<hd?q.hi:q.lo;if(m.geometry!==g)m.geometry=g;}}
+  if(scan)for(const s of sites)if(s.nearOn&&s.spel){const hd=tier()==='low'?5:tier()==='mid'?9:14;for(const m of s.spel){const q=m.userData.spel;if(!q.lo)continue;const x=s.w.at[0]+s.dir*q.c.x,z=s.w.at[1]+s.dir*q.c.z,d=Math.hypot(x-eye.x,z-eye.z)-q.r*.6;const g=d<hd?q.hi:q.lo;if(m.geometry!==g)m.geometry=g;}}
   W.caveDeep=byId.cave.nearOn&&shade<.12&&sky<.06;
   // 離開很遠的秘境：貼圖從顯示卡釋放，回來時自動重新上傳
   if(scan)for(const s of sites)if(s.st.nearReady){if(s.dist<300)s.live=true;else if(s.live&&s.dist>520){s.live=false;const o=rockMaterial(s.w.kind,s.w).userData.own,use=new Set();for(const q of sites)if(q!==s&&q.live){const p=rockMaterial(q.w.kind,q.w).userData.own;for(const k of['uA','uN','uB','uM','uG','uH'])use.add(p[k].value);}for(const k of['uA','uN','uB','uM','uG','uH'])if(!use.has(o[k].value))o[k].value.dispose();}}
@@ -18487,7 +18488,7 @@ const PWA=(()=>{ let deferred=null, installed=matchMedia('(display-mode: standal
   window.addEventListener('appinstalled',()=>{ installed=true; deferred=null; });
 /* 自動偵測新版本：網頁內建這次部署的版本號，定時（開啟時、每 10 分鐘、切回畫面時）比對伺服器上的 version.json；
    有新版就在畫面上方跳出「有新版本」，玩家按下後清掉舊快取並重新載入（存檔在 localStorage，不受影響） */
-(()=>{ const APP_VER='20261224123939'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
+(()=>{ const APP_VER='20261224130651'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
   { const tag=document.createElement('div'); tag.id='verTag'; tag.textContent='版本 '+APP_VER.slice(4,8)+'-'+APP_VER.slice(8,12); tag.style.cssText='position:fixed;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 6px);z-index:95;font:11px system-ui;color:rgba(255,255,255,.45);pointer-events:none';
     document.body.appendChild(tag); const sb=document.getElementById('startBtn'); if(sb) sb.addEventListener('click',()=>setTimeout(()=>tag.remove(),400)); }   /* 標題畫面右下角顯示版本號：一眼就能確認手機上跑的是不是最新版 */
   const bar=document.createElement('div');bar.id='updateNotice'; bar.style.cssText='position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translateX(-50%);z-index:90;display:none;align-items:center;gap:10px;padding:9px 14px;border-radius:999px;background:rgba(20,30,48,.92);border:1px solid rgba(255,214,120,.6);color:#ffe3a3;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.45);font-family:sans-serif';
@@ -24012,4 +24013,4 @@ requestAnimationFrame(frame);
   catch(e){ console.error(e); showErr('這個瀏覽器無法啟動 WebGL 3D 畫面。<br><small>'+String(e&&e.message||e)+'</small>'); }
 })();
 
-/*ENDAPPV:20261224123939*/
+/*ENDAPPV:20261224130651*/
