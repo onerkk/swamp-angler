@@ -145,7 +145,7 @@ function create(env){
   let nextRun=0;
   function update(){
     if(!ctx)return;const now=ctx.currentTime;if(now<nextRun)return;nextRun=now+.1;tick++;
-    if(!ok()){quiet();return;}
+    if(!ok()){quiet();for(const v of[...loops.values()])if(tick-v.seen>6)loops.delete(v.key);return;}
     run();if(tick%3===0)shapeSpace();
   }
   function quiet(){for(const v of loops.values())if(v.src)drop(v,.12);for(const s of[...shots])hush(s);}

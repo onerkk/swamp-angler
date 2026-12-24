@@ -40,7 +40,7 @@
 if(typeof fetch==='function'&&typeof AbortController==='function'){
   const controller=new AbortController();
   const manual=new URL(location.href).searchParams.has('bootRetry');
-  const request=fetch('app_main.js?v=20261224205202',{
+  const request=fetch('app_main.js?v=20261224205512',{
     signal:controller.signal,mode:'same-origin',cache:manual?'reload':'force-cache',priority:'high'
   });
   request.catch(()=>{});
@@ -48,8 +48,8 @@ if(typeof fetch==='function'&&typeof AbortController==='function'){
 }
 </script>
 <script defer src="vendor/three.min.js"></script>
-<script defer src="vendor/GLTFLoader.js?v=20261224205202"></script>
-<script defer src="vendor/DRACOLoader.js?v=20261224205202"></script>
+<script defer src="vendor/GLTFLoader.js?v=20261224205512"></script>
+<script defer src="vendor/DRACOLoader.js?v=20261224205512"></script>
 <script defer src="vendor/SkeletonUtils.js"></script>
 <script defer src="vendor/RGBELoader.js"></script>
 <link rel="manifest" href="manifest.webmanifest">
@@ -955,7 +955,7 @@ window.__entry=(()=>{
   const el=id=>document.getElementById(id);
   const cover=el('intro'),wait=el('entryWait'),bar=el('entryBar'),value=el('entryValue');
   const label=el('entryStage'),clock=el('entryClock'),note=el('loadNote'),button=el('startBtn');
-  const total=Number('2253761');
+  const total=Number('2253921');
   let since=0,timer,previous=-1,entering=false;
   function tick(){
     const seconds=Math.floor((performance.now()-since)/1000);
@@ -1010,7 +1010,7 @@ window.__entry=(()=>{
 /* The document and game script can come from separate cache generations.
    Fetch in parallel with the deferred engine, but start only one matching pair. */
 (async function loadGame(){
-  const version='20261224205202';
+  const version='20261224205512';
   const note=document.getElementById('loadNote'),button=document.getElementById('startBtn');
   const ui=window.__entry;
   const current=new URL(location.href);
