@@ -481,7 +481,7 @@ function surgeFish(){ const f=G.f; if(!f.pos) return; const az=f.az0+f.theta, wa
 function sizeWord(w){ return w<.6?'小傢伙':w<2.5?'中型魚':w<8?'大魚！':'巨物！！'; }
 const SNAG={g:new THREE.Group()}; // Kept for existing UI cleanup.
 // 魚訊放大視窗：等魚時在右上角放大顯示浮標（浮標釣）或竿尖（沉底釣），小螢幕也看得清楚試咬與咬口
-const MAG=document.createElement('div'); MAG.id='magWin'; MAG.style.cssText='position:fixed;right:10px;top:calc(var(--hudY,150px) + 54px);z-index:6;width:74px;height:96px;border-radius:12px;border:1px solid rgba(243,235,205,.42);display:none;pointer-events:none;overflow:hidden';
+const MAG=document.createElement('div'); MAG.id='magWin'; MAG.style.display='none';
 // 放大視窗裡的浮標：用和 3D 浮標同一份外形與配色畫出立體感（左右明暗、清漆高光），不再是平面圖示
 function floatImage(){ const P0=window.__FLOAT_PROFILE||[[0,-.095],[.028,0],[.004,.06]], S=560, H=.27, cv=document.createElement('canvas'); cv.width=60; cv.height=Math.round(H*S); const g=cv.getContext('2d',{willReadFrequently:true}), cx=30, Y=y=>(.17-y)*S;
   const col=y=>{ const v=(y+.095)/.157; return v<.18?'#1d2a22':v<.2?'#c9a24a':v<.58?'#141414':v<.6?'#e8d27a':'#ff4a12'; };
@@ -499,9 +499,9 @@ MAG.innerHTML=`<svg viewBox="0 0 74 96" width="74" height="96"><defs><linearGrad
 <g id="magRod" style="display:none"><path id="magR1" d="" stroke="#1a1c20" stroke-width="4.2" fill="none" stroke-linecap="round"/><path id="magR2" d="" stroke="#22252a" stroke-width="3" fill="none" stroke-linecap="round"/><path id="magR3" d="" stroke="#f4f4f0" stroke-width="2" fill="none" stroke-linecap="round"/>
 <path id="magRh" d="" stroke="rgba(255,255,255,.28)" stroke-width="1" fill="none" transform="translate(-.8 0)"/>
 <circle id="magG0" r="2.4" fill="none" stroke="#a9adb3" stroke-width=".9"/><circle id="magG1" r="2" fill="none" stroke="#a9adb3" stroke-width=".8"/><circle id="magG2" r="1.6" fill="none" stroke="#a9adb3" stroke-width=".7"/><circle id="magG3" r="1.3" fill="none" stroke="#a9adb3" stroke-width=".6"/><circle id="magTip" r="1.6" fill="#ff5a1f"/></g></svg><div id="magT" style="position:absolute;left:0;right:0;bottom:0;text-align:center;font-size:11px;color:#dff;text-shadow:0 1px 2px #000"></div>`;
-document.body.appendChild(MAG); const magF=MAG.querySelector('#magF'), magT=MAG.querySelector('#magT');
+document.getElementById('hudSide').appendChild(MAG); const magF=MAG.querySelector('#magF'), magT=MAG.querySelector('#magT');
 function setMagText(label){if(magT.textContent!==label)magT.textContent=label;}
-function updMag(){ const magOn=save.mag==='on'||(save.mag!=='off'&&(D().n==='休閒'||D().n==='標準')); const on=(G.state==='wait'||G.state==='bite')&&!LURE.active?.()&&G.loc!=='ice'&&magOn; if(on!==(MAG.style.display==='block')){MAG.style.display=on?'block':'none';clearMagBounds();}
+function updMag(){ const magOn=save.mag==='on'||(save.mag!=='off'&&(D().n==='休閒'||D().n==='標準')); const on=(G.state==='wait'||G.state==='bite')&&!LURE.active?.()&&G.loc!=='ice'&&magOn; if(on!==(MAG.style.display==='block')){MAG.style.display=on?'block':'none';document.body.classList.toggle('magOn',on);clearMagBounds();}
   if(!on)return;
   MAG.classList.toggle('bottom',!!G.bottom);
   if(G.bottom){ magF.style.display='none'; const b=Math.min(1.2,rod.bendT||0), x2=37+b*24, y2=14+b*52, cx=37, cy=46;
@@ -1792,7 +1792,7 @@ function showLightSet(on){ if(showL) showL.intensity+=((on?1.4:0)-showL.intensit
 function onResize(){ W.resize(window.innerWidth,window.innerHeight); UW.resize(window.innerWidth,window.innerHeight); if(G.state==='catch')resizeCatchView(); }
 window.addEventListener('resize',onResize); onResize();
 W.setTime(G.hour,true);
-dockCameraButton($('bCam'),$('cameraSlot'),$('top'));
+dockCameraButton($('bCam'),[$('cameraSlot'),$('voyageCam')],$('top'));
 const screenCapture=createScreenCapture({canvas:W.renderer.domElement,button:$('bCam'),report:(m,k)=>toast(m,k,2200),captureState:scene=>SEA.photoTarget(scene),onCaptured:(scene,target)=>SEA.recordPhoto(scene,target),scene:()=>TIDE.active()?'tide':HOME3D.active()?'home':UW.active()?'underwater':END.on()?'ending':G.loc||'lake',save:persist});
 const fpsDisplay=createFPSDisplay(document,save.fps!==false);window.__setFPSVisible=on=>fpsDisplay.setEnabled(on);document.addEventListener('visibilitychange',()=>fpsDisplay.reset());
 const frameLimiter=createFrameLimiter(GAME_FPS_LIMIT,performance.now());window.__frameLimit=GAME_FPS_LIMIT;

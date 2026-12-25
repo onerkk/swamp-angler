@@ -334,10 +334,10 @@ let moonClock=0; function tick(dt){ tryCard(); moonClock-=dt; if(moonClock>0) re
 const sb=document.getElementById('startBtn'); if(sb)sb.addEventListener('click',()=>{playing=true;cardAt=performance.now()+1800;},{once:true});
 /* 手記面板 */
 const btn=document.createElement('button'); btn.className='chip sm'; btn.id='storyBtn'; btn.setAttribute('aria-label','老漁人的手記'); btn.textContent='📜';
-const t2=document.getElementById('top3')||document.getElementById('top2'); if(t2) t2.appendChild(btn);
+document.getElementById('top3')?.appendChild(btn);
 btn.innerHTML='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h15v18H5zM8 3v18M3 6h3M3 12h3M3 18h3M11 8h6M11 12h5"/></svg>'+'手記';
 const box=document.createElement('div'); box.id='storyBox'; box.className='hidden'; document.body.appendChild(box);
-const css=document.createElement('style'); css.textContent=`#storyBtn{position:relative;min-width:44px;min-height:44px;justify-content:center;background:var(--glass)!important;border:1px solid var(--stroke)!important;border-radius:999px;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}#storyBtn.dot::after{content:'';position:absolute;top:2px;right:2px;width:9px;height:9px;border-radius:50%;background:#ff5a4a}
+const css=document.createElement('style'); css.textContent=`
 #storyBox{position:fixed;inset:0;z-index:9;background:rgba(4,8,7,.66);display:flex;align-items:flex-end;justify-content:center;padding:calc(env(safe-area-inset-top,0px) + 40px) 10px calc(env(safe-area-inset-bottom,0px) + 10px)}#storyBox.hidden{display:none}
 #storyBox .pn{width:100%;max-width:520px;max-height:100%;overflow:auto;background:linear-gradient(180deg,#2a2216,#1a150e);border:1px solid rgba(230,200,140,.35);border-radius:18px;padding:16px 16px 18px;color:#f1e6cc;box-shadow:0 10px 40px rgba(0,0,0,.5)}
 #storyBox h3{margin:0 0 4px;font-size:19px;color:#ffe3a3}#storyBox .x{float:right;background:none;border:0;color:#f1e6cc;font-size:22px}
@@ -397,7 +397,7 @@ box.addEventListener('click',e=>{ const b=e.target.closest('[data-s]');
   }
   if(a==='close') box.classList.add('hidden'); else if(a==='back') render(); else if(a==='read'){ const ch=byId(b.dataset.v); if(ch.id==='c7'){ box.classList.add('hidden'); showEnding(ch); } else if(ch.reward==='mermaid'&&window.__mermaidReward){ box.classList.add('hidden'); window.__mermaidReward(ch,null,true); } else showPage(ch,false); } });
 btn.addEventListener('click',()=>{ window.SceneSound?.play('journal');window.SceneSound?.warm('leaf1','leaf2','leaf3','shut');render(); box.classList.remove('hidden'); });
-function dot(){ btn.classList.toggle('dot',st.done.some(id=>st.read.indexOf(id)<0)||active().some(ch=>!st.prog[ch.id])); }
+function dot(){ btn.classList.toggle('dotn',st.done.some(id=>st.read.indexOf(id)<0)||active().some(ch=>!st.prog[ch.id])); }
 dot();
 function freePage(t,h){ window.SceneSound?.play('leaf');box.innerHTML=`<div class="pn"><button class="x" data-s="close">✕</button><h3>📖 ${t}</h3><div class="page">${h}</div></div>`; box.classList.remove('hidden'); }
 return {progOf:id=>{ const ch=byId(id); return ch?prog(ch).slice():null; },isActive:id=>active().some(ch=>ch.id===id),page:freePage,intro:showIntro,needs,boost,onMeet,wants:id=>active().some(ch=>ch.tasks.some((t,i)=>t.t==='item'&&t.id===id&&prog(ch)[i]<t.n)),showEnding:()=>showEnding(byId('c7')),lock,onCatch,onPerfect,onItem,onScene,onBoss,tick,done:isDone};

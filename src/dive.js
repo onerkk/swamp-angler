@@ -41,9 +41,6 @@ const LAY=['水面附近','中層','水底'];
 
 /* ---------- 樣式 ---------- */
 const css=document.createElement('style');css.textContent=`
-#diveBtn{position:fixed;z-index:23;right:calc(12px + env(safe-area-inset-right,0px));bottom:calc(224px + env(safe-area-inset-bottom,0px));display:flex;align-items:center;gap:9px;min-height:46px;padding:5px 15px 5px 6px;border-radius:24px;border:1px solid rgba(116,211,203,.42);background:linear-gradient(180deg,rgba(18,58,68,.90),rgba(6,24,32,.90));box-shadow:0 6px 18px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.14);color:#eef6f3;font-size:14.5px;font-weight:700;white-space:nowrap;text-align:left;line-height:1.25;touch-action:manipulation}
-#diveBtn[hidden]{display:none}#diveBtn svg{width:34px;height:34px;flex:none}#diveBtn small{display:block;color:#9fe0d6;font-size:11.5px;font-weight:600}#diveBtn:active{transform:scale(.97)}
-@media (orientation:landscape) and (max-height:540px){#diveBtn{bottom:calc(166px + env(safe-area-inset-bottom,0px))}}
 body.diving>*:not(#c):not(#dive):not(#dvWait):not(#fade):not(#toast):not(script):not(style){visibility:hidden!important}
 #dive{--sea:#74d3cb;--brass:#e9c478;--glass:rgba(5,24,32,.62);--line:rgba(160,226,218,.24);position:fixed;inset:0;z-index:40;touch-action:none;user-select:none;-webkit-user-select:none;color:#edf6f3;font-family:"Noto Sans TC","PingFang TC",system-ui,sans-serif;overflow:hidden}
 #dive[hidden]{display:none}#dive:before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(120% 90% at 50% 46%,transparent 56%,rgba(0,12,18,.42) 100%)}
@@ -76,8 +73,10 @@ const IC={ping:ico('<circle cx="12" cy="12" r="2.1" fill="currentColor" stroke="
   lamp:ico('<path d="M9.200 17.500h5.600M10 20.500h4M12 3.500a6 6 0 0 0-3.700 10.700c.6.500.9 1.200.9 1.900v1.400h5.600v-1.400c0-.7.3-1.400.9-1.900A6 6 0 0 0 12 3.500z"/>'),cam:ico('<path d="M4 8h3.200L9 5.500h6L16.800 8H20v11H4z"/><circle cx="12" cy="13" r="3.300"/>'),
   up:ico('<path d="M12 15V4M7.500 8.500 12 4l4.500 4.500M3.500 19c1.600-1.300 3.200-1.300 4.800 0s3.200 1.300 4.800 0 3.200-1.300 4.800 0 2.100 1.200 2.600 1"/>'),rise:ico('<path d="m6 14.500 6-6 6 6"/>',2.2),sink:ico('<path d="m6 9.500 6 6 6-6"/>',2.2)};
 const btn=document.createElement('button');btn.id='diveBtn';btn.type='button';btn.hidden=true;btn.setAttribute('aria-label','放聽潮號下水探索');
-btn.innerHTML=`<svg viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="16" fill="#0d3a45" stroke="#74d3cb" stroke-opacity=".55"/><path d="M6 11.500c2-1.600 4-1.600 5.500 0s3.600 1.600 5.500 0 3.600-1.600 5.500 0 3.500 1.600 5.500 0" fill="none" stroke="#a7ece3" stroke-width="1.600" stroke-linecap="round"/><rect x="10" y="16" width="14" height="8" rx="4" fill="#efc870"/><circle cx="21" cy="20" r="2.500" fill="#0d2a33" stroke="#fff" stroke-opacity=".8"/><path d="M8 18v4M12.500 26.500h9" stroke="#e8f6f3" stroke-width="1.600" stroke-linecap="round"/></svg><span>下水看看<small hidden></small></span>`;
-document.body.appendChild(btn);const sub=btn.querySelector('small');
+btn.innerHTML=ico('<path d="M3.500 13.200c0-2.300 1.900-3.900 4.300-3.900h6.900c3.300 0 5.800 2 5.800 4.300s-2.500 4.300-5.800 4.300H7.800c-2.400 0-4.300-1.600-4.300-3.900zM3.500 10.500v6.200M9.200 9.300V6.500h4.200v2.800"/><circle cx="15.300" cy="13.500" r="1.900"/><path d="M2.500 3.800c1.600-1.200 3.200-1.200 4.800 0s3.200 1.200 4.800 0 3.200-1.200 4.800 0 3.100 1.200 4.600 0" opacity=".75"/>',1.5)+'<span>下水<u>看看</u></span>';
+$('boatTools').appendChild(btn);
+/* 下水記下的魚：掛在左上的提示區，不佔按鈕 */
+const chip=document.createElement('div');chip.id='traceChip';chip.hidden=true;chip.innerHTML=ico('<path d="M3 12c3.200-4.600 9.600-5.600 13.500-1.600L21 7v10l-4.500-3.400C12.600 17.600 6.200 16.600 3 12z"/><path d="M7.500 11.200h.01"/>',1.7)+'<span></span>';$('hudNotes').appendChild(chip);const chipTx=chip.querySelector('span');
 const ui=document.createElement('div');ui.id='dive';ui.hidden=true;ui.setAttribute('data-screenshot-ignore','');
 ui.innerHTML=`<canvas id="dvRing" aria-hidden="true"></canvas><div id="dvLock" aria-hidden="true"><svg width="1" height="1"></svg><span></span></div>
 <div id="dvHead"><h3>聽潮號</h3><b><u style="text-decoration:none">0.0</u><i>公尺深</i></b><span></span></div>
@@ -92,7 +91,7 @@ const ring=$('dvRing'),rx=ring.getContext('2d'),lock=$('dvLock'),lockSvg=lock.qu
 let on=false,busy=false,leaving=false,R=null,t=0,rise=0,yaw=0,pitch=0,yawT=0,pitchT=0,roll=0,still=0,lampOn=false,want=[],asked=0,log=null,locked=null,hold=0,ping=-1,cool=0,act='ping',cardT=0,uiT=0,tipKey='',at='',box=null,moved=0,far=0;
 const pos=new T.Vector3(),vel=new T.Vector3(),fwd=new T.Vector3(),tv=new T.Vector3(),tq=new T.Vector3(),pingAt=new T.Vector3();
 const fish=[],marks=[],key={};const inp={x:0,y:0,up:0};
-const RANGE=10.4;
+const RANGE=10.4;let slip=0,slipT=0;
 const place=()=>c.place();
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate();};
 const chestLeft=id=>S.chest[id]!==today();
@@ -266,7 +265,11 @@ function update(dt){
   tv.set(-sy*cp*inp.y+cy*inp.x*.75,sp*inp.y+inp.up*.8,-cy*cp*inp.y-sy*inp.x*.75).multiplyScalar(MAX);if(t<1.6&&!inp.up)tv.y-=.55*(1-t/1.6);if(rise>0){rise+=dt;tv.set(0,2.6,0);}
   vel.lerp(tv,1-Math.exp(-dt*(tv.lengthSq()>vel.lengthSq()?1.9:1.25)));   // 推進器慢慢加速，放開後在水裡滑行
   tq.copy(pos).addScaledVector(vel,dt);const r=Math.hypot(tq.x,tq.z);far=clamp((r-RANGE+1.4)/1.4,0,1);if(r>RANGE){tq.x*=RANGE/r;tq.z*=RANGE/r;}
-  const lo=R.open?-8:R.bottomY(tq.x,tq.z)+.34,hi=R.ice?-.34:-.24;tq.y=clamp(tq.y,Math.min(lo,hi),hi);const q=R.physics.move(pos,tq,.24).pos;moved+=Math.hypot(q.x-pos.x,q.y-pos.y,q.z-pos.z);pos.set(q.x,clamp(q.y,Math.min(lo,hi),hi),q.z);
+  const lo=R.open?-8:R.bottomY(tq.x,tq.z)+.34,hi=R.ice?-.34:-.24;tq.y=clamp(tq.y,Math.min(lo,hi),hi);let q=R.physics.move(pos,tq,.24).pos;
+  {const wx=tq.x-pos.x,wz=tq.z-pos.z,w=Math.hypot(wx,wz),g=Math.hypot(q.x-pos.x,q.z-pos.z);   // 正面頂到木樁或大石：外殼貼著滑過去，不會一直卡在原地
+    if(w>.004&&g<w*.45){slip=slip||(Math.random()<.5?-1:1);const u=w*.8*slip,q1=R.physics.move(q,{x:q.x-wz/w*u,y:q.y,z:q.z+wx/w*u},.24).pos;if(Math.hypot(q1.x-q.x,q1.z-q.z)<w*.2){if((slipT+=dt)>.35){slip=-slip;slipT=0;}}else slipT=0;q=q1;}
+    else if(g>w*.9&&w>.004&&(slipT-=dt)<-.5){slip=0;slipT=0;}}
+  moved+=Math.hypot(q.x-pos.x,q.y-pos.y,q.z-pos.z);pos.set(q.x,clamp(q.y,Math.min(lo,hi),hi),q.z);
   const film=box&&box.view&&box.t<3.4&&!rise;
   if(film){const v=box.view,j=1-Math.exp(-dt*2.6);const f=R.physics.move(pos,{x:pos.x+(v.x-pos.x)*j,y:pos.y+(v.y-pos.y)*j,z:pos.z+(v.z-pos.z)*j},.2).pos;pos.set(f.x,f.y,f.z);vel.set(0,0,0);const dx=box.x-pos.x,dz=box.z-pos.z,h=Math.hypot(dx,dz);let g=Math.atan2(-dx,-dz)-yawT;while(g>Math.PI)g-=6.28318;while(g<-Math.PI)g+=6.28318;yawT+=g*j*1.4;pitchT+=(Math.atan2(box.y+.16-pos.y,Math.max(h,.2))-pitchT)*j*1.4;}
   else if(box){const dx=pos.x-box.x,dz=pos.z-box.z,d=Math.hypot(dx,dz),m=.72;if(d<m&&pos.y<box.y+.5){pos.x=box.x+dx/Math.max(d,.01)*m;pos.z=box.z+dz/Math.max(d,.01)*m;}}
@@ -298,8 +301,8 @@ function uiTick(){
 }
 let seenBtn=0;
 function hud(dt){   // 岸上的按鈕
-  if((seenBtn-=dt)>0)return;seenBtn=.2;const ok=canGo();if(btn.hidden===ok)btn.hidden=!ok;if(!ok)return;
-  const tr=diveTrace(save,place()),sp=tr&&P.SPECIES.find(q=>q.id===tr.id),s=sp?`${sp.name}　還有 ${tr.left} 竿`:'';if(sub.textContent!==s){sub.textContent=s;sub.hidden=!s;}
+  if((seenBtn-=dt)>0)return;seenBtn=.2;const ok=canGo();if(btn.hidden===ok)btn.hidden=!ok;
+  const tr=diveTrace(save,place()),sp=tr&&P.SPECIES.find(q=>q.id===tr.id),s=sp?`${sp.name}在附近・還有 ${tr.left} 竿`:'';if(chipTx.textContent!==s)chipTx.textContent=s;if(chip.hidden!==!s)chip.hidden=!s;
 }
 return{start,end,chestSpot,update(dt){hud(dt);update(dt);},active:()=>on||busy&&G.state==='dive',data:S,
   state:()=>({on,t,pos:pos.toArray(),yaw,fish:fish.map(a=>({id:a.sp.id,L:a.L,mode:a.mode,x:a.x,y:a.y,z:a.z,shot:a.shot,d:Math.hypot(a.x-pos.x,a.y-pos.y,a.z-pos.z)})),want:want.map(w=>w.sp.id),box:box&&{x:box.x,y:box.y,z:box.z,t:box.t},pitch,v:vel.length(),marks:marks.length,act,tip:tipKey})};

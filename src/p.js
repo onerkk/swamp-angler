@@ -195,7 +195,7 @@ body{--talk-y:calc(var(--act-base) + var(--act-size) / 2)}
 }
 body.voyaging:not(.navOpen) #moonSay{--mt:calc(max(var(--hudY,105px),env(safe-area-inset-top,0px) + 105px) + 52px);--mb:calc(env(safe-area-inset-bottom,0px) + 248px)}
 @media(orientation:portrait) and (max-height:600px){
-  body:not(.voyaging) #moonSay,body.navOpen #moonSay{--mr:calc(122px + env(safe-area-inset-right,0px));--mb:calc(env(safe-area-inset-bottom,0px) + 218px)}
+  body:not(.voyaging) #moonSay,body.navOpen #moonSay{--mt:calc(var(--hudY,145px) + 8px);--mb:calc(var(--act-base) + var(--act-size) + 112px)}
 }
 @media(orientation:portrait) and (max-height:520px){
   #moonSay{padding:4px 8px;line-height:1.35}

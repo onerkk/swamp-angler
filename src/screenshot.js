@@ -47,14 +47,21 @@ function cameraButtonPosition(slot,top,width,safeTop=0,obstacles=[],height=900){
  for(let y=start;y<height-70;y+=52)for(const x of[Math.max(8,width-56),12]){const p={left:x,top:y,width:44,height:44};if(clear(p))return p;}
  return{left:Math.max(8,width-56),top:start,width:44,height:44};
 }
-function dockCameraButton(button,slot,top){let queued=false,ro=null;const observed=new WeakSet(),ids=['magWin','tdCoach','tdClock','tdBag','tdShore','homeView','grillUI','furnPick','fishCard','act','joy','tdWalk','tdCageB','tdStomp','tdWarn'];
+/* 拍照鈕平常直接放進釣況條或航行列的格子（跟著排版走，不會慢半拍疊到隔壁）。
+   那一列被隱藏或被結算畫面蓋住時（搏魚、水下、漁獲、小屋、潮間帶）才搬出來浮在最上層，並自己避開其他東西。 */
+function dockCameraButton(button,slots,top){let queued=false,ro=null;const observed=new WeakSet(),ids=['magWin','tdCoach','tdClock','tdBag','tdShore','homeView','grillUI','furnPick','fishCard','act','joy','tdWalk','tdCageB','tdStomp','tdWarn'];
+ const LOOSE='.fighting,.underwater,.catching,.merDialogue,.merDeparture,.cine,.ending,.athome,.attide,.inHall';
  function update(){
   queued=false;
+  const slot=document.body.matches(LOOSE)?null:slots.find(el=>el.getBoundingClientRect().width>0);
+  button.classList.toggle('docked',!!slot);
+  if(slot){if(button.parentNode!==slot){button.removeAttribute('style');slot.appendChild(button);}return;}
+  if(button.parentNode!==document.body)document.body.appendChild(button);
   // The shore HUD and cabin are mounted lazily, after the camera initializes.
   const obstacles=ids.map(id=>document.getElementById(id)).filter(Boolean);
   if(ro)for(const el of obstacles)if(!observed.has(el)){observed.add(el);ro.observe(el);}
-  const rects=obstacles.filter(el=>{const s=getComputedStyle(el);return s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity)>.05;}).map(el=>el.getBoundingClientRect()).filter(r=>r.width>0&&r.height>0),p=cameraButtonPosition(slot.getBoundingClientRect(),top.getBoundingClientRect(),innerWidth,0,rects,innerHeight);Object.assign(button.style,{left:p.left+'px',top:p.top+'px',width:p.width+'px',height:p.height+'px',right:'auto'});}
+  const rects=obstacles.filter(el=>{const s=getComputedStyle(el);return s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity)>.05;}).map(el=>el.getBoundingClientRect()).filter(r=>r.width>0&&r.height>0),p=cameraButtonPosition(slots[0].getBoundingClientRect(),top.getBoundingClientRect(),innerWidth,0,rects,innerHeight);Object.assign(button.style,{left:p.left+'px',top:p.top+'px',width:p.width+'px',height:p.height+'px',right:'auto'});}
  function schedule(){if(queued)return;queued=true;requestAnimationFrame(update);}
- window.addEventListener('resize',schedule);if(typeof ResizeObserver!=='undefined'){ro=new ResizeObserver(schedule);ro.observe(slot);ro.observe(top);}if(typeof MutationObserver!=='undefined')new MutationObserver(schedule).observe(document.body,{attributes:true,attributeFilter:['class','data-fishing-state']});schedule();return update;
+ window.addEventListener('resize',schedule);if(typeof ResizeObserver!=='undefined'){ro=new ResizeObserver(schedule);for(const el of slots)ro.observe(el);ro.observe(top);}if(typeof MutationObserver!=='undefined')new MutationObserver(schedule).observe(document.body,{attributes:true,attributeFilter:['class','data-fishing-state']});schedule();return update;
 }
 if(typeof module!=='undefined'&&module.exports)module.exports={createScreenCapture,captureDimensions,screenshotIgnores,cameraButtonPosition,drawCaptureUI};

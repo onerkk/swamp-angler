@@ -37,12 +37,12 @@ let cur=null, chaser=null; const pos=new T.Vector3(), dir=new T.Vector3(), tmp=n
 function hideChaser(){ if(chaser){ chaser.group.visible=false; chaser=null; } }
 function show(k){ holder.clear(); const m=models[k]; if(m) holder.add(m); }
 /* 介面 */
-const st=document.createElement('style'); st.textContent=`#lureHud{position:fixed;left:12px;top:calc(var(--hudY,150px) + 54px);z-index:5;width:min(190px,48vw);padding:6px 10px;border-radius:12px;background:rgba(16,22,28,.7);border:1px solid rgba(255,255,255,.16);color:#eaf2f8;font-size:11px;pointer-events:none}
+const st=document.createElement('style'); st.textContent=`#lureHud{width:min(190px,48vw);padding:7px 11px;font-size:12px}
 #lureHud.hidden{display:none}#lureHud .bar{position:relative;height:8px;border-radius:4px;background:rgba(255,255,255,.12);margin:6px 0 4px;overflow:hidden}
 #lureHud .bar i{position:absolute;top:0;bottom:0;background:rgba(127,240,168,.35)}#lureHud .bar b{position:absolute;top:-2px;width:4px;height:12px;border-radius:2px;background:#ffd56a}
 #lureHud .st{display:flex;justify-content:space-between}#lureHud .chase{color:#7ff0a8;font-weight:800}`;
 document.head.appendChild(st);
-const hud=document.createElement('div'); hud.id='lureHud'; hud.className='hidden'; hud.innerHTML='<div class="st"><span class="t"></span><span class="chase"></span></div><div class="bar"><i></i><b></b></div><div class="h">按住收線・短按抽竿</div>'; document.body.appendChild(hud);
+const hud=document.createElement('div'); hud.id='lureHud'; hud.className='hidden'; hud.innerHTML='<div class="st"><span class="t"></span><span class="chase"></span></div><div class="bar"><i></i><b></b></div><div class="h">按住收線・短按抽竿</div>'; document.getElementById('hudNotes').appendChild(hud);
 const hT=hud.querySelector('.t'), hC=hud.querySelector('.chase'), hBand=hud.querySelector('.bar i'), hDot=hud.querySelector('.bar b');
 function bobberVis(v){ P.bobber.children.forEach(o=>{ o.visible=v; }); }
 function start(at,bait,base){ const k=bait.lure, cf=LURE_CFG[k]; getModel(k); show(k);
@@ -106,8 +106,9 @@ const PN=220, pg2=new T.BufferGeometry(), pp=new Float32Array(PN*3); for(let i=0
 pg2.setAttribute('position',new T.BufferAttribute(pp,3)); const motes=new T.Points(pg2,new T.PointsMaterial({color:0xcfefff,size:.007,transparent:true,opacity:.55,depthWrite:false})); pip.scene.add(motes);
 const rays=[]; for(let i=0;i<5;i++){ const m=new T.Mesh(new T.PlaneGeometry(.35,4),new T.MeshBasicMaterial({color:0x9fdcff,transparent:true,opacity:.07,blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide})); m.position.set(-3+i*1.5,.6,-1.2); m.rotation.z=.35; pip.scene.add(m); rays.push(m); }
 const bub=[]; for(let i=0;i<14;i++){ const b=new T.Mesh(new T.SphereGeometry(.012,8,6),new T.MeshBasicMaterial({color:0xe8f8ff,transparent:true,opacity:.7})); b.visible=false; pip.scene.add(b); bub.push({b,v:0}); }
-const frame=document.createElement('div'); frame.id='pipFrame'; frame.innerHTML='<span>🎥 水下鏡頭</span>'; document.body.appendChild(frame);
-const pst=document.createElement('style'); pst.textContent=`#pipFrame{position:fixed;z-index:5;border:2px solid rgba(160,220,255,.7);border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.4);pointer-events:none;display:none}#pipFrame span{position:absolute;left:6px;top:4px;font-size:11px;font-weight:800;color:#dff4ff;text-shadow:0 1px 3px #000}`; document.head.appendChild(pst);
+const frame=document.createElement('div'); frame.id='pipFrame'; frame.innerHTML='<span>🎥 水下鏡頭</span>'; document.getElementById('hudSide').appendChild(frame);
+const pst=document.createElement('style'); pst.textContent=`#pipFrame{order:2;position:relative;width:min(44vw,240px);aspect-ratio:4/3;border:2px solid rgba(160,220,255,.7);border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.4);pointer-events:none;display:none}#pipFrame span{position:absolute;left:6px;top:4px;font-size:11px;font-weight:800;color:#dff4ff;text-shadow:0 1px 3px #000}
+@media(orientation:landscape) and (max-height:540px){#pipFrame{width:min(240px,calc((100vh - 274px)*4/3))}}@media(orientation:landscape) and (max-width:719px){#pipFrame{width:calc((100vh - 284px)*4/3)}}`; document.head.appendChild(pst);
 function releasePipFish(){
   if(pip.swimmer)pip.swimmer.dispose();
   if(pip.fish)pip.scene.remove(pip.fish);
@@ -175,11 +176,12 @@ function renderPiP(renderer,dt){ const on=(cur||pip.strikeT>0)&&(!c.uwOn||c.uwOn
   bub.forEach(o=>{ if(!o.b.visible) return; o.b.position.y+=o.v*dt; o.b.position.x+=dt*.2; if(o.b.position.y>1.4) o.b.visible=false; });
   if(pip.strikeT<=0&&!cur){ frame.style.display='none'; pip.burst=false; bub.forEach(o=>o.b.visible=false); return; }
   pip.cam.position.set(span*.45,.42,Math.max(.75,span*1.25)); pip.cam.lookAt(span*.4,.33,0);
-  renderer.getSize(vs); const w=Math.round(Math.min(vs.x*.44,240)), h=Math.round(w*.75), x=vs.x-w-10;
-  const hy=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--hudY'))||150, top=hy+52, yb=vs.y-top-h;
+  // 小窗的位置與大小由右側儀表欄的排版決定（不會壓到洩力與主按鈕），這裡只把畫面畫進那一格
+  if(frame.style.display!=='block'){frame.style.display='block';pip.boxT=0;}
+  if((pip.boxT=(pip.boxT||0)-dt)<=0){pip.boxT=.2;const r=frame.getBoundingClientRect();pip.box=[Math.round(r.left),Math.round(r.top),Math.round(r.width),Math.round(r.height)];}
+  renderer.getSize(vs); const [x,top,w,h]=pip.box, yb=vs.y-top-h; if(w<8||h<8) return;
   pip.cam.aspect=w/h; pip.cam.updateProjectionMatrix();
   const ac=renderer.autoClear; renderer.setScissorTest(true); renderer.setScissor(x,yb,w,h); renderer.setViewport(x,yb,w,h); renderer.autoClear=true;
-  renderer.render(pip.scene,pip.cam); renderer.setScissorTest(false); renderer.setViewport(0,0,vs.x,vs.y); renderer.autoClear=ac;
-  Object.assign(frame.style,{display:'block',left:x+'px',top:top+'px',width:w+'px',height:h+'px'}); }
+  renderer.render(pip.scene,pip.cam); renderer.setScissorTest(false); renderer.setViewport(0,0,vs.x,vs.y); renderer.autoClear=ac; }
 return {contact:()=>cur&&cur.hit,incoming:()=>cur&&cur.incoming?cur.incoming.clone():holder.position.clone(),renderPiP,start,update,press,release,end,chaser:()=>chaser,bobberVis,pos:()=>holder.position,interest:()=>cur?cur.interest:0,active:()=>!!cur};
 }

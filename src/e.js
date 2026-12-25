@@ -96,7 +96,7 @@ function useBait(){ const b=curBait(); if(b.id==='worm') return b; const n=save.
   if(n<=0){ save.bait='worm'; persist(); syncHUD(); toast(b.name+'用完了，改用蚯蚓','warn'); return BAITS[0]; }
   save.baits[b.id]=n-1; persist(); syncHUD(); return b; }
 function syncHUD(){
-  $('lvN').textContent=save.lv; $('xpF').style.width=Math.min(100,save.xp/xpNext(save.lv)*100).toFixed(1)+'%';
+  $('lvN').textContent=save.lv; $('lvN').parentElement.style.setProperty('--xp',Math.min(100,save.xp/xpNext(save.lv)*100).toFixed(1));
   const b=curBait(); $('baitI').textContent=b.icon; $('baitN').textContent=b.name; $('baitC').textContent=b.id==='worm'?'∞':(save.baits[b.id]||0);
   $('bQuest').classList.toggle('dotn',save.quests.some(q=>q.prog>=q.n));
 }

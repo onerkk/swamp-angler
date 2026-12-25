@@ -23,7 +23,7 @@ SIZES = [  # width, height, horizontal safe area, top, bottom
     (360, 640, 0, 24, 0), (390, 844, 0, 47, 34), (430, 932, 0, 59, 34),
 ]
 
-PROBE = """() => {
+PROBE = """async () => {
   const byId=id=>document.getElementById(id);
   const bubble=byId('moonSay'), scene=byId('scene'), center=byId('boatCenter');
   const restore=[bubble.style.cssText,bubble.textContent,center.hidden,scene.className,scene.innerHTML];
@@ -31,10 +31,12 @@ PROBE = """() => {
   if (__G.boatExterior) center.hidden=false;
   scene.textContent='✨ 歸鳥成群';
   scene.classList.remove('hidden');
+  // 上緣是自動排列的：提示換行後，下一格畫面才會更新字幕的起點
+  await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
   const errors=[];
   const visible=n=>n && n.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
   const targets=['act','joy','moonTalk','moonSay'];
-  const controls=['boatView','boatCenter','boatMenu','boatDial','bCam','fpsDisplay','dragDock','scene','top','top2','bossBtn','actSub'];
+  const controls=['boatView','boatCenter','boatMenu','boatDial','bCam','fpsDisplay','dragDock','boatChart','diveBtn','scene','top','top2','bossBtn','actSub'];
   const nodes=targets.concat(controls).map(byId).filter(visible);
   for(const id of targets) if(!visible(byId(id)))errors.push('missing '+id);
   for(const id of ['actBtn','moonTalk','joy','boatMenu','boatView','boatCenter']) {

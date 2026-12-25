@@ -142,27 +142,22 @@ function showTitle(){ if(!tEl) return; const t=S.titleSel&&S.titles.indexOf(S.ti
 showTitle();
 /* 介面 */
 const st=document.createElement('style'); st.textContent=`
-#talBtn{position:relative}#talBtn.dot::after{content:'';position:absolute;top:2px;right:2px;width:9px;height:9px;border-radius:50%;background:#ff5a4a}
 #talBox{position:fixed;inset:0;z-index:9;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center}
 #talBox.hidden{display:none}
 #talBox .tb{width:min(560px,100%);max-height:86vh;overflow:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;background:rgba(18,22,26,.97);border-radius:22px 22px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px));color:var(--fg)}
 #talBox h3{margin:0 0 4px;font-size:20px;display:flex;justify-content:space-between;align-items:center}
 #talBox .pt{font-size:13px;color:#ffd56a;margin-bottom:6px}#talBox .sec{margin:14px 0 4px;font-size:13px;color:var(--fg-dim)}
 #talBox .pips{letter-spacing:2px;color:#ffd56a}#talBox .tk{padding:6px 10px;margin:4px 0;border-radius:10px;background:rgba(255,255,255,.05);font-size:13px}#talBox .tk b{color:#ffd56a}#talBox .ttl small{font-size:11px;opacity:.85;font-weight:400}#talBox .ttl{display:inline-block;margin:4px 6px 0 0;padding:5px 10px;border-radius:12px;text-align:left;line-height:1.35;border:1px solid rgba(255,213,106,.4);background:rgba(255,213,106,.08);color:#ffe9a8;font-size:13px}#talBox .ttl.on{background:#ffd56a;color:#2a1a00;font-weight:800}
-#titleC{display:block;font-size:10px;color:#ffd56a;font-weight:800;line-height:1;margin-top:1px;white-space:nowrap;max-width:110px;overflow:hidden;text-overflow:ellipsis}
 #bossBan{position:fixed;left:50%;top:30%;transform:translate(-50%,-50%) scale(.6);z-index:25;text-align:center;padding:14px 28px;border-radius:18px;background:linear-gradient(135deg,rgba(60,10,10,.92),rgba(120,40,10,.92));border:2px solid #ffd56a;box-shadow:0 0 40px rgba(255,150,60,.7);opacity:0;pointer-events:none;transition:transform .35s cubic-bezier(.2,1.6,.4,1),opacity .35s}
 #bossBan.in{opacity:1;transform:translate(-50%,-50%) scale(1)}#bossBan.out{opacity:0;transform:translate(-50%,-60%) scale(.9)}#bossBan.hidden{display:none}
 #bossBan b{display:block;font-size:30px;color:#ffe9a8;letter-spacing:2px;text-shadow:0 2px 12px rgba(255,120,40,.9)}#bossBan small{display:block;margin-top:4px;font-size:13px;color:#ffd0a0;font-weight:700}
 #bossFlash{position:fixed;inset:0;z-index:24;background:#fff;opacity:0;pointer-events:none}#bossFlash.go{animation:bfl .6s ease-out}@keyframes bfl{0%{opacity:.85}100%{opacity:0}}#talBox .lock{color:var(--fg-dim);font-size:12px}#talBox .nw{font-size:11px;padding:1px 6px;border-radius:6px;background:#e5483a;color:#fff;vertical-align:2px}#talBox .on{color:#7ff0a8;font-weight:800}
-#top3{position:fixed;left:12px;top:calc(var(--hud2,110px) + 6px);z-index:5;display:flex;gap:8px;align-items:stretch;max-width:calc(100vw - 24px)}
-#talBtn{font-size:14px;padding:7px 14px;border-color:rgba(255,213,106,.45)}#talBtn em{font-style:normal;margin-left:6px;min-width:20px;padding:1px 6px;border-radius:999px;background:#e5483a;color:#fff;font-size:12px}#talBtn.has{box-shadow:0 0 0 1px rgba(255,213,106,.5),0 0 10px rgba(255,190,80,.45)}
-#bossBtn{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;padding:5px 14px 5px 12px;border-radius:16px;border:1px solid rgba(255,213,106,.7);background:linear-gradient(135deg,rgba(92,58,8,.92),rgba(150,98,20,.9));color:#ffe9a8;font-family:inherit;box-shadow:0 2px 10px rgba(0,0,0,.35);max-width:56vw;text-align:left}
-#bossBtn b{font-size:14px;letter-spacing:.5px;white-space:nowrap}#bossBtn small{font-size:11px;color:#ffd9a0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:52vw}
-#bossBtn:not(.on){flex-direction:row;align-items:center;gap:7px;border:1px solid #e5cb9180;background:linear-gradient(145deg,#254244ef,#0b2226f2);border-radius:12px;min-height:38px;box-shadow:inset 0 1px #ffffff18,0 2px 7px #07171626;padding:5px 9px}
-#bossBtn:not(.on) b{font-size:12px;color:#ffe2ac}
-#bossBtn:not(.on) small{padding:2px 6px;border-radius:10px;color:#302716;background:linear-gradient(#ffedba,#dbb575);font-size:11px;font-weight:800}
-#bossBtn.on{background:linear-gradient(135deg,rgba(110,30,20,.94),rgba(170,70,25,.92))}#bossBtn.ready{border-color:#7ff0a8;box-shadow:0 0 14px rgba(127,240,168,.6)}
-body.sheetOn #top3,body.ending #top3,body.athome #top3,body.catching #top3{display:none!important}
+#bossBtn{display:flex;align-items:center;gap:7px;min-height:40px;padding:5px 9px;border-radius:14px;border:1px solid #e5cb9180;background:linear-gradient(145deg,#254244ef,#0b2226f2);box-shadow:inset 0 1px #ffffff18,0 2px 7px #07171626;color:#ffe2ac;font-family:inherit;text-align:left;max-width:100%}
+#bossBtn b{font-size:12.5px;white-space:nowrap}#bossBtn svg{width:19px;height:19px}
+#bossBtn small{padding:2px 6px;border-radius:10px;color:#302716;background:linear-gradient(#ffedba,#dbb575);font-size:11px;font-weight:800;white-space:nowrap}
+#bossBtn.on{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:8px;row-gap:1px;padding:5px 13px 5px 10px;background:linear-gradient(135deg,rgba(110,30,20,.94),rgba(170,70,25,.92))}
+#bossBtn.on svg{grid-row:1/3}#bossBtn.on b{font-size:14px}#bossBtn.on small{padding:0;background:none;color:#ffd9a0;font-weight:500;overflow:hidden;text-overflow:ellipsis}
+#bossBtn.ready{border-color:#7ff0a8;box-shadow:0 0 14px rgba(127,240,168,.6)}
 #talBox .bcards{display:flex;flex-direction:column;gap:10px;margin-top:10px}
 #talBox .bcard{padding:12px 14px;border-radius:16px;background:linear-gradient(135deg,rgba(255,213,106,.10),rgba(255,140,60,.05));border:1px solid rgba(255,213,106,.28)}
 #talBox .bcard.on{border-color:#ffb067;background:linear-gradient(135deg,rgba(255,120,60,.18),rgba(255,213,106,.06))}#talBox .bcard.done{border-color:rgba(127,240,168,.35)}#talBox .bcard.lock{opacity:.5}
@@ -171,7 +166,7 @@ body.sheetOn #top3,body.ending #top3,body.athome #top3,body.catching #top3{displ
 #talBox .ba{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}#talBox .ba .big{padding:10px 18px;font-size:15px}#talBox .bst{width:100%;font-size:13px;color:#ffd9a0}#talBox .bst.ok{color:#7ff0a8;font-weight:800}`;
 document.head.appendChild(st);
 const box=document.createElement('div'); box.id='talBox'; box.className='hidden'; box.innerHTML='<div class="tb"></div>'; document.body.appendChild(box);
-const row3=document.createElement('div'); row3.id='top3'; document.body.appendChild(row3);
+const row3=document.getElementById('top3');
 const toolsButton=document.getElementById('tackleMenu');
 if(toolsButton){
   for(const id of ['bTour','bGoal','storyBtn']){
@@ -189,8 +184,9 @@ if(toolsButton){
   },true);
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.body.classList.contains('toolsOpen'))showTools(false);});
 }
-const btn=document.createElement('button'); btn.className='chip'; btn.id='talBtn'; btn.setAttribute('aria-label','天賦'); btn.innerHTML='天賦'; row3.appendChild(btn);
-function dot(){ checkTal(); const p=pts(); btn.innerHTML=`天賦${p>0?`<em>${p}</em>`:''}`; btn.classList.toggle('has',p>0); }
+const STAR='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.6 5.600 6.100.700-4.500 4.200 1.200 6-5.400-3-5.400 3 1.200-6L3.300 9.300l6.100-.700z"/></svg>';
+const btn=document.createElement('button'); btn.className='chip sm'; btn.id='talBtn'; btn.setAttribute('aria-label','天賦'); row3.appendChild(btn);
+function dot(){ checkTal(); const p=pts(); btn.innerHTML=`${STAR}天賦${p>0?`<em>${p}</em>`:''}`; btn.classList.toggle('has',p>0); }
 const row=(a,b,r)=>`<div class="row"><div class="nm"><b>${a}</b><small>${b}</small></div><div class="rt">${r}</div></div>`;
 let mode='tal';
 const spotIdx=z=>typeof SPOTS!=='undefined'?SPOTS.findIndex(q=>q.id===z):-1;
@@ -226,14 +222,15 @@ function render(){ if(mode==='boss'){ box.firstChild.innerHTML=bossView(); retur
   box.firstChild.innerHTML=h; }
 btn.addEventListener('click',()=>{ c.Snd.init&&c.Snd.init(); mode='tal'; render(); box.classList.remove('hidden'); });
 /* 主畫面的大師挑戰入口：金色膠囊按鈕。沒接挑戰時顯示可挑戰數量並發光；接了挑戰顯示目標、地點與目前是否符合條件 */
+const CROWN='<svg width="18" height="18" viewBox="0 0 24 24" fill="#ffd77b25" stroke="#f5cf88" stroke-width="1.7" stroke-linejoin="round"><path d="m2 6 5 5 5-8 5 8 5-5-3 11H5zM6 20h12"/></svg>';
 const bb2=document.createElement('button'); bb2.id='bossBtn'; bb2.setAttribute('aria-label','大師挑戰'); row3.appendChild(bb2);
 function bossBtn(){ const b=BOSS.find(x=>x.id===S.bossOn), avail=BOSS.filter(x=>(S.lv||1)>=x.lv&&!S.boss[x.id]).length;
-  if(b){ const st=bossState(b); bb2.setAttribute('aria-label','大師挑戰 '+b.name); bb2.className='on'+(st.ready?' ready':''); bb2.innerHTML=`<b>👑 ${b.name}</b><small>${st.ready?'✅ 條件符合，等牠咬餌':b.hint}</small>`; }
+  if(b){ const st=bossState(b); bb2.setAttribute('aria-label','大師挑戰 '+b.name); bb2.className='on'+(st.ready?' ready':''); bb2.innerHTML=`${CROWN}<b>${b.name}</b><small>${st.ready?'條件符合，等牠咬餌':b.hint}</small>`; }
   else if(bb2.classList.contains('on')||bb2.dataset.remaining!==String(avail)){
     bb2.dataset.remaining=String(avail);
     bb2.className=avail?'glow':'';
     bb2.setAttribute('aria-label','大師挑戰，'+(avail?avail+' 隻等你挑戰':'漁獲簿'));
-    bb2.innerHTML=`<svg width="18" height="18" viewBox="0 0 24 24" fill="#ffd77b25" stroke="#f5cf88" stroke-width="1.7" stroke-linejoin="round"><path d="m2 6 5 5 5-8 5 8 5-5-3 11H5zM6 20h12"/></svg><b>大師挑戰</b><small>${avail||'漁獲簿'}</small>`;
+    bb2.innerHTML=`${CROWN}<b>大師挑戰</b><small>${avail||'漁獲簿'}</small>`;
   }
   bb2.style.display=(S.lv||1)>=15?'':'none'; }
 bb2.addEventListener('click',()=>{ c.Snd.init&&c.Snd.init(); mode='boss'; render(); box.classList.remove('hidden'); });

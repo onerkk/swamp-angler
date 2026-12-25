@@ -1,4 +1,4 @@
-/*APPV:20261225045054*/
+/*APPV:20261225064703*/
 // A restored species may be known without a measured catch. Keep this state
 // separate from zero, from an undiscovered species and from a measured record.
 const CatchRecords=(()=>{
@@ -1905,15 +1905,22 @@ function cameraButtonPosition(slot,top,width,safeTop=0,obstacles=[],height=900){
  for(let y=start;y<height-70;y+=52)for(const x of[Math.max(8,width-56),12]){const p={left:x,top:y,width:44,height:44};if(clear(p))return p;}
  return{left:Math.max(8,width-56),top:start,width:44,height:44};
 }
-function dockCameraButton(button,slot,top){let queued=false,ro=null;const observed=new WeakSet(),ids=['magWin','tdCoach','tdClock','tdBag','tdShore','homeView','grillUI','furnPick','fishCard','act','joy','tdWalk','tdCageB','tdStomp','tdWarn'];
+/* 拍照鈕平常直接放進釣況條或航行列的格子（跟著排版走，不會慢半拍疊到隔壁）。
+   那一列被隱藏或被結算畫面蓋住時（搏魚、水下、漁獲、小屋、潮間帶）才搬出來浮在最上層，並自己避開其他東西。 */
+function dockCameraButton(button,slots,top){let queued=false,ro=null;const observed=new WeakSet(),ids=['magWin','tdCoach','tdClock','tdBag','tdShore','homeView','grillUI','furnPick','fishCard','act','joy','tdWalk','tdCageB','tdStomp','tdWarn'];
+ const LOOSE='.fighting,.underwater,.catching,.merDialogue,.merDeparture,.cine,.ending,.athome,.attide,.inHall';
  function update(){
   queued=false;
+  const slot=document.body.matches(LOOSE)?null:slots.find(el=>el.getBoundingClientRect().width>0);
+  button.classList.toggle('docked',!!slot);
+  if(slot){if(button.parentNode!==slot){button.removeAttribute('style');slot.appendChild(button);}return;}
+  if(button.parentNode!==document.body)document.body.appendChild(button);
   // The shore HUD and cabin are mounted lazily, after the camera initializes.
   const obstacles=ids.map(id=>document.getElementById(id)).filter(Boolean);
   if(ro)for(const el of obstacles)if(!observed.has(el)){observed.add(el);ro.observe(el);}
-  const rects=obstacles.filter(el=>{const s=getComputedStyle(el);return s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity)>.05;}).map(el=>el.getBoundingClientRect()).filter(r=>r.width>0&&r.height>0),p=cameraButtonPosition(slot.getBoundingClientRect(),top.getBoundingClientRect(),innerWidth,0,rects,innerHeight);Object.assign(button.style,{left:p.left+'px',top:p.top+'px',width:p.width+'px',height:p.height+'px',right:'auto'});}
+  const rects=obstacles.filter(el=>{const s=getComputedStyle(el);return s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity)>.05;}).map(el=>el.getBoundingClientRect()).filter(r=>r.width>0&&r.height>0),p=cameraButtonPosition(slots[0].getBoundingClientRect(),top.getBoundingClientRect(),innerWidth,0,rects,innerHeight);Object.assign(button.style,{left:p.left+'px',top:p.top+'px',width:p.width+'px',height:p.height+'px',right:'auto'});}
  function schedule(){if(queued)return;queued=true;requestAnimationFrame(update);}
- window.addEventListener('resize',schedule);if(typeof ResizeObserver!=='undefined'){ro=new ResizeObserver(schedule);ro.observe(slot);ro.observe(top);}if(typeof MutationObserver!=='undefined')new MutationObserver(schedule).observe(document.body,{attributes:true,attributeFilter:['class','data-fishing-state']});schedule();return update;
+ window.addEventListener('resize',schedule);if(typeof ResizeObserver!=='undefined'){ro=new ResizeObserver(schedule);for(const el of slots)ro.observe(el);ro.observe(top);}if(typeof MutationObserver!=='undefined')new MutationObserver(schedule).observe(document.body,{attributes:true,attributeFilter:['class','data-fishing-state']});schedule();return update;
 }
 if(typeof module!=='undefined'&&module.exports)module.exports={createScreenCapture,captureDimensions,screenshotIgnores,cameraButtonPosition,drawCaptureUI};
 /* Cap game updates, not browser callback reporting. Preserve phase at 120 Hz. */
@@ -1940,7 +1947,7 @@ if(typeof module!=='undefined'&&module.exports)Object.assign(module.exports,{gam
 
 /* Count completed game frames, update text twice per second, and never intercept input. */
 function createFPSDisplay(doc=document,enabled=true){
- const el=doc.createElement('div');el.id='fpsDisplay';el.setAttribute('data-screenshot-ignore','');el.setAttribute('aria-label','遊戲 FPS');el.style.cssText='position:fixed;left:10px;bottom:calc(env(safe-area-inset-bottom,0px) + 12px);z-index:155;pointer-events:none;padding:4px 8px;border-radius:8px;background:rgba(0,0,0,.65);color:#b6f5cc;font:600 12px monospace;font-variant-numeric:tabular-nums';el.textContent='FPS —';el.hidden=!enabled;doc.body.appendChild(el);
+ const el=doc.createElement('div');el.id='fpsDisplay';el.setAttribute('data-screenshot-ignore','');el.setAttribute('aria-label','遊戲 FPS');el.style.cssText='pointer-events:none';el.textContent='FPS —';el.hidden=!enabled;(doc.getElementById?.('hudSide')||doc.body).appendChild(el);
  let elapsed=0,frames=0,worst=0,visible=enabled;
  function reset(){elapsed=frames=worst=0;el.textContent='FPS —';}
  return{frame(seconds){if(!visible||!Number.isFinite(seconds)||seconds<=0)return;elapsed+=seconds;frames++;worst=Math.max(worst,seconds);if(elapsed>=.5){el.textContent='FPS '+Math.round(frames/elapsed)+' · '+Math.round(worst*1000)+' ms';elapsed=frames=worst=0;}},reset,setEnabled(on){visible=!!on;el.hidden=!visible;reset();}};
@@ -8938,7 +8945,7 @@ function useBait(){ const b=curBait(); if(b.id==='worm') return b; const n=save.
   if(n<=0){ save.bait='worm'; persist(); syncHUD(); toast(b.name+'用完了，改用蚯蚓','warn'); return BAITS[0]; }
   save.baits[b.id]=n-1; persist(); syncHUD(); return b; }
 function syncHUD(){
-  $('lvN').textContent=save.lv; $('xpF').style.width=Math.min(100,save.xp/xpNext(save.lv)*100).toFixed(1)+'%';
+  $('lvN').textContent=save.lv; $('lvN').parentElement.style.setProperty('--xp',Math.min(100,save.xp/xpNext(save.lv)*100).toFixed(1));
   const b=curBait(); $('baitI').textContent=b.icon; $('baitN').textContent=b.name; $('baitC').textContent=b.id==='worm'?'∞':(save.baits[b.id]||0);
   $('bQuest').classList.toggle('dotn',save.quests.some(q=>q.prog>=q.n));
 }
@@ -10607,9 +10614,6 @@ const LAY=['水面附近','中層','水底'];
 
 /* ---------- 樣式 ---------- */
 const css=document.createElement('style');css.textContent=`
-#diveBtn{position:fixed;z-index:23;right:calc(12px + env(safe-area-inset-right,0px));bottom:calc(224px + env(safe-area-inset-bottom,0px));display:flex;align-items:center;gap:9px;min-height:46px;padding:5px 15px 5px 6px;border-radius:24px;border:1px solid rgba(116,211,203,.42);background:linear-gradient(180deg,rgba(18,58,68,.90),rgba(6,24,32,.90));box-shadow:0 6px 18px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.14);color:#eef6f3;font-size:14.5px;font-weight:700;white-space:nowrap;text-align:left;line-height:1.25;touch-action:manipulation}
-#diveBtn[hidden]{display:none}#diveBtn svg{width:34px;height:34px;flex:none}#diveBtn small{display:block;color:#9fe0d6;font-size:11.5px;font-weight:600}#diveBtn:active{transform:scale(.97)}
-@media (orientation:landscape) and (max-height:540px){#diveBtn{bottom:calc(166px + env(safe-area-inset-bottom,0px))}}
 body.diving>*:not(#c):not(#dive):not(#dvWait):not(#fade):not(#toast):not(script):not(style){visibility:hidden!important}
 #dive{--sea:#74d3cb;--brass:#e9c478;--glass:rgba(5,24,32,.62);--line:rgba(160,226,218,.24);position:fixed;inset:0;z-index:40;touch-action:none;user-select:none;-webkit-user-select:none;color:#edf6f3;font-family:"Noto Sans TC","PingFang TC",system-ui,sans-serif;overflow:hidden}
 #dive[hidden]{display:none}#dive:before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(120% 90% at 50% 46%,transparent 56%,rgba(0,12,18,.42) 100%)}
@@ -10642,8 +10646,10 @@ const IC={ping:ico('<circle cx="12" cy="12" r="2.1" fill="currentColor" stroke="
   lamp:ico('<path d="M9.200 17.500h5.600M10 20.500h4M12 3.500a6 6 0 0 0-3.700 10.700c.6.500.9 1.200.9 1.900v1.400h5.600v-1.400c0-.7.3-1.400.9-1.900A6 6 0 0 0 12 3.500z"/>'),cam:ico('<path d="M4 8h3.200L9 5.500h6L16.800 8H20v11H4z"/><circle cx="12" cy="13" r="3.300"/>'),
   up:ico('<path d="M12 15V4M7.500 8.500 12 4l4.500 4.500M3.500 19c1.600-1.300 3.200-1.300 4.800 0s3.200 1.300 4.800 0 3.200-1.300 4.800 0 2.100 1.200 2.600 1"/>'),rise:ico('<path d="m6 14.500 6-6 6 6"/>',2.2),sink:ico('<path d="m6 9.500 6 6 6-6"/>',2.2)};
 const btn=document.createElement('button');btn.id='diveBtn';btn.type='button';btn.hidden=true;btn.setAttribute('aria-label','放聽潮號下水探索');
-btn.innerHTML=`<svg viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="16" fill="#0d3a45" stroke="#74d3cb" stroke-opacity=".55"/><path d="M6 11.500c2-1.600 4-1.600 5.500 0s3.600 1.600 5.500 0 3.600-1.600 5.500 0 3.500 1.600 5.500 0" fill="none" stroke="#a7ece3" stroke-width="1.600" stroke-linecap="round"/><rect x="10" y="16" width="14" height="8" rx="4" fill="#efc870"/><circle cx="21" cy="20" r="2.500" fill="#0d2a33" stroke="#fff" stroke-opacity=".8"/><path d="M8 18v4M12.500 26.500h9" stroke="#e8f6f3" stroke-width="1.600" stroke-linecap="round"/></svg><span>下水看看<small hidden></small></span>`;
-document.body.appendChild(btn);const sub=btn.querySelector('small');
+btn.innerHTML=ico('<path d="M3.500 13.200c0-2.300 1.900-3.900 4.300-3.900h6.900c3.300 0 5.800 2 5.800 4.300s-2.500 4.300-5.800 4.300H7.800c-2.400 0-4.300-1.600-4.300-3.900zM3.500 10.500v6.200M9.200 9.300V6.500h4.200v2.800"/><circle cx="15.300" cy="13.500" r="1.900"/><path d="M2.500 3.800c1.600-1.200 3.200-1.200 4.800 0s3.200 1.200 4.800 0 3.200-1.200 4.800 0 3.100 1.200 4.600 0" opacity=".75"/>',1.5)+'<span>下水<u>看看</u></span>';
+$('boatTools').appendChild(btn);
+/* 下水記下的魚：掛在左上的提示區，不佔按鈕 */
+const chip=document.createElement('div');chip.id='traceChip';chip.hidden=true;chip.innerHTML=ico('<path d="M3 12c3.200-4.600 9.600-5.600 13.500-1.600L21 7v10l-4.500-3.400C12.600 17.600 6.200 16.600 3 12z"/><path d="M7.500 11.200h.01"/>',1.7)+'<span></span>';$('hudNotes').appendChild(chip);const chipTx=chip.querySelector('span');
 const ui=document.createElement('div');ui.id='dive';ui.hidden=true;ui.setAttribute('data-screenshot-ignore','');
 ui.innerHTML=`<canvas id="dvRing" aria-hidden="true"></canvas><div id="dvLock" aria-hidden="true"><svg width="1" height="1"></svg><span></span></div>
 <div id="dvHead"><h3>聽潮號</h3><b><u style="text-decoration:none">0.0</u><i>公尺深</i></b><span></span></div>
@@ -10658,7 +10664,7 @@ const ring=$('dvRing'),rx=ring.getContext('2d'),lock=$('dvLock'),lockSvg=lock.qu
 let on=false,busy=false,leaving=false,R=null,t=0,rise=0,yaw=0,pitch=0,yawT=0,pitchT=0,roll=0,still=0,lampOn=false,want=[],asked=0,log=null,locked=null,hold=0,ping=-1,cool=0,act='ping',cardT=0,uiT=0,tipKey='',at='',box=null,moved=0,far=0;
 const pos=new T.Vector3(),vel=new T.Vector3(),fwd=new T.Vector3(),tv=new T.Vector3(),tq=new T.Vector3(),pingAt=new T.Vector3();
 const fish=[],marks=[],key={};const inp={x:0,y:0,up:0};
-const RANGE=10.4;
+const RANGE=10.4;let slip=0,slipT=0;
 const place=()=>c.place();
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate();};
 const chestLeft=id=>S.chest[id]!==today();
@@ -10832,7 +10838,11 @@ function update(dt){
   tv.set(-sy*cp*inp.y+cy*inp.x*.75,sp*inp.y+inp.up*.8,-cy*cp*inp.y-sy*inp.x*.75).multiplyScalar(MAX);if(t<1.6&&!inp.up)tv.y-=.55*(1-t/1.6);if(rise>0){rise+=dt;tv.set(0,2.6,0);}
   vel.lerp(tv,1-Math.exp(-dt*(tv.lengthSq()>vel.lengthSq()?1.9:1.25)));   // 推進器慢慢加速，放開後在水裡滑行
   tq.copy(pos).addScaledVector(vel,dt);const r=Math.hypot(tq.x,tq.z);far=clamp((r-RANGE+1.4)/1.4,0,1);if(r>RANGE){tq.x*=RANGE/r;tq.z*=RANGE/r;}
-  const lo=R.open?-8:R.bottomY(tq.x,tq.z)+.34,hi=R.ice?-.34:-.24;tq.y=clamp(tq.y,Math.min(lo,hi),hi);const q=R.physics.move(pos,tq,.24).pos;moved+=Math.hypot(q.x-pos.x,q.y-pos.y,q.z-pos.z);pos.set(q.x,clamp(q.y,Math.min(lo,hi),hi),q.z);
+  const lo=R.open?-8:R.bottomY(tq.x,tq.z)+.34,hi=R.ice?-.34:-.24;tq.y=clamp(tq.y,Math.min(lo,hi),hi);let q=R.physics.move(pos,tq,.24).pos;
+  {const wx=tq.x-pos.x,wz=tq.z-pos.z,w=Math.hypot(wx,wz),g=Math.hypot(q.x-pos.x,q.z-pos.z);   // 正面頂到木樁或大石：外殼貼著滑過去，不會一直卡在原地
+    if(w>.004&&g<w*.45){slip=slip||(Math.random()<.5?-1:1);const u=w*.8*slip,q1=R.physics.move(q,{x:q.x-wz/w*u,y:q.y,z:q.z+wx/w*u},.24).pos;if(Math.hypot(q1.x-q.x,q1.z-q.z)<w*.2){if((slipT+=dt)>.35){slip=-slip;slipT=0;}}else slipT=0;q=q1;}
+    else if(g>w*.9&&w>.004&&(slipT-=dt)<-.5){slip=0;slipT=0;}}
+  moved+=Math.hypot(q.x-pos.x,q.y-pos.y,q.z-pos.z);pos.set(q.x,clamp(q.y,Math.min(lo,hi),hi),q.z);
   const film=box&&box.view&&box.t<3.4&&!rise;
   if(film){const v=box.view,j=1-Math.exp(-dt*2.6);const f=R.physics.move(pos,{x:pos.x+(v.x-pos.x)*j,y:pos.y+(v.y-pos.y)*j,z:pos.z+(v.z-pos.z)*j},.2).pos;pos.set(f.x,f.y,f.z);vel.set(0,0,0);const dx=box.x-pos.x,dz=box.z-pos.z,h=Math.hypot(dx,dz);let g=Math.atan2(-dx,-dz)-yawT;while(g>Math.PI)g-=6.28318;while(g<-Math.PI)g+=6.28318;yawT+=g*j*1.4;pitchT+=(Math.atan2(box.y+.16-pos.y,Math.max(h,.2))-pitchT)*j*1.4;}
   else if(box){const dx=pos.x-box.x,dz=pos.z-box.z,d=Math.hypot(dx,dz),m=.72;if(d<m&&pos.y<box.y+.5){pos.x=box.x+dx/Math.max(d,.01)*m;pos.z=box.z+dz/Math.max(d,.01)*m;}}
@@ -10864,8 +10874,8 @@ function uiTick(){
 }
 let seenBtn=0;
 function hud(dt){   // 岸上的按鈕
-  if((seenBtn-=dt)>0)return;seenBtn=.2;const ok=canGo();if(btn.hidden===ok)btn.hidden=!ok;if(!ok)return;
-  const tr=diveTrace(save,place()),sp=tr&&P.SPECIES.find(q=>q.id===tr.id),s=sp?`${sp.name}　還有 ${tr.left} 竿`:'';if(sub.textContent!==s){sub.textContent=s;sub.hidden=!s;}
+  if((seenBtn-=dt)>0)return;seenBtn=.2;const ok=canGo();if(btn.hidden===ok)btn.hidden=!ok;
+  const tr=diveTrace(save,place()),sp=tr&&P.SPECIES.find(q=>q.id===tr.id),s=sp?`${sp.name}在附近・還有 ${tr.left} 竿`:'';if(chipTx.textContent!==s)chipTx.textContent=s;if(chip.hidden!==!s)chip.hidden=!s;
 }
 return{start,end,chestSpot,update(dt){hud(dt);update(dt);},active:()=>on||busy&&G.state==='dive',data:S,
   state:()=>({on,t,pos:pos.toArray(),yaw,fish:fish.map(a=>({id:a.sp.id,L:a.L,mode:a.mode,x:a.x,y:a.y,z:a.z,shot:a.shot,d:Math.hypot(a.x-pos.x,a.y-pos.y,a.z-pos.z)})),want:want.map(w=>w.sp.id),box:box&&{x:box.x,y:box.y,z:box.z,t:box.t},pitch,v:vel.length(),marks:marks.length,act,tip:tipKey})};
@@ -11709,9 +11719,9 @@ const css=document.createElement('style');css.textContent=`
 .wxp{--ink:#0a1a22;--deep:rgba(8,24,32,.94);--brass:#e3b968;--sea:#74d3cb;--line:rgba(227,185,104,.28);--dim:rgba(232,240,240,.72);color:#eef3f0;font-family:"Noto Sans TC","PingFang TC",system-ui,sans-serif}
 .wxp[hidden]{display:none!important}body.wxQuiet>*:not(#c):not(.wxp):not(#toast):not(#fade):not(script):not(style){visibility:hidden!important}
 .wxp h2,.wxp h3,.wxs{font-family:"Noto Serif TC","Songti TC","PMingLiU",serif;font-weight:700;letter-spacing:.06em}
-#wxNav{position:fixed;z-index:24;left:50%;top:calc(72px + env(safe-area-inset-top,0px));transform:translateX(-50%);display:flex;align-items:center;gap:9px;min-height:44px;padding:5px 14px 5px 7px;border-radius:24px;border:1px solid var(--line);background:linear-gradient(180deg,rgba(14,38,48,.82),rgba(6,20,27,.82));box-shadow:0 6px 18px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.12);color:#eef3f0;font-size:14px;white-space:nowrap;touch-action:manipulation}
+#wxNav{pointer-events:auto;display:flex;align-items:center;gap:9px;min-height:44px;padding:5px 14px 5px 7px;border-radius:24px;border:1px solid var(--line);background:linear-gradient(180deg,rgba(14,38,48,.82),rgba(6,20,27,.82));box-shadow:0 6px 18px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.12);color:#eef3f0;font-size:14px;white-space:nowrap;touch-action:manipulation}
 #wxNav svg{width:32px;height:32px;flex:none}#wxNav b{font-weight:700}#wxNav small{color:var(--dim);font-size:12px;font-variant-numeric:tabular-nums;margin-left:2px}
-#wxAct{position:fixed;z-index:27;left:50%;bottom:calc(254px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);min-height:52px;padding:0 24px;border-radius:26px;border:1px solid rgba(255,226,160,.7);background:linear-gradient(180deg,#f0cb7c,#bd8a35);color:#2a1a05;font-size:17px;font-weight:800;box-shadow:0 8px 24px rgba(0,0,0,.45),0 0 26px rgba(240,200,110,.45);white-space:nowrap;animation:wxpulse 2.2s ease-in-out infinite;touch-action:manipulation}
+#wxAct{order:-1;pointer-events:auto;min-height:52px;padding:0 22px;border-radius:18px;border:1px solid rgba(255,226,160,.7);background:linear-gradient(180deg,#f0cb7c,#bd8a35);color:#2a1a05;font-size:17px;font-weight:800;box-shadow:0 8px 24px rgba(0,0,0,.45),0 0 26px rgba(240,200,110,.45);white-space:nowrap;animation:wxpulse 2.2s ease-in-out infinite;touch-action:manipulation}
 @keyframes wxpulse{50%{box-shadow:0 8px 24px rgba(0,0,0,.45),0 0 44px rgba(255,214,120,.85)}}
 #wxCard{position:fixed;z-index:130;inset:0;display:flex;flex-direction:column;justify-content:flex-end;pointer-events:none;opacity:0;transition:opacity .9s}
 #wxCard.on{opacity:1}#wxCard:before,#wxCard:after{content:"";position:absolute;left:0;right:0;height:0;background:#000;transition:height 1s cubic-bezier(.2,.7,.2,1)}#wxCard:before{top:0}#wxCard:after{bottom:0}#wxCard.on:before,#wxCard.on:after{height:8vh}
@@ -11737,16 +11747,13 @@ const css=document.createElement('style');css.textContent=`
 #wxTour{position:fixed;z-index:131;right:max(14px,env(safe-area-inset-right));bottom:calc(18px + env(safe-area-inset-bottom,0px))}
 body.wxTouring>*:not(#c):not(#wxTour):not(#toast):not(#fade):not(script):not(style){visibility:hidden!important}body.wxTouring #wxTour,body.wxTouring #wxTour *{visibility:visible!important}
 @media(min-width:900px) and (min-height:601px){#wxAtlas header,#wxAtlas nav,#wxBody{width:min(1240px,100%);margin-inline:auto;box-sizing:border-box}#wxAtlas header{padding-top:22px}#wxAtlas header h2{font-size:30px}#wxBody.map{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:22px;align-items:start}#wxBody.map .wxd{margin-top:0}.wxmap{max-width:min(640px,calc(100vh - 190px))}#wxBody.list{display:grid;grid-auto-rows:max-content;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;align-items:stretch}#wxBody.list .wxd{margin:0;max-width:none;display:flex;flex-direction:column}#wxBody.list .tx{flex:1;display:flex;flex-direction:column}#wxBody.list .bt{margin-top:auto;padding-top:14px}#wxBody.list .im{height:200px;flex:none}#wxBody.relic{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:22px;align-items:start}#wxBody.relic .wxd{margin:4px 0 0}#wxAtlas button{cursor:pointer}#wxAtlas button:hover{filter:brightness(1.15)}}
-@media(max-width:700px){body.voyaging:not(.navOpen):has(#wxNav:not([hidden])) #fpsDisplay{top:calc(124px + env(safe-area-inset-top,0px))!important}}
-/* 轉動鏡頭出現「回正」時，海圖鈕讓出位置，右側按鈕不會往上疊到對話 */
-#boatCenter:not([hidden])~#boatChart{display:none!important}
 body.wxQuiet #wxNav,body.wxQuiet #wxAct,body.sheetOn #wxNav,body.sheetOn #wxAct,body.navOpen #wxNav{display:none!important}
-@media(orientation:landscape) and (max-height:600px){#wxAct{bottom:calc(150px + env(safe-area-inset-bottom,0px))}#wxNav{top:calc(10px + env(safe-area-inset-top,0px))}#wxBody.list{display:grid;grid-auto-rows:max-content;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}#wxBody.list .wxd{margin:0;max-width:none;width:100%}#wxBody.list .im{height:120px}#wxBody.relic{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:14px;align-items:start}#wxBody.relic .wxd{margin:4px 0 0}#wxAtlas header{padding-bottom:4px}#wxAtlas header h2{font-size:19px}#wxAct{bottom:calc(24px + env(safe-area-inset-bottom,0px))}#wxBody.map{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:14px;align-items:start}#wxBody.map .wxd{margin-top:0}#wxCard h2{font-size:34px}#wxCard .in{padding-bottom:calc(9vh + 8px)}#wxCard p{font-size:13.5px;line-height:1.6}.wxg{grid-template-columns:repeat(4,1fr)}#wxLoot{padding-top:34px}}
+@media(orientation:landscape) and (max-height:600px){#wxBody.list{display:grid;grid-auto-rows:max-content;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}#wxBody.list .wxd{margin:0;max-width:none;width:100%}#wxBody.list .im{height:120px}#wxBody.relic{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:14px;align-items:start}#wxBody.relic .wxd{margin:4px 0 0}#wxAtlas header{padding-bottom:4px}#wxAtlas header h2{font-size:19px}#wxBody.map{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:14px;align-items:start}#wxBody.map .wxd{margin-top:0}#wxCard h2{font-size:34px}#wxCard .in{padding-bottom:calc(9vh + 8px)}#wxCard p{font-size:13.5px;line-height:1.6}.wxg{grid-template-columns:repeat(4,1fr)}#wxLoot{padding-top:34px}}
 @media(prefers-reduced-motion:reduce){#wxAct{animation:none}#wxCard,#wxLoot{transition:none}}`;
 document.head.appendChild(css);
 const el=(tag,id,html)=>{const e=document.createElement(tag);e.id=id;e.className='wxp';if(html)e.innerHTML=html;e.hidden=true;document.body.appendChild(e);return e;};
 const nav=el('button','wxNav',`<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="18" fill="rgba(4,18,24,.7)" stroke="#e3b968" stroke-opacity=".6"/><g id="wxNeedle"><path d="M20 5l6 15-6-3.4L14 20z" fill="#f0cf8a"/><path d="M20 35l-5-13 5 2.6 5-2.6z" fill="#5e7f86"/></g></svg><span><b></b><small></small></span>`);
-const act=el('button','wxAct');const card=el('div','wxCard');const loot=el('div','wxLoot');const atlas=el('div','wxAtlas');const tourBtn=el('button','wxTour');tourBtn.className='wxp wxb p';tourBtn.textContent='結束環景';
+const act=el('button','wxAct');document.getElementById('voyageBar').appendChild(nav);document.getElementById('hudDock').prepend(act);const card=el('div','wxCard');const loot=el('div','wxLoot');const atlas=el('div','wxAtlas');const tourBtn=el('button','wxTour');tourBtn.className='wxp wxb p';tourBtn.textContent='結束環景';
 const hold=e=>['pointerdown','touchstart','click','wheel'].forEach(k=>e.addEventListener(k,q=>q.stopPropagation(),{passive:true}));[nav,act,card,loot,atlas,tourBtn].forEach(hold);
 const persist=()=>c.persist();
 
@@ -13917,12 +13924,12 @@ function click(a,v,GEAR){
 }
 /* 生效中的道具、自動調整提示位置 */
 const fxBar=document.getElementById('fxBar');
-function tick(){ const t1=document.getElementById('top'), t2=document.getElementById('top2');
-  const bot=e=>{ if(!e) return 0; const r=e.getBoundingClientRect(); return r.height>0?r.bottom:0; }; const y0=Math.max(bot(t1),bot(t2)), t3=document.getElementById('top3');
-  document.documentElement.style.setProperty('--hud2',Math.round(y0)+'px');
-  // 第三列（天賦、大師挑戰）跟著第二列一起顯示、隱藏、變淡
-  if(t3&&t2){ const cs=getComputedStyle(t2); t3.style.visibility=cs.display==='none'||cs.visibility==='hidden'?'hidden':''; t3.style.opacity=cs.opacity; }
-  const y=Math.max(y0,t3&&t3.style.visibility!=='hidden'?bot(t3):0);
+const hudIds=['top','voyageBar','hudNotes','fpsDisplay','pipFrame'],seen=new WeakSet();let layout=null;
+function tick(){
+  // 看得到的最低一列（右側的放大鏡不算）；提示、字幕、魚名卡都排在它下面
+  const hudRows=hudIds.map(id=>document.getElementById(id)).filter(el=>el&&el.closest('#hud')&&getComputedStyle(el).position!=='fixed');
+  if(layout)for(const el of hudRows)if(!seen.has(el)){seen.add(el);layout.observe(el);}
+  let y=0;for(const el of hudRows){const r=el.getBoundingClientRect();if(r.height>0&&getComputedStyle(el).visibility!=='hidden')y=Math.max(y,r.bottom);}
   const hudY=Math.round(y)+'px';
   if(document.documentElement.style.getPropertyValue('--hudY')!==hudY){
     document.documentElement.style.setProperty('--hudY',hudY);
@@ -13931,10 +13938,7 @@ function tick(){ const t1=document.getElementById('top'), t2=document.getElement
   if(fxBar) fxBar.innerHTML=CONS.filter(it=>it.min&&fxOn(it.id)).map(it=>`<span>${it.i} ${Math.ceil((S.fx[it.id]-now())/60000)}分</span>`).join('')+(fxOn('meal_str')?`<span>💪 ${Math.ceil((S.fx.meal_str-now())/60000)}分</span>`:''); }
 setInterval(tick,1000);
 window.addEventListener('fishing-tools-change',tick);
-if(typeof ResizeObserver!=='undefined'){
-  const layout=new ResizeObserver(tick);
-  for(const id of ['top','top2','top3']){const el=document.getElementById(id);if(el)layout.observe(el);}
-}
+if(typeof ResizeObserver!=='undefined')layout=new ResizeObserver(tick);
 window.addEventListener('resize',tick); setTimeout(tick,300);
 return {preview:()=>{c.P.previewFinish(document.getElementById('rodFinishPreview'),'rod',previewSkin.rod||S.skin.rod);c.P.previewFinish(document.getElementById('bobFinishPreview'),'bob',previewSkin.bob||S.skin.bob);},fxOn,enhance,drop,dropItem,lastDrop:()=>lastD,priceMul,useLeader,applySkins,render,click,matLine};
 }
@@ -14814,27 +14818,22 @@ function showTitle(){ if(!tEl) return; const t=S.titleSel&&S.titles.indexOf(S.ti
 showTitle();
 /* 介面 */
 const st=document.createElement('style'); st.textContent=`
-#talBtn{position:relative}#talBtn.dot::after{content:'';position:absolute;top:2px;right:2px;width:9px;height:9px;border-radius:50%;background:#ff5a4a}
 #talBox{position:fixed;inset:0;z-index:9;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center}
 #talBox.hidden{display:none}
 #talBox .tb{width:min(560px,100%);max-height:86vh;overflow:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;background:rgba(18,22,26,.97);border-radius:22px 22px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px));color:var(--fg)}
 #talBox h3{margin:0 0 4px;font-size:20px;display:flex;justify-content:space-between;align-items:center}
 #talBox .pt{font-size:13px;color:#ffd56a;margin-bottom:6px}#talBox .sec{margin:14px 0 4px;font-size:13px;color:var(--fg-dim)}
 #talBox .pips{letter-spacing:2px;color:#ffd56a}#talBox .tk{padding:6px 10px;margin:4px 0;border-radius:10px;background:rgba(255,255,255,.05);font-size:13px}#talBox .tk b{color:#ffd56a}#talBox .ttl small{font-size:11px;opacity:.85;font-weight:400}#talBox .ttl{display:inline-block;margin:4px 6px 0 0;padding:5px 10px;border-radius:12px;text-align:left;line-height:1.35;border:1px solid rgba(255,213,106,.4);background:rgba(255,213,106,.08);color:#ffe9a8;font-size:13px}#talBox .ttl.on{background:#ffd56a;color:#2a1a00;font-weight:800}
-#titleC{display:block;font-size:10px;color:#ffd56a;font-weight:800;line-height:1;margin-top:1px;white-space:nowrap;max-width:110px;overflow:hidden;text-overflow:ellipsis}
 #bossBan{position:fixed;left:50%;top:30%;transform:translate(-50%,-50%) scale(.6);z-index:25;text-align:center;padding:14px 28px;border-radius:18px;background:linear-gradient(135deg,rgba(60,10,10,.92),rgba(120,40,10,.92));border:2px solid #ffd56a;box-shadow:0 0 40px rgba(255,150,60,.7);opacity:0;pointer-events:none;transition:transform .35s cubic-bezier(.2,1.6,.4,1),opacity .35s}
 #bossBan.in{opacity:1;transform:translate(-50%,-50%) scale(1)}#bossBan.out{opacity:0;transform:translate(-50%,-60%) scale(.9)}#bossBan.hidden{display:none}
 #bossBan b{display:block;font-size:30px;color:#ffe9a8;letter-spacing:2px;text-shadow:0 2px 12px rgba(255,120,40,.9)}#bossBan small{display:block;margin-top:4px;font-size:13px;color:#ffd0a0;font-weight:700}
 #bossFlash{position:fixed;inset:0;z-index:24;background:#fff;opacity:0;pointer-events:none}#bossFlash.go{animation:bfl .6s ease-out}@keyframes bfl{0%{opacity:.85}100%{opacity:0}}#talBox .lock{color:var(--fg-dim);font-size:12px}#talBox .nw{font-size:11px;padding:1px 6px;border-radius:6px;background:#e5483a;color:#fff;vertical-align:2px}#talBox .on{color:#7ff0a8;font-weight:800}
-#top3{position:fixed;left:12px;top:calc(var(--hud2,110px) + 6px);z-index:5;display:flex;gap:8px;align-items:stretch;max-width:calc(100vw - 24px)}
-#talBtn{font-size:14px;padding:7px 14px;border-color:rgba(255,213,106,.45)}#talBtn em{font-style:normal;margin-left:6px;min-width:20px;padding:1px 6px;border-radius:999px;background:#e5483a;color:#fff;font-size:12px}#talBtn.has{box-shadow:0 0 0 1px rgba(255,213,106,.5),0 0 10px rgba(255,190,80,.45)}
-#bossBtn{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;padding:5px 14px 5px 12px;border-radius:16px;border:1px solid rgba(255,213,106,.7);background:linear-gradient(135deg,rgba(92,58,8,.92),rgba(150,98,20,.9));color:#ffe9a8;font-family:inherit;box-shadow:0 2px 10px rgba(0,0,0,.35);max-width:56vw;text-align:left}
-#bossBtn b{font-size:14px;letter-spacing:.5px;white-space:nowrap}#bossBtn small{font-size:11px;color:#ffd9a0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:52vw}
-#bossBtn:not(.on){flex-direction:row;align-items:center;gap:7px;border:1px solid #e5cb9180;background:linear-gradient(145deg,#254244ef,#0b2226f2);border-radius:12px;min-height:38px;box-shadow:inset 0 1px #ffffff18,0 2px 7px #07171626;padding:5px 9px}
-#bossBtn:not(.on) b{font-size:12px;color:#ffe2ac}
-#bossBtn:not(.on) small{padding:2px 6px;border-radius:10px;color:#302716;background:linear-gradient(#ffedba,#dbb575);font-size:11px;font-weight:800}
-#bossBtn.on{background:linear-gradient(135deg,rgba(110,30,20,.94),rgba(170,70,25,.92))}#bossBtn.ready{border-color:#7ff0a8;box-shadow:0 0 14px rgba(127,240,168,.6)}
-body.sheetOn #top3,body.ending #top3,body.athome #top3,body.catching #top3{display:none!important}
+#bossBtn{display:flex;align-items:center;gap:7px;min-height:40px;padding:5px 9px;border-radius:14px;border:1px solid #e5cb9180;background:linear-gradient(145deg,#254244ef,#0b2226f2);box-shadow:inset 0 1px #ffffff18,0 2px 7px #07171626;color:#ffe2ac;font-family:inherit;text-align:left;max-width:100%}
+#bossBtn b{font-size:12.5px;white-space:nowrap}#bossBtn svg{width:19px;height:19px}
+#bossBtn small{padding:2px 6px;border-radius:10px;color:#302716;background:linear-gradient(#ffedba,#dbb575);font-size:11px;font-weight:800;white-space:nowrap}
+#bossBtn.on{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:8px;row-gap:1px;padding:5px 13px 5px 10px;background:linear-gradient(135deg,rgba(110,30,20,.94),rgba(170,70,25,.92))}
+#bossBtn.on svg{grid-row:1/3}#bossBtn.on b{font-size:14px}#bossBtn.on small{padding:0;background:none;color:#ffd9a0;font-weight:500;overflow:hidden;text-overflow:ellipsis}
+#bossBtn.ready{border-color:#7ff0a8;box-shadow:0 0 14px rgba(127,240,168,.6)}
 #talBox .bcards{display:flex;flex-direction:column;gap:10px;margin-top:10px}
 #talBox .bcard{padding:12px 14px;border-radius:16px;background:linear-gradient(135deg,rgba(255,213,106,.10),rgba(255,140,60,.05));border:1px solid rgba(255,213,106,.28)}
 #talBox .bcard.on{border-color:#ffb067;background:linear-gradient(135deg,rgba(255,120,60,.18),rgba(255,213,106,.06))}#talBox .bcard.done{border-color:rgba(127,240,168,.35)}#talBox .bcard.lock{opacity:.5}
@@ -14843,7 +14842,7 @@ body.sheetOn #top3,body.ending #top3,body.athome #top3,body.catching #top3{displ
 #talBox .ba{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}#talBox .ba .big{padding:10px 18px;font-size:15px}#talBox .bst{width:100%;font-size:13px;color:#ffd9a0}#talBox .bst.ok{color:#7ff0a8;font-weight:800}`;
 document.head.appendChild(st);
 const box=document.createElement('div'); box.id='talBox'; box.className='hidden'; box.innerHTML='<div class="tb"></div>'; document.body.appendChild(box);
-const row3=document.createElement('div'); row3.id='top3'; document.body.appendChild(row3);
+const row3=document.getElementById('top3');
 const toolsButton=document.getElementById('tackleMenu');
 if(toolsButton){
   for(const id of ['bTour','bGoal','storyBtn']){
@@ -14861,8 +14860,9 @@ if(toolsButton){
   },true);
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.body.classList.contains('toolsOpen'))showTools(false);});
 }
-const btn=document.createElement('button'); btn.className='chip'; btn.id='talBtn'; btn.setAttribute('aria-label','天賦'); btn.innerHTML='天賦'; row3.appendChild(btn);
-function dot(){ checkTal(); const p=pts(); btn.innerHTML=`天賦${p>0?`<em>${p}</em>`:''}`; btn.classList.toggle('has',p>0); }
+const STAR='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.6 5.600 6.100.700-4.500 4.200 1.200 6-5.400-3-5.400 3 1.200-6L3.300 9.300l6.100-.700z"/></svg>';
+const btn=document.createElement('button'); btn.className='chip sm'; btn.id='talBtn'; btn.setAttribute('aria-label','天賦'); row3.appendChild(btn);
+function dot(){ checkTal(); const p=pts(); btn.innerHTML=`${STAR}天賦${p>0?`<em>${p}</em>`:''}`; btn.classList.toggle('has',p>0); }
 const row=(a,b,r)=>`<div class="row"><div class="nm"><b>${a}</b><small>${b}</small></div><div class="rt">${r}</div></div>`;
 let mode='tal';
 const spotIdx=z=>typeof SPOTS!=='undefined'?SPOTS.findIndex(q=>q.id===z):-1;
@@ -14898,14 +14898,15 @@ function render(){ if(mode==='boss'){ box.firstChild.innerHTML=bossView(); retur
   box.firstChild.innerHTML=h; }
 btn.addEventListener('click',()=>{ c.Snd.init&&c.Snd.init(); mode='tal'; render(); box.classList.remove('hidden'); });
 /* 主畫面的大師挑戰入口：金色膠囊按鈕。沒接挑戰時顯示可挑戰數量並發光；接了挑戰顯示目標、地點與目前是否符合條件 */
+const CROWN='<svg width="18" height="18" viewBox="0 0 24 24" fill="#ffd77b25" stroke="#f5cf88" stroke-width="1.7" stroke-linejoin="round"><path d="m2 6 5 5 5-8 5 8 5-5-3 11H5zM6 20h12"/></svg>';
 const bb2=document.createElement('button'); bb2.id='bossBtn'; bb2.setAttribute('aria-label','大師挑戰'); row3.appendChild(bb2);
 function bossBtn(){ const b=BOSS.find(x=>x.id===S.bossOn), avail=BOSS.filter(x=>(S.lv||1)>=x.lv&&!S.boss[x.id]).length;
-  if(b){ const st=bossState(b); bb2.setAttribute('aria-label','大師挑戰 '+b.name); bb2.className='on'+(st.ready?' ready':''); bb2.innerHTML=`<b>👑 ${b.name}</b><small>${st.ready?'✅ 條件符合，等牠咬餌':b.hint}</small>`; }
+  if(b){ const st=bossState(b); bb2.setAttribute('aria-label','大師挑戰 '+b.name); bb2.className='on'+(st.ready?' ready':''); bb2.innerHTML=`${CROWN}<b>${b.name}</b><small>${st.ready?'條件符合，等牠咬餌':b.hint}</small>`; }
   else if(bb2.classList.contains('on')||bb2.dataset.remaining!==String(avail)){
     bb2.dataset.remaining=String(avail);
     bb2.className=avail?'glow':'';
     bb2.setAttribute('aria-label','大師挑戰，'+(avail?avail+' 隻等你挑戰':'漁獲簿'));
-    bb2.innerHTML=`<svg width="18" height="18" viewBox="0 0 24 24" fill="#ffd77b25" stroke="#f5cf88" stroke-width="1.7" stroke-linejoin="round"><path d="m2 6 5 5 5-8 5 8 5-5-3 11H5zM6 20h12"/></svg><b>大師挑戰</b><small>${avail||'漁獲簿'}</small>`;
+    bb2.innerHTML=`${CROWN}<b>大師挑戰</b><small>${avail||'漁獲簿'}</small>`;
   }
   bb2.style.display=(S.lv||1)>=15?'':'none'; }
 bb2.addEventListener('click',()=>{ c.Snd.init&&c.Snd.init(); mode='boss'; render(); box.classList.remove('hidden'); });
@@ -15121,7 +15122,7 @@ body{--talk-y:calc(var(--act-base) + var(--act-size) / 2)}
 }
 body.voyaging:not(.navOpen) #moonSay{--mt:calc(max(var(--hudY,105px),env(safe-area-inset-top,0px) + 105px) + 52px);--mb:calc(env(safe-area-inset-bottom,0px) + 248px)}
 @media(orientation:portrait) and (max-height:600px){
-  body:not(.voyaging) #moonSay,body.navOpen #moonSay{--mr:calc(122px + env(safe-area-inset-right,0px));--mb:calc(env(safe-area-inset-bottom,0px) + 218px)}
+  body:not(.voyaging) #moonSay,body.navOpen #moonSay{--mt:calc(var(--hudY,145px) + 8px);--mb:calc(var(--act-base) + var(--act-size) + 112px)}
 }
 @media(orientation:portrait) and (max-height:520px){
   #moonSay{padding:4px 8px;line-height:1.35}
@@ -15656,12 +15657,12 @@ let cur=null, chaser=null; const pos=new T.Vector3(), dir=new T.Vector3(), tmp=n
 function hideChaser(){ if(chaser){ chaser.group.visible=false; chaser=null; } }
 function show(k){ holder.clear(); const m=models[k]; if(m) holder.add(m); }
 /* 介面 */
-const st=document.createElement('style'); st.textContent=`#lureHud{position:fixed;left:12px;top:calc(var(--hudY,150px) + 54px);z-index:5;width:min(190px,48vw);padding:6px 10px;border-radius:12px;background:rgba(16,22,28,.7);border:1px solid rgba(255,255,255,.16);color:#eaf2f8;font-size:11px;pointer-events:none}
+const st=document.createElement('style'); st.textContent=`#lureHud{width:min(190px,48vw);padding:7px 11px;font-size:12px}
 #lureHud.hidden{display:none}#lureHud .bar{position:relative;height:8px;border-radius:4px;background:rgba(255,255,255,.12);margin:6px 0 4px;overflow:hidden}
 #lureHud .bar i{position:absolute;top:0;bottom:0;background:rgba(127,240,168,.35)}#lureHud .bar b{position:absolute;top:-2px;width:4px;height:12px;border-radius:2px;background:#ffd56a}
 #lureHud .st{display:flex;justify-content:space-between}#lureHud .chase{color:#7ff0a8;font-weight:800}`;
 document.head.appendChild(st);
-const hud=document.createElement('div'); hud.id='lureHud'; hud.className='hidden'; hud.innerHTML='<div class="st"><span class="t"></span><span class="chase"></span></div><div class="bar"><i></i><b></b></div><div class="h">按住收線・短按抽竿</div>'; document.body.appendChild(hud);
+const hud=document.createElement('div'); hud.id='lureHud'; hud.className='hidden'; hud.innerHTML='<div class="st"><span class="t"></span><span class="chase"></span></div><div class="bar"><i></i><b></b></div><div class="h">按住收線・短按抽竿</div>'; document.getElementById('hudNotes').appendChild(hud);
 const hT=hud.querySelector('.t'), hC=hud.querySelector('.chase'), hBand=hud.querySelector('.bar i'), hDot=hud.querySelector('.bar b');
 function bobberVis(v){ P.bobber.children.forEach(o=>{ o.visible=v; }); }
 function start(at,bait,base){ const k=bait.lure, cf=LURE_CFG[k]; getModel(k); show(k);
@@ -15725,8 +15726,9 @@ const PN=220, pg2=new T.BufferGeometry(), pp=new Float32Array(PN*3); for(let i=0
 pg2.setAttribute('position',new T.BufferAttribute(pp,3)); const motes=new T.Points(pg2,new T.PointsMaterial({color:0xcfefff,size:.007,transparent:true,opacity:.55,depthWrite:false})); pip.scene.add(motes);
 const rays=[]; for(let i=0;i<5;i++){ const m=new T.Mesh(new T.PlaneGeometry(.35,4),new T.MeshBasicMaterial({color:0x9fdcff,transparent:true,opacity:.07,blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide})); m.position.set(-3+i*1.5,.6,-1.2); m.rotation.z=.35; pip.scene.add(m); rays.push(m); }
 const bub=[]; for(let i=0;i<14;i++){ const b=new T.Mesh(new T.SphereGeometry(.012,8,6),new T.MeshBasicMaterial({color:0xe8f8ff,transparent:true,opacity:.7})); b.visible=false; pip.scene.add(b); bub.push({b,v:0}); }
-const frame=document.createElement('div'); frame.id='pipFrame'; frame.innerHTML='<span>🎥 水下鏡頭</span>'; document.body.appendChild(frame);
-const pst=document.createElement('style'); pst.textContent=`#pipFrame{position:fixed;z-index:5;border:2px solid rgba(160,220,255,.7);border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.4);pointer-events:none;display:none}#pipFrame span{position:absolute;left:6px;top:4px;font-size:11px;font-weight:800;color:#dff4ff;text-shadow:0 1px 3px #000}`; document.head.appendChild(pst);
+const frame=document.createElement('div'); frame.id='pipFrame'; frame.innerHTML='<span>🎥 水下鏡頭</span>'; document.getElementById('hudSide').appendChild(frame);
+const pst=document.createElement('style'); pst.textContent=`#pipFrame{order:2;position:relative;width:min(44vw,240px);aspect-ratio:4/3;border:2px solid rgba(160,220,255,.7);border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.4);pointer-events:none;display:none}#pipFrame span{position:absolute;left:6px;top:4px;font-size:11px;font-weight:800;color:#dff4ff;text-shadow:0 1px 3px #000}
+@media(orientation:landscape) and (max-height:540px){#pipFrame{width:min(240px,calc((100vh - 274px)*4/3))}}@media(orientation:landscape) and (max-width:719px){#pipFrame{width:calc((100vh - 284px)*4/3)}}`; document.head.appendChild(pst);
 function releasePipFish(){
   if(pip.swimmer)pip.swimmer.dispose();
   if(pip.fish)pip.scene.remove(pip.fish);
@@ -15794,12 +15796,13 @@ function renderPiP(renderer,dt){ const on=(cur||pip.strikeT>0)&&(!c.uwOn||c.uwOn
   bub.forEach(o=>{ if(!o.b.visible) return; o.b.position.y+=o.v*dt; o.b.position.x+=dt*.2; if(o.b.position.y>1.4) o.b.visible=false; });
   if(pip.strikeT<=0&&!cur){ frame.style.display='none'; pip.burst=false; bub.forEach(o=>o.b.visible=false); return; }
   pip.cam.position.set(span*.45,.42,Math.max(.75,span*1.25)); pip.cam.lookAt(span*.4,.33,0);
-  renderer.getSize(vs); const w=Math.round(Math.min(vs.x*.44,240)), h=Math.round(w*.75), x=vs.x-w-10;
-  const hy=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--hudY'))||150, top=hy+52, yb=vs.y-top-h;
+  // 小窗的位置與大小由右側儀表欄的排版決定（不會壓到洩力與主按鈕），這裡只把畫面畫進那一格
+  if(frame.style.display!=='block'){frame.style.display='block';pip.boxT=0;}
+  if((pip.boxT=(pip.boxT||0)-dt)<=0){pip.boxT=.2;const r=frame.getBoundingClientRect();pip.box=[Math.round(r.left),Math.round(r.top),Math.round(r.width),Math.round(r.height)];}
+  renderer.getSize(vs); const [x,top,w,h]=pip.box, yb=vs.y-top-h; if(w<8||h<8) return;
   pip.cam.aspect=w/h; pip.cam.updateProjectionMatrix();
   const ac=renderer.autoClear; renderer.setScissorTest(true); renderer.setScissor(x,yb,w,h); renderer.setViewport(x,yb,w,h); renderer.autoClear=true;
-  renderer.render(pip.scene,pip.cam); renderer.setScissorTest(false); renderer.setViewport(0,0,vs.x,vs.y); renderer.autoClear=ac;
-  Object.assign(frame.style,{display:'block',left:x+'px',top:top+'px',width:w+'px',height:h+'px'}); }
+  renderer.render(pip.scene,pip.cam); renderer.setScissorTest(false); renderer.setViewport(0,0,vs.x,vs.y); renderer.autoClear=ac; }
 return {contact:()=>cur&&cur.hit,incoming:()=>cur&&cur.incoming?cur.incoming.clone():holder.position.clone(),renderPiP,start,update,press,release,end,chaser:()=>chaser,bobberVis,pos:()=>holder.position,interest:()=>cur?cur.interest:0,active:()=>!!cur};
 }
 /* ===== 晨霧：貼著水面的低霧層，迎光處被照亮 ===== */
@@ -17191,10 +17194,10 @@ let moonClock=0; function tick(dt){ tryCard(); moonClock-=dt; if(moonClock>0) re
 const sb=document.getElementById('startBtn'); if(sb)sb.addEventListener('click',()=>{playing=true;cardAt=performance.now()+1800;},{once:true});
 /* 手記面板 */
 const btn=document.createElement('button'); btn.className='chip sm'; btn.id='storyBtn'; btn.setAttribute('aria-label','老漁人的手記'); btn.textContent='📜';
-const t2=document.getElementById('top3')||document.getElementById('top2'); if(t2) t2.appendChild(btn);
+document.getElementById('top3')?.appendChild(btn);
 btn.innerHTML='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h15v18H5zM8 3v18M3 6h3M3 12h3M3 18h3M11 8h6M11 12h5"/></svg>'+'手記';
 const box=document.createElement('div'); box.id='storyBox'; box.className='hidden'; document.body.appendChild(box);
-const css=document.createElement('style'); css.textContent=`#storyBtn{position:relative;min-width:44px;min-height:44px;justify-content:center;background:var(--glass)!important;border:1px solid var(--stroke)!important;border-radius:999px;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}#storyBtn.dot::after{content:'';position:absolute;top:2px;right:2px;width:9px;height:9px;border-radius:50%;background:#ff5a4a}
+const css=document.createElement('style'); css.textContent=`
 #storyBox{position:fixed;inset:0;z-index:9;background:rgba(4,8,7,.66);display:flex;align-items:flex-end;justify-content:center;padding:calc(env(safe-area-inset-top,0px) + 40px) 10px calc(env(safe-area-inset-bottom,0px) + 10px)}#storyBox.hidden{display:none}
 #storyBox .pn{width:100%;max-width:520px;max-height:100%;overflow:auto;background:linear-gradient(180deg,#2a2216,#1a150e);border:1px solid rgba(230,200,140,.35);border-radius:18px;padding:16px 16px 18px;color:#f1e6cc;box-shadow:0 10px 40px rgba(0,0,0,.5)}
 #storyBox h3{margin:0 0 4px;font-size:19px;color:#ffe3a3}#storyBox .x{float:right;background:none;border:0;color:#f1e6cc;font-size:22px}
@@ -17254,7 +17257,7 @@ box.addEventListener('click',e=>{ const b=e.target.closest('[data-s]');
   }
   if(a==='close') box.classList.add('hidden'); else if(a==='back') render(); else if(a==='read'){ const ch=byId(b.dataset.v); if(ch.id==='c7'){ box.classList.add('hidden'); showEnding(ch); } else if(ch.reward==='mermaid'&&window.__mermaidReward){ box.classList.add('hidden'); window.__mermaidReward(ch,null,true); } else showPage(ch,false); } });
 btn.addEventListener('click',()=>{ window.SceneSound?.play('journal');window.SceneSound?.warm('leaf1','leaf2','leaf3','shut');render(); box.classList.remove('hidden'); });
-function dot(){ btn.classList.toggle('dot',st.done.some(id=>st.read.indexOf(id)<0)||active().some(ch=>!st.prog[ch.id])); }
+function dot(){ btn.classList.toggle('dotn',st.done.some(id=>st.read.indexOf(id)<0)||active().some(ch=>!st.prog[ch.id])); }
 dot();
 function freePage(t,h){ window.SceneSound?.play('leaf');box.innerHTML=`<div class="pn"><button class="x" data-s="close">✕</button><h3>📖 ${t}</h3><div class="page">${h}</div></div>`; box.classList.remove('hidden'); }
 return {progOf:id=>{ const ch=byId(id); return ch?prog(ch).slice():null; },isActive:id=>active().some(ch=>ch.id===id),page:freePage,intro:showIntro,needs,boost,onMeet,wants:id=>active().some(ch=>ch.tasks.some((t,i)=>t.t==='item'&&t.id===id&&prog(ch)[i]<t.n)),showEnding:()=>showEnding(byId('c7')),lock,onCatch,onPerfect,onItem,onScene,onBoss,tick,done:isDone};
@@ -17869,12 +17872,12 @@ function loadNext(){
   if(it.ready)pending.splice(pending.indexOf(it),1);
 }
 /* 介面 */
-const ui=document.createElement('div'); ui.id='hallUI'; ui.innerHTML='<div class="hj"><i></i></div><div class="ht"></div><div class="hn"></div><div class="hb"><button data-k="prev">◀</button><button data-k="exit">🏠 回小屋</button><button data-k="next">▶</button></div>'; document.body.appendChild(ui);
+const ui=document.createElement('div'); ui.id='hallUI'; ui.innerHTML='<div class="hj"><i></i></div><div class="ht"></div><div class="hn"></div><div class="hb"><button data-k="prev" aria-label="上一件"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#f0cd90" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14.500 5-7 7 7 7"/></svg></button><button data-k="exit"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#f0cd90" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.500 11.500 12 4l8.500 7.500M6 10v10h12V10"/></svg>回小屋</button><button data-k="next" aria-label="下一件"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#f0cd90" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.500 5 7 7-7 7"/></svg></button></div>'; document.body.appendChild(ui);
 const st=document.createElement('style'); st.textContent=`#hallUI{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px) + 18px);z-index:30;display:none;flex-direction:column;align-items:center;gap:10px;pointer-events:none}
 #hallUI .hj{position:fixed;left:22px;bottom:calc(env(safe-area-inset-bottom,0px) + 112px);width:110px;height:110px;border-radius:50%;background:rgba(20,14,8,.22);border:1px solid rgba(255,213,106,.28);pointer-events:auto;touch-action:none}#hallUI .hj i{position:absolute;left:33px;top:33px;width:44px;height:44px;border-radius:50%;background:rgba(255,233,168,.55)}@media (orientation:landscape){#hallUI .hj{left:calc(env(safe-area-inset-left,0px) + 18px);bottom:calc(env(safe-area-inset-bottom,0px) + 54px)}}   /* 搖桿縮小、變淡、橫向時貼在左下角，不再擋住吊著的標本 */
 #hallUI .ht{position:fixed;left:50%;top:30%;transform:translateX(-50%);max-width:84vw;padding:10px 16px;border-radius:14px;background:rgba(20,14,8,.85);color:#ffe9a8;font-size:15px;line-height:1.6;text-align:center;opacity:0;transition:opacity .4s;pointer-events:none}#hallUI .ht.on{opacity:1}
-#hallUI .hn{padding:6px 14px;border-radius:999px;background:rgba(20,14,8,.72);color:#ffe9a8;font-size:14px;font-weight:800}#hallUI .hb{display:flex;gap:10px;pointer-events:auto}
-#hallUI button{min-width:64px;padding:12px 16px;border-radius:999px;border:1px solid rgba(255,213,106,.6);background:rgba(42,31,14,.9);color:#ffe9a8;font-size:16px;font-weight:800;font-family:inherit}
+#hallUI .hn{padding:6px 14px;border-radius:999px;background:rgba(20,14,8,.72);color:#ffe9a8;font-size:14px;font-weight:800}#hallUI .hb{display:flex;overflow:hidden;pointer-events:auto;border-radius:18px;background:var(--panel);border:1px solid var(--panel-edge);box-shadow:inset 0 1px rgba(255,255,255,.13),0 3px 10px rgba(4,18,20,.28)}
+#hallUI button{display:flex;align-items:center;justify-content:center;gap:8px;min-width:66px;min-height:52px;padding:0 18px;border:0;border-radius:0;background:none;color:var(--ink);font:600 15px/1 inherit;font-family:inherit}#hallUI button+button{box-shadow:inset 1px 0 var(--hair)}#hallUI button:active{background:rgba(133,213,188,.26)}#hallUI button svg{pointer-events:none}
 body.inHall #hallUI{display:flex}body.inHall #homeUI,body.inHall #top,body.inHall #top2,body.inHall #top3,body.inHall #joy,body.inHall #bCam{display:none!important}`; document.head.appendChild(st);
 const nameEl=ui.querySelector('.hn'), joyEl=ui.querySelector('.hj'), knob=joyEl.querySelector('i'); let joy={x:0,y:0,id:null};
 function joyAt(e){ const r=joyEl.getBoundingClientRect(), dx=e.clientX-(r.left+r.width/2), dy=e.clientY-(r.top+r.height/2), d=Math.min(1,Math.hypot(dx,dy)/50), a=Math.atan2(dy,dx); joy.x=Math.cos(a)*d; joy.y=Math.sin(a)*d; knob.style.transform=`translate(${joy.x*40}px,${joy.y*40}px)`; }
@@ -19754,7 +19757,7 @@ const PWA=(()=>{ let deferred=null, installed=matchMedia('(display-mode: standal
   window.addEventListener('appinstalled',()=>{ installed=true; deferred=null; });
 /* 自動偵測新版本：網頁內建這次部署的版本號，定時（開啟時、每 10 分鐘、切回畫面時）比對伺服器上的 version.json；
    有新版就在畫面上方跳出「有新版本」，玩家按下後清掉舊快取並重新載入（存檔在 localStorage，不受影響） */
-(()=>{ const APP_VER='20261225045054'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
+(()=>{ const APP_VER='20261225064703'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
   { const tag=document.createElement('div'); tag.id='verTag'; tag.textContent='版本 '+APP_VER.slice(4,8)+'-'+APP_VER.slice(8,12); tag.style.cssText='position:fixed;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 6px);z-index:95;font:11px system-ui;color:rgba(255,255,255,.45);pointer-events:none';
     document.body.appendChild(tag); const sb=document.getElementById('startBtn'); if(sb) sb.addEventListener('click',()=>setTimeout(()=>tag.remove(),400)); }   /* 標題畫面右下角顯示版本號：一眼就能確認手機上跑的是不是最新版 */
   const bar=document.createElement('div');bar.id='updateNotice'; bar.style.cssText='position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translateX(-50%);z-index:90;display:none;align-items:center;gap:10px;padding:9px 14px;border-radius:999px;background:rgba(20,30,48,.92);border:1px solid rgba(255,214,120,.6);color:#ffe3a3;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.45);font-family:sans-serif';
@@ -24243,7 +24246,7 @@ function surgeFish(){ const f=G.f; if(!f.pos) return; const az=f.az0+f.theta, wa
 function sizeWord(w){ return w<.6?'小傢伙':w<2.5?'中型魚':w<8?'大魚！':'巨物！！'; }
 const SNAG={g:new THREE.Group()}; // Kept for existing UI cleanup.
 // 魚訊放大視窗：等魚時在右上角放大顯示浮標（浮標釣）或竿尖（沉底釣），小螢幕也看得清楚試咬與咬口
-const MAG=document.createElement('div'); MAG.id='magWin'; MAG.style.cssText='position:fixed;right:10px;top:calc(var(--hudY,150px) + 54px);z-index:6;width:74px;height:96px;border-radius:12px;border:1px solid rgba(243,235,205,.42);display:none;pointer-events:none;overflow:hidden';
+const MAG=document.createElement('div'); MAG.id='magWin'; MAG.style.display='none';
 // 放大視窗裡的浮標：用和 3D 浮標同一份外形與配色畫出立體感（左右明暗、清漆高光），不再是平面圖示
 function floatImage(){ const P0=window.__FLOAT_PROFILE||[[0,-.095],[.028,0],[.004,.06]], S=560, H=.27, cv=document.createElement('canvas'); cv.width=60; cv.height=Math.round(H*S); const g=cv.getContext('2d',{willReadFrequently:true}), cx=30, Y=y=>(.17-y)*S;
   const col=y=>{ const v=(y+.095)/.157; return v<.18?'#1d2a22':v<.2?'#c9a24a':v<.58?'#141414':v<.6?'#e8d27a':'#ff4a12'; };
@@ -24261,9 +24264,9 @@ MAG.innerHTML=`<svg viewBox="0 0 74 96" width="74" height="96"><defs><linearGrad
 <g id="magRod" style="display:none"><path id="magR1" d="" stroke="#1a1c20" stroke-width="4.2" fill="none" stroke-linecap="round"/><path id="magR2" d="" stroke="#22252a" stroke-width="3" fill="none" stroke-linecap="round"/><path id="magR3" d="" stroke="#f4f4f0" stroke-width="2" fill="none" stroke-linecap="round"/>
 <path id="magRh" d="" stroke="rgba(255,255,255,.28)" stroke-width="1" fill="none" transform="translate(-.8 0)"/>
 <circle id="magG0" r="2.4" fill="none" stroke="#a9adb3" stroke-width=".9"/><circle id="magG1" r="2" fill="none" stroke="#a9adb3" stroke-width=".8"/><circle id="magG2" r="1.6" fill="none" stroke="#a9adb3" stroke-width=".7"/><circle id="magG3" r="1.3" fill="none" stroke="#a9adb3" stroke-width=".6"/><circle id="magTip" r="1.6" fill="#ff5a1f"/></g></svg><div id="magT" style="position:absolute;left:0;right:0;bottom:0;text-align:center;font-size:11px;color:#dff;text-shadow:0 1px 2px #000"></div>`;
-document.body.appendChild(MAG); const magF=MAG.querySelector('#magF'), magT=MAG.querySelector('#magT');
+document.getElementById('hudSide').appendChild(MAG); const magF=MAG.querySelector('#magF'), magT=MAG.querySelector('#magT');
 function setMagText(label){if(magT.textContent!==label)magT.textContent=label;}
-function updMag(){ const magOn=save.mag==='on'||(save.mag!=='off'&&(D().n==='休閒'||D().n==='標準')); const on=(G.state==='wait'||G.state==='bite')&&!LURE.active?.()&&G.loc!=='ice'&&magOn; if(on!==(MAG.style.display==='block')){MAG.style.display=on?'block':'none';clearMagBounds();}
+function updMag(){ const magOn=save.mag==='on'||(save.mag!=='off'&&(D().n==='休閒'||D().n==='標準')); const on=(G.state==='wait'||G.state==='bite')&&!LURE.active?.()&&G.loc!=='ice'&&magOn; if(on!==(MAG.style.display==='block')){MAG.style.display=on?'block':'none';document.body.classList.toggle('magOn',on);clearMagBounds();}
   if(!on)return;
   MAG.classList.toggle('bottom',!!G.bottom);
   if(G.bottom){ magF.style.display='none'; const b=Math.min(1.2,rod.bendT||0), x2=37+b*24, y2=14+b*52, cx=37, cy=46;
@@ -25554,7 +25557,7 @@ function showLightSet(on){ if(showL) showL.intensity+=((on?1.4:0)-showL.intensit
 function onResize(){ W.resize(window.innerWidth,window.innerHeight); UW.resize(window.innerWidth,window.innerHeight); if(G.state==='catch')resizeCatchView(); }
 window.addEventListener('resize',onResize); onResize();
 W.setTime(G.hour,true);
-dockCameraButton($('bCam'),$('cameraSlot'),$('top'));
+dockCameraButton($('bCam'),[$('cameraSlot'),$('voyageCam')],$('top'));
 const screenCapture=createScreenCapture({canvas:W.renderer.domElement,button:$('bCam'),report:(m,k)=>toast(m,k,2200),captureState:scene=>SEA.photoTarget(scene),onCaptured:(scene,target)=>SEA.recordPhoto(scene,target),scene:()=>TIDE.active()?'tide':HOME3D.active()?'home':UW.active()?'underwater':END.on()?'ending':G.loc||'lake',save:persist});
 const fpsDisplay=createFPSDisplay(document,save.fps!==false);window.__setFPSVisible=on=>fpsDisplay.setEnabled(on);document.addEventListener('visibilitychange',()=>fpsDisplay.reset());
 const frameLimiter=createFrameLimiter(GAME_FPS_LIMIT,performance.now());window.__frameLimit=GAME_FPS_LIMIT;
@@ -25662,7 +25665,7 @@ requestAnimationFrame(frame);
       return digest?url+'?v='+digest.slice(0,8):url;
     });
     // 所有素材走同一條排隊：眼前需要的先下載、失敗自動重試、下載過的長期存在手機（src/asset-net.js）
-    const mirror="https://cdn.jsdelivr.net/gh/onerkk/swamp-angler@d5541f0b058f8efce6b3ca98bca5d59d8c947846/";
+    const mirror="https://cdn.jsdelivr.net/gh/onerkk/swamp-angler@2d4492158884788ddc115171de36b665e1462852/";
     const net=window.__NET=createAssetNet(window,{revisions,mirror:/\.github\.io$/.test(location.hostname)?mirror:'',report:(kind,msg)=>window.__DIAG?.add?.(kind,msg)});
     let bootLoc='lake';try{bootLoc=SPOTS[JSON.parse(localStorage.getItem('swampAngler.v1')||'{}').spot]?.loc||'lake';}catch(_){}
     net.setLanes(path=>{const W=window.__W,G=window.__G,loc=window.__SEALOC?.()||G?.loc||bootLoc;
@@ -25699,4 +25702,4 @@ requestAnimationFrame(frame);
   catch(e){ console.error(e); showErr('這個瀏覽器無法啟動 WebGL 3D 畫面。<br><small>'+String(e&&e.message||e)+'</small>'); }
 })();
 
-/*ENDAPPV:20261225045054*/
+/*ENDAPPV:20261225064703*/

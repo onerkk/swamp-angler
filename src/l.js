@@ -135,12 +135,12 @@ function click(a,v,GEAR){
 }
 /* 生效中的道具、自動調整提示位置 */
 const fxBar=document.getElementById('fxBar');
-function tick(){ const t1=document.getElementById('top'), t2=document.getElementById('top2');
-  const bot=e=>{ if(!e) return 0; const r=e.getBoundingClientRect(); return r.height>0?r.bottom:0; }; const y0=Math.max(bot(t1),bot(t2)), t3=document.getElementById('top3');
-  document.documentElement.style.setProperty('--hud2',Math.round(y0)+'px');
-  // 第三列（天賦、大師挑戰）跟著第二列一起顯示、隱藏、變淡
-  if(t3&&t2){ const cs=getComputedStyle(t2); t3.style.visibility=cs.display==='none'||cs.visibility==='hidden'?'hidden':''; t3.style.opacity=cs.opacity; }
-  const y=Math.max(y0,t3&&t3.style.visibility!=='hidden'?bot(t3):0);
+const hudIds=['top','voyageBar','hudNotes','fpsDisplay','pipFrame'],seen=new WeakSet();let layout=null;
+function tick(){
+  // 看得到的最低一列（右側的放大鏡不算）；提示、字幕、魚名卡都排在它下面
+  const hudRows=hudIds.map(id=>document.getElementById(id)).filter(el=>el&&el.closest('#hud')&&getComputedStyle(el).position!=='fixed');
+  if(layout)for(const el of hudRows)if(!seen.has(el)){seen.add(el);layout.observe(el);}
+  let y=0;for(const el of hudRows){const r=el.getBoundingClientRect();if(r.height>0&&getComputedStyle(el).visibility!=='hidden')y=Math.max(y,r.bottom);}
   const hudY=Math.round(y)+'px';
   if(document.documentElement.style.getPropertyValue('--hudY')!==hudY){
     document.documentElement.style.setProperty('--hudY',hudY);
@@ -149,10 +149,7 @@ function tick(){ const t1=document.getElementById('top'), t2=document.getElement
   if(fxBar) fxBar.innerHTML=CONS.filter(it=>it.min&&fxOn(it.id)).map(it=>`<span>${it.i} ${Math.ceil((S.fx[it.id]-now())/60000)}分</span>`).join('')+(fxOn('meal_str')?`<span>💪 ${Math.ceil((S.fx.meal_str-now())/60000)}分</span>`:''); }
 setInterval(tick,1000);
 window.addEventListener('fishing-tools-change',tick);
-if(typeof ResizeObserver!=='undefined'){
-  const layout=new ResizeObserver(tick);
-  for(const id of ['top','top2','top3']){const el=document.getElementById(id);if(el)layout.observe(el);}
-}
+if(typeof ResizeObserver!=='undefined')layout=new ResizeObserver(tick);
 window.addEventListener('resize',tick); setTimeout(tick,300);
 return {preview:()=>{c.P.previewFinish(document.getElementById('rodFinishPreview'),'rod',previewSkin.rod||S.skin.rod);c.P.previewFinish(document.getElementById('bobFinishPreview'),'bob',previewSkin.bob||S.skin.bob);},fxOn,enhance,drop,dropItem,lastDrop:()=>lastD,priceMul,useLeader,applySkins,render,click,matLine};
 }
