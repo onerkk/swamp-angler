@@ -33,7 +33,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#0b1210">
 <title>濕地垂釣</title>
-<link rel="preload" as="image" href="media/wetland-bass-share.jpg">
+<link rel="preload" as="image" href="media/wetland-bass-cover.webp">
 <script>
 /* Start one versioned request while the rest of the document is still arriving.
    Catch early rejections until the progress UI and retry handler are installed. */
@@ -47,11 +47,37 @@ if(typeof fetch==='function'&&typeof AbortController==='function'){
   window.__gameRequest={controller,request};
 }
 </script>
-<script defer src="vendor/three.min.js"></script>
-<script defer src="vendor/GLTFLoader.js?v=__APP_BUILD__"></script>
-<script defer src="vendor/DRACOLoader.js?v=__APP_BUILD__"></script>
-<script defer src="vendor/SkeletonUtils.js"></script>
-<script defer src="vendor/RGBELoader.js"></script>
+<script>
+/* 3D 引擎（六十萬位元組的程式）：依內容指紋存在手機，更新遊戲版本時不必重抓；第一次從鏡像抓，
+   2.5 秒沒有回應就同時向本站要，誰先到用誰。每一份都核對指紋，對不上就不用。 */
+window.__engine=(()=>{
+  const files=/*ENGINE_FILES*/[],mirror=/\.github\.io$/.test(location.hostname)?/*ENGINE_MIRROR*/'':'',NAME='swamp-angler-engine';
+  const hex=async text=>{try{const d=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));return [...new Uint8Array(d)].map(b=>b.toString(16).padStart(2,'0')).join('').slice(0,16);}catch(_){return '';}};
+  const get=async(url,sum)=>{const r=await fetch(url,{credentials:'omit'});if(!r.ok)throw new Error('HTTP '+r.status);const text=await r.text(),got=await hex(text);if(got&&got!==sum)throw new Error('內容不符');return text;};
+  const run=(text,name)=>{const el=document.createElement('script');el.dataset.src=new URL(name,location.href).href;el.textContent=text+'\n//# sourceURL='+name;document.head.appendChild(el);el.remove();};
+  const plain=src=>new Promise((ok,no)=>{const el=document.createElement('script');el.async=false;el.src=src;el.onload=ok;el.onerror=()=>no(new Error('下載失敗'));document.head.appendChild(el);});
+  async function load([path,sum],store){
+    const key=path+'?h='+sum;
+    try{const hit=await store?.match(key);if(hit){const text=await hit.text(),got=await hex(text);if(!got||got===sum)return text;}}catch(_){}
+    const near=()=>get(key,sum),far=mirror&&get(mirror+path,sum);
+    const text=await (far?new Promise((ok,no)=>{
+      let asked=false,left=1;const fail=e=>{if(--left<=0)no(e);},ask=()=>{if(asked)return;asked=true;left++;near().then(ok,fail);};
+      const later=setTimeout(ask,2500);far.then(t=>{clearTimeout(later);ok(t);},e=>{clearTimeout(later);ask();fail(e);});
+    }):near());
+    try{store?.put(key,new Response(text,{headers:{'Content-Type':'text/javascript'}})).catch(()=>{});}catch(_){}
+    return text;
+  }
+  return (async()=>{
+    let store=null;try{store=await caches.open(NAME);}catch(_){}
+    let codes;
+    try{codes=await Promise.all(files.map(f=>load(f,store)));}
+    catch(e){for(const [path,sum] of files)await plain(path+'?h='+sum);return;}   // 舊瀏覽器或中途失敗：用最普通的方式依序載入
+    files.forEach(([path,sum],i)=>run(codes[i],path+'?h='+sum));
+    try{const keep=new Set(files.map(([p,h])=>p+'?h='+h));for(const q of await store?.keys()||[]){const u=q.url.slice(q.url.indexOf('vendor/'));if(!keep.has(u))store.delete(q);}}catch(_){}
+  })();
+})();
+window.__engine.catch(()=>{});
+</script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -541,7 +567,7 @@ body:has(#intro:not(.hidden)) :is(#top,#top2,#top3,#bCam,#fpsDisplay,#act,#actSu
   background:#061619;
 }
 #intro::before{content:"";position:absolute;inset:0 0 0 0;z-index:-1;pointer-events:none;
-  background:linear-gradient(180deg,#04110e61,transparent 16%,transparent 36%,#061619b5 60%,#061619 76%),url("media/wetland-bass-share.jpg") right top / max(100vw,76svh) auto no-repeat}
+  background:linear-gradient(180deg,#04110e61,transparent 16%,transparent 36%,#061619b5 60%,#061619 76%),url("media/wetland-bass-cover.webp") right top / max(100vw,76svh) auto no-repeat}
 #intro>*{flex:none}
 #launchInfo{margin-bottom:auto;min-height:28px;font-size:12px;color:white;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:.04em;text-shadow:0 1px 5px #000}
 #intro .en{display:flex;align-items:center;gap:14px;font:600 11px/1.3 system-ui;letter-spacing:.38em;color:#ffd699;text-shadow:0 1px 5px #111}
@@ -572,7 +598,7 @@ body:has(#intro:not(.hidden)) :is(#top,#top2,#top3,#bCam,#fpsDisplay,#act,#actSu
 #intro #cloudLine{max-width:390px;font-size:12px!important;margin-top:12px!important;overflow-wrap:anywhere}
 @media(orientation:landscape){
   #intro{padding:6vh max(5vw,env(safe-area-inset-left,0px)) max(24px,6vh)}
-  #intro::before{background:linear-gradient(90deg,#061619 3%,#061619eb 22%,#0616199c 41%,transparent 71%),url("media/wetland-bass-share.jpg") right 24% / max(79vw,100vh) auto no-repeat}
+  #intro::before{background:linear-gradient(90deg,#061619 3%,#061619eb 22%,#0616199c 41%,transparent 71%),url("media/wetland-bass-cover.webp") right 24% / max(79vw,100vh) auto no-repeat}
   #intro #cloudLine,#intro p,#startBtn,#entryMeta,#entryWait{max-width:min(390px,43vw)}
 }
 @media(max-height:525px){
@@ -1133,7 +1159,7 @@ window.__entry=(()=>{
     button.textContent='重新載入';button.disabled=false;
     button.addEventListener('click',refresh);
   },20000);
-  await parsed;
+  await Promise.all([parsed,Promise.resolve(window.__engine).catch(()=>{})]);
   clearTimeout(engineTimer);
   if(slow){button.removeEventListener('click',refresh);button.disabled=true;button.textContent='正在載入遊戲…';}
   if(!window.THREE?.GLTFLoader||!window.THREE?.DRACOLoader){

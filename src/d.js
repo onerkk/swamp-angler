@@ -684,11 +684,21 @@ function recoverHome(err){Snd.setIndoor?.(false);if(window.__DIAG)window.__DIAG.
 /* 轉場的黑幕要等場景「準備好」才拉開：以前畫 3 幀就拉開，新場景的著色器編譯、貼圖和模型上傳還在進行，
    玩家看到的就是一進場先卡好幾下（實機診斷：進小屋後 4 秒內有 1.9、0.8、0.8、1.1 秒的停頓）。
    現在等到顯示卡上的著色器、貼圖、模型數量連續 14 幀沒有再增加（代表該準備的都準備完了）才拉開，最多等 7 秒 */
-function fadeOutWhenReady(){ let n=3, stable=0, last=''; const t0=performance.now(); const step=()=>{ const now=performance.now(), info=W.renderer.info, key=(info.programs?info.programs.length:0)+'/'+info.memory.textures+'/'+info.memory.geometries;
+/* 黑幕什麼時候拉開：看得到的每一件東西都真的畫出來了（著色器編好、貼圖傳完），鏡頭外的也準備好，才拉開。
+   以前是等「數量連續 14 格沒有變」，素材一直在進來就會一路等到 7 秒的上限。 */
+let readyFrames=0;
+function drawReady(since){
+  const R=W.renderer,gone=performance.now()-since;readyFrames=gone<60?0:readyFrames+1;
+  if(!R.beginBudget)return true;   // 沒有改版引擎：每件東西都是當場編好的
+  if(R.pendingDraws===0&&R.primeLeft===0)return true;
+  // 上限用時間和格數一起算：很慢的手機一格要好幾百毫秒，只看時間會太早拉開、先看到缺東西的畫面
+  return gone>18000||readyFrames>45&&gone>(R.pendingDraws===0?2600:6500);
+}
+function fadeOutWhenReady(){ let n=3, stable=0, last=''; const t0=performance.now(); W.renderer.primeReset?.(); const step=()=>{ const now=performance.now(), info=W.renderer.info, key=(info.programs?info.programs.length:0)+'/'+info.memory.textures+'/'+info.memory.geometries;
     if(key===last) stable++; else { stable=0; last=key; }
     const local=HOME3D.active()||TIDE.active();
     const wait=!local&&W.photoReady&&!W.photoReady(G.hour)&&now-t0<10000;
-    const settling=local?stable<3&&now-t0<1200:stable<14&&now-t0<7000;
+    const settling=local?stable<3&&now-t0<1200:!drawReady(t0);
   if(--n>0||wait||settling) requestAnimationFrame(step); else fadeEl.classList.remove('on'); }; requestAnimationFrame(step); }
 /* 現在不能離開的原因：照實際狀態說。以前不管在做什麼都說「先收線」，景色還在載入、手上拿著魚時根本沒有線可以收 */
 function busyNote(what){const s=G.state;return s==='travel'?'景色還在準備，到了再'+what:s==='catch'?'先決定手上這條魚的去留再'+what:s==='tide'?'先回到岸上再'+what:s==='ending'?'等這段演出結束再'+what:'先收線再'+what;}
@@ -1803,7 +1813,17 @@ let homeWarmAt=0;
 /* 標本館：一公尺以上的標本照真實大小吊掛展示（從小屋進去） */
 const TROPHY_HALL=createTrophyHall(W);
 { const hb=document.getElementById('bHall'); if(hb) hb.addEventListener('click',()=>{ Snd.init&&Snd.init(); TROPHY_HALL.enter(); }); }
-let initialFrame=true;
+let initialFrame=true,enterAt=0;
+/* 還在封面時就先在背景編著色器、傳貼圖：每 0.12 秒準備一點點，按下「開始釣魚」時大部分已經好了。
+   等到第一批模型、天空和環境光都到齊才開始，否則會照缺東西的樣子白編一輪 */
+let coverWarmAt=0,coverMs=0,coverDone=0;
+function warmCover(now){
+  if(!W.renderer.beginBudget||now-coverWarmAt<Math.max(120,coverMs*5)||document.hidden||graphicsRecovery.paused())return;
+  if(coverDone>6&&now-coverWarmAt<8000)return;   // 都備好就停手（不耗電），每 8 秒看一眼有沒有新到的東西
+  coverWarmAt=now;if(W.photoReady&&!W.photoReady(G.hour))return;
+  try{window.__frameSeconds=.1;update(.03,.03);window.__GEOLOD?.update(W.scene,W.camera,.03,window.__effectTier);if(W.scene.environment)W.warm?.();}catch(e){window.__DIAG?.add('cover-warm',e.message);}
+  coverMs=performance.now()-now;coverDone=W.scene.environment&&W.renderer.pendingDraws===0&&W.renderer.primeLeft===0?coverDone+1:0;
+}
 W.entryWork.add(()=>{
   const face=$('scare')?.querySelector('img[data-src]');
   if(face)face.src=face.dataset.src;
@@ -1813,6 +1833,7 @@ function frame(now){
   /* The opaque cover needs no 3D passes. Keep the tap responsive while assets
      stream in, and paint its acknowledgement before the first shader compile. */
   if(G.state==='intro'||pendingCoverPaint){
+    if(G.state==='intro'&&!pendingCoverPaint)warmCover(now);
     pendingCoverPaint=false;frameLimiter.reset(now);requestAnimationFrame(frame);return;
   }
   const frameSeconds=frameLimiter.step(now);
@@ -1854,9 +1875,11 @@ function frame(now){
     else if(UW.active())UW.render();
     else{
       window.__GEOLOD?.update(W.scene,W.camera,dt,window.__effectTier);
-      W.render();LURE.renderPiP(W.renderer,dt);
+      W.render(entering||fadeEl.classList.contains('on'));LURE.renderPiP(W.renderer,dt);
     }
-    if(entering&&!graphicsRecovery.paused()){
+    if(entering&&!enterAt){enterAt=now;W.renderer.primeReset?.();}
+    // 封面留到第一個畫面真的畫齊才收：不要先看到缺東西的湖
+    if(entering&&!graphicsRecovery.paused()&&(G.state!=='idle'||drawReady(enterAt))){
       entering=false;
       if(G.state==='idle')holdScene();
       window.__entry?.finish();

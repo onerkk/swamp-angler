@@ -54,6 +54,7 @@ def check(browser, url):
     """)
     page.goto(url, wait_until="domcontentloaded")
     page.wait_for_function("!!window.__GAME_READY")
+    page.evaluate("__W.renderer.beginBudget=null")   # 這裡一口氣推進很多格，著色器要當場編好
     assert not errors, errors
     assert page.evaluate("typeof window.nextTick === 'function'")
     driver = page.context.new_cdp_session(page)

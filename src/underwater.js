@@ -427,7 +427,7 @@ function render(){
   reflectWater();scene.environment=envMap&&window.__effectBudget?.environment!==false?envMap.texture:null;
   SU.uwMirOn.value=!low()&&!E.ice?1:0;if(SU.uwMirOn.value){reflect();R.shadowMap.needsUpdate=false;}
   // 水下有自己的曝光：水面上的曝光是配合天空亮度調的，直接沿用會讓夜裡比白天還亮
-  const ex=R.toneMappingExposure;R.toneMappingExposure=waterExposure(ex);try{R.render(scene,cam);}finally{R.toneMappingExposure=ex;}
+  const ex=R.toneMappingExposure;R.toneMappingExposure=waterExposure(ex);R.beginBudget?.(3,9e6);R.asyncShaders=true;try{R.render(scene,cam);}finally{R.asyncShaders=false;R.toneMappingExposure=ex;}
 }
 let exWas=0;
 function waterExposure(ex){const day=clamp(W.info.day,0,1),jump=exWas>0?ex/exWas-1:0;exWas=ex;return(.78-.16*sstep(.55,1,day))*(jump>.5?1+Math.min(1.4,jump):1);}   // 閃電那一瞬間，水裡也會亮一下
@@ -435,7 +435,8 @@ function waterExposure(ex){const day=clamp(W.info.day,0,1),jump=exWas>0?ex/exWas
 let prepDone=[new WeakSet(),new WeakSet()],prepAt='',prepFish=new Set();
 const wantPlace=()=>uwPlaceOf(c.place?c.place():'')||(W.isSea&&W.isSea()?'reef':'lake');
 function warm(m,k){
-  R.compile({isScene:true,environment:envMap?envMap.texture:null,fog:null,background:null,overrideMaterial:null,traverseVisible:f=>scene.traverseVisible(f),traverse:f=>f({material:k,isInstancedMesh:m.isInstancedMesh,isSkinnedMesh:m.isSkinnedMesh,geometry:m.geometry,receiveShadow:m.receiveShadow,instanceColor:m.instanceColor,skeleton:m.skeleton,morphTargetInfluences:m.morphTargetInfluences})},cam);
+  const lazy=R.asyncShaders;R.asyncShaders=true;   // 只送出編譯、不等它好：等魚時才不會每 0.2 秒頓一下
+  try{R.compile({isScene:true,environment:envMap?envMap.texture:null,fog:null,background:null,overrideMaterial:null,traverseVisible:f=>scene.traverseVisible(f),traverse:f=>f({material:k,isInstancedMesh:m.isInstancedMesh,isSkinnedMesh:m.isSkinnedMesh,geometry:m.geometry,receiveShadow:m.receiveShadow,instanceColor:m.instanceColor,skeleton:m.skeleton,morphTargetInfluences:m.morphTargetInfluences})},cam);}finally{R.asyncShaders=lazy;}
 }
 function prepare(){
   if(on)return true;const id=wantPlace();
@@ -447,12 +448,13 @@ function prepare(){
   const [m,k]=job,seen=prepDone[m.isInstancedMesh?1:0];seen.add(k);
   const bag=k.uniforms?Object.values(k.uniforms).map(u=>u&&u.value):[k.map,k.normalMap,k.roughnessMap,k.aoMap,k.alphaMap,k.emissiveMap,k.metalnessMap];
   if(prepWait<40&&bag.some(t=>t&&t.isTexture&&!t.isRenderTargetTexture&&t!==mirror.texture&&!(t.image&&(t.image.width||t.image.data)))){prepWait++;seen.delete(k);return false;}   // 圖還沒下載完，晚點再來
-  prepWait=0;for(const t of bag)if(t&&t.isTexture&&t!==mirror.texture)R.initTexture?.(t);
+  prepWait=0;
+  {const t=bag.find(t=>t&&t.isTexture&&t!==mirror.texture&&t.image&&!sent.has(t));if(t){sent.add(t);R.initTexture?.(t);seen.delete(k);return false;}}   // 一次只傳一張貼圖
   warm(m,k);
   return false;
 }
-let prepWait=0;
-R.domElement.addEventListener('webglcontextrestored',()=>{envKey='';prepDone=[new WeakSet(),new WeakSet()];prepAt='';prepFish=new Set();});
+let prepWait=0,sent=new WeakSet();
+R.domElement.addEventListener('webglcontextrestored',()=>{envKey='';prepDone=[new WeakSet(),new WeakSet()];prepAt='';prepFish=new Set();sent=new WeakSet();});
 const fit=()=>{const tall=cam.aspect<1;cam.fov=roam?(tall?70:58):(tall?54:46);cam.updateProjectionMatrix();};
 function resize(w,h){cam.aspect=w/h;fit();}
 return{scene,cam,start,end,prepare,roam:roamStart,roaming:()=>!!roam,update,resize,render,active:()=>on,setProgress:a=>{prog=clamp(a,0,1);},bite:()=>{if(on&&biteT<0){biteT=0;SU.uwDrop.value.set(0,0,W.U.uTime.value,1);}},place:()=>place};

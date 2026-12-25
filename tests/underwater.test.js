@@ -26,7 +26,7 @@ test('the reflection map is written in the encoding the lighting reads (dusk fis
 });
 test('the underwater view leaves the surface exposure and shadow settings as it found them',()=>{
   const code=src('underwater');
-  assert.match(code,/finally\{R\.toneMappingExposure=ex;\}/);
+  assert.match(code,/finally\{R\.asyncShaders=false;R\.toneMappingExposure=ex;\}/);
   assert.match(code,/if\(sets\.size<2\)break/,'only the last two places stay in memory');
 });
 test('close coral has two finer levels than the ones seen from the boat',()=>{

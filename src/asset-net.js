@@ -224,6 +224,20 @@ function installAssetNet(T,net,host=globalThis){
       im.onerror=()=>{host.URL.revokeObjectURL(o);if(again){again=false;net.forget(u).then(show);}else bad(new Error('圖片無法解碼 '+u));};im.src=o;},bad);show();
     return im;
   };
+  /* 岩壁、地面、水草這些大圖：在背景解好碼再交給遊戲。用一般圖片的話，2048 的圖會在「第一次被畫到」那一格才解碼，畫面停 70 毫秒。
+     ImageBitmap 不理會上傳時的上下翻轉，所以解碼時就照貼圖的設定翻好；解不開就退回一般圖片。 */
+  const picture=T.TextureLoader&&T.TextureLoader.prototype.load,early=/^models\/(wonders\/tex|underwater)\//;
+  if(picture&&host.createImageBitmap&&/Chrome\//.test(host.navigator?.userAgent||''))T.TextureLoader.prototype.load=function(url,ok,progress,fail){
+    const u=full(this,url),path=net.handles(u)&&net.pathOf(u);if(!path||!early.test(path))return picture.call(this,url,ok,progress,fail);
+    const m=this.manager,t=new T.Texture();m.itemStart(u);
+    const opt=()=>({imageOrientation:t.flipY?'flipY':'none',premultiplyAlpha:'none',colorSpaceConversion:'none'});
+    net.blob(u).then(b=>host.createImageBitmap(b,opt())).then(im=>{
+      const size=typeof budgetImageSize==='function'&&host.__resourcePolicy?budgetImageSize(im.width,im.height,host.__resourcePolicy):im;
+      return size.width<im.width?host.createImageBitmap(im,{resizeWidth:size.width,resizeHeight:size.height,resizeQuality:'high',premultiplyAlpha:'none',colorSpaceConversion:'none'}):im;
+    }).then(im=>{t.image=im;t.format=/\.jpe?g$/i.test(path)?T.RGBFormat:T.RGBAFormat;t.needsUpdate=true;try{if(ok)ok(t);}finally{m.itemEnd(u);}},()=>{
+      m.itemEnd(u);picture.call(this,url,x=>{t.image=x.image;t.format=x.format;t.needsUpdate=true;if(ok)ok(t);},progress,fail);}).catch(e=>console.error(e));
+    return t;
+  };
 }
 
 /* 哪些檔案是眼前要看的。scope：{loc 地點, site 秘境 id, sky(路徑) 是否為現在這個時段的天空照片} */

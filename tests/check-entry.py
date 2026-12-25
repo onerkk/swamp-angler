@@ -101,8 +101,8 @@ with common['Host'](('127.0.0.1', 0), partial(Handler, directory=str(ROOT))) as 
         assert page.locator('#entryWait').is_hidden()
         assert page.locator('#entryClock').is_hidden()
         assert page.locator('#startBtn').is_enabled()
-        assert not any('/lod/' in u or 'coral_gravel' in u for u in calls), calls
-        # Leaving the cover open should not compile or render a hidden lake.
+        assert not any('/lod/' in u or 'underwater/' in u for u in calls), calls
+        # 封面底下只做小額度的暖機（W.warm），不可以整格整格地畫被遮住的湖
         assert page.evaluate('''() => {
           const original=__W.render;
           let count=0;__W.render=()=>{count++};
@@ -134,12 +134,15 @@ with common['Host'](('127.0.0.1', 0), partial(Handler, directory=str(ROOT))) as 
           try{stepGame(4,true);}finally{r.render=base;}
           return checked>0;
         }''')
+        # 封面留到第一個畫面真的畫齊（著色器編好、貼圖傳完）才收，最多 6.5 秒
+        page.wait_for_function("()=>{stepGame(1,true);return document.getElementById('intro').classList.contains('hidden');}",timeout=60000)
         assert page.locator('#intro').is_hidden() and page.evaluate('__G.state')=='idle'
         assert page.evaluate('__G.saveRef.lv')==64
         page.wait_for_function("performance.getEntriesByType('resource').some(r=>r.name.includes('/lod/'))")
-        page.wait_for_function("performance.getEntriesByType('resource').some(r=>r.name.includes('coral_gravel'))")
+        # 水下素材等到拋竿後的空檔才抓（UW.prepare），進場時不搶頻寬
+        assert not any('models/underwater/' in u for u in calls), calls
         assert calls.count('/app_main.js')==1
-        print('PASS gzip progress',pct,'%, timer, 4 mobile sizes, engine, first draw, deferred meshes and underwater scene')
+        print('PASS gzip progress',pct,'%, timer, 4 mobile sizes, engine, first draw, deferred meshes')
         page.goto(base+'/?again',wait_until='domcontentloaded')
         page.wait_for_function('!!window.__GAME_READY && !!window.tick')
         assert calls.count('/app_main.js')==1, calls.count('/app_main.js')
@@ -158,8 +161,9 @@ with common['Host'](('127.0.0.1', 0), partial(Handler, directory=str(ROOT))) as 
         page.wait_for_function('!!window.__GAME_READY && !!window.tick')
         page.wait_for_function("document.querySelector('#cloudLine')?.textContent.includes('請稍候')")
         assert page.locator('#startBtn').is_enabled()
+        page.evaluate('__W.renderer.beginBudget=null')
         page.locator('#startBtn').tap()
-        page.evaluate('stepGame(4)')
+        page.wait_for_function("()=>{stepGame(2);return document.getElementById('intro').classList.contains('hidden')&&!document.getElementById('fade').classList.contains('on');}",timeout=60000)
         page.locator('#bSet').tap()
         waiting=page.get_by_role('button',name='連線中…')
         waiting.wait_for()

@@ -1332,7 +1332,21 @@ function storyStage(mode){
   return stage;
 }
 let cover=null;function setCover(c){cover=c;}
-function render(){prepareScene(scene);const updateWorld=scene.autoUpdate;const oldEnv=scene.environment;if(window.__effectBudget?.environment===false)scene.environment=null;const auto=renderer.shadowMap.autoUpdate,request=renderer.shadowMap.needsUpdate;
+/* 著色器在背景編、貼圖分批傳（vendor/three.min.js 的改版，說明在 tools/three/patch.cjs）。
+   黑幕後面放手去做；玩家看得到時每格只做一點，還沒好的東西晚幾格出現，不讓整個畫面停下來。 */
+function lazyPass(fn,covered,prime){
+  if(!renderer.beginBudget)return fn();
+  renderer.beginBudget(covered?48:2,covered?60e6:5e6);renderer.asyncShaders=true;if(prime!==false)primeHidden=covered?900:40;
+  try{return fn();}finally{renderer.asyncShaders=false;primeHidden=0;}
+}
+let primeHidden=0;
+function render(covered){return lazyPass(draw,covered);}
+/* 封面底下暖機：真的畫一次主畫面，但每次只准編幾支、傳一點 */
+function warmFrame(){
+  if(!renderer.beginBudget)return;renderer.beginBudget(6,24e6);renderer.asyncShaders=true;primeHidden=400;
+  try{draw();}finally{renderer.asyncShaders=false;primeHidden=0;}
+}
+function draw(){prepareScene(scene);const updateWorld=scene.autoUpdate;const oldEnv=scene.environment;if(window.__effectBudget?.environment===false)scene.environment=null;const auto=renderer.shadowMap.autoUpdate,request=renderer.shadowMap.needsUpdate;
  try{
   /* Assign the rod before any pass. Otherwise the first reflection and main
      view compile and draw it as world scenery, then draw it again in hand. */
@@ -1347,10 +1361,10 @@ function render(){prepareScene(scene);const updateWorld=scene.autoUpdate;const o
   const now=U.uTime.value,hz=window.__effectBudget?.shadowHz??20;
   renderer.shadowMap.autoUpdate=false;
   renderer.shadowMap.needsUpdate=renderer.shadowMap.enabled&&hz>0&&
-    (!sunLight.shadow.map||now-lastShadow>=1/hz&&
+    (!sunLight.shadow.map||renderer.shadowIncomplete||now-lastShadow>=1/hz&&
       (now-lastShadow>=.5||shadowView.changed(camera,U.uSunDir.value,scene,!!stage)));
   if(renderer.shadowMap.needsUpdate){
-    lastShadow=now;
+    renderer.shadowIncomplete=false;lastShadow=now;
     shadowView.capture(camera,U.uSunDir.value,scene);
   }
   const shadowNow=renderer.shadowMap.needsUpdate;
@@ -1377,6 +1391,7 @@ function render(){prepareScene(scene);const updateWorld=scene.autoUpdate;const o
   // 岩壁常擋掉大半天空：外海與洞裡先畫岩壁和樹，天空只補剩下露出來的地方，同一個像素不必算兩次
   const skyLate=clipSky&&(U.uSea.value>.5||api.caveDark>.3);if(skyLate){sky.renderOrder=-1.6;skyMat.depthTest=true;}
   gpuTimer.mark('實體');
+  if(primeHidden)renderer.primeScene(primeHidden);
   try{pass('main',()=>drawVisibility.draw(camera,()=>submerged.drawFish(camera,()=>radiance.render(scene,camera))));}
   finally{if(clipSky)sky.geometry.setDrawRange(0,Infinity);if(skyLate){sky.renderOrder=-10;skyMat.depthTest=false;}}
   gpuTimer.mark('後製');
@@ -1416,5 +1431,5 @@ function setWind(x,z,s){ const calm=seaMode?-.34:0; U.uWind.value.set(x,z,s+(cal
 const WT={d:new T.Vector3(.010,.019,.011),s:new T.Vector3(.018,.045,.026)};
 function setWaterTint(d,s){ WT.d.set(d[0],d[1],d[2]); WT.s.set(s[0],s[1],s[2]); }
 function tintTick(dt){ const k=Math.min(1,dt*.6); WU.uDeep.value.lerp(WT.d,k); WU.uScatter.value.lerp(WT.s,k); }
-return Object.assign(api,{ WU,waterReady:()=>waterRelief,setShelter,setCover,sunLight,hemi,drawVisibility,storyStage, syncOutdoorCamera,godRays,raysOn,setEffects,prepareScene,updateEnvironment,resetGraphics,suspendEffects,invalidateEnvironment,interiorReflection,radiance,qualityTextures,setWaterDetail,optics,setShadows,submerged,setWaterTint, tintTick, setIce, setRefl, reflHide:o=>reflHide.push(o), setSea, isSea:()=>seaMode, setPhotoHook, setPhotoActive, setWind, setWeather, renderer, scene, camera, player, head, U, EYE_Y, shoreR, lakeRadius:shoreR0, setTime, update, addRipple, swell, resize, setPR, getPR:()=>pr, setHeldCatch:o=>{heldCatch=o;}, render, info });
+return Object.assign(api,{ WU,warm:warmFrame,waterReady:()=>waterRelief,setShelter,setCover,sunLight,hemi,drawVisibility,storyStage, syncOutdoorCamera,godRays,raysOn,setEffects,prepareScene,updateEnvironment,resetGraphics,suspendEffects,invalidateEnvironment,interiorReflection,radiance,qualityTextures,setWaterDetail,optics,setShadows,submerged,setWaterTint, tintTick, setIce, setRefl, reflHide:o=>reflHide.push(o), setSea, isSea:()=>seaMode, setPhotoHook, setPhotoActive, setWind, setWeather, renderer, scene, camera, player, head, U, EYE_Y, shoreR, lakeRadius:shoreR0, setTime, update, addRipple, swell, resize, setPR, getPR:()=>pr, setHeldCatch:o=>{heldCatch=o;}, render, info });
 }

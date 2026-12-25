@@ -92,6 +92,7 @@ def check(browser, url):
     """)
     page.goto(url, wait_until="domcontentloaded")
     page.wait_for_function("!!window.__GAME_READY")
+    page.evaluate("__W.renderer.beginBudget=null")   # 這裡一口氣推進很多格，著色器要當場編好
 
     def step(count=1, draw=False):
         page.evaluate("""([count,draw])=>{

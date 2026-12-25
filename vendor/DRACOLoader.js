@@ -7,7 +7,8 @@
 		return;
 	}
 
-	const workerSource = typeof document !== 'undefined' && document.currentScript?.src;
+	// 首頁把這個檔案的內容直接執行時（引擎存在手機裡），網址改放在 data-src
+	const workerSource = typeof document !== 'undefined' && ( document.currentScript?.src || document.currentScript?.dataset?.src );
 	const _taskCache = new WeakMap();
 
 	class DRACOLoader extends THREE.Loader {

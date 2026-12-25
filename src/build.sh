@@ -33,7 +33,7 @@ sed -i -e "s/__APP_BUILD__/$STAMP/" -e "s/__SCAN_BUILD__/$SCAN_VERSION/" ../app_
 
 # 資產指紋與模型版本網址。主程式的首尾版本標記供首頁確認下載完整。
 ( cd .. && python3 - <<'PY'
-import os,hashlib,json
+import os,hashlib,json,re
 out={}
 for root,ds,fs in os.walk('.'):
     ds[:]=sorted(d for d in ds if d not in ('.git','src','dist','tests','.openai'))
@@ -67,6 +67,7 @@ with open('app_main.js','w') as f:
     print('素材鏡像：'+(ref or '停用，有 %d 個素材還沒提交'%len(dirty)))
     mark="/*ASSET_MIRROR*/''"; assert bundle.count(mark)==1
     bundle=bundle.replace(mark,json.dumps('https://cdn.jsdelivr.net/gh/onerkk/swamp-angler@'+ref+'/' if ref else ''))
+    open('.mirror','w').write(json.loads(re.search(r'mirror=("[^"]*")',bundle).group(1)) if re.search(r'mirror=("[^"]*")',bundle) else '')
     f.write(bundle.replace(marker,json.dumps(stamps,sort_keys=True,separators=(',',':'))))
 if not unchanged:
     with open('assets.json','w') as f: json.dump(out,f,separators=(',',':'))
@@ -76,6 +77,20 @@ PY
 # Use the decoded stream size after injecting model revisions, not the compressed HTTP length.
 APP_BYTES=$(wc -c < ../app_main.js | tr -d ' ')
 sed -e "s/__APP_BUILD__/$STAMP/g" -e "s/__APP_BYTES__/$APP_BYTES/g" a.html > ../index.html
+# 引擎檔案的內容指紋與鏡像位置寫進首頁（鏡像沿用素材那一個提交；引擎有改還沒提交就不用鏡像）
+( cd .. && python3 - <<'PY'
+import hashlib,json,os,subprocess
+names=['vendor/three.min.js','vendor/GLTFLoader.js','vendor/DRACOLoader.js','vendor/SkeletonUtils.js','vendor/RGBELoader.js']
+page=open('index.html',encoding='utf-8').read()
+files=[[n,hashlib.sha256(open(n,'rb').read()).hexdigest()[:16]] for n in names]
+dirty=subprocess.run(['git','status','--porcelain','--',*names],capture_output=True,text=True).stdout.strip()
+mirror=open('.mirror').read();os.remove('.mirror')
+for mark,value in (('/*ENGINE_FILES*/[]',json.dumps(files,separators=(',',':'))),("/*ENGINE_MIRROR*/''",json.dumps('' if dirty else mirror))):
+    assert page.count(mark)==1,mark
+    page=page.replace(mark,value)
+open('index.html','w',encoding='utf-8').write(page)
+PY
+)
 sed -i "s/const VER='[^']*'/const VER='swamp-$STAMP'/" ../sw.js
 echo "{\"v\":\"$STAMP\"}" > ../version.json
 echo "BUILT $STAMP"
