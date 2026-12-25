@@ -88,6 +88,7 @@ const deckAO=(()=>{
   plankMat.customProgramCacheKey=()=>'plank-contact-2'; }
 planks.receiveShadow=true;
 planks.userData.lake=true; scene.add(planks);
+let dockTop=()=>-9;   // 碼頭面的高度（碼頭範圍外是 -9）
 /* 碼頭上的真實道具（實物掃描）：水桶、魚箱和上面的漁夫帽、工具箱、救生圈、橡木桶。都靠邊放，不擋拋竿 */
 if(typeof realProp==='function'){ const dockProps=new T.Group(); dockProps.userData.lake=true; dockProps.visible=planks.visible; scene.add(dockProps); // Match the slightly tilted top face below each object instead of the taller collision box.
   const deckY=(x,z)=>{
@@ -96,6 +97,7 @@ if(typeof realProp==='function'){ const dockProps=new T.Group(); dockProps.userD
     const e=m4.elements;
     return e[13]+(.0275-e[4]*(x-e[12])-e[6]*(z-e[14]))/e[5]-.001;
   };
+  dockTop=(x,z)=>Math.abs(x)<1.45&&z>-3.35&&z<-3.2+.205*NPL?deckY(clamp(x,-1.2,1.2),z):-9;
   const put=(name,x,z,ry,rx,y)=>realProp(T,name,o=>dockProps.add(seatProp(T,o,x,y==null?deckY(x,z):y,z,ry,rx)));
   put('wooden_bucket_01',-.98,-2.5,.4); put('plastic_crate_01',.98,-1.9,.15); put('fishermans_hat',.98,-1.9,.9,0,deckY(.98,-1.9)+.26);
   put('metal_toolbox',.95,.7,-.2); put('lifebuoy',-.92,1.5,.8,-Math.PI/2); put('wine_barrel_01',.82,4.9,0); put('wooden_bucket_01',.2,5.3,1.1); }
@@ -525,7 +527,7 @@ const reel=new T.Group(); rodGroup.add(reel);
   const bail=new T.Mesh(new T.TorusGeometry(.034,.0016,6,20,Math.PI),chromeMat); bail.rotation.y=Math.PI/2; bail.position.set(.044,-.085,0); reel.add(bail); }
 reel.name='tackleReel';
 const crank=new T.Group(); crank.position.set(-.008,-.085,.034); reel.add(crank);
-const knobObj=new T.Object3D(); knobObj.position.set(0,-.05,.014); crank.add(knobObj);   /* 搖柄把手的位置（手要握的點）：真實釣竿載入後改成模型上量到的把手 */
+const knobObj=new T.Object3D(); knobObj.name='ReelKnob'; knobObj.position.set(0,-.05,.014); crank.add(knobObj);   /* 搖柄把手的位置（手要握的點）：真實釣竿載入後改成模型上量到的把手 */
 { const arm=new T.Mesh(new T.BoxGeometry(.006,.055,.005),darkMetal); arm.position.y=-.024; crank.add(arm);
   const knob=new T.Mesh(new T.CylinderGeometry(.008,.008,.022,12),gripMat); knob.rotation.x=Math.PI/2; knob.position.set(0,-.05,.014); crank.add(knob); }
 // Machined reel details: rotor, line-roller, drag dial and fastener heads.
@@ -1438,5 +1440,5 @@ const previewFinish=createTacklePreview(W,(kind,id)=>{
  const body=root.children[0],texture=paintFloat(body.material,colors[0],colors[1],id);let i=0;root.traverse(o=>{if(o.userData.floatAntenna){o.material.color.setHex(i++%2?colors[1]:colors[0]).convertSRGBToLinear();o.material.metalness=id==='gold'?.8:0;}});root.rotation.z=-.2;return{root,focus:new T.Vector3(0,.035,0),dispose:()=>texture.dispose()};
 });
 
-return { foam, foamBurst, dockMats:{plankMat,postMat,beamMat}, rodGroup, reelObj:reel, crankObj:crank, knobObj, setRodLook,setFloatLook,previewFinish,rod, updateRod, setLine, holdTackle, bobber, splash, updateFx, shadow, SPECIES, RAR, getFish };
+return { foam, foamBurst, dockTop:(x,z)=>dockTop(x,z), dockMats:{plankMat,postMat,beamMat}, rodGroup, reelObj:reel, crankObj:crank, knobObj, setRodLook,setFloatLook,previewFinish,rod, updateRod, setLine, holdTackle, bobber, splash, updateFx, shadow, SPECIES, RAR, getFish };
 }

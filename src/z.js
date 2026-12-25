@@ -188,9 +188,19 @@ function restMemorialProps(lamp,pin,t){
 function makeMemorial(load){ const T=THREE, g=new T.Group();
   const chair=new T.Group(); load('models/home/Rockingchair_01.glb',m=>{ const o=m.scene.clone(true); o.traverse(x=>{ x.frustumCulled=false; }); chair.add(o); });
   chair.position.set(.42,memorialDeck-.10164,-2.55); chair.rotation.y=Math.PI; g.add(chair);
-  const poleM=new T.MeshStandardMaterial({color:0xb8975a,roughness:.55}), pole=new T.Group();
-  { const m=new T.Mesh(new T.CylinderGeometry(.009,.02,3.2,10),poleM); m.position.y=1.6; pole.add(m);
-    for(let i=1;i<9;i++){ const r=new T.Mesh(new T.TorusGeometry(.02-.0011*i,.004,6,14),poleM); r.rotation.x=Math.PI/2; r.position.y=i*.36; pole.add(r); } }
+  /* 爺爺的竹竿：真的竹子一節一節，越往竿尖節越長、越細；節上有一圈凸起的竹環，舊了的竹皮黃中帶褐、靠節處較深，竿柄纏著手汗磨黑的棉繩 */
+  const pole=new T.Group();
+  { const L=3.2,N=17,prof=[],tint=[];const rad=y=>.0135*Math.pow(1-y/L,.85)+.0022;let y=0;
+    const put=(h,r,c)=>{prof.push(new T.Vector2(r,h));tint.push(c);};put(0,0,.55);put(0,rad(0),.6);
+    for(let k=0;k<N;k++){const len=L*(.6+.8*k/(N-1))/N,e=Math.min(L,y+len),q=.86+.2*Math.abs(Math.sin(k*2.7));put(y+.012,rad(y)*.985,q*.82);put(y+len*.5,rad(y+len*.5)*.965,q);put(e-.012,rad(e)*.99,q*.86);
+      if(k<N-1){put(e-.004,rad(e)*1.02,.62);put(e,rad(e)*1.2+.0004,.7);put(e+.003,rad(e)*1.12,.5);put(e+.007,rad(e)*.98,.72);}y=e;}
+    const geo=new T.LatheGeometry(prof,12),n=prof.length,col=new Float32Array(geo.attributes.position.count*3),base=new T.Color(0xa98448),dark=new T.Color(0x5d4322),c=new T.Color();
+    for(let v=0;v<col.length/3;v++){const seg=Math.floor(v/n),t=tint[v%n]*(.93+.07*Math.sin(seg*2.1+v%n));c.copy(dark).lerp(base,Math.min(1,Math.max(0,(t-.42)/.5)));c.toArray(col,v*3);}
+    geo.setAttribute('color',new T.BufferAttribute(col,3));
+    const m=new T.Mesh(geo,new T.MeshStandardMaterial({vertexColors:true,roughness:.42,metalness:0,envMapIntensity:.6}));m.castShadow=true;pole.add(m);
+    const wrap=new T.Mesh(new T.CylinderGeometry(.0158,.0162,.34,14,34),new T.MeshStandardMaterial({color:0x3a2c1e,roughness:.95}));
+    {const a=wrap.geometry.attributes.position;for(let v=0;v<a.count;v++){const h=a.getY(v),k=1+.05*Math.sin(h*2*Math.PI/.0201);a.setX(v,a.getX(v)*k);a.setZ(v,a.getZ(v)*k);}wrap.geometry.computeVertexNormals();}
+    wrap.position.y=.24;pole.add(wrap); }
   pole.position.set(.82,.83,-2.45); pole.rotation.set(-.32,0,.12); g.add(pole);
   return {g,chair,pole}; }
 /* ===== 結局之後的湖：碼頭盡頭常駐老漁人的椅子、竹竿與月光色的燈；滿月前後的夜晚，湖面亮起月潮 ===== */

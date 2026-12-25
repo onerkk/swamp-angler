@@ -813,8 +813,9 @@ body:is(.fighting,.underwater,.catching) :is(#top2,#top3) button,body:is(.fighti
 body.immersive #menuBar{background:none;border-color:transparent;box-shadow:none}body.immersive #menuBar .ib{box-shadow:none}
 /* 窄螢幕：先收圖示與留白，字不縮到看不清 */
 @media(max-width:400px){#menuBar .ib{width:42px}#top2>*{padding:0 7px}#baitI{display:none}#top .ledger{padding-right:9px;column-gap:6px}}
+@media(max-width:380px){#menuBar .ib{width:39px}#top .ledger{padding:0 7px 0 3px;column-gap:5px}.purse{gap:3px}.purse .coinIcon{width:12px;height:12px;flex:none}#depthChip svg{display:none}#top2 .conditions{gap:4px}}
 @media(orientation:portrait) and (max-height:600px){#boatTools>button{min-height:48px;gap:1px;padding-block:3px}#boatTools svg{width:21px;height:21px}#dragDock{height:42px}}
-@media(max-width:345px){#menuBar .ib{width:38px}#top .purse{font-size:12px!important}#top2>*{font-size:12px;padding:0 5px;gap:3px}#top2 .conditions{font-size:11px;gap:3px}#depthChip svg{display:none}#top .ledger{padding:0 7px 0 4px;column-gap:5px}.lvr{width:32px;height:32px}.purse{gap:0}.purse .coinIcon{display:none}#top .ledger #titleC{max-width:66px}#top2 #tackleMenu,.camSlot{flex-basis:40px!important}.camSlot{width:40px}#boatDial{gap:6px;padding-right:9px}#boatDial #boatCourse{padding-left:7px}#boatDial b{font-size:15px}#boatDial svg{width:32px;height:32px}}
+@media(max-width:345px){#top2 #baitChip{letter-spacing:-.04em;padding:0 3px;font-size:11px}#menuBar .ib{width:38px}#top .purse{font-size:12px!important}#top2>*{font-size:12px;padding:0 5px;gap:3px}#top2 .conditions{font-size:11px;gap:3px}#depthChip svg{display:none}#top .ledger{padding:0 7px 0 4px;column-gap:5px}.lvr{width:32px;height:32px}.purse{gap:0}.purse .coinIcon{display:none}#top .ledger #titleC{max-width:66px}#top2 #tackleMenu,.camSlot{flex-basis:40px!important}.camSlot{width:40px}#boatDial{gap:6px;padding-right:9px}#boatDial #boatCourse{padding-left:7px}#boatDial b{font-size:15px}#boatDial svg{width:32px;height:32px}}
 /* 夠寬時（橫拿、平板）：玩家牌、釣況條、選單排成同一列；航行指引放在羅盤與選單中間 */
 @media(orientation:landscape),(min-width:600px){#voyageBar #wxNav{order:2}#boatKeys{order:3}}
 @media(min-width:720px){
@@ -937,6 +938,7 @@ window.__CDN={base:'https://cdn.jsdelivr.net/gh/onerkk/swamp-angler@main/',on:fa
 <div id="hudDock">
   <div id="dockPanel">
     <div id="boatTools">
+      <button id="viewBtn" type="button" hidden aria-label="切換視角"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="3.100"/><path d="M5.800 20c.300-4.500 2.600-7 6.200-7s5.900 2.500 6.200 7M3 9V5.500h3.500M21 9V5.500h-3.500"/></svg><span>第一人稱</span></button>
       <button id="boatCenter" type="button" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4M9 15l3-7 3 7"/></svg><span>回正</span></button>
       <button id="boatChart" type="button" hidden aria-label="秘境海圖"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.2"/><path d="M12 5.4l2.3 6.6-2.3 6.6L9.7 12z"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2"/></svg><span>海圖</span></button>
       <button id="boatView" type="button" hidden><svg viewBox="0 0 24 24"><path d="M2 12q10-16 20 0-10 16-20 0Z"/><circle cx="12" cy="12" r="3"/></svg><span>第三人稱</span></button>

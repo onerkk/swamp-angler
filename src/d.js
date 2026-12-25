@@ -211,7 +211,9 @@ function toastHome(...a){ homeToast=true; try{ toast(...a); } finally{ homeToast
 function toast(msg,cls,ms){ if(G.state==='dive'||G.state==='tide'&&!homeToast) return;   /* 在泥灘上不顯示釣魚那邊的提示（魚群出現等） */ if(window.__ENDON&&window.__ENDON()) return;
   if(G.state==='home'&&!homeToast&&!document.body.classList.contains('sheetOn')) return;   // 在小屋裡（選單開著時除外）收不到外面（湖上、海上、天氣、魚群、鯨魚…）的訊息   // 結局演出時，遊戲裡的任何提示都不顯示
   ui.toast.innerHTML=msg; ui.toast.className='show '+(cls||''); clearTimeout(toastTimer); toastTimer=setTimeout(()=>{ ui.toast.className=''; },ms||1700); }
-function setCoins(){ ui.coin.textContent=save.coins.toLocaleString(); }
+/* 上排玩家牌很窄：一百萬以上改寫成「131.2萬」，永遠看得到完整數字（商店裡仍是精確數） */
+const coinText=n=>n<1e6?n.toLocaleString():(Math.floor(n/1e3)/10).toLocaleString('en',{minimumFractionDigits:n<1e8?1:0,maximumFractionDigits:n<1e8?1:0})+'萬';
+function setCoins(){ ui.coin.textContent=coinText(save.coins); }
 setCoins();
 let lastLbl='', lastSub='', lastHot=null;
 function setAct(lbl,sub,hot){ if(lbl!==lastLbl){ ui.actLbl.innerHTML=lbl; lastLbl=lbl; } if(sub!==lastSub){ ui.sub.textContent=sub; lastSub=sub; ui.sub.classList.remove('fade'); void ui.sub.offsetWidth; if(['idle','wait','cast','lure'].indexOf(G.state)>=0) ui.sub.classList.add('fade'); }
@@ -228,6 +230,12 @@ const practice=createDockPractice($('dockPractice'),save,()=>persist());
 if(!SPOTS[save.spot]||(SPOTS[save.spot].kayak&&!save.kayak)||(SPOTS[save.spot].yacht&&!save.yacht))save.spot=0;
 if(typeof save.hour==='number'&&Number.isFinite(save.hour))G.hour=save.hour;
 const ARMS=createArms(W,P); window.__ARMS=ARMS;
+/* 第三人稱主角：站著釣魚時（碼頭、冰湖、遊艇釣位）預設從身後看，「視角」鈕可切換，記在存檔裡 */
+const ANGLER=createAngler(W,P,{G,
+  enabled:()=>save.view3!==false&&!HOME3D.active()&&!TIDE.active()&&!TROPHY_HALL.active()&&!UW.active()&&!END.on()&&!G.cinePan&&!(G.drillK>.01)&&!G.look,
+  standing:()=>{const s=SPOTS[G.spot];return !s.kayak&&!(s.yacht&&G.boatStation==='helm');},
+  foot:(x,z,eye)=>G.loc==='lake'?Math.max(.2,P.dockTop?P.dockTop(x,z):eye-1.65):eye-1.62,
+  ground:(x,z,eye)=>G.loc==='ice'?eye-1.62:Math.max(W.swell?W.swell(x,z,G.t):0,G.loc==='lake'&&P.dockTop?P.dockTop(x,z):-9)});
 try{window.__REAL=createReal(W,P,SPOTS[save.spot].loc||'lake',G.hour);}catch(error){console.warn('場景細節載入失敗',error);}
 function period(h){ h=((h%24)+24)%24; return h>=4.8&&h<8.5?'dawn':h<16.5&&h>=8.5?'day':h>=16.5&&h<19.8?'dusk':'night'; }
 const PER_WAIT={dawn:.75,day:1.1,dusk:.75,night:1.0};
@@ -1112,6 +1120,14 @@ function stowRod(pk){ P.rodGroup.position.set(0,-.55*pk,.1*pk); P.rodGroup.rotat
 const chase=createBoatCamera(T,W.camera,PH);
 const boatView=$('boatView'),boatCenter=$('boatCenter'),boatMenu=$('boatMenu');
 const boatChart=$('boatChart'),boatStationButton=$('boatStation'),voyageBar=$('voyageBar'),viewLabel=boatView.querySelector('span');
+const viewBtn=$('viewBtn'),viewText=viewBtn.querySelector('span');
+/* 站著釣魚時的視角切換：從身後看主角，或回到自己的眼睛 */
+function viewTile(){
+  const s=SPOTS[G.spot],no=!ANGLER.ready()||s.kayak||G.state!=='idle'||G.voyaging||!!(s.yacht&&G.boatStation==='helm');
+  if(viewBtn.hidden!==no)viewBtn.hidden=no;
+  const t=save.view3===false?'第三人稱':'第一人稱';if(viewText.textContent!==t)viewText.textContent=t;
+}
+viewBtn.addEventListener('click',()=>{save.view3=save.view3===false;persist();toast(save.view3?'從身後看':'用自己的眼睛看','good',1200);});
 let readoutAt=0;
 function showBoatMenu(open){
   document.body.classList.toggle('navOpen',open);
@@ -1276,6 +1292,7 @@ function sceneMissing(){
   if(!WON.arrived(SPOTS[G.spot]?.id))need.push('地形與岩壁');
   if(!sea&&!SHORE.ready())need.push('岸邊樹林');
   if(sea&&!SEA.reefReady())need.push('礁岩');
+  if(ANGLER.expected())need.push('釣魚的人');
   return need;
 }
 /* 在湖邊時先把出海要用的船、天空、遠景存進手機，出發時就不用等。開啟「節省數據」時不預先下載 */
@@ -1288,7 +1305,7 @@ const arrival=createArrival(window,{fade:fadeEl,net:window.__NET,missing:sceneMi
   leave:{ok:()=>true,label:()=>SEA.loc()==='lake'?'先進場，畫面會陸續補上':'先回湖邊',
     go:()=>{ if(SEA.loc()==='lake'){fadeEl.classList.remove('on');G.state='idle';}else{G.state='idle';goSpot(0);} }}});window.__ARRIVAL=arrival;
 /* 缺東西時停在「移動中」，到齊才讓玩家操作 */
-function holdScene(){ window.__NET?.pump(); if(arrival.hold(SPOTS[G.spot].name,()=>{ if(G.state==='travel')G.state='idle'; })){ G.state='travel'; return true; } return false; }
+function holdScene(){ window.__NET?.pump(); if(ANGLER.expected())ANGLER.load(); if(arrival.hold(SPOTS[G.spot].name,()=>{ if(G.state==='travel')G.state='idle'; })){ G.state='travel'; return true; } return false; }
 // 診斷：替幾個可能很重的動作計時，長任務就能指名是誰（存檔、換釣點、場景釋放、避障路徑、小屋進出）
 if(window.__DIAG&&window.__DIAG.timed){ const D=window.__DIAG; persist=D.timed('存檔',persist); startRetrieve=D.timed('收線路徑',startRetrieve); goSpot=D.timed('換釣點',goSpot);
   for(const [o,k,n] of [[WL,'setSpot','載入釣點場景'],[WL,'setZone','載入水域'],[W,'suspendEffects','釋放場景顯示資源'],[PH,'route','避障路徑'],[HOME3D,'enter','進小屋'],[HOME3D,'exit','離開小屋']]) if(o&&typeof o[k]==='function') o[k]=D.timed(n,o[k]); }
@@ -1753,7 +1770,7 @@ function update(dt,elapsed=dt){
       W.head.position.z-=.99*sstep(0,1,G.drillK);
       if(G.drillK>.42)P.rodGroup.visible=false;
     }
-    ARMS.update(!G.boatExterior&&!UW.active()&&G.state!=='ending'&&!landscapeCatch,G.state,G.power,dt,G.drillK>.01?{k:G.drillK,grip:(sd,o)=>ICE.grip(sd,o)}:{k:WL.padOn(),grip:WL.padGrip}); } SKY.update(dt,((G.hour%24)+24)%24); MIST.update(dt); ICE.update(dt);
+    ARMS.update(!ANGLER.shown()&&!G.boatExterior&&!UW.active()&&G.state!=='ending'&&!landscapeCatch,G.state,G.power,dt,G.drillK>.01?{k:G.drillK,grip:(sd,o)=>ICE.grip(sd,o)}:{k:WL.padOn(),grip:WL.padGrip}); } SKY.update(dt,((G.hour%24)+24)%24); MIST.update(dt); ICE.update(dt);
   { const z=WL.zoneId?WL.zoneId():'', tgt=G.loc==='ice'?[.03,.08,.12]:G.loc==='sea'?(z==='reef'?[.02,.2,.25]:[.01,.08,.2]):[.04,.13,.15], v=SEE_U.value, k=Math.min(1,dt*1.5);   // 水下物體混入的水色依地點
     v.set(v.x+(tgt[0]-v.x)*k,v.y+(tgt[1]-v.y)*k,v.z+(tgt[2]-v.z)*k); }
   { const inWonder=SPOTS[WL.zoneIndex()].wonder, zr=WL.zoneId&&WL.zoneId()==='reef'&&!inWonder?1:0, k=Math.min(1,dt*.8); W.U.uReef.value+=(zr-W.U.uReef.value)*k;
@@ -1784,6 +1801,7 @@ function update(dt,elapsed=dt){
     const height=W.swell(G.base.x,G.base.z,G.t);
     chase.update(dt,G.base,G.head,G.boatV,yacht,yacht?SEA.hullDims():null,height);
   }
+  ANGLER.update(dt);ANGLER.camera(dt);viewTile();
   syncLineAnchors(P.rodGroup,rod,rodPose,attached?bob.position:null);
   W.camera.updateWorldMatrix(true,false);
   if(attached)lineEndpoint.copy(bob.position);
@@ -1812,6 +1830,7 @@ const graphicsRecovery=createGraphicsRecovery(W.renderer.domElement,{save:persis
 let homeWarmAt=0;
 /* 標本館：一公尺以上的標本照真實大小吊掛展示（從小屋進去） */
 const TROPHY_HALL=createTrophyHall(W);
+if(ANGLER.expected())ANGLER.load();   // 封面期間就先把主角備好，進場時人已經站在碼頭上
 { const hb=document.getElementById('bHall'); if(hb) hb.addEventListener('click',()=>{ Snd.init&&Snd.init(); TROPHY_HALL.enter(); }); }
 let initialFrame=true,enterAt=0;
 /* 還在封面時就先在背景編著色器、傳貼圖：每 0.12 秒準備一點點，按下「開始釣魚」時大部分已經好了。

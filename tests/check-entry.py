@@ -136,7 +136,9 @@ with common['Host'](('127.0.0.1', 0), partial(Handler, directory=str(ROOT))) as 
         }''')
         # 封面留到第一個畫面真的畫齊（著色器編好、貼圖傳完）才收，最多 6.5 秒
         page.wait_for_function("()=>{stepGame(1,true);return document.getElementById('intro').classList.contains('hidden');}",timeout=60000)
-        assert page.locator('#intro').is_hidden() and page.evaluate('__G.state')=='idle'
+        assert page.locator('#intro').is_hidden()
+        # 素材還沒到齊時會停在「移動中」並顯示下載進度，到齊才能操作
+        page.wait_for_function("()=>{stepGame(1,true);return __G.state==='idle'&&__G.third;}",timeout=90000)
         assert page.evaluate('__G.saveRef.lv')==64
         page.wait_for_function("performance.getEntriesByType('resource').some(r=>r.name.includes('/lod/'))")
         # 水下素材等到拋竿後的空檔才抓（UW.prepare），進場時不搶頻寬
