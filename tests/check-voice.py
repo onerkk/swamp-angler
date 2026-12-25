@@ -197,6 +197,11 @@ def check(page, base, case):
         tap('#startBtn')
         ev('vqa.sim(3)')
         wait(180)
+        for _ in range(120):     # 封面要等第一眼的畫面都畫好才收起
+            if ev("document.getElementById('intro').classList.contains('hidden')"):
+                break
+            ev('vqa.sim(1)')
+            wait(150)
 
     def saved():
         return ev("JSON.parse(localStorage.getItem('swampAngler.v1'))")
