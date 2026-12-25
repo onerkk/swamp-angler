@@ -25,6 +25,12 @@
 
 | 編號 | 錄音者與標題 | 遊戲片段 |
 | --- | --- | --- |
+| [271673](https://freesound.org/s/271673/) | odilonmarcenaro，garden pond hydrophone | s_pond |
+| [249758](https://freesound.org/s/249758/) | blaukreuz，140816_Brela_HarborSub5 | s_thrust |
+| [349883](https://freesound.org/s/349883/) | thaighaudio，063015 Hydrophone water bubbles 2 | s_seep |
+| [653896](https://freesound.org/s/653896/) | therealdeevee，Submarine sonar ping | s_ping1 |
+| [679407](https://freesound.org/s/679407/) | adviseme333，Dipping below water 2 | s_dip1 |
+| [249750](https://freesound.org/s/249750/) | matthiastidlund，Camera shutter in Sony A55 | s_shutter1 |
 | [147599](https://freesound.org/s/147599/) | felix.blume，Wind blowing and howling in an antenna and its wire on the top of the chilean cliff. | s_howl |
 | [195878](https://freesound.org/s/195878/) | blaukreuz，130723_Brela_CavityWave_4824 | s_slap |
 | [328307](https://freesound.org/s/328307/) | felix.blume，Aquatic sound of the mangrove from the boat close to Punta Allen in the Sian Ka'an Biosphere Reserve | s_reef |

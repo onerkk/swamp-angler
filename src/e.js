@@ -150,7 +150,7 @@ function render(){
     h+='<div class="tabs" style="flex-wrap:wrap;margin-bottom:6px">'+RG.map(([k,n])=>{ const L=SPECIES.filter(s=>k==='all'||(s.loc||'lake')===k||(s.loc==='both'&&(k==='lake'||k==='sea'))); return `<button class="tab${rg===k?' on':''}" data-a="dexrg" data-v="${k}">${n} ${L.filter(s=>save.dex[s.id]).length}/${L.length}</button>`; }).join('')+'</div>';
     h+='<div class="note" style="font-size:12px">點任一種查看詳細資料</div>';
     h+=SPECIES.filter(inRg).map(sp=>{ const d=save.dex[sp.id], r=RAR[sp.rar];
-      return `<div class="dexrow" data-a="dex" data-v="${sp.id}"><img class="dexth" data-th="${sp.id}" alt="" src="${DEXV.cached(sp.id,!!d)||DEXV.BLANK}">`+row(d?sp.name+(window.__VAR?' '+window.__VAR.dots(sp.id):''):'？？？',`${r.name}，LVL ${sp.lvl[0]}–${sp.lvl[1]}，${dexStyle(sp)}`,d?`${dexCount(sp,d)}<br><small>${dexBest(sp,d)}</small>`:'<small>未釣獲</small>',r.col)+'</div>'; }).join(''); }
+      return `<div class="dexrow" data-a="dex" data-v="${sp.id}"><img class="dexth" data-th="${sp.id}" alt="" src="${DEXV.cached(sp.id,known(sp.id))||DEXV.BLANK}">`+row(d?sp.name+(window.__VAR?' '+window.__VAR.dots(sp.id):''):metUnder(sp.id)?sp.name:'？？？',`${r.name}，LVL ${sp.lvl[0]}–${sp.lvl[1]}，${dexStyle(sp)}`,d?`${dexCount(sp,d)}<br><small>${dexBest(sp,d)}</small>`:metUnder(sp.id)?'<small>水下拍過</small>':'<small>未釣獲</small>',r.col)+'</div>'; }).join(''); }
   }
   } else if(cur==='home'){
     const HM=window.__HOME, hd=HM.data(), t=HM.tank(), nm=id=>(SPECIES.find(s=>s.id===id)||{}).name||id, dt=d=>CatchRecords.date(d)?.toLocaleDateString('zh-TW')||'';
@@ -239,8 +239,13 @@ function render(){
   }
   shB.innerHTML=h; if(cur==='set')refreshVoices();
   if(cur==='shop'&&shopTab==='skin')requestAnimationFrame(()=>ECO.preview());
-  { const dsp=cur==='log'&&dexSel&&SPECIES.find(s=>s.id===dexSel); if(dsp) DEXV.show(dsp,$('dexCv'),!!save.dex[dsp.id]); else { DEXV.stop(); if(cur==='log') DEXV.thumbs(SPECIES.map(s=>[s,!!save.dex[s.id]])); } }
+  { const dsp=cur==='log'&&dexSel&&SPECIES.find(s=>s.id===dexSel); if(dsp) DEXV.show(dsp,$('dexCv'),known(dsp.id)); else { DEXV.stop(); if(cur==='log') DEXV.thumbs(SPECIES.map(s=>[s,known(s.id)])); } }
 }
+// 水下拍過就認得牠：圖鑑看得到樣子、名字和愛吃的餌，釣獲後才有完整資料
+const metUnder=id=>!!(save.dive&&save.dive.sp&&save.dive.sp[id]), known=id=>!!save.dex[id]||metUnder(id);
+/* 愛吃什麼、在哪個水層，按一下就把手上的餌和釣棚都調好 */
+function tackleRow(sp){ const K=window.__TACKLE; if(!K||sp.special||sp.noSell||sp.loc==='tide') return ''; const b=K.bait(sp), l=window.__layerOf(sp), now=save.bait===b.use.id&&(save.depth==null?1:save.depth)===l;
+  return `<div class="dexsec">${b.picky?'最愛的餌：'+b.best.name+(b.have?'':'（手邊沒有）'):'不太挑餌'}<br>常在水層：${window.__LAYER_N[l]}<button class="sbtn${now?'':' pri'}" data-a="tackle" data-v="${sp.id}" style="width:100%;min-height:44px;margin-top:9px"${now?' disabled':''}>${now?'已經配好了':`換上${b.use.name}，釣${window.__LAYER_N[l].split('・')[0]}`}</button></div>`; }
 // 圖鑑詳細頁：未釣獲只給出沒線索，釣獲後顯示完整資料
 const TIME_N={dawn:'清晨',day:'白天',dusk:'傍晚',night:'夜晚'}, STAT_N=[['pow','力量'],['spd','速度'],['agi','靈活'],['stam','耐力'],['jump','跳躍']];
 const SPECIAL_N={golden:'傳說魚：極少出現，月光灣機率較高',moonkoi:'傳說魚：只在月光灣的特殊夜晚現身',king:'終章 Boss：深淵之王'};
@@ -254,8 +259,8 @@ function dexWhere(sp){ const L=sp.loc||'lake';
 function dexPage(sp){ const d=save.dex[sp.id], r=RAR[sp.rar], wh=dexWhere(sp), tm=sp.time||{};
   const tmax=Math.max(...Object.values(tm),0), bestT=Object.keys(TIME_N).filter(k=>tm[k]&&tm[k]>=tmax*.9).map(k=>TIME_N[k]).join('、')||'不限';
   let h=`<button class="sbtn" data-a="dexback">← 返回列表</button>`;
-  h+=`<div class="dexview${d?'':' sil'}"><canvas id="dexCv"></canvas><small>${d?'拖曳旋轉':'剪影'}</small></div>`;
-  h+=`<div class="dexhd" style="--rc:${r.col}"><div><b>${d?sp.name:'？？？'}</b><small>${r.name}${d?'｜'+sp.sci:''}</small></div></div>`;
+  h+=`<div class="dexview${known(sp.id)?'':' sil'}"><canvas id="dexCv"></canvas><small>${known(sp.id)?'拖曳旋轉':'剪影'}</small></div>`;
+  h+=`<div class="dexhd" style="--rc:${r.col}"><div><b>${known(sp.id)?sp.name:'？？？'}</b><small>${r.name}${known(sp.id)?'｜'+sp.sci:''}</small></div></div>`;
   if(sp.loc==='tide'){
     const time=LOW_TIDE_WINDOWS.map(([a,b])=>[a,b].map(v=>String(v).padStart(2,'0')+':00').join('–')).join('、');
     h+=`<div class="dexsec">${wh.area}<br>遊戲退潮時段　${time}<br>${dexStyle(sp)}・${TIDE_DIG[sp.id]?.desc||'靠近後點選泥面上的生物。'}</div>`;
@@ -265,11 +270,11 @@ function dexPage(sp){ const d=save.dex[sp.id], r=RAR[sp.rar], wh=dexWhere(sp), t
     return h+`<div class="dexsec">${sp.desc||''}</div><div class="dexgrid"><span>體長</span><b>${sp.len.join('–')} 公分</b><span>完整個體售價</span><b>🪙 ${prices}</b><span>採集紀錄</span><b>${dexCount(sp,d)}</b><span>最長紀錄</span><b>${CatchRecords.length(d.bl)}</b>${first?'<span>首次採集</span><b>'+first.toLocaleDateString('zh-TW')+'</b>':''}</div>`;
   }
   h+=`<div class="dexsec">出沒地點：${wh.area}${wh.best.length?'<br>最佳釣點：'+wh.best.join('、'):''}<br>活躍時段：${bestT}${sp.special&&SPECIAL_N[sp.special]?'<br>'+SPECIAL_N[sp.special]:''}</div>`;
-  if(!d){ h+='<div class="dexsec dim">還沒釣到這種魚，釣到後會解鎖外觀、介紹與完整資料。</div>'; return `<div style="--rc:${r.col}">${h}</div>`; }
+  if(!d){ h+=metUnder(sp.id)?tackleRow(sp)+'<div class="dexsec dim">水下拍過了，還沒釣到。釣到後會解鎖介紹與完整資料。</div>':'<div class="dexsec dim">還沒釣到這種魚。放聽潮號下水拍到牠，可以先看見外觀和愛吃的餌；釣到後解鎖完整資料。</div>'; return `<div style="--rc:${r.col}">${h}</div>`; }
   const W=x=>sp.k*Math.pow(x/100,3), wl=W(sp.len[0])*.9, wu=W(sp.len[1])*1.12, val=w=>Math.round(sp.price*Math.pow(w+.3,.85)*r.mult*.4);
   h+=`<div class="dexsec">${sp.desc||''}</div>`;
   if(window.__VAR&&!sp.special&&!sp.noSell) h+=window.__VAR.dexRow(sp.id);
-  if(window.__layerOf&&!sp.special) h+=`<div class="dexsec" style="opacity:.85">🎚️ 常在水層：${window.__LAYER_N[window.__layerOf(sp)]}</div>`;
+  h+=tackleRow(sp);
   h+=`<div class="dexgrid"><span>體長</span><b>${sp.len[0]}–${sp.len[1]} 公分</b><span>體重</span><b>${fmtW(wl)}–${fmtW(wu)}</b><span>等級</span><b>LVL ${sp.lvl[0]}–${sp.lvl[1]}</b><span>參考售價</span><b>${sp.noSell?'保育類・不可販售':'🪙 '+val(wl).toLocaleString()+'–'+val(wu).toLocaleString()}</b><span>拉扯型態</span><b>${styOf(sp.id).n}</b></div>`;
   if(sp.f){ h+='<div class="dexsec">'+STAT_N.map(([k,n])=>{ const mx=Math.max(...SPECIES.map(s=>s.f?s.f[k]||0:0),.01), v=Math.min(1,(sp.f[k]||0)/mx);
     return `<div class="dexbar"><span>${n}</span><i><em style="width:${(v*100).toFixed(0)}%"></em></i></div>`; }).join('')+'</div>'; }
@@ -446,6 +451,7 @@ shB.addEventListener('click',e=>{
   else if(a==='logmode'){ logMode=v; dexSel=null; render(); shB.scrollTop=0; return; }
   else if(a==='logsort'){ logSort=v; render(); return; }
   else if(a==='mag'){ save.mag=v; persist(); render(); return; }
+  else if(a==='tackle'){ const sp=SPECIES.find(q=>q.id===v), b=window.__TACKLE.bait(sp); window.__TACKLE.set(b.use.id,window.__layerOf(sp)); toast(`換上${b.use.name}，釣${window.__LAYER_N[window.__layerOf(sp)]}`,'good',2000); render(); return; }
   else if(a==='dexback'){ dexSel=null; render(); return; }
   else if(a==='wx'){ save.wxMode=v; persist(); }
   else if(a==='kayak'){ if(save.coins<800){ toast('金幣不夠','bad'); return; } save.coins-=800; save.kayak=true; persist(); setCoins(); Snd.coin(); toast('買了獨木舟！可以划到其他釣點了','good'); }

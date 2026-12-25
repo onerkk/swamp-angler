@@ -208,7 +208,7 @@ depthLbl(); if($('depthChip')) $('depthChip').addEventListener('click',()=>{ sav
 let toastTimer=0;
 let homeToast=false;   // 小屋裡自己的提示（家具、水族箱、烤魚…）才顯示
 function toastHome(...a){ homeToast=true; try{ toast(...a); } finally{ homeToast=false; } }
-function toast(msg,cls,ms){ if(G.state==='tide'&&!homeToast) return;   /* 在泥灘上不顯示釣魚那邊的提示（魚群出現等） */ if(window.__ENDON&&window.__ENDON()) return;
+function toast(msg,cls,ms){ if(G.state==='dive'||G.state==='tide'&&!homeToast) return;   /* 在泥灘上不顯示釣魚那邊的提示（魚群出現等） */ if(window.__ENDON&&window.__ENDON()) return;
   if(G.state==='home'&&!homeToast&&!document.body.classList.contains('sheetOn')) return;   // 在小屋裡（選單開著時除外）收不到外面（湖上、海上、天氣、魚群、鯨魚…）的訊息   // 結局演出時，遊戲裡的任何提示都不顯示
   ui.toast.innerHTML=msg; ui.toast.className='show '+(cls||''); clearTimeout(toastTimer); toastTimer=setTimeout(()=>{ ui.toast.className=''; },ms||1700); }
 function setCoins(){ ui.coin.textContent=save.coins.toLocaleString(); }
@@ -267,9 +267,14 @@ const LAYER_S=new Set(['wahoo','tarpon','bluegill','crappie','tilapia','silverca
 const layerOf=sp=>LAYER_B.has(sp.id)?2:LAYER_S.has(sp.id)?0:1, LAYER_N=['淺棚・水面','中層','深棚・觸底'];
 window.__layerOf=layerOf; window.__LAYER_N=LAYER_N;
 function layerK(sp){ const bt=G.baitUsed||BAITS[0]; if(bt.lure||G.loc==='ice'||sp.special) return 1; const d=Math.abs((save.depth==null?1:save.depth)-layerOf(sp)); return d===0?1.6:d===1?.9:.35; }
-function pickSpecies(){
+/* 這片水域、這個時辰有哪些魚（不管用什麼餌、拋多遠）：水下探索看到的就是真的釣得到的 */
+function waterPool(){ const per=period(G.hour);
+  return SPECIES.map(sp=>({sp,w:RAR[sp.rar].w*(sp.time[per]??1)*specialK(sp)*(sp.tide&&window.__MOONPH?(.25+1.5*window.__MOONPH.illum()):1)*WL.spotAff(sp.id)*(sp.spots?(sp.spots.includes(WL.zoneId())?1:0):1)*WL.wxAff(sp.id)*(((sp.loc==='both'&&G.loc!=='ice')||(sp.loc||'lake')===(G.loc||'lake')||(G.loc==='ice'&&sp.ice))?1:0)})); }
+function pickSpecies(forCast){
   const per=period(G.hour), pw=clamp((G.castDist-6)/30,0,1); let tot=0;
   const ws=SPECIES.map(sp=>{ const bt=G.baitUsed||BAITS[0]; const w=RAR[sp.rar].w*(sp.time[per]??1)*specialK(sp)*(1+sp.rar*(.35*pw+WL.rareB()+(G.hot?.3:0)+(window.__ECO&&window.__ECO.fxOn('luck')?.4:0)+(save.mer&&save.mer.n>=4?.1:0)+(save.mer&&save.mer.n>=10?.1:0)))*(1+sp.rar*G.luck*2)*(sp.rar>=5&&sp.special!=='mermaid'?1+(save.mer&&save.mer.n>=7?.15:0)+(save.mer&&save.mer.n>=13?.15:0):1)*(sp.tide&&window.__MOONPH?(.25+1.5*window.__MOONPH.illum()):1)*WL.spotAff(sp.id)*(sp.spots?(sp.spots.includes(WL.zoneId())?1:0):1)*WL.wxAff(sp.id)*(((sp.loc==='both'&&G.loc!=='ice')||(sp.loc||'lake')===(G.loc||'lake')||(G.loc==='ice'&&sp.ice))?1:0)*(G.loc==='sea'?1+sp.rar*.08*TR('sea'):1)*Math.pow(.12+.88*reachK(),sp.rar)/(1+.3*depNow(G.depK||'')*sp.rar)*(bt.aff[sp.id]||(bt.lure&&G.loc!=='ice'?0:1))*layerK(sp)*(window.__STORY?window.__STORY.boost(sp.id,(SPOTS[G.spot]||{}).id):1)*Math.max(.2,1+sp.rar*bt.rare*.5); tot+=w; return w; });
+  // 剛在水下拍到的魚：接下來幾竿比較容易遇到（前提是現在的餌牠肯吃）
+  if(forCast){ const tr=diveTrace(save,underwaterPlace()), i=tr?SPECIES.findIndex(q=>q.id===tr.id):-1; if(tr){ tr.left--; persist(); if(i>=0&&ws[i]>0&&Math.random()<(SPECIES[i].rar>=4?.2:.42)) return SPECIES[i]; } }
   let x=Math.random()*tot; for(let i=0;i<ws.length;i++){ x-=ws[i]; if(x<=0) return SPECIES[i]; } return SPECIES[0];
 }
 
@@ -446,7 +451,7 @@ function prepFish(){
   if(MERTEST){ const sp=SPECIES.find(q=>q.special==='mermaid'); if(sp){ window.__MDL?.want?.(sp.id); G.sp=sp; G.fd={sp,L:1.7,w:55,u:.5,grade:'A',lvl:1,value:500,xpMul:1}; return; } }   /* 美人魚測試網址：每一次咬餌都是美人魚 */ const wantPin=window.__STORY&&window.__STORY.wants('hairpin')&&WL.zoneId()==='lily'&&period(G.hour)==='night';
   if(wantPin&&Math.random()<.45){ const it=ITEMS_BY('hairpin'); if(it){ G.sp=FUN.ITEM_SP; G.fd={sp:FUN.ITEM_SP,item:it,L:it.size,w:it.w,lvl:1,value:0,xpMul:1}; return; } }
   if(!FORCE_FISH&&Math.random()<.085*(window.__STORY&&window.__STORY.needs('item')?2:1)){ const it=FUN.rollItem(); G.sp=FUN.ITEM_SP; G.fd={sp:FUN.ITEM_SP,item:it,L:it.size,w:it.w*rand(.85,1.15),lvl:1,value:Math.round(it.val*rand(.8,1.25)),u:.5,xpMul:0}; return; }
-  G.depK=depKey(); const sp=(FORCE_FISH&&SPECIES.find(q=>q.id===FORCE_FISH))||pickSpecies(), pw=clamp((G.castDist-6)/30,0,1), seaK=(G.loc||'lake')==='sea'?.62:1, u=Math.pow(Math.random(),(1.6-.5*pw)/WL.sizeB()*(1+(1-reachK())*1.2+.15*depNow(G.depK))*seaK);   // 海裡的魚個頭普遍偏大
+  G.depK=depKey(); const sp=(FORCE_FISH&&SPECIES.find(q=>q.id===FORCE_FISH))||pickSpecies(true), pw=clamp((G.castDist-6)/30,0,1), seaK=(G.loc||'lake')==='sea'?.62:1, u=Math.pow(Math.random(),(1.6-.5*pw)/WL.sizeB()*(1+(1-reachK())*1.2+.15*depNow(G.depK))*seaK);   // 海裡的魚個頭普遍偏大
   const big=u>.96?1+(u-.96)/.04*.15:1, L=lerp(sp.len[0],sp.len[1],u)/100*big, w=sp.k*L*L*L*rand(.9,1.12);
   G.sp=sp; G.fd={sp,L,w,u,grade:gradeOf(u),lvl:Math.round(lerp(sp.lvl[0],sp.lvl[1],u)),value:Math.round(sp.price*Math.pow(w+.3,.85)*RAR[sp.rar].mult*D().rew*.4*(window.__ECO?window.__ECO.priceMul(sp.id):1)),xpMul:D().rew}; if(window.__TAL) window.__TAL.applyBoss(G,SPECIES,RAR); window.__MDL?.want?.(G.fd.sp.id); if(window.__VAR&&!G.fd.boss&&!G.fd.practice) window.__VAR.roll(G.fd);   /* 變異個體（白化／黑化／黃金）：上鉤前就決定，搏魚時就看得到顏色 */ }
 function bite(){ if(!G.fd) prepFish(); UW.bite(); G.state='bite'; G.biteT=0; FUN.hookStart(G.fd); W.addRipple(G.to.x,G.to.z,.75); P.splash(G.to.x,0,G.to.z,8,.5); Snd.bite(); vib([60,40,60]); }
@@ -994,7 +999,7 @@ const UW={
   active:()=>waterScene?.active()||false,resize:(w,h)=>waterScene?.resize(w,h),
   start:fd=>ensureWaterScene().start(fd),update:dt=>waterScene?.update(dt),
   end:()=>waterScene?.end(),bite:()=>waterScene?.bite(),
-  setProgress:t=>waterScene?.setProgress(t),render:()=>waterScene?.render(),prepare:()=>ensureWaterScene().prepare()
+  setProgress:t=>waterScene?.setProgress(t),roam:()=>ensureWaterScene().roam(),render:()=>waterScene?.render(),prepare:()=>ensureWaterScene().prepare()
 };
 /* 線在水裡、魚還沒靠近：先把水下鏡頭要用的場景和著色器一小件一小件備好，潛下去那一刻才不會停頓 */
 setInterval(()=>{if(G.state!=='wait'||G.fd||document.hidden||UW.active()||HOME3D.active())return;try{UW.prepare();}catch(e){window.__DIAG?.add('underwater',e.message);}},180);
@@ -1292,9 +1297,17 @@ function enterUW(){ if(UW.active()||uwBusy||(G.uwBlock&&G.t<G.uwBlock)) return; 
 function faceThreat(pos,opt){ opt=opt||{}; if(!pos) return; G.look={x:pos.x,z:pos.z,until:G.t+(opt.dur||2.4),snap:!!opt.snap,prev:G.look?G.look.prev:G.yawT,pitch:opt.pitch||0}; exitUW(); G.uwBlock=G.t+5; }
 window.__FACE=faceThreat;
 let uwExiting=false;
-function exitUW(){ document.body.classList.remove('underwater'); uwTag.classList.add('hidden'); if(!UW.active()||uwExiting) return; uwExiting=true; fadeEl.classList.add('on'); setTimeout(()=>{ UW.end(); fadeEl.classList.remove('on'); uwExiting=false; },160); }
+function exitUW(){ if(DIVE.active()){ DIVE.end(true); return; } document.body.classList.remove('underwater'); uwTag.classList.add('hidden'); if(!UW.active()||uwExiting) return; uwExiting=true; fadeEl.classList.add('on'); setTimeout(()=>{ UW.end(); fadeEl.classList.remove('on'); uwExiting=false; },160); }
 // 水下鏡頭只屬於「等魚、咬餌」：任何原因離開這兩個狀態（鱷魚、斷線、拉魚…）都自動關掉
-function guardUW(){ if(UW.active()&&!uwExiting&&G.state!=='wait'&&G.state!=='bite') exitUW(); }
+/* 哪種餌最合這種魚的胃口（和選魚時同一套權重，路亞也算）、手邊有的裡面哪個最好；一鍵換餌＋調釣棚 */
+const TACKLE={bait:sp=>{ const ice=G.loc==='ice', k=b=>b.aff[sp.id]||(b.lure&&!ice?0:1), own=b=>b.id==='worm'||(save.baits&&save.baits[b.id]>0), by=l=>l.reduce((a,b)=>k(b)>k(a)?b:a), best=by(BAITS.filter(b=>b.shop!==false||own(b))), use=by(BAITS.filter(own)); return {best,use,have:own(best),picky:k(best)>1.05}; },
+  set:(id,l)=>{ save.bait=id; save.depth=l; depthLbl(); META.syncHUD(); persist(); }}; window.__TACKLE=TACKLE;
+/* 聽潮號：在釣點隨時可以放下水，自己開著逛、找魚、找寶物（dive.js） */
+const DIVE=createDive(W,P,{G,save,persist:()=>persist(),toast,Snd,vib,setCoins,UW,place:underwaterPlace,pool:waterPool,layer:layerOf,fade:v=>fadeEl.classList.toggle('on',v),addXP:x=>META.addXP(x),sound:id=>window.SceneSound?.play?.(id),photo:()=>$('bCam').click(),
+  ready:()=>!uiBusy()&&!uwBusy&&!uwExiting&&!G.voyaging&&!G.boatExterior&&!G.held&&!G.cinePan&&!END.on()&&!HOME3D.active()&&!TIDE.active()&&['lake','sea','ice'].includes(G.loc||'lake')&&!document.body.classList.contains('sheetOn')&&$('intro')?.classList.contains('hidden')!==false,
+  refuse:()=>G.loc==='ice'&&!ICE.drilled()?'先鑽好冰洞，聽潮號才下得去':'',
+  bait:TACKLE.bait,tackle:TACKLE.set}); window.__DIVE=DIVE;
+function guardUW(){ if(UW.active()&&!uwExiting&&G.state!=='wait'&&G.state!=='bite'&&G.state!=='dive') exitUW(); }
 
 /* ---------- 每幀更新 ---------- */
 function updateFight(dt){
@@ -1831,7 +1844,7 @@ function frame(now){
         if(G.mtT>3){G.mtT=0;land();}
       }else G.mtT=0;
       if(END.on()){END.tick(Math.min(elapsed,.16));bob.visible=false;P.rodGroup.visible=false;P.setLine(rod.tipW,0,false,0,0);}
-      END.frame(Math.min(elapsed,.16));AFTER.update(dt);guardUW();MDL.glowTick();RESIDENTS.update(dt,G);
+      END.frame(Math.min(elapsed,.16));AFTER.update(dt);guardUW();DIVE.update(dt);MDL.glowTick();RESIDENTS.update(dt,G);
       if(!END.on()&&!G.cinePan)GHOST.update(dt);
     }
     diag?.stage('actors');

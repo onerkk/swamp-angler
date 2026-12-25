@@ -5,7 +5,7 @@
    ・太陽折射進水裡，被波浪聚成一條條光柱，打在水底、石頭、魚背上就是同一組光紋
    每個地方的水不一樣：湖是綠的、有水草；暖海有珊瑚；大洋看不到底；冰湖頭頂是一整片冰；火山外海的黑沙冒著氣泡。 */
 const UW_GLSL=`
-uniform vec3 uwExt,uwScat,uwSun;uniform vec4 uwK;uniform sampler2D uwCau;   // uwK：時間、陽光強度、水底深度、環境亮度
+uniform vec3 uwExt,uwScat,uwSun;uniform vec4 uwK,uwPing;uniform sampler2D uwCau;   // uwK：時間、陽光強度、水底深度、環境亮度
 float uwCaustic(vec3 p,float soft){
   vec2 q=p.xz-uwSun.xz/max(.3,uwSun.y)*p.y;                                  // 沿著折射後的陽光往回找，是水面上哪一點聚的光
   float a=texture2D(uwCau,q*.23+vec2(uwK.x*.023,uwK.x*.016),soft).r,b=texture2D(uwCau,mat2(.8,.6,-.6,.8)*q*.19-vec2(uwK.x*.018,-uwK.x*.021),soft).r;
@@ -13,7 +13,9 @@ float uwCaustic(vec3 p,float soft){
 vec3 uwWater(vec3 d,float y){                                                 // 往這個方向看到的水色
   float up=d.y,s=max(dot(d,uwSun),0.);
   return uwScat*uwK.w*(mix(.20,1.,smoothstep(-.95,.12,up))+1.25*smoothstep(.02,.85,up)+uwK.y*(.55*s*s*s+1.1*pow(s,14.)))*exp(min(0.,y+1.3)*uwExt*.9);}
-vec3 uwFog(vec3 c,vec3 p){vec3 d=p-cameraPosition;float L=length(d);d/=max(L,1e-4);float far=smoothstep(7.,26.,L);vec3 t=exp(-uwExt*L*(1.+1.6*far))*(1.-far*far);return c*t+uwWater(d,mix((p.y+cameraPosition.y)*.5,cameraPosition.y,far))*(1.-t);}   // 遠處一定完全融進水色，水底和水面才不會切出一條線
+vec3 uwEcho(vec3 p){if(uwPing.w<=0.)return vec3(0.);float r=distance(p,uwPing.xyz)-uwPing.w,a=exp(-r*r*26.)+.30*smoothstep(-2.2,0.,r)*step(r,0.);   // 聲納：前緣一圈亮，後面拖一段餘光
+  return vec3(.16,.85,.74)*a*exp(-uwPing.w*.17)*(.30+.5*uwK.w);}
+vec3 uwFog(vec3 c,vec3 p){vec3 d=p-cameraPosition;float L=length(d);d/=max(L,1e-4);float far=smoothstep(7.,26.,L);vec3 t=exp(-uwExt*L*(1.+1.6*far))*(1.-far*far);return c*t+uwWater(d,mix((p.y+cameraPosition.y)*.5,cameraPosition.y,far))*(1.-t)+uwEcho(p);}   // 遠處一定完全融進水色，水底和水面才不會切出一條線
 `;
 /* 每種水：水色、每公尺吸光、水深、底質 */
 const UW_PLACES={
@@ -40,7 +42,7 @@ const tier=()=>window.__effectTier||window.__GFX||'high',low=()=>tier()==='low',
 const scene=new T.Scene(),cam=new T.PerspectiveCamera(60,1,.03,60);scene.add(cam);
 const tl=new T.TextureLoader(),pic=(f,srgb)=>{const t=tl.load(f);t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=4;if(srgb)t.encoding=T.sRGBEncoding;return t;};
 const wonTex=(f,srgb)=>WON.tex?WON.tex(f,srgb):pic('models/wonders/tex/'+f,srgb);
-const X={uwExt:{value:new T.Vector3()},uwScat:{value:new T.Vector3()},uwSun:{value:new T.Vector3(0,1,0)},uwK:{value:new T.Vector4(0,1,2.7,1)},uwCau:{value:wonTex('caustic.webp')}};
+const X={uwExt:{value:new T.Vector3()},uwScat:{value:new T.Vector3()},uwSun:{value:new T.Vector3(0,1,0)},uwK:{value:new T.Vector4(0,1,2.7,1)},uwPing:{value:new T.Vector4(0,0,0,0)},uwCau:{value:wonTex('caustic.webp')}};
 
 /* 讓任何材質泡進水裡：吸光、水色、光紋 */
 const soaked=new WeakSet();
@@ -121,11 +123,13 @@ bedMat.onBeforeCompile=s=>{Object.assign(s.uniforms,bedU,{uNz2:W.WU?W.WU.uWaveTe
     .replace('#include <map_fragment>',`
       vec2 bp=vBp.xz;float mA=nB(bp*2.6),mB=nB(bp*.9+3.7),pick=smoothstep(.40,.66,mA*.55+mB*.55);
       vec3 a_=pow(texture2D(uBedA,bp*uBedT.x).rgb,vec3(2.2)),b_=pow(texture2D(uBedB,mat2(.83,.56,-.56,.83)*bp*uBedT.y).rgb,vec3(2.2));
-      vec3 bed=mix(a_,b_,pick)*uBedTint*(.72+.62*mB);
+      float nr=1.-smoothstep(.7,2.6,distance(vUw,cameraPosition)),fine=1.;                                     // 貼近水底時補一層更細的砂粒，不然一張圖放大到糊掉
+      if(nr>.01){vec2 fp=mat2(.76,-.65,.65,.76)*bp*uBedT.x*5.3;vec3 f_=pow(texture2D(uBedA,fp).rgb,vec3(2.2)),m_=pow(texture2D(uBedA,fp,5.).rgb,vec3(2.2));fine=mix(1.,clamp(dot(f_,vec3(.4))/max(dot(m_,vec3(.4)),.01),.35,1.9),nr*.85);}
+      vec3 bed=mix(a_,b_,pick)*uBedTint*(.72+.62*mB)*fine;
       bed=mix(bed,bed*vec3(.62,.86,.40)+vec3(.006,.012,.002),uBedT.w*smoothstep(.35,.75,nB(bp*1.7+9.)));       // 薄薄一層藻
       diffuseColor.rgb*=bed;`)
     .replace('#include <normal_fragment_maps>',`
-      {float hA=dot(a_,vec3(.4)),hB=dot(b_,vec3(.4)),h_=mix(hA,hB,pick)*.055;                                       // 由貼圖明暗推出顆粒的高低
+      {float hA=dot(a_,vec3(.4)),hB=dot(b_,vec3(.4)),h_=mix(hA,hB,pick)*.055+(fine-1.)*.0022;                                       // 由貼圖明暗推出顆粒的高低
       vec2 rd=vec2(.93,.36);float ph=dot(bp,rd)*15.+sin(bp.x*1.3+bp.y*.7)*1.6+mB*5.;h_+=uBedT.z*(.5+.5*sin(ph+.55*sin(ph)))*.020*smoothstep(.25,.6,mA+.2);
       vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);vec3 rA=cross(dy,normal),rB=cross(normal,dx);float dt=dot(dx,rA);vec3 gr=sign(dt)*(dFdx(h_)*rA+dFdy(h_)*rB);normal=normalize(abs(dt)*normal-gr);}`);};
 bedMat.customProgramCacheKey=()=>'uwbed';soak(bedMat);
@@ -245,7 +249,7 @@ let iceMat=null,icePair=null;
 function floes(root){loadRocks(T,'lake',s=>{const m=soak(new T.MeshPhysicalMaterial({color:0xcfe8f4,roughness:.34,clearcoat:.5,clearcoatRoughness:.3,envMapIntensity:1,normalMap:s.material.normalMap}),{caustic:.5}),rnd=seeded(19);m.emissive=new T.Color(.05,.13,.17);
   iceMat=m;
   /* 冰山露出水面的只有一成：水下是往下收窄的大冰塊，所以石形倒過來、拉長 */
-  const put=(i,x,z,w,tall,to)=>{const g=new T.Group(),k=placeRock(T,{stones:s.stones,material:m},i,[0,0,0],w,rnd()*6.28,(rnd()-.5)*.25,(rnd()-.5)*.25);g.add(k);g.rotation.x=Math.PI;g.scale.y=tall;g.position.set(x,.07*w,z);(to||root).add(g);};
+  const put=(i,x,z,w,tall,to)=>{const g=new T.Group(),k=placeRock(T,{stones:s.stones,material:m},i,[0,0,0],w,rnd()*6.28,(rnd()-.5)*.25,(rnd()-.5)*.25);g.add(k);g.rotation.x=Math.PI;g.scale.y=tall;g.position.set(x,.07*w,z);(to||root).add(g);if(w>3)physics.addObject(g,()=>root.visible&&!!roam,'冰山',true);};
   icePair=new T.Group();root.add(icePair);icePair.rotation.y=-camA0;put(0,-8.8,2.3,8.5,1.35,icePair);put(3,-13,-6.2,12,1.2,icePair);
   for(let i=0;i<11;i++){const a=i*2.4+rnd(),r=3.6+Math.sqrt(i/11)*13;put(i+1,Math.cos(a)*r,Math.sin(a)*r,.9+rnd()*rnd()*4,1.15);}},()=>{});}
 
@@ -309,7 +313,7 @@ function merSprite(){ if(merG) return merG; const g=new T.Group();
 
 /* ---------- 換地點 ---------- */
 function dress(id){
-  if(here&&here.id===id)return;if(here)here.root.visible=false;place=id;E=UW_PLACES[id];X.uwExt.value.set(...E.ext);
+  if(here&&here.id===id)return;if(here)here.root.visible=false;place=id;E=UW_PLACES[id];
   bed.visible=!!E.bed;if(E.bed){const p=bedGeo.attributes.position;for(let i=0;i<p.count;i++)p.setY(i,bottomY(p.getX(i),p.getZ(i)));p.needsUpdate=true;bedGeo.computeVertexNormals();
     const b=BEDS[E.bed]();bedU.uBedA.value=b.A;bedU.uBedB.value=b.B;bedU.uBedT.value.set(...b.t);bedU.uBedTint.value.set(...b.tint);SU.uwBedC.value.set(...b.tint).multiplyScalar(.16);}
   SU.uwIce.value=E.ice?1:0;
@@ -328,6 +332,7 @@ function reflectWater(){
 }
 
 /* ---------- 魚 ---------- */
+let roam=null,lampK=1;   // roam：水下探索（鏡頭由 dive.js 開），這時沒有釣組、沒有正在靠近的魚
 let on=false,fish=null,uni=null,fd=null,prog=0,biteT=-1,camA=0,yaw=0,tt=0,cameraReady=false;
 const S=new T.Vector3(),C=new T.Vector3(),dirv=new T.Vector3(),perp=new T.Vector3(),pos=new T.Vector3(),prev=new T.Vector3(),focus=new T.Vector3(),aim=new T.Vector3(),look=new T.Vector3();
 const focus0=new T.Vector3();let camA0=0;const shoal=[];let shoalRetry=0;   // 背景的魚用自己的動作參數，不影響靠近餌的那一條
@@ -362,19 +367,30 @@ function start(fdIn){
   camA=Math.atan2(perp.z,perp.x)+rand(-.35,.35);{const q=X.uwSun.value,s=Math.cos(camA)*q.x+Math.sin(camA)*q.z;if(s>.12){camA+=Math.PI;}}   // 鏡頭朝著太陽那一側：魚的輪廓有光，光柱也在畫面裡
   prog=0;biteT=-1;worm.visible=true;pos.copy(S);prev.copy(S);yaw=Math.atan2(-dirv.z,dirv.x);tt=0;cameraReady=false;on=true;exWas=0;camA0=camA;if(icePair)icePair.rotation.y=-camA0;focus0.copy(C);SU.uwDrop.value.set(0,0,W.U.uTime.value,.35);populateShoal();
 }
-function end(){on=false;clearShoal();if(fish){scene.remove(fish);fish=null;}}
+function end(){if(roam){roam=null;rig.visible=true;lampK=1;X.uwPing.value.w=0;fit();}on=false;clearShoal();if(fish){scene.remove(fish);fish=null;}}
 const lc=new T.Vector3();
 function light(){
+  X.uwExt.value.set(...E.ext).multiplyScalar(roam&&E.ext[1]>.12?.70:1);                      // 探索時混濁的淡水看得遠一點，不然魚都躲在霧裡
   const day=clamp(W.info.day,0,1),L=clamp(W.info.light,0,1.2),night=1-day,sd=night>.5?W.U.uMoonDir.value:W.U.uSunDir.value,h=Math.max(sd.y,.12),l=Math.hypot(sd.x,sd.z)||1e-4,si=Math.min(1,l/Math.hypot(l,h))/1.333;
   X.uwSun.value.set(sd.x/l*si,Math.sqrt(1-si*si),sd.z/l*si);                                    // 陽光折射進水裡：再低的太陽，水裡看也在四十八度以內
   const clear=1-.8*clamp(W.U.uCloud.value,0,1),strong=Math.max(night*.30*(.3+.7*W.U.uMoonK.value),clear*(.25+.75*sstep(0,.45,sd.y)))*(E.ice?.16:1),amb=Math.max(.24,L*(1-.42*night))*(E.dim||1);
   X.uwK.value.set(W.U.uTime.value,strong,E.deep,amb);const k=W.U.uLightCol.value,m=Math.max(k.x,k.y,k.z,1e-3);lc.set(k.x/m,k.y/m,k.z/m);
   X.uwScat.value.set(...E.scat).multiply(look.set(.72+.28*lc.x,.72+.28*lc.y,.72+.28*lc.z)).multiply(night>.5?aim.set(.55,.80,1.15):aim.set(1,1,1));
   sun.color.setRGB(lc.x,lc.y,lc.z);sun.intensity=amb*(.5+2.6*strong);sun.target.position.set(focus.x,-2,focus.z);sun.position.copy(sun.target.position).addScaledVector(X.uwSun.value,7);
-  const s=X.uwScat.value,q=Math.max(s.x,s.y,s.z);hemi.color.setRGB(.38+.62*s.x/q,.38+.62*s.y/q,.38+.62*s.z/q);hemi.groundColor.setRGB(.20,.19,.15).lerp(hemi.color,.25);hemi.intensity=amb*1.15;if(iceMat)iceMat.emissive.setRGB(.05,.13,.17).multiplyScalar(Math.max(.04,amb*amb));{const n=1-sstep(.05,.5,day);lamp.intensity=.55-n*.08+(E.dim?.45*(1-.5*n):0);lamp.color.setRGB(1,.93-.06*n,.86-.18*n);}
+  const s=X.uwScat.value,q=Math.max(s.x,s.y,s.z);hemi.color.setRGB(.38+.62*s.x/q,.38+.62*s.y/q,.38+.62*s.z/q);hemi.groundColor.setRGB(.20,.19,.15).lerp(hemi.color,.25);hemi.intensity=amb*1.15;if(iceMat)iceMat.emissive.setRGB(.05,.13,.17).multiplyScalar(Math.max(.04,amb*amb));{const n=1-sstep(.05,.5,day);lamp.intensity=(.55-n*.08+(E.dim?.45*(1-.5*n):0))*lampK;lamp.color.setRGB(1,.93-.06*n,.86-.18*n);}
 }
+function roamStart(){
+  end();dress(wantPlace());roam=true;rig.visible=false;tt=0;exWas=0;on=true;fit();focus.set(0,-1.2,0);light();if(icePair)icePair.rotation.y=0;SU.uwDrop.value.set(0,0,W.U.uTime.value,1);for(const b of BU.uSrc.value)b.set(0,-1,0,0);
+  return{cam,scene,soak,each,physics,bottomY,deep:E.deep,open:!E.bed,ice:!!E.ice,place,sun:X.uwSun.value,bubbles:BU.uSrc.value,ping:X.uwPing.value,lamp(v){lampK=v;}};
+}
+function roamTick(dt){
+  tt+=dt;light();dress(place);physics.refresh();cam.updateMatrixWorld(true);cam.getWorldDirection(look);focus.copy(cam.position).addScaledVector(look,1.8);UWeed.uLook.value.set(look.x,look.y,look.z,.5);
+  bg.position.copy(cam.position);surf.position.set(Math.round(cam.position.x),0,Math.round(cam.position.z));wetCoral(Math.atan2(-look.x,-look.z));
+}
+function wetCoral(yaw){if(!here.coral)return;here.coral.update(cam.position,yaw,Math.atan(Math.tan(cam.fov*Math.PI/360)*Math.max(1,cam.aspect)));
+  if(!here.wet)here.root.traverse(m=>{if(/^Coral/.test(m.name)&&m.material){here.wet=1;soak(m.material);}});}
 function update(dt){
-  if(!on)return;tt+=dt;light();dress(place);physics.refresh();shoalTick(dt);const now=W.U.uTime.value,day=clamp(W.info.day,0,1);wormU.uW.value=biteT>=0?now*2.2:now;
+  if(!on)return;if(roam)return roamTick(dt);tt+=dt;light();dress(place);physics.refresh();shoalTick(dt);const now=W.U.uTime.value,day=clamp(W.info.day,0,1);wormU.uW.value=biteT>=0?now*2.2:now;
   if(!real&&(swapT+=dt)>.5){swapT=0;if(modelReady())makeFish();}
   // 魚的動作
   if(biteT<0){if(prog<1){const e=sstep(0,1,prog);pos.copy(S).lerp(C,e).addScaledVector(perp,Math.sin(e*Math.PI*1.6)*.35*(1-e));pos.y+=Math.sin(e*5)*.05;}else pos.copy(C).addScaledVector(dirv,Math.sin(tt*3)*.03-.05);}
@@ -394,8 +410,7 @@ function update(dt){
   camA+=dt*.035;focus.copy(BAIT).lerp(pos,.94);const cd=underwaterViewDistance(fd.L,cam.aspect,cam.fov,pos.distanceTo(BAIT));
   aim.set(focus.x+Math.cos(camA)*cd,focus.y-.02*cd+Math.sin(tt*.7)*.018,focus.z+Math.sin(camA)*cd);aim.y=clamp(aim.y,bottomY(aim.x,aim.z)+.28,-.30);
   if(!cameraReady){cam.position.copy(aim);cameraReady=true;}else cam.position.lerp(aim,1-Math.exp(-dt*3.2));cam.lookAt(look.set(focus.x,focus.y-.045*cd,focus.z));cam.updateMatrixWorld(true);UWeed.uLook.value.set(focus.x-cam.position.x,focus.y-cam.position.y,focus.z-cam.position.z,0);{const v=UWeed.uLook.value,l=Math.hypot(v.x,v.y,v.z)||1;v.set(v.x/l,v.y/l,v.z/l,l-fd.L*.25);}bg.position.copy(cam.position);surf.position.set(Math.round(cam.position.x),0,Math.round(cam.position.z));
-  if(here.coral)here.coral.update(cam.position,Math.atan2(cam.position.x-focus.x,cam.position.z-focus.z),Math.atan(Math.tan(cam.fov*Math.PI/360)*Math.max(1,cam.aspect)));
-  if(here.coral&&!here.wet)here.root.traverse(m=>{if(/^Coral/.test(m.name)&&m.material){here.wet=1;soak(m.material);}});
+  wetCoral(Math.atan2(cam.position.x-focus.x,cam.position.z-focus.z));
 }
 const up=new T.Vector3(),fwd=new T.Vector3(),bias=new T.Matrix4().set(.5,0,0,.5,0,.5,0,.5,0,0,.5,.5,0,0,0,1),px=new T.Vector2();
 function reflect(){
@@ -438,7 +453,8 @@ function prepare(){
 }
 let prepWait=0;
 R.domElement.addEventListener('webglcontextrestored',()=>{envKey='';prepDone=[new WeakSet(),new WeakSet()];prepAt='';prepFish=new Set();});
-function resize(w,h){cam.aspect=w/h;cam.fov=w<h?54:46;cam.updateProjectionMatrix();}
-return{scene,cam,start,end,prepare,update,resize,render,active:()=>on,setProgress:a=>{prog=clamp(a,0,1);},bite:()=>{if(on&&biteT<0){biteT=0;SU.uwDrop.value.set(0,0,W.U.uTime.value,1);}},place:()=>place};
+const fit=()=>{const tall=cam.aspect<1;cam.fov=roam?(tall?70:58):(tall?54:46);cam.updateProjectionMatrix();};
+function resize(w,h){cam.aspect=w/h;fit();}
+return{scene,cam,start,end,prepare,roam:roamStart,roaming:()=>!!roam,update,resize,render,active:()=>on,setProgress:a=>{prog=clamp(a,0,1);},bite:()=>{if(on&&biteT<0){biteT=0;SU.uwDrop.value.set(0,0,W.U.uTime.value,1);}},place:()=>place};
 }
 if(typeof module!=='undefined'&&module.exports)module.exports={UW_PLACES,UW_LIKE,uwPlaceOf,UW_GLSL};

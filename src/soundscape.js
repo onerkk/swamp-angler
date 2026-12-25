@@ -131,7 +131,7 @@ function create(c){
     if(t<gullAt)return;gullAt=t+rand(1.8,8.5);if(!list?.length)return;const g=list[Math.floor(rnd()*list.length)],p=g.position||g;SP.shot('gull',{x:p.x,y:p.y,z:p.z,gain:.34,ref:17,max:280,echo:.8,vary:.16});
   }
   function below(sea){   // 水下：槍蝦的劈啪聲不經過悶音濾波（麥克風本來就在水裡）；遠方偶爾有座頭鯨
-    if(!sea)return;SP.loop('under','reef',{flat:1,dry:1,gain:.30});
+    if(!sea){SP.loop('under','pond',{flat:1,dry:1,gain:.34});return;}SP.loop('under','reef',{flat:1,dry:1,gain:.30});   // 淡水：池塘底的水下錄音，水草冒氧氣泡、螺刮石頭的細碎聲
     if(!whaleAt)whaleAt=t+rand(5,12);if(t>whaleAt){whaleAt=t+rand(14,40);const a=rand(0,6.283),d=rand(30,90);SP.shot(rnd()<.72?'whale':'whistle',{x:eye.x+Math.sin(a)*d,y:eye.y-6,z:eye.z+Math.cos(a)*d,gain:.42,ref:34,dry:1,vary:.12});}
   }
   function update(dt){
