@@ -10,7 +10,7 @@ import numpy as np
 RB,OUT=sys.argv[1],sys.argv[2];PRE=sys.argv[3] if len(sys.argv)>3 else ''
 ROOT=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 AV=RB+'/Assets/Avatars/Adults/Male_Adult_05/';AN=RB+'/Assets/Animations/all_animations_max_motextr_'
-CLIPS=dict(idle='static/m_idle_neutral_01',look='static/m_idle_look_around_01',walk='xy/m_walk_neutral_01',run='xy/m_run_slow_01',sit='static/m_sit_chair_idle_neutral_01',cheer='static/m_cheer_01')
+CLIPS=dict(idle='static/m_idle_neutral_01',look='static/m_idle_look_around_01',walk='xy/m_walk_fast_01',run='xy/m_run_neutral_01',sit='static/m_sit_chair_idle_neutral_01',cheer='static/m_cheer_01')
 LIMIT=dict(sit=(0,150),cheer=(0,75))
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.fbx(filepath=AV+'Export/Male_Adult_05.fbx')

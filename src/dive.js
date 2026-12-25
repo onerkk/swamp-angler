@@ -122,13 +122,15 @@ function swim(dt){
 /* ---------- 寶箱 ---------- */
 const TIER=[{n:'漂流木箱',coin:[180,420],xp:40,k:.6},{n:'銅釘寶箱',coin:[520,1150],xp:110,k:.7},{n:'王室金箱',coin:[1600,3200],xp:280,k:.82}];
 let chestSrc=null,chestAsk=false;
-/* 箱子放哪裡：在箱子真正的高度檢查，四周和正上方都不能有石頭或沉木，保證開得過去 */
+/* 箱子放哪裡：在箱子真正的高度檢查，四周和正上方都不能有石頭或沉木；從現在的位置直直開過去也不能被擋住，保證開得到 */
 function chestSpot(rnd){
-  const R0=rnd||Math.random;
+  const R0=rnd||Math.random;let spare=null;
   for(let i=0;i<40;i++){const a=yaw+Math.PI*(.35+R0()*1.3),r=5+R0()*3.8,x=-Math.sin(a)*r,z=-Math.cos(a)*r,y=R.bottomY(x,z);let ok=true;
     for(const [h,k] of [[.12,.62],[.45,.62],[.95,.42],[1.4,.34]]){const p={x,y:Math.min(-.3,y+h),z},q=R.physics.resolve(p,k);if(Math.hypot(q.x-x,q.z-z)>.01){ok=false;break;}}
-    if(ok)return{x,z};}
-  return null;
+    if(!ok)continue;
+    const to={x,y:Math.min(-.3,y+.95),z},e=R.physics.move({x:pos.x,y:Math.max(pos.y,to.y),z:pos.z},to,.34).pos;
+    if(Math.hypot(e.x-x,e.z-z)<.35)return{x,z};spare=spare||{x,z};}
+  return spare;
 }
 function layChest(){
   if(box||!R||R.open||!chestLeft(at))return;
@@ -265,9 +267,11 @@ function update(dt){
   tv.set(-sy*cp*inp.y+cy*inp.x*.75,sp*inp.y+inp.up*.8,-cy*cp*inp.y-sy*inp.x*.75).multiplyScalar(MAX);if(t<1.6&&!inp.up)tv.y-=.55*(1-t/1.6);if(rise>0){rise+=dt;tv.set(0,2.6,0);}
   vel.lerp(tv,1-Math.exp(-dt*(tv.lengthSq()>vel.lengthSq()?1.9:1.25)));   // 推進器慢慢加速，放開後在水裡滑行
   tq.copy(pos).addScaledVector(vel,dt);const r=Math.hypot(tq.x,tq.z);far=clamp((r-RANGE+1.4)/1.4,0,1);if(r>RANGE){tq.x*=RANGE/r;tq.z*=RANGE/r;}
-  const lo=R.open?-8:R.bottomY(tq.x,tq.z)+.34,hi=R.ice?-.34:-.24;tq.y=clamp(tq.y,Math.min(lo,hi),hi);let q=R.physics.move(pos,tq,.24).pos;
-  {const wx=tq.x-pos.x,wz=tq.z-pos.z,w=Math.hypot(wx,wz),g=Math.hypot(q.x-pos.x,q.z-pos.z);   // 正面頂到木樁或大石：外殼貼著滑過去，不會一直卡在原地
-    if(w>.004&&g<w*.45){slip=slip||(Math.random()<.5?-1:1);const u=w*.8*slip,q1=R.physics.move(q,{x:q.x-wz/w*u,y:q.y,z:q.z+wx/w*u},.24).pos;if(Math.hypot(q1.x-q.x,q1.z-q.z)<w*.2){if((slipT+=dt)>.35){slip=-slip;slipT=0;}}else slipT=0;q=q1;}
+  const lo=R.open?-8:R.bottomY(tq.x,tq.z)+.34,hi=R.ice?-.34:-.24;tq.y=clamp(tq.y,Math.min(lo,hi),hi);const hitAt=R.physics.move(pos,tq,.24);let q=hitAt.pos;
+  {const wx=tq.x-pos.x,wz=tq.z-pos.z,w=Math.hypot(wx,wz),g=Math.hypot(q.x-pos.x,q.z-pos.z);   // 正面頂到東西：矮石頭就自己抬高越過去（兩顆矮石頭夾成口袋時，左右都滑不出去），木樁或大石才貼著滑過去
+    const top=hitAt.contact&&!hitAt.contact.box.frame?hitAt.contact.box.max.y+.26:9,ov=w>.004&&g<w*.45&&top<hi?R.physics.move(q,{x:q.x,y:Math.min(top,q.y+dt*1.1),z:q.z},.24).pos:null;
+    if(ov&&ov.y>q.y+dt*.4){q=ov;vel.y=Math.max(vel.y,0);}
+    else if(w>.004&&g<w*.45){slip=slip||(Math.random()<.5?-1:1);const u=w*.8*slip,q1=R.physics.move(q,{x:q.x-wz/w*u,y:q.y,z:q.z+wx/w*u},.24).pos;if(Math.hypot(q1.x-q.x,q1.z-q.z)<w*.2){if((slipT+=dt)>.35){slip=-slip;slipT=0;}}else slipT=0;q=q1;}
     else if(g>w*.9&&w>.004&&(slipT-=dt)<-.5){slip=0;slipT=0;}}
   moved+=Math.hypot(q.x-pos.x,q.y-pos.y,q.z-pos.z);pos.set(q.x,clamp(q.y,Math.min(lo,hi),hi),q.z);
   const film=box&&box.view&&box.t<3.4&&!rise;

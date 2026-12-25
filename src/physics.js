@@ -1,6 +1,9 @@
 /* Shared swept collision for tackle, fish and line. Bounds follow visible scene meshes.
    No zone-based dice rolls: only physical contact can snag or abrade a line. */
 const AXES=['x','y','z'], HIT_A={x:0,y:0,z:0}, HIT_B={x:0,y:0,z:0};
+/* 釣線不必理會的東西：荷葉、自己站的船和碼頭（人會把竿子伸出去、舉高線），還有「岸」——那是擋魚用的隱形方塊，高 4 公尺，不是真的牆。
+   「碼頭底下」只擋魚：不讓牠游到你腳下的木板底下，那裡誰都撈不到 */
+const LINE_FREE=new Set(['睡蓮葉','船體','碼頭木板','碼頭橫梁','碼頭木樁','碼頭底下','岸']);
 class FishingPhysics {
   // Horizontal air drag integrates to wind * (t - (1-exp(-kt))/k).
   // Gear sets the still-air range. Only the extra wind travel is added to it.
@@ -60,7 +63,7 @@ class FishingPhysics {
     const minX=Math.min(a.x,b.x)-r,maxX=Math.max(a.x,b.x)+r,minY=Math.min(a.y,b.y)-r,maxY=Math.max(a.y,b.y)+r,minZ=Math.min(a.z,b.z)-r,maxZ=Math.max(a.z,b.z)+r;
     const boxes=this.boxes;
     for(let bi=0;bi<boxes.length;bi++){ const box=boxes[bi];
-      if(r===.025&&(box.label==='睡蓮葉'||box.label==='船體'))continue;   // 釣線不跟荷葉、自己的船殼做碰撞（船殼的箱子比船身粗很多，會讓垂在船邊的線每幀都去算繞路）
+      if(r===.025&&LINE_FREE.has(box.label))continue;
       // Reject distant static bounds before transforms, allocations and slab tests.
       if(!box.frame&&(box.min.x>maxX||box.max.x<minX||box.min.y>maxY||box.max.y<minY||box.min.z>maxZ||box.max.z<minZ))continue;
       if(accept&&!accept(box))continue;const aa=box.frame?FishingPhysics.local(a,box,HIT_A):a,bb=box.frame?FishingPhysics.local(b,box,HIT_B):b; let lo=0,hi=1,axis=0,sign=0,valid=true;
@@ -96,7 +99,7 @@ class FishingPhysics {
   // Visibility graph around real contact bounds. Every rendered line segment is checked.
   route(a,b,r=.025){
     if(!this.hit(a,b,r)) return [a,b];
-    const nodes=[a,b], blockers=this.boxes.filter(o=>(r!==.025||(o.label!=='睡蓮葉'&&o.label!=='船體'))&&o.max.y>=Math.min(a.y,b.y)-.04&&o.min.y<=Math.max(a.y,b.y)+.04&&(o.frame||o.max.x>=Math.min(a.x,b.x)-8&&o.min.x<=Math.max(a.x,b.x)+8&&o.max.z>=Math.min(a.z,b.z)-8&&o.min.z<=Math.max(a.z,b.z)+8));
+    const nodes=[a,b], blockers=this.boxes.filter(o=>(r!==.025||!LINE_FREE.has(o.label))&&o.max.y>=Math.min(a.y,b.y)-.04&&o.min.y<=Math.max(a.y,b.y)+.04&&(o.frame||o.max.x>=Math.min(a.x,b.x)-8&&o.min.x<=Math.max(a.x,b.x)+8&&o.max.z>=Math.min(a.z,b.z)-8&&o.min.z<=Math.max(a.z,b.z)+8));
     for(const o of blockers){for(const x of [o.min.x-r-.05,o.max.x+r+.05])for(const z of [o.min.z-r-.05,o.max.z+r+.05]){const p=FishingPhysics.world({x,y:b.y,z},o);if(this.clear(p,r))nodes.push(p);}}
     const dist=nodes.map(()=>Infinity),prev=[],done=new Set(); dist[0]=0;
     for(let step=0;step<nodes.length;step++){let u=-1;for(let i=0;i<nodes.length;i++)if(!done.has(i)&&(u<0||dist[i]<dist[u]))u=i;

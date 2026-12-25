@@ -31,6 +31,7 @@ function load(){
     /* 轉腰只用腿以上的脊椎：這套骨架的大腿掛在最下面那節脊椎，轉它會連腳一起帶走 */
     spine=[B.Spine,B.Spine1,B.Spine2].filter(b=>b&&!b.getObjectByName(B.RThigh.name));
     mixer.update(0);clean=[...spine,B.Neck,B.Head,...hands.flatMap(h=>[h.up,h.lo,h.end,...h.fingers.map(f=>f.b)])].filter(Boolean).map(b=>({b,q:b.quaternion.clone()}));
+    for(const l of legs)for(const b of[l.up,l.lo,l.end])clean.push({b,q:b.quaternion.clone(),leg:true});measure();
     ready=true;layers(root,0);
   },undefined,()=>{loading=false;failed=true;setTimeout(load,15000);});
 }
@@ -104,6 +105,49 @@ function take(H,fist,dt,hint){
   H.grip+=(fist-H.grip)*ease(9,dt);for(const f of H.fingers)f.b.quaternion.copy(f.q).multiply(q.setFromAxisAngle(f.ax,H.grip*f.k));
 }
 
+/* ---------- 步態 ----------
+   走和跑是兩段真人動作，步距和節拍都不同。各播各的再混合，左右腿會互相抵消，看起來像在滑行。
+   這裡只有一個節拍 phase，由「實際走了幾公尺」推動，兩段動作永遠在同一隻腳落地的時刻。
+   每段動作的自然速度與落腳時刻，在載入時從動作本身量出來，換動作不用改數字。 */
+const GAIT={},smooth=(a0,b0,x)=>{const k=clamp((x-a0)/(b0-a0),0,1);return k*k*(3-2*k);};
+let phase=0,cad=1,floorY=null;
+function measure(){
+  const N=48;root.updateMatrixWorld(true);
+  for(const k of['walk','run']){const act=acts[k];if(!act)continue;const D=act.getClip().duration,rows=[];
+    for(const j in acts){acts[j].enabled=j===k;acts[j].setEffectiveWeight(j===k?1:0);acts[j].timeScale=j===k?0:1;}
+    for(let i=0;i<N;i++){act.time=D*i/N;mixer.update(0);root.updateMatrixWorld(true);rows.push(['L','R'].map(sd=>{const f=root.worldToLocal(B[sd+'Foot'].getWorldPosition(V())),o=root.worldToLocal(B[sd+'Toe0'].getWorldPosition(V()));return[f.z,o.y];}));}
+    let best=-9,strike=0;const v=[];for(let i=0;i<N;i++){const g=rows[i][0][0]-rows[i][1][0];if(g>best){best=g;strike=i/N;}for(const f of[0,1]){const nx=rows[(i+1)%N][f],c0=rows[i][f],sp=(c0[0]-nx[0])/(D/N);if(c0[1]<.02&&nx[1]<.02&&sp>.2)v.push(sp);}}
+    v.sort((x,y)=>x-y);GAIT[k]={dur:D,strike,v:v[Math.floor(v.length*.55)]||(k==='run'?2.9:1.5)};}
+  for(const j in acts){acts[j].enabled=true;acts[j].time=0;acts[j].setEffectiveWeight(weight[j]);}mixer.update(0);
+}
+/* 推進節拍；回傳步幅要放大幾倍：速度和自然速度的差，一半用腳步快慢、一半用步幅大小補上 */
+function cadence(dt,speed,run){
+  const g=GAIT.walk,r=GAIT.run;if(!g||!r)return 1;const v=g.v+(r.v-g.v)*run,D=g.v*g.dur+(r.v*r.dur-g.v*g.dur)*run,want=clamp(Math.sqrt(Math.max(.05,stride)/v),.62,1.28);
+  cad+=(want-cad)*ease(8,dt);phase=(phase+Math.max(speed,stride*.35)*dt/(D*cad))%1;
+  for(const[k,m]of[['walk',g],['run',r]]){acts[k].timeScale=0;acts[k].time=((phase+m.strike)%1)*m.dur;}
+  return cad;
+}
+/* 腳：步幅縮放、貼著腳下那塊石板或台階的高度；踩住的那隻腳釘在原地，抬起來才離開 */
+const ahead=V(),foot=V(),toe=V(),keep=new T.Quaternion();let planted=0;
+function plant(dt,warp,ground,eyeY,on){
+  planted+=((on?1:0)-planted)*ease(on?10:7,dt);if(planted<.01){for(const l of legs){l.on=false;l.off=null;}return;}
+  ahead.set(Math.sin(root.rotation.y),0,Math.cos(root.rotation.y));const moving=clamp(stride/.5,0,1);
+  for(const l of legs){
+    l.off=l.off||V();l.hold=l.hold||V();l.end.getWorldPosition(foot);B[l.sd+'Toe0'].getWorldPosition(toe);l.end.getWorldQuaternion(keep);
+    const z=(foot.x-root.position.x)*ahead.x+(foot.z-root.position.z)*ahead.z,vz=l.z===undefined?0:(z-l.z)/Math.max(dt,.004);l.z=z;
+    foot.addScaledVector(ahead,z*(warp-1)*moving);
+    const down=moving<.25||toe.y-root.position.y<.04&&vz<.2;
+    if(down){
+      if(!l.on){l.on=true;l.hold.copy(foot).add(l.off);}
+      l.off.subVectors(l.hold,foot);l.off.y=0;const far=l.off.length(),max=moving<.25?.10:.17;if(far>max){l.off.multiplyScalar(max/far);l.hold.copy(foot).add(l.off);}   // 轉身太多時腳跟著移，不會扭成麻花
+      if(moving<.25){l.hold.addScaledVector(l.off,-ease(3,dt));}
+    }else{l.on=false;l.off.multiplyScalar(1-ease(13,dt));}
+    foot.add(l.off);const gy=clamp(c.foot(foot.x,foot.z,eyeY)-root.position.y,-.32,.32);l.g=(l.g||0)+(gy-(l.g||0))*ease(16,dt);foot.y+=l.g;
+    l.end.getWorldPosition(toe);foot.lerp(toe,1-planted);hint.set(ahead.x-ahead.z*l.side*.12,0,ahead.z+ahead.x*l.side*.12);
+    reach(l.up,l.lo,l.end,foot,hint);l.end.parent.getWorldQuaternion(qp).invert();l.end.quaternion.copy(qp.multiply(keep));l.end.updateMatrixWorld(true);
+  }
+}
+
 /* 在村子裡走動時竿子收起來，手臂用走路動作自然擺動；arms 1＝握竿，0＝空手 */
 let arms=1;
 const wants=()=>c.enabled()&&FROM_BEHIND.has(G.state)&&!G.boatExterior&&!G.voyaging&&c.standing();
@@ -114,17 +158,19 @@ function pose(dt){
   stride+=((stroll?stroll.speed:sp)-stride)*ease(8,dt);
   if(yaw===null)yaw=face;if(stroll){yaw=face;twist=0;}let diff=wrap(face-yaw);
   if(stride>.25||Math.abs(diff)>.7||seat>.5)yaw+=diff*ease(stride>.25?9:4.5,dt);diff=wrap(face-yaw);twist+=(diff-twist)*ease(10,dt);
-  root.position.set(tmp.x,ground,tmp.z);root.rotation.set(0,yaw+Math.PI,0);
+  floorY=floorY===null||Math.abs(ground-floorY)>1.2||!stroll?ground:floorY+(ground-floorY)*ease(13,dt);     // 上下台階時身體平順升降，不是一格跳上去
+  root.position.set(tmp.x,floorY,tmp.z);root.rotation.set(0,yaw+Math.PI,0);
   /* 動作混合：站、張望、走、跑 */
-  const walk=clamp(stride/.5,0,1),run=clamp((stride-2.1)/1.2,0,1);
+  const walk=clamp(stride/.5,0,1),run=smooth(1.85,2.35,stride);
   // 閒著時偶爾轉頭看看兩邊的湖面：只有頭和一點肩膀在動，手一直握著竿子
   if((lookT-=dt)<0){lookAt=lookAt?0:(Math.random()<.5?-1:1)*(.45+Math.random()*.35);lookT=lookAt?1.8+Math.random()*2.2:6+Math.random()*8;}
   glance+=((G.state==='idle'||G.state==='wait'?lookAt*(1-walk):0)-glance)*ease(2.6,dt);
   const goal={idle:1-walk,walk:walk*(1-run),run:walk*run,sit:0,cheer:0};
   for(const k in weight){weight[k]+=(goal[k]-weight[k])*ease(k==='walk'||k==='run'?9:3.5,dt);if(acts[k]){acts[k].enabled=weight[k]>.002;acts[k].setEffectiveWeight(weight[k]);}}
-  if(acts.walk)acts.walk.timeScale=clamp(stride/1.32,.6,1.7);if(acts.run)acts.run.timeScale=clamp(stride/2.7,.7,1.5);
+  const warp=cadence(dt,stroll?stroll.speed:sp,run);
   /* 動作播放器遇到「和上一格一樣」的數值不會重寫骨頭；先把骨頭還原成它上次給的值，疊上去的轉角才不會一格一格累積 */
   for(const k of clean)k.b.quaternion.copy(k.q);mixer.update(dt);for(const k of clean)k.q.copy(k.b.quaternion);root.updateMatrixWorld(true);
+  plant(dt,warp,ground,eyeY,!!stroll||stride>.3&&G.loc==='ice');
   /* 身體的力氣：蓄力往後拉、放開往前送、搏魚時整個人往後坐 */
   const st=G.state,f=st==='fight'?G.f:null,ten=f?f.T||0:0;
   if(last==='charge'&&st!=='charge')fwd=1;last=st;
@@ -139,7 +185,7 @@ function pose(dt){
   if(B.Head)turn(B.Head,UP,-stance*.62+glance*.62);if(B.Neck)turn(B.Neck,UP,-stance*.3+glance*.3);
   /* 頭看向浮標或前方 */
   const look=stroll?0:clamp((G.pitch||0)+(G.viewPitch||0)*.55+.10-lean*.8,-.55,.45);if(B.Head)turn(B.Head,right,look*.7);if(B.Neck)turn(B.Neck,right,look*.3);
-  if(arms>.02){grips(dt,ten,st);if(arms<.98)for(const k of clean)if(!spine.includes(k.b)&&k.b!==B.Head&&k.b!==B.Neck)k.b.quaternion.slerp(k.q,1-arms);}
+  if(arms>.02){grips(dt,ten,st);if(arms<.98)for(const k of clean)if(!k.leg&&!spine.includes(k.b)&&k.b!==B.Head&&k.b!==B.Neck)k.b.quaternion.slerp(k.q,1-arms);}
 }
 /* 平常：一手握竿、一手扶搖柄（看這支捲線器的搖柄在哪一側）。揮竿時兩手都握上竿子：慣用手在前、另一手扶住竿尾 */
 const gripAt=V(),knobAt=V(),along=V(),inward=V(),hint=V(),at2=V(),qB=new T.Quaternion();let both=0;

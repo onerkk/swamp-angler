@@ -595,8 +595,9 @@ function attachYacht(host,setHull,spots){ onReady('yacht',g=>{ const obj=g.scene
   /* 新模型自帶柚木甲板、欄杆、救生圈的貼圖與細節：不再套舊模型用的船用材質與甲板五金，只在釣位旁放幾件實物掃描的道具 */
   /* 這艘船自帶滅火器、座椅、船外機等細節，不另外放道具 */
 
-  host.children.slice().forEach(ch=>{ ch.visible=false; }); host.add(wrap);
-  const b3=new T.Box3().setFromObject(wrap); setHull(Math.max(Math.abs(b3.min.x),b3.max.x),b3.min.z,b3.max.z);
+  // 先量再掛上去：人已經在海上時，掛上去才量會量到世界座標，船殼會變成兩百多公尺寬（魚永遠進不了撈網範圍）
+  wrap.updateMatrixWorld(true); const b3=new T.Box3().setFromObject(wrap);
+  host.children.slice().forEach(ch=>{ ch.visible=false; }); host.add(wrap); setHull(Math.max(Math.abs(b3.min.x),b3.max.x),b3.min.z,b3.max.z);
   spots.forEach(s=>{ if(s.yacht) s.eye=deck+1.62; }); }); }
 
 function update(dt){ for(const m of mixers) m.update(dt);

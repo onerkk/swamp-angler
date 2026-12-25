@@ -102,6 +102,7 @@ if(typeof realProp==='function'){ const dockProps=new T.Group(); dockProps.userD
   put('wooden_bucket_01',-.98,-2.5,.4); put('plastic_crate_01',.98,-1.9,.15); put('fishermans_hat',.98,-1.9,.9,0,deckY(.98,-1.9)+.26);
   put('metal_toolbox',.95,.7,-.2); put('lifebuoy',-.92,1.5,.8,-Math.PI/2); put('wine_barrel_01',.82,4.9,0); put('wooden_bucket_01',.2,5.3,1.1); }
 PH.addBox({x:-1.3,y:.77,z:-3.31},{x:1.3,y:.88,z:6.2},()=>planks.visible,"碼頭木板");
+PH.addBox({x:-1.35,y:-6,z:-3.36},{x:1.35,y:.77,z:6.2},()=>planks.visible&&!!W.fishFight,"碼頭底下");
 const postTex=dataTex(64,128,(u,v,o)=>{ const n=fbm(u*8,v*30,3), g=sstep(.58,.66,v), w=[34,38,24], dr=[96,80,62];
   for(let k=0;k<3;k++) o[k]=(w[k]+(dr[k]-w[k])*g)*(.7+.6*n); });
 const postMat=new T.MeshStandardMaterial({map:postTex, roughness:.85});

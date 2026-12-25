@@ -193,11 +193,11 @@ const onDock=(x,z)=>Math.abs(x)<1.08&&z>-3.05&&z<6.35;
 const canStand=(x,z)=>onDock(x,z)||z>5.2&&hamletZone.at(x,z)>.12&&groundY(x,z)>.26&&(z>6.3||Math.abs(x)<1.3||groundY(x,z)>.4);
 
 /* ---------- 走動 ----------
-   搖桿的方向是「相對於鏡頭」：往上推就往畫面裡走，往左推人就轉向左邊走。推到底會小跑。 */
+   搖桿的方向是「相對於鏡頭」：往上推就往畫面裡走，往左推人就轉向左邊走。推到底會小跑（速度就是兩段動作捕捉的自然速度，腳才不會打滑）。 */
 const me={x:0,y:2.4,z:0,face:0,cam:0,pitch:-.06,v:0,walking:false,rest:0,auto:null};
 const EYE=1.60;let feel=null,bobY=0,stand=0;
 const can=()=>ready&&G.spot===0&&G.loc==='lake'&&G.state==='idle'&&c.free();
-function begin(){if(me.walking)return;me.walking=true;me.cam=W.player.rotation.y;me.face=me.cam;me.pitch=0;const p=W.townPose||{x:0,z:0};me.x=p.x;me.z=p.z;me.y=floorAt(me.x,me.z)+EYE;G.walking=true;}
+function begin(){if(me.walking)return;me.walking=true;me.cam=W.player.rotation.y;me.face=me.cam;me.pitch=-.09;const p=W.townPose||{x:0,z:0};me.x=p.x;me.z=p.z;me.y=floorAt(me.x,me.z)+EYE;G.walking=true;}
 /* 回到釣位：人已經站在碼頭前段、面向湖，就自然把竿子拿出來 */
 function settle(dt){
   const k=ease(5,dt);me.x+=(0-me.x)*k;me.z+=(0-me.z)*k;me.cam+=wrap(0-me.cam)*k;me.face+=wrap(0-me.face)*k;me.y+=(2.4-me.y)*k;pose();
@@ -216,8 +216,8 @@ function move(sx,sy,dt){                                                        
     // 鏡頭站到對方面前兩公尺、偏一點角度：看得到表情，玩家的肩膀留在畫面邊上
     const a=d+Math.PI+.42,R=me.talkAt.r||2.05;me.shot={x:me.talkAt.x-Math.sin(a)*R,y:(me.talkAt.y||me.y-EYE)+(me.talkAt.h||1.42),z:me.talkAt.z-Math.cos(a)*R};me.cam+=wrap((G.third?a-Math.PI:d)-(innerWidth>innerHeight?.30:-.05)-me.cam)*ease(4,dt);me.pitch+=((innerWidth>innerHeight?-.13:-.20)-.10-(G.viewPitch||0)-me.pitch)*ease(3,dt);me.speed=0;G.pitchT=me.pitch;me.talk=1;bobY=0;pose();return;}
   me.talk=0;me.shot=null;let dir=0,go=0;
-  if(mag){me.auto=null;dir=me.cam+Math.atan2(-sx,sy);go=mag>.86?3.05:1.55*clamp(mag/.7,.45,1);me.cam-=sx*dt*(sy<-.3?.5:1.15);}
-  else if(me.auto){const q=me.auto[0],dx=q[0]-me.x,dz=q[1]-me.z,d=Math.hypot(dx,dz);if(d<(me.auto.length>1?.7:.16)){me.auto.shift();if(!me.auto.length){me.auto=null;me.arrived&&me.arrived();}}else{dir=Math.atan2(-dx,-dz);go=me.auto.length>1||d>2.2?2.7:1.4;me.cam+=wrap(dir-me.cam)*ease(1.5,dt);}}
+  if(mag){me.auto=null;dir=me.cam+Math.atan2(-sx,sy);go=mag>.86?2.9:1.5*clamp(mag/.7,.55,1);me.cam-=sx*dt*(sy<-.3?.5:1.15);}
+  else if(me.auto){const q=me.auto[0],dx=q[0]-me.x,dz=q[1]-me.z,d=Math.hypot(dx,dz);if(d<(me.auto.length>1?.7:.16)){me.auto.shift();if(!me.auto.length){me.auto=null;me.arrived&&me.arrived();}}else{dir=Math.atan2(-dx,-dz);go=me.auto.length>1||d>2.6?2.9:1.45;me.cam+=wrap(dir-me.cam)*ease(1.5,dt);}}
   me.v+=(go-me.v)*ease(go>me.v?6:9,dt);if(me.v<.03&&!go)me.v=0;
   if(go)me.face+=wrap(dir-me.face)*ease(9,dt);
   const px=me.x,pz=me.z;
@@ -244,9 +244,13 @@ function walkTo(id,done,to,again){
   begin();me.settling=false;me.walking=true;G.walking=true;me.auto=path;me.arrived=done||null;me.goal=again?null:[id,done,to];return true;
 }
 /* 鏡頭往後退時碰到牆就縮短 */
+let zoom=1;
 function clear(eye,d){
-  if(!me.walking&&!me.settling||me.talkAt)return 1;let k=1;const L=Math.hypot(d.x,d.z);
-  for(let i=2;i<=12;i++){const t=i/12;if(inSolidTall(eye.x+d.x*t,eye.z+d.z*t)){k=Math.max(.28,(i-1.4)/12);break;}}return k;
+  if(!me.walking&&!me.settling||me.talkAt)return zoom=1;let k=1;
+  for(let i=2;i<=12;i++){const t=i/12;if(inSolidTall(eye.x+d.x*t,eye.z+d.z*t)){k=Math.max(.28,(i-1.4)/12);break;}}
+  // 柱子、曬網架：鏡頭不可以貼在上面，否則整個畫面都是木頭
+  const L=Math.hypot(d.x,d.z);for(let n=0;n<9&&k>.4;n++){const x=eye.x+d.x*k,z=eye.z+d.z*k;if(!solids.some(s=>s.length===3&&s[2]<.9&&Math.hypot(x-s[0],z-s[1])<s[2]+.42&&L>.5))break;k-=.07;}
+  zoom+=(k-zoom)*(k<zoom?.35:.06);return zoom;                                      // 靠近時快、退遠時慢，不會一前一後跳
 }
 const inSolidTall=(x,z)=>{for(const s of solids){if(s.length!==5||s[2]<.6||s[3]<.6)continue;const dx=x-s[0],dz=z-s[1],q=Math.sin(s[4]),k=Math.cos(s[4]);if(Math.abs(dx*k-dz*q)<s[2]+.15&&Math.abs(dx*q+dz*k)<s[3]+.15)return true;}return false;};
 function near(){if(!me.walking)return null;let best=null,bd=9;for(const s of spots){const d=Math.hypot(s[1]-me.x,s[2]-me.z)-s[3];if(d<0&&d<bd){bd=d;best=s[0];}}return best;}

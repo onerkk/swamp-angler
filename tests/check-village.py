@@ -145,6 +145,17 @@ def main():
             ok('亂走 %d' % seed, not got, got)
         layout('走動中')
 
+        # 步態：踩在地上的那隻腳不可以滑（滑＝腳步和前進的距離對不起來，看起來像溜冰）
+        for name, push, limit in (('走', -30, .3), ('跑', -50, .62)):
+            page.evaluate("()=>{__TOWN.walkTo('fire');step(6);const m=__TOWN.me;m.auto=null;m.x=.3;m.z=8.6;m.cam=m.face=3.14;}")
+            page.evaluate(JOY, [0, push])
+            slip = page.evaluate("""()=>{const R=__W.scene.getObjectByName('Angler'),B={};R.traverse(b=>{if(b.isBone)B[b.name.replace(/^Bip01[ _]?/,'').replace(/[ _]/g,'')]=b;});const p=n=>B[n].getWorldPosition(new THREE.Vector3());step(16);let last=null,low=9,swing=0;const go=[],sl=[],mid=a=>a.sort((x,y)=>x-y)[a.length>>1];
+              for(let i=0;i<44;i++){step(1);__W.scene.updateMatrixWorld(true);const a={L:p('LToe0'),R:p('RToe0'),b:R.position.clone()};if(last){go.push(Math.hypot(a.b.x-last.b.x,a.b.z-last.b.z));sl.push(Math.min(...['L','R'].map(s=>Math.hypot(a[s].x-last[s].x,a[s].z-last[s].z))));}
+                low=Math.min(low,...['L','R'].map(s=>a[s].y-__TOWN.floorAt(a[s].x,a[s].z)));swing=Math.max(swing,Math.hypot(a.L.x-a.R.x,a.L.z-a.R.z));last=a;}return{ratio:+(mid(sl)/mid(go)).toFixed(2),low:+low.toFixed(3),stride:+swing.toFixed(2)};}""")
+            page.evaluate(JOY, [None, 0])
+            ok(name + '路腳不打滑', slip['ratio'] < limit and slip['stride'] > .55 and slip['low'] > -.07, slip)
+            print('   ', slip)
+
         # 回釣位：走回碼頭、自己拿出竿子，按一次就能蓄力
         page.evaluate("document.getElementById('joy').dispatchEvent(new PointerEvent('pointerup',{pointerId:5,bubbles:true}));__TOWN.walkTo('dock',null,[0,1.4])")
         for _ in range(80):
