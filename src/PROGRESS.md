@@ -86,6 +86,15 @@
   - 教訓：手部圖層（`markViewModel`）只認 `head` 的直接子物件，外面多包一層就要把 `userData.viewmodel` 標在那一層。
   - 測試：`tests/check-angler.py`（站、走、蓄力、拋、等、搏魚、切換視角，每格量人有沒有站直、手有沒有在竿子上、腳有沒有踩地、鏡頭有沒有穿地）。測試裡要用 `tackleReel`、`ReelKnob`、`RodCarry` 這幾個名字。
   - `check-hud-layout.py` 新增「文字被切成…」檢查；窄螢幕金幣一百萬以上改寫成「131.2萬」。
+- **湖畔漁村（2026-12-25 深夜）**：碼頭後面走得上去的村子：釣具舖、食堂、漁家（玩家小屋的外觀）、公告欄、曬網架、火塘、燈柱、串燈、石板路。
+  - 建築：`tools/village/build.py`＋`houses.py`（numpy 直接產生幾何，8 秒重建），`pack.mjs` 打包。`COLOR_0`＝環境遮蔽，`_GLOW`＝每盞燈的照度（有遮擋），夜裡只調一個 `uTownNight`，不用任何即時光源。改配置後要重跑 build → 複製 `village_raw.json` 到 `models/village/village.json` → pack。
+  - 地面：`hamletZone`（lakeshore.js）和 build.py 的 `ground()` 是同一條高度曲線，要一起改（有測試）。碼頭末端 z<6.2 不可以整高，會頂到木板。
+  - 走動：`src/village.js`。搖桿方向相對鏡頭；`solids` 是碰撞體，`NODE/ROUTE` 是石板路節點，`walkTo()` 只走看得到的直線。停在碼頭前段面向湖就自動拿出竿子（`settle`）。`W.townPose` 決定人在哪。
+  - 村民：`src/villagers.js`。五人（湄姐、阿滿姨、阿海、福伯、小潮）＋狗會跟著走、雞、鴨。模型由 `tools/village/people.py` 從 Rocketbox 產生。每天三件委託存在 `save.town`，`FOLK.onCatch` 記進度；食堂料理用既有的 `save.fx`；烤火可以等到指定時辰。
+  - HUD：`#quest` 是追蹤牌，點了自動走過去；`#talk` 是對話面板；`body.strolling` 收起釣具面板，`body.talking` 只留對話。
+  - 教訓：InstancedMesh 的可見判斷只看單一件，整批要自己給外框（`bounded()`），否則背對村子也在畫。
+  - 教訓：畫布貼圖預設不重複，漁網看起來會像帆布；要用 `tile()`。
+  - 測試：`tests/check-village.py`（自動走到每個地點、亂走 2800 格、委託全流程、菜單、烤火、八種尺寸）、`tests/village.test.js`。
 
 ## 進行中
 - 2026-11-14 第 2 批上線：紅甘、鯽魚、線鱧（烏鱧代替）、鯉魚、神仙魚（藍帶荷包魚）、龍蝦、泰國蝦（日本沼蝦代替）、北極紅點鮭（白斑紅點鮭代替），頭朝 −x；龍蝦／泰國蝦走 buildCrust，未在遊戲內確認腳的動作

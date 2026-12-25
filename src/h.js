@@ -225,6 +225,7 @@ const bank=new T.Mesh(cove.geometry,mudMat);
 bank.name='CoveBank';bank.receiveShadow=true;bank.userData.lake=true;
 bank.visible=!(W.isSea&&W.isSea());bank.renderOrder=-3;
 W.scene.add(bank);W.drawVisibility?.shore(bank);
+W.coveGround={cove,mat:mudMat,mesh:bank};
 W.coveShoreZ=x=>x>=-43&&x<=45?cove.shoreZ(x):Infinity;
 W.coveTrees=coveTrees(cove);
 {const reeds=coveSedges(T,cove,U);reeds.visible=bank.visible;W.scene.add(reeds);W.reedMesh=reeds;W.drawVisibility?.add(reeds,.65);}
@@ -287,7 +288,7 @@ if(T.GLTFLoader){
         if(side===1)x=(rnd()<.5?-1:1)*(11.5+6*rnd())+1.05;
         const base=cove.shoreZ(x);
         z=back?5+rnd()*7:base+rnd()*3.4;
-        const y=groundY(x,z);if(y<.05)continue;
+        const y=groundY(x,z);if(y<.05||Math.abs(x)<3&&z>5.5||Math.abs(x+7.6)<4.2&&z>8&&z<14)continue;
         const model=g.scene.children[i%Math.min(g.scene.children.length,3)];
         if(!model)continue;
         if(!bundles.has(model)){

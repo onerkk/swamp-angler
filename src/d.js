@@ -234,9 +234,22 @@ const ARMS=createArms(W,P); window.__ARMS=ARMS;
 const ANGLER=createAngler(W,P,{G,
   enabled:()=>save.view3!==false&&!HOME3D.active()&&!TIDE.active()&&!TROPHY_HALL.active()&&!UW.active()&&!END.on()&&!G.cinePan&&!(G.drillK>.01)&&!G.look,
   standing:()=>{const s=SPOTS[G.spot];return !s.kayak&&!(s.yacht&&G.boatStation==='helm');},
-  foot:(x,z,eye)=>G.loc==='lake'?Math.max(.2,P.dockTop?P.dockTop(x,z):eye-1.65):eye-1.62,
-  ground:(x,z,eye)=>G.loc==='ice'?eye-1.62:Math.max(W.swell?W.swell(x,z,G.t):0,G.loc==='lake'&&P.dockTop?P.dockTop(x,z):-9)});
+  stroll:()=>TOWN.active()?TOWN.me:null,
+  glow:(x,z)=>{if(!TOWN.active())return null;const n=TOWN.night()*1.7,g=TOWN.glowAt(x,z);return n>.01?[g[0]*n,g[1]*n,g[2]*n]:null;},clear:(eye,d)=>TOWN.clear(eye,d),
+  foot:(x,z,eye)=>G.loc==='lake'?(TOWN.active()?TOWN.floorAt(x,z):Math.max(.2,P.dockTop?P.dockTop(x,z):eye-1.65)):eye-1.62,
+  ground:(x,z,eye)=>G.loc==='ice'?eye-1.62:Math.max(W.swell?W.swell(x,z,G.t):0,G.loc==='lake'&&P.dockTop?P.dockTop(x,z):-9,G.loc==='lake'&&z>4?TOWN.groundY(x,z):-9)});
 try{window.__REAL=createReal(W,P,SPOTS[save.spot].loc||'lake',G.hour);}catch(error){console.warn('場景細節載入失敗',error);}
+/* 碼頭後面能走上去的漁村（src/village.js） */
+const TOWN=window.__TOWN=createVillage(W,P,{G,want:()=>(G.spot===0||SPOTS[G.spot].kayak)&&G.state!=='intro'&&$('intro').classList.contains('hidden'),   // 進場後才下載，不和第一眼看到的湖搶頻寬
+  show:()=>!HOME3D.active()&&!TIDE.active()&&!TROPHY_HALL.active()&&!UW.active()&&!END.on(),
+  free:()=>!HOME3D.active()&&!TIDE.active()&&!TROPHY_HALL.active()&&!UW.active()&&!END.on()&&!G.cinePan&&!document.body.classList.contains('catching')});
+/* 走近村民或房子時，主按鈕變成那裡能做的事 */
+const TOWN_DO={shop:['找湄姐<br>說話','湖月釣具：魚餌、釣組、竿子',()=>FOLK.talk('mei')],food:['找阿滿姨<br>點餐','湖畔食堂：熱食會讓你更有力氣',()=>FOLK.talk('man')],fire:['坐下<br>烤火','小潮和浪花也在',()=>FOLK.talk('chao')],
+  nets:['和阿海<br>說話','補網人，船也歸他修',()=>FOLK.talk('hai')],bench:['和福伯<br>說話','退休的老漁夫，知道哪裡有魚',()=>FOLK.talk('fu')],board:['看<br>公告','今日委託、目標、大賽',()=>FOLK.board()],home:['回到<br>小屋','漁家：整理房間、看標本、烤魚',()=>goHome()]};
+function townAct(){const id=TOWN.near(),d=id&&TOWN_DO[id];if(d)d[2]();else TOWN.walkTo('dock',null,[0,1.4]);}
+function townLabel(){const id=TOWN.near(),d=id&&TOWN_DO[id];if(d)setAct(d[0],d[1],false);else setAct('回到<br>釣位',TOWN.me.auto?'正沿著石板路走':'推搖桿走動，拖曳畫面轉頭',false);}
+/* 烤火等時間：黑幕裡把時鐘撥過去 */
+function passTime(h,name){if(G.state!=='idle')return;G.state='travel';fadeEl.classList.add('on');setTimeout(()=>{G.hour=h;W.setTime(h,true);save.hour=h;persist();G.state='idle';fadeOutWhenReady();toast('火光漸漸暗了，'+name+'到了','good',2400);},620);}
 function period(h){ h=((h%24)+24)%24; return h>=4.8&&h<8.5?'dawn':h<16.5&&h>=8.5?'day':h>=16.5&&h<19.8?'dusk':'night'; }
 const PER_WAIT={dawn:.75,day:1.1,dusk:.75,night:1.0};
 const tv2b=new T.Vector3(), tv3b=new T.Vector3(), tv4b=new T.Vector3();
@@ -645,6 +658,7 @@ function showCard(){
     if(save.catchLog.length>300) save.catchLog.length=300; G.logRec=save.catchLog[0]; }
   persist();
   const storyStep=window.__STORY&&!G.fd.item&&window.__STORY.onCatch(fd,{zone:(SPOTS[G.spot]||{}).id,loc:G.loc,per:period(G.hour),rain:W.U.uRain.value>.25});
+  FOLK.onCatch(fd,{perfect:!!(G.f&&G.f.perfect),per:period(G.hour)});
   { const xp=META.onCatch(fd,{perfect:!!(G.f&&G.f.perfect),per:period(G.hour)}), pm=window.__ECO?window.__ECO.priceMul(sp.id):1; $('cXp').textContent='+'+xp+' 經驗　'+(window.__ECO?window.__ECO.lastDrop():'')+(pm>1?'　🔥行情 ×'+pm:''); }
   ui.catch.style.setProperty('--rc',r.col);
   $('cLv').textContent=fd.lvl; $('cName').textContent=sp.name; $('cRar').textContent=r.name+' '+r.en+(fd.grade?'｜'+fd.grade:''); $('cSci').textContent=sp.sci;
@@ -710,7 +724,7 @@ function fadeOutWhenReady(){ let n=3, stable=0, last=''; const t0=performance.no
   if(--n>0||wait||settling) requestAnimationFrame(step); else fadeEl.classList.remove('on'); }; requestAnimationFrame(step); }
 /* 現在不能離開的原因：照實際狀態說。以前不管在做什麼都說「先收線」，景色還在載入、手上拿著魚時根本沒有線可以收 */
 function busyNote(what){const s=G.state;return s==='travel'?'景色還在準備，到了再'+what:s==='catch'?'先決定手上這條魚的去留再'+what:s==='tide'?'先回到岸上再'+what:s==='ending'?'等這段演出結束再'+what:'先收線再'+what;}
-function goHome(){if(G.state==='home')return;if(G.state!=='idle'){toast(busyNote('回家'),'warn');return;}if(!HOME.unlocked()){toast('完成主線第一章後才能整理小屋','warn');return;}persist();if(window.__DIAG)window.__DIAG.action('home','begin');G.state='travel';fadeEl.classList.add('on');Snd.paddle();
+function goHome(){if(G.state==='home')return;if(TOWN.active())TOWN.reset();if(G.state!=='idle'){toast(busyNote('回家'),'warn');return;}if(!HOME.unlocked()){toast('完成主線第一章後才能整理小屋','warn');return;}persist();if(window.__DIAG)window.__DIAG.action('home','begin');G.state='travel';fadeEl.classList.add('on');Snd.paddle();
  setTimeout(()=>{try{if(window.__DIAG)window.__DIAG.scene('home','loading');Snd.setIndoor?.(true);window.__GHOST?.stopAudio?.();if(W.suspendEffects)W.suspendEffects();if(typeof KY!=='undefined')KY.v=KY.w=KY.thr=KY.turn=0;const homeAt=performance.now();HOME3D.enter();window.__DIAG?.event('home-setup',Math.round(performance.now()-homeAt)+'ms');G.state='home';document.body.classList.add('athome');fadeOutWhenReady();toast('回到老漁人的小屋','good',1400);if(window.__DIAG)window.__DIAG.action('home','first-frame');}catch(err){recoverHome(err);}},650);}
 function leaveHome(then){ if(G.state!=='home') return; G.state='travel'; fadeEl.classList.add('on');
   setTimeout(()=>{ HOME3D.exit();Snd.setIndoor?.(false); document.body.classList.remove('athome'); G.state='idle'; if(then){ fadeEl.classList.remove('on'); then(); } else if(G.spot!==0){ fadeEl.classList.remove('on'); goSpot(0); } else fadeOutWhenReady(); },650); }
@@ -799,7 +813,7 @@ function actDown(){
   if(G.cinePan||G.merShow||G.state==='ending')return;
   Snd.init();window.AnglerVoice?.stop('fish');window.AnglerVoice?.stop('release'); G.held=true; ui.act.classList.add('held');
   switch(G.state){
-    case 'idle': if(G.loc==='ice'){ if(ICE.drilled()) iceDrop(); } else startCharge(); break;
+    case 'idle': if(TOWN.active()){townAct();break;} if(G.loc==='ice'){ if(ICE.drilled()) iceDrop(); } else startCharge(); break;
     case 'lure': LURE.press(); break;
     case 'fight': if(G.f&&G.f.netOn){ G.f.netGo=true;G.held=false;ui.act.classList.remove('held'); } break;
     case 'wait': if(G.snag){ break; }
@@ -818,9 +832,10 @@ const cv=W.renderer.domElement;
 cv.addEventListener('pointerdown',e=>{ if(G.boatExterior){
   try{cv.setPointerCapture(e.pointerId);}catch(_){}
   chase.down(e.pointerId,e.clientX,e.clientY);return;
-} if(dragPtr!==null) return; dragPtr=e.pointerId; dragX0=e.clientX; yaw0=G.yawT; dragY0=e.clientY; pitch0=G.pitchT||0; try{ cv.setPointerCapture(e.pointerId); }catch(_){} });
+} if(dragPtr!==null) return; dragPtr=e.pointerId; dragX0=e.clientX; yaw0=TOWN.active()?TOWN.me.cam:G.yawT; dragY0=e.clientY; pitch0=TOWN.active()?TOWN.me.pitch:G.pitchT||0; try{ cv.setPointerCapture(e.pointerId); }catch(_){} });
 cv.addEventListener('pointermove',e=>{ if(G.boatExterior){chase.move(e.pointerId,e.clientX,e.clientY,innerWidth,innerHeight);return;}
   if(e.pointerId!==dragPtr) return; const dx=e.clientX-dragX0;
+  if(TOWN.active()){TOWN.drag(dx,e.clientY-dragY0,yaw0,pitch0);G.pitchT=TOWN.me.pitch;return;}
   if(G.state==='fight') G.rodSideT=clamp(dx/70,-1,1); else if(G.state==='idle'||G.state==='charge'||G.state==='wait'||G.state==='bite'||G.state==='lure') G.yawT=clamp(yaw0-dx*.005,-.95,.95);   // 拋竿後（等魚、咬餌、路亞）也能自由轉視角
   if(G.state==='idle'||G.state==='wait') G.pitchT=clamp(pitch0-(e.clientY-dragY0)*.004,-.4,.72); });   // 向上滑抬頭、向下滑低頭，與小屋鏡頭方向一致
 cv.addEventListener('wheel',e=>{if(G.boatExterior){e.preventDefault();chase.wheel(e.deltaY);}},{passive:false});
@@ -1100,7 +1115,7 @@ if(SCAPE)window.SpatialSound.hook({block:(x,y,z)=>{if(y>22)return 0;const e=W.ca
 function goSpot(i){ if(G.state==='home'){ leaveHome(()=>goSpot(i)); return; }   // 在小屋裡選了釣點：先出門再過去
   if(G.state!=='idle'){ toast(busyNote('移動'),'warn'); return; } { const lk=window.__STORY&&window.__STORY.lock(i); if(lk){ toast('🔒 '+lk,'warn',2400); return; } }
   // 上一行：所有入口共用的開放檢查
-  const s=SPOTS[i]; stopVoyage(); if(i!==0)practice.finish();G.state='travel'; fadeEl.classList.add('on'); Snd.paddle(); setTimeout(()=>Snd.paddle(),380);
+  const s=SPOTS[i]; stopVoyage(); TOWN.reset(); if(i!==0)practice.finish();G.state='travel'; fadeEl.classList.add('on'); Snd.paddle(); setTimeout(()=>Snd.paddle(),380);
   setTimeout(()=>{ G.spot=i; G.base.set(s.pos[0],0,s.pos[1]); G.head=s.head;G.boatStation='fishing';G.angler=null;G.fishingYaw=0; G.yaw=G.yawT=0; save.spot=i; persist(); WL.setSpot(i); if((s.loc||'lake')!==SEA.loc()) SEA.setLoc(s.loc||'lake'); G.state='idle'; if(!holdScene()) fadeOutWhenReady(); toast('抵達'+s.name); if(s.id==='moon'&&!save.lagoonPg){ save.lagoonPg=1; persist(); setTimeout(()=>{ if(window.__STORY&&window.__STORY.page) window.__STORY.page('手記・附頁：月光灣的秘密','月光灣不是普通的湖灣。<br><br>灣底有一條很深的石縫，一路通到外海。平常潮水進不來，可是每逢月圓、大潮漲到最高的那幾夜，海水就會從石縫湧進灣裡。<br><br>那幾夜，我在這裡釣過小丑魚、藍色的刺尾鯛、拖著長絲的鰺……都是海裡才有的魚。月亮越圓，牠們越多。<br><br>霜汐說，她就是順著那條水道游進來的。<br><br>還有一件事，我只敢寫在這裡：有一年滿月的深夜，我看見一隻長著鹿角的海馬，比我的船還長，在月光下慢慢游過灣口。'); },1600); }; },750); }
 const KY={v:0,w:0,thr:0,turn:0,ptr:null,x0:0,y0:0,zone:-1};
 const joy=$('joy'), joyK=$('joyK');
@@ -1227,13 +1242,14 @@ function updateKayak(dt){
     Snd.engine(false,0,0);return;
   }
   if(HOME3D.active()){ if(G.voyaging)stopVoyage();boatStationButton.hidden=boatView.hidden=boatChart.hidden=true;joy.classList.remove('hidden'); Snd.engine(false,0,0); return; }
-  const s=SPOTS[G.spot], onIce=s.loc==='ice', can=(s.kayak||onIce||(s.yacht&&G.boatStation==='helm'))&&G.state==='idle'&&!document.body.classList.contains('catching');
-  { const lb=joy.querySelector('span'); if(lb){ const t=onIce?'走動':s.yacht?'駕駛':'划船'; if(lb.textContent!==t){lb.textContent=t;joy.setAttribute('aria-label',t+'搖桿');} } }
+  const s=SPOTS[G.spot], onIce=s.loc==='ice', town=TOWN.can(), can=(town||s.kayak||onIce||(s.yacht&&G.boatStation==='helm'))&&G.state==='idle'&&!document.body.classList.contains('catching');
+  if(TOWN.active()&&(G.spot!==0||G.loc!=='lake'))TOWN.reset();
+  { const lb=joy.querySelector('span'); if(lb){ const t=onIce||town?'走動':s.yacht?'駕駛':'划船'; if(lb.textContent!==t){lb.textContent=t;joy.setAttribute('aria-label',t+'搖桿');} } }
   joy.classList.toggle('hidden',!can);
   const z=s.kayak||s.yacht?zoneOf(G.base.x,G.base.z):G.spot; if(z!==KY.zone){ KY.zone=z; WL.setZone(z); }
   if(G.voyaging&&(!can||onIce))stopVoyage();
   boatStationButton.hidden=!(s.yacht&&G.state==='idle'&&G.boatStation!=='helm');
-  boatView.hidden=!(can&&!onIce);
+  boatView.hidden=!(can&&!onIce&&!town);
   boatChart.hidden=!((s.kayak||s.yacht)&&G.state==='idle');
   let thr=KY.thr, turn=KY.turn;
   if(keys.KeyW) thr=1; if(keys.KeyS) thr=onIce?-.6:-1; if(keys.KeyA) turn=-1; if(keys.KeyD) turn=1;
@@ -1250,6 +1266,8 @@ function updateKayak(dt){
     const px=G.base.x, pz=G.base.z; if(KY.v||KY.w){ G.head-=KY.w*dt; let nx=px-Math.sin(G.head)*KY.v*dt, nz=pz-Math.cos(G.head)*KY.v*dt; const ox=s.pos[0], oz=s.pos[1], r=Math.hypot(nx-ox,nz-oz); if(r>90){ nx=ox+(nx-ox)*90/r; nz=oz+(nz-oz)*90/r; }
       G.base.x=nx; G.base.z=nz; }
     const wf=iceWalk.update(dt,Math.hypot(G.base.x-px,G.base.z-pz),'snow'); G.walkBob=wf.dy; return; }
+  if(town){if(FOLK.isOpen()&&Math.hypot(turn,thr)>.4)FOLK.close();TOWN.move(turn,thr,dt);}
+  document.body.classList.toggle('strolling',TOWN.active());
   if(!s.kayak&&!s.yacht){ KY.v=0; KY.w=0; G.boatV=0; G.boatW=0; WL.paddle(dt,0); stowRod(WL.padOn()); return; }
   stepBoatMotion(KY,thr,turn,s.yacht,dt);
   WL.paddle(dt,s.yacht?0:clamp(Math.max(Math.abs(thr),Math.abs(turn)*.7),0,1),AT.ring);   // 遊艇靠引擎，不划槳
@@ -1552,7 +1570,7 @@ function update(dt,elapsed=dt){
         if(Math.abs(side)>2)hint=side>0?'風往右吹，可稍向左瞄準':'風往左吹，可稍向右瞄準';
       }
       setAct('放開<br>拋竿',hint,false); }
-    else if(st==='idle'){ if(G.loc==='ice'){ if(!ICE.drilled()){ if(G.held) ICE.drill(easy()?dt*12:dt); setAct(G.held?'鑿冰中 '+Math.round(ICE.progress()*100)+'%':'按住<br>鑿冰洞','冰釣：先在前方鑿開冰洞',false); } else setAct('點擊<br>放線','把浮標從冰洞放下去',false); } else if(SPOTS[G.spot].yacht&&G.boatStation==='helm')setAct('返回<br>釣位',G.boatExterior?'拖曳環視 · 雙指縮放':'用搖桿控制航向',false);else setAct('按住<br>蓄力',G.boatExterior?'拖曳環視 · 雙指縮放':'左右拖曳畫面可以轉向瞄準',false); }
+    else if(st==='idle'){ if(TOWN.active())townLabel(); else if(G.loc==='ice'){ if(!ICE.drilled()){ if(G.held) ICE.drill(easy()?dt*12:dt); setAct(G.held?'鑿冰中 '+Math.round(ICE.progress()*100)+'%':'按住<br>鑿冰洞','冰釣：先在前方鑿開冰洞',false); } else setAct('點擊<br>放線','把浮標從冰洞放下去',false); } else if(SPOTS[G.spot].yacht&&G.boatStation==='helm')setAct('返回<br>釣位',G.boatExterior?'拖曳環視 · 雙指縮放':'用搖桿控制航向',false);else setAct('按住<br>蓄力',G.boatExterior?'拖曳環視 · 雙指縮放':'左右拖曳畫面可以轉向瞄準',false); }
   }
   // Raise the wrist when looking down. The rod still bends from tension,
   // but the tip and its guides must stay clear of solid ice.
@@ -1750,13 +1768,13 @@ function update(dt,elapsed=dt){
   if((G.drillK||0)>.5) lineOn=false;
   const atHelm=!!(SPOTS[G.spot].yacht&&G.boatStation==='helm');
   const landscapeCatch=!!G.merShow||!!G.cinePan||(G.state==='catch'&&!!catchRect);
-  P.rodGroup.visible=!G.boatExterior&&!atHelm&&!landscapeCatch;if(atHelm||G.boatExterior)bob.visible=false;
+  const stroll=TOWN.active();P.rodGroup.visible=!G.boatExterior&&!atHelm&&!landscapeCatch&&!stroll;if(atHelm||G.boatExterior||stroll)bob.visible=false;
   const attached=st==='idle'||st==='intro'||st==='charge'||(st==='cast'&&G.delay>0);
   if(lineEnd)lineEndpoint.copy(lineEnd);
   if(st!=='fight'&&st!=='wait'&&st!=='lure') { if(st!=='bite') P.shadow.material.opacity=Math.max(0,P.shadow.material.opacity-dt); }
   const showing=st==='land'||st==='catch';
   practice.update(G.state,G.snag);
-  P.updateFx(dt,info.light); UW.update(dt); WL.update(dt,G.t); AT.update(dt,G.t); FUN.update(dt,elapsed); SEA.update(dt,G.t); WON.update(dt,G.t); SHORE.update(); LIFE.update(dt,G.t); XPL.update(dt,G.t); SCAPE?.update(dt); KK.update(dt,G.t); MDL.update(dt); SCH.update(dt,G.t);
+  P.updateFx(dt,info.light); UW.update(dt); WL.update(dt,G.t); AT.update(dt,G.t); FUN.update(dt,elapsed); SEA.update(dt,G.t); WON.update(dt,G.t); SHORE.update(); TOWN.update(dt); FOLK.update(dt); LIFE.update(dt,G.t); XPL.update(dt,G.t); SCAPE?.update(dt); KK.update(dt,G.t); MDL.update(dt); SCH.update(dt,G.t);
   { const z=WL.zoneId?WL.zoneId():'dock'; if(z!==G.wzone&&G.loc!=='sea'){ G.wzone=z; const T2={dock:[[.010,.019,.011],[.018,.045,.026]],lily:[[.010,.026,.010],[.028,.07,.028]],wood:[[.020,.019,.009],[.05,.044,.02]],deep:[[.006,.015,.017],[.012,.034,.04]],moon:[[.007,.017,.02],[.016,.04,.05]]}[z]; if(T2&&W.setWaterTint) W.setWaterTint(T2[0],T2[1]); } if(W.tintTick) W.tintTick(dt); } try{ fightFx(dt); }catch(e){} try{ ambUpdate(dt); }catch(e){ console.warn('amb',e); } updMag(); if(G.spook>0){ const was=G.spook; G.spook=Math.max(0,G.spook-dt*.03);
     // 警戒退下來時，嚇跑的魚群從外側游回剛才的落水點附近
     if(was>=.15&&G.spook<.15&&G.spookAt&&(G.loc==='lake'||G.loc==='sea')){ if(SCH.comeBack(G.spookAt.x,G.spookAt.z)) toast('🐟 剛才嚇跑的魚慢慢游回來了，可以再試試','good',2200); G.spookAt=null; } } if(!save.lookTip&&W.info.day<.15&&G.state==='idle'&&G.t>20){ save.lookTip=1; persist(); toast('🌌 上下拖曳畫面可以抬頭看星空','good',3500); }
@@ -1770,7 +1788,7 @@ function update(dt,elapsed=dt){
       W.head.position.z-=.99*sstep(0,1,G.drillK);
       if(G.drillK>.42)P.rodGroup.visible=false;
     }
-    ARMS.update(!ANGLER.shown()&&!G.boatExterior&&!UW.active()&&G.state!=='ending'&&!landscapeCatch,G.state,G.power,dt,G.drillK>.01?{k:G.drillK,grip:(sd,o)=>ICE.grip(sd,o)}:{k:WL.padOn(),grip:WL.padGrip}); } SKY.update(dt,((G.hour%24)+24)%24); MIST.update(dt); ICE.update(dt);
+    ARMS.update(!ANGLER.shown()&&!TOWN.active()&&!G.boatExterior&&!UW.active()&&G.state!=='ending'&&!landscapeCatch,G.state,G.power,dt,G.drillK>.01?{k:G.drillK,grip:(sd,o)=>ICE.grip(sd,o)}:{k:WL.padOn(),grip:WL.padGrip}); } SKY.update(dt,((G.hour%24)+24)%24); MIST.update(dt); ICE.update(dt);
   { const z=WL.zoneId?WL.zoneId():'', tgt=G.loc==='ice'?[.03,.08,.12]:G.loc==='sea'?(z==='reef'?[.02,.2,.25]:[.01,.08,.2]):[.04,.13,.15], v=SEE_U.value, k=Math.min(1,dt*1.5);   // 水下物體混入的水色依地點
     v.set(v.x+(tgt[0]-v.x)*k,v.y+(tgt[1]-v.y)*k,v.z+(tgt[2]-v.z)*k); }
   { const inWonder=SPOTS[WL.zoneIndex()].wonder, zr=WL.zoneId&&WL.zoneId()==='reef'&&!inWonder?1:0, k=Math.min(1,dt*.8); W.U.uReef.value+=(zr-W.U.uReef.value)*k;
@@ -1807,7 +1825,7 @@ function update(dt,elapsed=dt){
   if(attached)lineEndpoint.copy(bob.position);
   P.holdTackle(attached&&!window.__noVM&&G.loc==='ice');
   W.syncOutdoorCamera();
-  P.setLine(lineEndpoint,slack,!G.boatExterior&&!atHelm&&!landscapeCatch&&lineOn&&!!lineEnd,info.light,trem);
+  P.setLine(lineEndpoint,slack,!G.boatExterior&&!atHelm&&!landscapeCatch&&!stroll&&lineOn&&!!lineEnd,info.light,trem);
   updDistMark();
   showLightSet(showing);
   const hh=((G.hour%24)+24)%24, cl=String(Math.floor(hh)).padStart(2,'0')+':'+String(Math.floor((hh%1)*60)).padStart(2,'0');
@@ -1830,6 +1848,8 @@ const graphicsRecovery=createGraphicsRecovery(W.renderer.domElement,{save:persis
 let homeWarmAt=0;
 /* 標本館：一公尺以上的標本照真實大小吊掛展示（從小屋進去） */
 const TROPHY_HALL=createTrophyHall(W);
+const FOLK=window.__FOLK=createVillagers(W,TOWN,{G,save,species:()=>SPECIES,persist:()=>persist(),toast:(...a)=>toast(...a),setCoins:()=>setCoins(),sync:()=>META.syncHUD(),addXP:x=>META.addXP(x),coin:()=>{Snd.coin&&Snd.coin();},tick:()=>{Snd.tick&&Snd.tick();},
+  shop:()=>$('bShop').click(),map:()=>$('bMap').click(),goals:()=>$('bGoal').click(),tour:()=>$('bTour').click(),pass:passTime,period:()=>period(G.hour),bait:s=>{const b=TACKLE.bait(s).best;return b.icon+' '+b.name;}});
 if(ANGLER.expected())ANGLER.load();   // 封面期間就先把主角備好，進場時人已經站在碼頭上
 { const hb=document.getElementById('bHall'); if(hb) hb.addEventListener('click',()=>{ Snd.init&&Snd.init(); TROPHY_HALL.enter(); }); }
 let initialFrame=true,enterAt=0;

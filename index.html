@@ -40,7 +40,7 @@
 if(typeof fetch==='function'&&typeof AbortController==='function'){
   const controller=new AbortController();
   const manual=new URL(location.href).searchParams.has('bootRetry');
-  const request=fetch('app_main.js?v=20261225140919',{
+  const request=fetch('app_main.js?v=20261225150454',{
     signal:controller.signal,mode:'same-origin',cache:manual?'reload':'force-cache',priority:'high'
   });
   request.catch(()=>{});
@@ -51,7 +51,7 @@ if(typeof fetch==='function'&&typeof AbortController==='function'){
 /* 3D 引擎（六十萬位元組的程式）：依內容指紋存在手機，更新遊戲版本時不必重抓；第一次從鏡像抓，
    2.5 秒沒有回應就同時向本站要，誰先到用誰。每一份都核對指紋，對不上就不用。 */
 window.__engine=(()=>{
-  const files=[["vendor/three.min.js","dc43b1a25df6212e"],["vendor/GLTFLoader.js","004fb02161be4093"],["vendor/DRACOLoader.js","682abe1be3e4e3b0"],["vendor/SkeletonUtils.js","cc2e2e1a3183ab55"],["vendor/RGBELoader.js","f6ba8cf5df528f1f"]],mirror=/\.github\.io$/.test(location.hostname)?"https://cdn.jsdelivr.net/gh/onerkk/swamp-angler@56ddac6560d6f5046ff2b7fba0ec20140d4f74e0/":'',NAME='swamp-angler-engine';
+  const files=[["vendor/three.min.js","dc43b1a25df6212e"],["vendor/GLTFLoader.js","004fb02161be4093"],["vendor/DRACOLoader.js","682abe1be3e4e3b0"],["vendor/SkeletonUtils.js","cc2e2e1a3183ab55"],["vendor/RGBELoader.js","f6ba8cf5df528f1f"]],mirror=/\.github\.io$/.test(location.hostname)?"":'',NAME='swamp-angler-engine';
   const hex=async text=>{try{const d=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));return [...new Uint8Array(d)].map(b=>b.toString(16).padStart(2,'0')).join('').slice(0,16);}catch(_){return '';}};
   const get=async(url,sum)=>{const r=await fetch(url,{credentials:'omit'});if(!r.ok)throw new Error('HTTP '+r.status);const text=await r.text(),got=await hex(text);if(got&&got!==sum)throw new Error('內容不符');return text;};
   const run=(text,name)=>{const el=document.createElement('script');el.dataset.src=new URL(name,location.href).href;el.textContent=text+'\n//# sourceURL='+name;document.head.appendChild(el);el.remove();};
@@ -811,6 +811,23 @@ body:is(.athome,.attide,.inHall,.sheetOn,.catching,.ending) #hudNotes{display:no
 body.fighting #hudNotes>:is(#top3,#hotChip,#traceChip){display:none}
 body:is(.fighting,.underwater,.catching) :is(#top2,#top3) button,body:is(.fighting,.catching) #top button{pointer-events:none}
 body.immersive #menuBar{background:none;border-color:transparent;box-shadow:none}body.immersive #menuBar .ib{box-shadow:none}
+/* 漁村：走動時收起釣具面板；和村民說話時只留對話 */
+body.strolling #dockPanel{display:none}
+@media(orientation:landscape) and (max-height:560px){body.talking #top{opacity:0;pointer-events:none}body.talking #top *{pointer-events:none!important}}
+body.talking :is(#act,#actSub,#joy,#hudDock,#hudNotes,#hudSide,#fpsDisplay){opacity:0!important;pointer-events:none!important;transition:opacity .2s}
+#quest{display:flex;align-items:center;gap:7px;height:38px;padding:0 13px 0 10px;border-radius:19px;border:1px solid var(--panel-edge);background:var(--panel);color:var(--ink);font-size:13px;font-weight:600;white-space:nowrap;box-shadow:0 6px 18px #0006;max-width:min(300px,calc(100vw - 24px))}
+#quest[hidden]{display:none}#quest svg{color:var(--brass);flex:none;transition:transform .2s}#quest span{overflow:hidden;text-overflow:ellipsis}#quest b{color:var(--brass);font-variant-numeric:tabular-nums}
+#talk{position:fixed;z-index:30;left:max(12px,env(safe-area-inset-left,0px));right:max(12px,env(safe-area-inset-right,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 14px);max-width:560px;margin:auto;max-height:58vh;overflow:auto;padding:16px 16px 14px;border-radius:20px;color:var(--ink);background:linear-gradient(170deg,#16343af2,#0b1d23f7);border:1px solid var(--panel-edge);box-shadow:0 18px 50px #000a,inset 0 1px #ffffff1f;animation:tkUp .28s cubic-bezier(.2,.9,.3,1.1)}
+#talk[hidden]{display:none}@keyframes tkUp{from{transform:translateY(26px);opacity:0}}
+#talk .tk-head{display:grid;grid-template-columns:auto 1fr auto;align-items:baseline;column-gap:9px;padding-right:40px}#talk .tk-head b{font-size:19px;color:var(--brass);letter-spacing:.04em;white-space:nowrap}#talk .tk-head small{font-size:12px;opacity:.72;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#talk .tk-head i{font-style:normal;font-size:12px;color:#f0907c;letter-spacing:.1em}
+#talk .tk-x{position:absolute;top:6px;right:6px;width:44px;height:44px;border:0;background:none;color:var(--ink);opacity:.7;font-size:16px}
+#talk p{margin:10px 0 12px;font-size:16px;line-height:1.65;min-height:2.9em;text-wrap:pretty}
+#talk .tk-list{display:grid;gap:7px;margin-bottom:12px}#talk .tk-list[hidden]{display:none}
+#talk .tk-item{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;padding:8px 13px;border-radius:13px;border:1px solid var(--hair);background:#ffffff0d;color:var(--ink);text-align:left;font:inherit;width:100%}#talk .tk-item.on{border-color:var(--brass);background:#e9c46a1c}#talk button.tk-item:active{transform:scale(.985);background:#ffffff1a}
+#talk .tk-item span{display:block;font-size:14.5px;font-weight:700}#talk .tk-item small{display:block;font-size:12px;opacity:.74;margin-top:2px;line-height:1.45}#talk .tk-item em{font-style:normal;font-weight:700;color:var(--brass);white-space:nowrap;font-variant-numeric:tabular-nums}
+#talk .tk-row{display:flex;flex-wrap:wrap;gap:8px}#talk .tk-row button{flex:1 1 auto;min-height:46px;padding:0 15px;border-radius:23px;border:1px solid var(--panel-edge);background:#ffffff12;color:var(--ink);font-size:14.5px;font-weight:700;white-space:nowrap}#talk .tk-row button.main{background:linear-gradient(180deg,#f2d38b,#c99a4a);color:#2b1a08;border-color:#ffe6ac}#talk .tk-row button:active{transform:scale(.97)}
+@media(orientation:landscape) and (max-height:560px){#talk{left:auto;right:max(14px,env(safe-area-inset-right,0px));width:min(430px,50vw);max-height:calc(100vh - 28px);bottom:14px;margin:0}#talk p{font-size:15px;margin:8px 0 10px}}
+@media(prefers-reduced-motion:reduce){#talk{animation:none}}
 /* 窄螢幕：先收圖示與留白，字不縮到看不清 */
 @media(max-width:400px){#menuBar .ib{width:42px}#top2>*{padding:0 7px}#baitI{display:none}#top .ledger{padding-right:9px;column-gap:6px}}
 @media(max-width:380px){#menuBar .ib{width:39px}#top .ledger{padding:0 7px 0 3px;column-gap:5px}.purse{gap:3px}.purse .coinIcon{width:12px;height:12px;flex:none}#depthChip svg{display:none}#top2 .conditions{gap:4px}}
@@ -1005,7 +1022,7 @@ window.__entry=(()=>{
   const el=id=>document.getElementById(id);
   const cover=el('intro'),wait=el('entryWait'),bar=el('entryBar'),value=el('entryValue');
   const label=el('entryStage'),clock=el('entryClock'),note=el('loadNote'),button=el('startBtn');
-  const total=Number('2405366');
+  const total=Number('2470735');
   let since=0,timer,previous=-1,entering=false;
   function tick(){
     const seconds=Math.floor((performance.now()-since)/1000);
@@ -1060,7 +1077,7 @@ window.__entry=(()=>{
 /* The document and game script can come from separate cache generations.
    Fetch in parallel with the deferred engine, but start only one matching pair. */
 (async function loadGame(){
-  const version='20261225140919';
+  const version='20261225150454';
   const note=document.getElementById('loadNote'),button=document.getElementById('startBtn');
   const ui=window.__entry;
   const current=new URL(location.href);

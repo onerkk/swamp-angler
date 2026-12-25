@@ -1,5 +1,10 @@
 /* The cove is a height field in world metres. The same samples drive its
    triangles, root placement and the shallow colour seen through the water. */
+/* 碼頭後面的漁村：一塊整平的地，邊緣融回原本的山坡。tools/village/build.py 的 ground() 用同一條高度曲線，兩邊要一起改 */
+const hamletZone={
+  y:z=>{const s=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};return .80+.75*s(7,15,z)+.75*s(26.5,31.5,z);},
+  at:(x,z)=>{const u=(x-1)/20,v=(z-23)/20,r=Math.pow(u*u*u*u+v*v*v*v,.25),t=Math.max(0,Math.min(1,(r-.8)/.2));return 1-t*t*(3-2*t);}
+};
 function lakeCove(T){
   const x0=-46,z0=-18,nx=150,nz=144,step=.625,width=nx+1;
   const sat=x=>Math.max(0,Math.min(1,x));
@@ -50,6 +55,7 @@ function lakeCove(T){
     // Seat the path below the back of the planks, with open space for the chair.
     y+=(.73*smooth(0,3,d)+.012*d-y)*pier*smooth(0,1,d)*(1-smooth(6.4,13,z));
     y-=1.12*smooth(0,3,-d);
+    const town=hamletZone.at(x,z)*smooth(0,3.2,d)*(1-pier*(1-smooth(6.15,8.4,z)));y+=(hamletZone.y(z)+.022*grain-y)*town;
     p.setXYZ(i,x,y,z);
     uv.setXY(i,(x+.32*Math.sin(z*.74)+.25*hummock)/3.35,(z+.35*Math.sin(x*.64))/3.05);
     const shore=smooth(-.12,.38,y),ground=smooth(.18,.94,hummock*.68+grain*.27+.44);
@@ -158,9 +164,12 @@ function coveSedges(T,cove,U){
 function coveTrees(cove){
   let seed=3894;
   const rand=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296),out=[];
-  const plant=(x,z,h,bush)=>{const y=cove.surface(x,z);if(y<.07||Math.abs(x)<2.4&&z<12)return;cove.shade(x,z,h*.5,.53);out.push([x,y,z,h,bush?1:0]);};
+  const plant=(x,z,h,bush)=>{const y=cove.surface(x,z);if(y<.07||Math.abs(x)<2.4&&z<12||hamletZone.at(x,z)>(bush?.35:.02)&&z>(bush?9:7.4))return;cove.shade(x,z,h*.5,.53);out.push([x,y,z,h,bush?1:0]);};
   // 樹叢疏密不一；棧橋正後方留出視線，岸邊幾處小灣露出濕泥
   for(let i=0;i<84;i++){const x=-40+rand()*81;plant(x,i<38?cove.shoreZ(x)+4.4+rand()*10:9+rand()*29,5.2+rand()*7.6,false);}
   for(let i=0;i<128;i++){const x=-40+rand()*81;plant(x,cove.shoreZ(x)+1+rand()*6,.7+rand()*1.9,true);}
+  // 漁村外圍手種的樹：樹冠互相搭著，從廣場看出去四面都有遮蔭
+  for(const [x,z,h] of [[-17.8,13.6,8.4],[-19.3,19.4,9.6],[-18.4,26.2,8.8],[-14.6,31.6,10.2],[-9.6,36.4,8.6],[-6.2,41.5,10.5],[.6,43.5,9.2],[7.8,41.2,10.8],[13.6,36.6,9.4],[18.4,31.2,10.4],[20.8,24.4,8.6],[20.2,17.2,9.8],[17.6,11.6,7.4],[-5.6,33.4,6.2],[8.9,32.6,6.8],[-4.2,28.9,5.6]]){
+    const y=cove.surface(x,z);if(y<.1)continue;cove.shade(x,z,h*.42,.42);out.push([x,y,z,h,0]);}
   return out;
 }

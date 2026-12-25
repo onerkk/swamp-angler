@@ -65,7 +65,8 @@ test('idle 056° screenshot pose is corrected by the actual game update, even on
   const tick=vm.runInNewContext(
     d.slice(d.indexOf('function updateKayak('),d.indexOf('\n}',d.indexOf('function updateKayak('))+2)+';updateKayak',
     {W,PH,G,SPOTS,KY,stepBoatMotion,moveBoatHull,keys:{},zoneOf:()=>moon,
-     HOME3D:{active:()=>false},document:{body:{classList:{contains:()=>false}}},
+     HOME3D:{active:()=>false},document:{body:{classList:{contains:()=>false,toggle:noop}}},
+     TOWN:{active:()=>false,can:()=>false,reset:noop,move:noop},FOLK:{isOpen:()=>false},
      joy:{querySelector:()=>null,classList:{toggle:noop}},boatStationButton:{},boatView:{},...stub({shoreR:()=>180}),
      AT:{},Snd:{engine:noop},WL:{paddle:noop,padOn:()=>0},clamp:Math.min,stowRod:noop});
   tick(1/30);

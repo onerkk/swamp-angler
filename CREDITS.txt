@@ -31,3 +31,8 @@ scream_main.mp3 / scream_b.mp3 / wail.mp3 / gasp.mp3：OpenGameArt CC0（Screams
 - 人物模型、貼圖、動作捕捉：Microsoft Rocketbox Avatar Library「Male_Adult_05」，MIT License，Copyright (c) Microsoft Corporation. github.com/microsoft/Microsoft-Rocketbox
 - 帽子：Poly Haven「Fisherman's Hat」，CC0
 - 背包、肩帶、睡墊：本專案自製（tools/angler/build.py）
+
+湖畔漁村（models/village/）
+- 村民與動物：Microsoft Rocketbox Avatar Library（Chef_Female_01、Female_Adult_04、Gardener_Male_01、Male_Adult_03、Male_Child_01、Dog_Beagle_01、Bird_Chicken_Brown_01、Bird_Duck_Male_01），MIT License，Copyright (c) Microsoft Corporation
+- 材質與小道具掃描：Poly Haven，CC0
+- 建築、石板路、燈光烘焙：本專案自製（tools/village）

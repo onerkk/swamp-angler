@@ -9,7 +9,7 @@ const T=THREE,G=c.G,V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 const clamp=(x,a,b)=>x<a?a:x>b?b:x,ease=(k,dt)=>1-Math.exp(-k*dt),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 const root=new T.Group();root.name='Angler';root.visible=false;W.scene.add(root);
 const B={},acts={},weight={idle:1,walk:0,run:0,sit:0,cheer:0};
-let mixer=null,ready=false,loading=false,failed=false,mesh=[],hands=null,legs=null,spine=[],clean=[];
+const skins=[];let mixer=null,ready=false,loading=false,failed=false,mesh=[],hands=null,legs=null,spine=[],clean=[];
 let view=0,shown=false,yaw=null,twist=0,stance=-.3,lookAt=0,lookT=6,glance=0,back=0,fwd=0,pull=0,lean=0,last='',seat=0,stride=0;
 const was=V(),vel=V(),q=new T.Quaternion(),q2=new T.Quaternion(),m4=new T.Matrix4();
 const s=V(),e=V(),w=V(),t=V(),d=V(),n=V(),h=V(),a=V(),pole=V(),tmp=V(),tmp2=V(),right=V(),front=V(),UP=V(0,1,0);
@@ -21,7 +21,7 @@ function load(){
   new T.GLTFLoader().load('models/angler.glb',g=>{
     const o=g.scene;o.traverse(b=>{
       if(b.isBone)B[b.name.replace(/^Bip01[ _]?/,'').replace(/[ _]/g,'')]=b;
-      if(b.isMesh){mesh.push(b);b.castShadow=true;b.receiveShadow=true;b.frustumCulled=false;const m=b.material;m.envMapIntensity=.75;
+      if(b.isMesh){mesh.push(b);b.castShadow=true;b.receiveShadow=true;b.frustumCulled=false;const m=b.material;m.envMapIntensity=.75;m.emissiveMap=m.map;m.emissive=new T.Color(0,0,0);skins.push(m);
         for(const k of['map','normalMap','roughnessMap'])if(m[k])m[k].anisotropy=4;
         if(m.metalnessMap){m.metalnessMap=null;m.metalness=0;}m.metalness=0;}
     });
@@ -104,13 +104,15 @@ function take(H,fist,dt,hint){
   H.grip+=(fist-H.grip)*ease(9,dt);for(const f of H.fingers)f.b.quaternion.copy(f.q).multiply(q.setFromAxisAngle(f.ax,H.grip*f.k));
 }
 
+/* 在村子裡走動時竿子收起來，手臂用走路動作自然擺動；arms 1＝握竿，0＝空手 */
+let arms=1;
 const wants=()=>c.enabled()&&FROM_BEHIND.has(G.state)&&!G.boatExterior&&!G.voyaging&&c.standing();
 function pose(dt){
   /* 跟著眼睛站：腳在眼睛正下方。轉身超過 40 度才移動腳步，小角度只轉腰，像真人 */
-  W.player.getWorldPosition(tmp);const eyeY=tmp.y,ground=c.foot(tmp.x,tmp.z,eyeY),face=W.player.rotation.y;
+  W.player.getWorldPosition(tmp);const eyeY=tmp.y,ground=c.foot(tmp.x,tmp.z,eyeY),stroll=c.stroll?c.stroll():null,face=stroll?stroll.face:W.player.rotation.y;arms+=((stroll?0:1)-arms)*ease(stroll?14:7,dt);
   vel.copy(tmp).sub(was).divideScalar(Math.max(dt,.004));was.copy(tmp);vel.y=0;const sp=vel.length()>9?0:vel.length();
-  stride+=(sp-stride)*ease(8,dt);
-  if(yaw===null)yaw=face;let diff=wrap(face-yaw);
+  stride+=((stroll?stroll.speed:sp)-stride)*ease(8,dt);
+  if(yaw===null)yaw=face;if(stroll){yaw=face;twist=0;}let diff=wrap(face-yaw);
   if(stride>.25||Math.abs(diff)>.7||seat>.5)yaw+=diff*ease(stride>.25?9:4.5,dt);diff=wrap(face-yaw);twist+=(diff-twist)*ease(10,dt);
   root.position.set(tmp.x,ground,tmp.z);root.rotation.set(0,yaw+Math.PI,0);
   /* 動作混合：站、張望、走、跑 */
@@ -132,12 +134,12 @@ function pose(dt){
   lean+=(.16*back-.20*swing+.24*pull-(f&&f.run?.05:0)-lean)*ease(9,dt);
   W.player.getWorldQuaternion(q);right.set(1,0,0).applyQuaternion(q);front.set(0,0,-1).applyQuaternion(q);
   // 側身站：左肩略朝前，竿子自然落在身體右前方；蓄力時再往右轉開，放出去時轉回來
-  stance+=((st==='fight'?-.16:-.30)-.34*back+.42*swing-stance)*ease(9,dt);
+  stance+=((stroll?0:st==='fight'?-.16:-.30)-.34*back+.42*swing-stance)*ease(9,dt);
   for(const b of spine){turn(b,UP,(twist+stance+glance*.12)/spine.length);turn(b,right,lean/spine.length);}
   if(B.Head)turn(B.Head,UP,-stance*.62+glance*.62);if(B.Neck)turn(B.Neck,UP,-stance*.3+glance*.3);
   /* 頭看向浮標或前方 */
-  const look=clamp((G.pitch||0)+(G.viewPitch||0)*.55+.10-lean*.8,-.55,.45);if(B.Head)turn(B.Head,right,look*.7);if(B.Neck)turn(B.Neck,right,look*.3);
-  grips(dt,ten,st);
+  const look=stroll?0:clamp((G.pitch||0)+(G.viewPitch||0)*.55+.10-lean*.8,-.55,.45);if(B.Head)turn(B.Head,right,look*.7);if(B.Neck)turn(B.Neck,right,look*.3);
+  if(arms>.02){grips(dt,ten,st);if(arms<.98)for(const k of clean)if(!spine.includes(k.b)&&k.b!==B.Head&&k.b!==B.Neck)k.b.quaternion.slerp(k.q,1-arms);}
 }
 /* 平常：一手握竿、一手扶搖柄（看這支捲線器的搖柄在哪一側）。揮竿時兩手都握上竿子：慣用手在前、另一手扶住竿尾 */
 const gripAt=V(),knobAt=V(),along=V(),inward=V(),hint=V(),at2=V(),qB=new T.Quaternion();let both=0;
@@ -175,7 +177,7 @@ function grips(dt,ten,st){
 }
 
 /* 鏡頭：退到右後上方。鏡頭仍是頭的子物件，所以轉頭、抬頭、搏魚震動都照舊 */
-const eye=V(),goalCam=V(),dirCam=V();let fightK=0;
+const eye=V(),goalCam=V(),dirCam=V(),shotAt=V();let fightK=0,roamK=0,chatK=0;
 function camera(dt){
   const on=ready&&wants()?1:0;view+=(on-view)*ease(on?5:7,dt);if(view<.002&&!on)view=0;if(view>.998&&on)view=1;
   const cam=W.camera;
@@ -184,8 +186,11 @@ function camera(dt){
   // 位置只跟著左右轉；抬頭低頭時鏡頭小幅升降，不會整個甩到頭頂或地下
   const pitch=W.head.rotation.x;
   // 橫向搏魚時左下角有線張力面板：鏡頭移到左後方，人就站在面板右邊
-  goalCam.set(tall?.50-.12*fight:.85-1.45*fight,(tall?.16:.12)+.04*fight-pitch*(tall?1.15:.9),tall?2.9:2.5);
+  const roam=roamK+=((c.stroll&&c.stroll()?1:0)-roamK)*ease(3,dt);                 // 走動時鏡頭再退後一點、人在畫面中間
+  const chat=chatK+=((c.stroll&&c.stroll()?.talk?1:0)-chatK)*ease(3.4,dt);
+  goalCam.set((tall?.50-.12*fight:.85-1.45*fight)*(1-.72*roam),(tall?.16:.12)+.04*fight-pitch*(tall?1.15:.9)+.22*roam,(tall?2.9:2.5)+roam*(tall?.75:.9));
   W.head.updateMatrixWorld(true);W.head.getWorldPosition(eye);dirCam.copy(goalCam).applyQuaternion(W.player.getWorldQuaternion(q));
+  const shot=c.stroll&&c.stroll()?.shot;if(shot)shotAt.set(shot.x,shot.y,shot.z);if(chat>.002&&shotAt.lengthSq())dirCam.lerp(tmp2.subVectors(shotAt,eye),chat*chat*(3-2*chat));
   goalCam.copy(dirCam).applyQuaternion(W.head.getWorldQuaternion(q).invert());
   // 往上看時鏡頭會被壓到地面以下：保持在腳邊的地面或水面之上
   let len=1;const floor=c.ground(eye.x+dirCam.x,eye.z+dirCam.z,eye.y)+.38;
@@ -201,10 +206,11 @@ function show(on){
   if(!on)carry(0,0);
   if(on){was.copy(W.player.position);yaw=null;}
 }
+let lampOn=false;
 function update(dt){
   if(expected())load();
   if(!ready)return;
-  if(shown)pose(Math.min(dt,.1));
+  if(shown){pose(Math.min(dt,.1));const g=c.glow&&c.glow(root.position.x,root.position.z);if(g||lampOn){lampOn=!!g;for(const m of skins)m.emissive.setRGB(g?g[0]:0,g?g[1]:0,g?g[2]:0);}}
 }
 /* 這個釣點會從身後看、但人還沒載入：抵達畫面要等他。連續失敗就不再擋路，先用第一人稱進場 */
 const expected=()=>!ready&&!failed&&c.enabled()&&c.standing();
