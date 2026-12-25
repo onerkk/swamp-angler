@@ -455,7 +455,7 @@ const bladeGeo=(()=>{
   geo.setIndex(idx);geo.computeVertexNormals();
   return geo;
 })();
-const reedMat=new T.MeshStandardMaterial({vertexColors:true,roughness:.82,side:T.DoubleSide});
+const reedMat=new T.MeshStandardMaterial({vertexColors:true,roughness:.82,side:T.DoubleSide,envMapIntensity:.55});
 reedMat.onBeforeCompile=s=>{
   s.uniforms.uReel=U.uReel;s.uniforms.uTime=U.uTime;s.uniforms.uWind=U.uWind;
   s.vertexShader='uniform vec4 uReel; uniform float uTime; uniform vec3 uWind;\n'+s.vertexShader.replace('#include <begin_vertex>',

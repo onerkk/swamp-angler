@@ -229,7 +229,7 @@ LOOK.clad=`
 LOOK.spel=`
   vec3 q=vWP;float band=n3(vec3(q.x*.42,q.y*.05,q.z*.42)+2.),tone=f3(q*.085+5.),ring=n3(vec3(q.x*.9,q.y*2.6,q.z*.9));vec3 fl=triC(uB,q*.31,w);float fg=dot(fl,vec3(.33)),mic=dot(triC(uB,q*1.1+.2,w),vec3(.33));
   vec3 calc=mix(vec3(1.14,.90,.62),vec3(1.10,.66,.35),smoothstep(.40,.70,band+.22*(vVar-.5)));calc=mix(calc,vec3(1.04,.97,.84),smoothstep(.45,.80,tone+.35*(vVar-.5))*.8);
-  alb=clamp(calc*(.48+3.1*fg)*mix(1.,.45+3.4*mic,.3+.5*nearK)*(.80+.34*ring)*.70,0.,.92);
+  alb=clamp(calc*(.48+3.1*fg)*mix(1.,.45+3.4*mic,.3+.5*nearK)*(.80+.34*ring)*.50*mix(vec3(.55,.46,.36),vec3(1.),smoothstep(.22,.62,f3(q*.9+11.))),0.,.72);   // 石筍、鐘乳石夾著泥和鐵鏽，不是純白
   wn=triN(uM,q*.31,w,wn,.95);wn=normalize(wn+vec3(0.,(ring-.5)*.35,0.));if(nearK>.02)wn=normalize(wn+(triN(uM,q*1.1+.2,w,wn,.8)-wn)*nearK*.7);rgh=mix(.46,.16,smoothstep(.35,.7,f3(q*1.1)));wet=1.;`;
 const SCAN=`
 vec3 scanA(vec3 d,vec4 k){d*=d;return mix(vec3(dot(d,vec3(.3,.55,.15))),d,k.w)*k.rgb;}
@@ -280,7 +280,7 @@ function rockMaterial(kind,wonder,far=false,sheet=''){
       float ao=vC4.g,amb=irr*(.6+.4*ao);reflectedLight.indirectDiffuse*=amb*mix(1.45,.62,uNight);reflectedLight.indirectDiffuse+=alb*uLight*irr*(vec3(.20,.27,.31)*(.55-.45*wn.y)+vec3(.10,.095,.085)*uSunK)*.62*mix(1.,.28,uNight);reflectedLight.indirectSpecular*=amb*smoothstep(-.35,.35,irr-.1+dot(bent,wn)*.2+.15);
       { // 船燈：暖光，濕潤的石面會反光
         vec3 L=uLamp.xyz-vWP;float d2=dot(L,L);L*=inversesqrt(d2);vec3 Vw=normalize(cameraPosition-vWP),H=normalize(L+Vw);
-        float nd=max(dot(wn,L)*.86+.14,0.),at=uLamp.w/(1.+d2*.0165);float sp=pow(max(dot(wn,H),0.),mix(18.,120.,1.-rgh))*(1.-rgh)*mix(.25,1.6,wet);
+        float nd=max(dot(wn,L)*.86+.14,0.),at=uLamp.w/(1.+d2*.0165)*mix(.42,1.,smoothstep(2.,60.,d2));float sp=pow(max(dot(wn,H),0.),mix(18.,120.,1.-rgh))*(1.-rgh)*mix(.25,1.6,wet);
         vec3 lc=vec3(1.,.74,.45);reflectedLight.directDiffuse+=lc*at*nd*alb*(.45+.55*ao);reflectedLight.directSpecular+=lc*at*sp;}
       { // 水面把光反射回岩壁：流動的光紋
         float up=clamp(.55-wn.y*.6,0.,1.)*smoothstep(11.,.2,vWP.y)*step(-.3,vWP.y);

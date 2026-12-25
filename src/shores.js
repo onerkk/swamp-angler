@@ -121,7 +121,10 @@ function* build(kind){
   // 打亂順序：低畫質只畫前面一部分時，疏密仍然均勻
   const n=A.length/4,FA=new Float32Array(n*4),FB=new Float32Array(n*2),o=[...Array(n).keys()];for(let i=n-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[o[i],o[j]]=[o[j],o[i]];}o.forEach((i,k)=>{for(let q=0;q<4;q++)FA[k*4+q]=A[i*4+q];FB[k*2]=B[i*2];FB[k*2+1]=B[i*2+1];});
   const trees=WON.plantArrays(site,FA,FB,bb,{ring:kind==='ice'?[14,34,58]:[18,50,105]});root.add(trees);trees.renderOrder=-1.88;
-  if(reeds.length&&W.reedMesh){const bins={};for(const p of reeds)(bins[Math.floor((Math.atan2(p[0],-p[2])+Math.PI)/(Math.PI*2)*18)]||=[]).push(p);const m4=new T.Matrix4(),q4=new T.Quaternion(),up=new T.Vector3(0,1,0),far=W.reedMesh.material.clone();far.onBeforeCompile=W.reedMesh.material.onBeforeCompile;far.envMapIntensity=.26;
+  if(reeds.length&&W.reedMesh){const bins={};for(const p of reeds)(bins[Math.floor((Math.atan2(p[0],-p[2])+Math.PI)/(Math.PI*2)*18)]||=[]).push(p);const m4=new T.Matrix4(),q4=new T.Quaternion(),up=new T.Vector3(0,1,0),far=W.reedMesh.material.clone();far.envMapIntensity=.42;
+    {const prev=W.reedMesh.material.onBeforeCompile;far.onBeforeCompile=(sh,r)=>{prev&&prev(sh,r);sh.uniforms.uHaze=X.uHaze;sh.uniforms.uHazeK=X.uHazeK;   // 對岸的蘆葦也要蒙上同一層空氣，不然水平線上會浮著一排黑刷子
+      sh.vertexShader='varying vec3 vFar;\n'+sh.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\nvFar=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;');
+      sh.fragmentShader='varying vec3 vFar;\n'+WON.HAZE+'\n'+sh.fragmentShader.replace('#include <encodings_fragment>','if(toneMappingExposure>=0.)gl_FragColor.rgb=wHaze(gl_FragColor.rgb,vFar);\n#include <encodings_fragment>');};far.customProgramCacheKey=()=>'far-reed';}
     for(const k in bins){const L=bins[k],src=W.reedMesh,g=thinReeds(src.geometry);const m=new T.InstancedMesh(g,far,L.length),b=new T.Box3();L.forEach((p,i)=>{const e=new T.Vector3(p[0],p[1]-.05,p[2]);m.setMatrixAt(i,m4.compose(e,q4.setFromAxisAngle(up,p[4]),new T.Vector3(p[3]*.8,p[3]*1.35,p[3]*.8)));b.expandByPoint(e);});b.expandByScalar(3);g.boundingBox=b;g.boundingSphere=b.getBoundingSphere(new T.Sphere());m.name='ShoreReeds';m.renderOrder=-1.9;m.receiveShadow=false;root.add(m);}}
   W.scene.add(root);root.updateMatrixWorld(true);return sets[kind]={root,site,trees,n};
 }

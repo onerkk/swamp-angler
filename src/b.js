@@ -289,6 +289,9 @@ vec3 photoRelight(vec3 c, vec3 d){
     float warm=(1.-smoothstep(.09,.60,uSunDisk.y))*(1.-night);
     float axis=facing*facing; axis=axis*axis*axis;
     vec3 horizon=mix(uHorizon*vec3(1.18,.95,1.),vec3(.48,.676,.835),noon);
+    // 晨昏的地平線不是一圈同樣的顏色：太陽那側是金橘，背對太陽那側是地球影子的藍灰
+    float az2=dot(normalize(d.xz+1e-4),normalize(uSunDisk.xz+1e-4)),hl=dot(horizon,vec3(.3,.59,.11));
+    horizon=mix(horizon,mix(hl*vec3(.70,.80,1.16),horizon*vec3(1.10,1.02,.80)+uGlow*.10,smoothstep(-.50,.92,az2)),warm*.88);
     vec3 zenith=mix(uZenith,vec3(.040,.164,.409),noon);
     vec3 air=mix(horizon,zenith,1.-exp(-4.1*alt));
     float sun=uSunVis*(1.0-.94*uOvcK);
@@ -1290,7 +1293,7 @@ function renderRefl(){
 
 const optics=createWaterOptics(U);
 const submerged=createSubmergedRenderer({renderer,scene,camera,U,WU});
-const godRays=createGodRays({renderer,camera,U,grab:()=>frameGrab.get()}), _grCol=new T.Color(), _grDir=new T.Vector3();
+const godRays=createGodRays({renderer,camera,U,grab:()=>frameGrab.get()}), film=createFilm({renderer,U,grab:()=>{frameGrab.next();return frameGrab.get();}}), _grCol=new T.Color(), _grDir=new T.Vector3();
 /* 光束的強度：白天看太陽高度（晨昏最明顯、正午很淡）、雲量；夜裡改用月光，弱很多。只在高畫質畫 */
 /* 畫面複製共用：時間抗鋸齒與光束都要先把畫好的畫面複製成貼圖。以前各複製一次（整張畫面兩次），現在同一幀只複製一次、兩邊共用 */
 const frameGrab=(()=>{ let tex=null,w=0,h=0,stamp=-1,no=0; const size=new T.Vector2(), zero=new T.Vector2(0,0);
@@ -1302,6 +1305,7 @@ const introEl=document.getElementById('intro'); const introOn=()=>!!(introEl&&!i
 const taa=createTAA({renderer,grab:()=>frameGrab.get()});
 function taaOn(){ return materialQuality.tier==='high'&&(window.__gfxStatus?.level??7)>=4&&!window.__noTAA&&!(window.__SAVE&&window.__SAVE.taa===false)&&!introOn(); }
 function raysOn(){ return materialQuality.tier==='high'&&(window.__gfxStatus?.level??7)>=4&&!window.__noRays&&!(window.__SAVE&&window.__SAVE.rays===false)&&!introOn(); }
+function filmOn(){ return materialQuality.tier!=='low'&&(window.__gfxStatus?.level??7)>=2&&!window.__noFilm&&!(window.__SAVE&&window.__SAVE.film===false)&&!introOn(); }
 function raysParams(){ if(!raysOn()) return null; const sd=U.uSunDir.value, vis=U.uSunVis?U.uSunVis.value:1;
   if(sd.y>-.04&&vis>.05){ const low=1-Math.min(1,Math.max(0,(sd.y-.08)/.5)); _grDir.copy(sd).normalize(); _grCol.setRGB(1,.86,.64); if(U.uLightCol) _grCol.lerp(new T.Color(U.uLightCol.value.x,U.uLightCol.value.y,U.uLightCol.value.z).multiplyScalar(.6),.35); const st=Math.min(.24,vis*(.04+.2*low*low)); if(st<.1) return null;   /* 弱到看不出來（太陽仰角高於約 30 度、或陰天）就不算 */ return {dir:_grDir,color:_grCol,strength:st,thresh:.7}; }
   const mk=U.uMoonK?U.uMoonK.value:0; if(mk>.05&&U.uMoonDir){ _grDir.copy(U.uMoonDir.value).normalize(); _grCol.setRGB(.62,.72,.95); if(mk*.45<.1) return null; return {dir:_grDir,color:_grCol,strength:mk*.45,thresh:.16}; }
@@ -1401,6 +1405,7 @@ function draw(){prepareScene(scene);const updateWorld=scene.autoUpdate;const old
   // In exterior navigation the game has hidden both hands and tackle.
   // Don't clear depth or traverse the whole lake for an empty overlay.
   if(stage||heldCatch||!window.__G?.third&&(!window.__G?.boatExterior||window.__G.state!=='idle')){gpuTimer.mark('手持');renderViewModel();}
+  if(filmOn()){gpuTimer.mark('後製');try{film.render();}catch(e){window.__noFilm=true;console.warn('film off',e);}}
   gpuTimer.end();
   passStats.main.shadow=shadowNow;passStats.main.shadowSize=renderer.shadowMap.enabled?sunLight.shadow.mapSize.x:0;passStats.refl.w=reflRT.width;passStats.refl.h=reflRT.height;passStats.sub.w=submerged.target.width;passStats.sub.h=submerged.target.height;passStats.sub.on=WU.uSubmergedOn.value>0;passStats.refl.on=WU.uReflOn.value>0;
  }finally{gpuTimer.end();cover?.end();scene.autoUpdate=updateWorld;for(const [o,mask] of catchLayers)o.layers.mask=mask;catchLayers.clear();scene.environment=oldEnv;renderer.shadowMap.autoUpdate=auto;renderer.shadowMap.needsUpdate=request;}
@@ -1411,7 +1416,7 @@ sky.onBeforeRender=()=>gpuTimer.mark('天空');sky.onAfterRender=()=>gpuTimer.ma
 const passStats=window.__passStats={sub:{ms:0,calls:0,tris:0},refl:{ms:0,calls:0,tris:0},main:{ms:0,calls:0,tris:0,shadow:false,shadowSize:0}};
 function pass(name,fn){const info=renderer.info,c0=info.render.calls,t0=info.render.triangles,n0=performance.now();fn();const st=passStats[name];st.ms=+(performance.now()-n0).toFixed(2);st.calls=info.render.calls-c0;st.tris=info.render.triangles-t0;}
 
-function suspendEffects(){if(typeof godRays!=='undefined')godRays.release();if(typeof taa!=='undefined')taa.release();if(typeof frameGrab!=='undefined')frameGrab.release();releaseSceneGPU(scene);if(sunLight.shadow.map){sunLight.shadow.map.dispose();sunLight.shadow.map=null;}lastShadow=-Infinity;reflRT.setSize(4,4);WU.uReflOn.value=0;submerged.target.setSize(4,4);WU.uSubmergedOn.value=0;radiance.release();}
+function suspendEffects(){if(typeof godRays!=='undefined')godRays.release();if(typeof film!=='undefined')film.release();if(typeof taa!=='undefined')taa.release();if(typeof frameGrab!=='undefined')frameGrab.release();releaseSceneGPU(scene);if(sunLight.shadow.map){sunLight.shadow.map.dispose();sunLight.shadow.map=null;}lastShadow=-Infinity;reflRT.setSize(4,4);WU.uReflOn.value=0;submerged.target.setSize(4,4);WU.uSubmergedOn.value=0;radiance.release();}
 function resetGraphics(){suspendEffects();if(envRT){envRT.dispose();envRT=null;scene.environment=null;}envJobs.reset();invalidateEnvironment();}
 function setIce(on){if(on)ripS.clear();water.visible=!on;seaGrid.visible=!on;}
 function setSea(on){

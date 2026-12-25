@@ -140,13 +140,13 @@ def main(only=()):
     for n in only or ('cave','karst','grotto','arch','fjord','berg','volcano','basalt'):
         d={};L_,D_=coves(n);d['ledge'],d['drift']=L_,D_
         if n=='karst':d['trees'],m=trees(n,3.6,4.2,[0,1,2,0,1],3.0,7.2,.10,1.5)
-        elif n=='cave':d['trees'],m=trees(n,7,4.0,[0,1,2],3.5,8.5,.2)
+        elif n=='cave':d['trees'],m=trees(n,5,2.6,[0,1,0,1,2,2,3],2.3,8.8,.40,1.9,lambda P:np.sin(P[:,0]*.11+1.7*np.sin(P[:,2]*.07))+np.sin(P[:,2]*.13+P[:,1]*.09)+.8*np.sin(P[:,0]*.31+P[:,2]*.27)>-1.05)   # 樹只長在站得住的坡和岩階上，直立崖面露出岩石；成片成片地長
         elif n=='grotto':d['trees'],m=trees(n,13,5.5,[0,1,2,2],2.4,5.4)
         elif n=='arch':d['trees'],m=trees(n,60,26,[1,2],1.4,3.0,.8,2.5)
         elif n=='fjord':d['trees'],m=trees(n,46,3,[3,3,4],7,15,.22,2.4,lambda P:P[:,1]<132)
         elif n=='basalt':d['trees'],m=trees(n,70,17,[1,2],1.3,2.6,.8,3)
         else:m=0
-        if n in('cave','karst','grotto','arch'):vv=vines(n,{'cave':60000,'karst':260000,'grotto':50000,'arch':60000}[n],{'arch':4.5}.get(n,1.9),*((.8,1.8) if n=='arch' else (1.3,4.2)));d['trees']=add_vines(d['trees'],vv);m+=len(vv);print('  藤蔓',len(vv))
+        if n in('cave','karst','grotto','arch'):vv=vines(n,{'cave':60000,'karst':260000,'grotto':50000,'arch':60000}[n],{'arch':4.5,'cave':3.0}.get(n,1.9),*((.8,1.8) if n=='arch' else (1.3,4.2)));d['trees']=add_vines(d['trees'],vv);m+=len(vv);print('  藤蔓',len(vv))
         if n in('cave','grotto'):
             b=(-36,52,-182,14) if n=='cave' else (-28,28,-38,22);P,s,kd,ir,gl,rt=spele(n,b,60000 if n=='cave' else 9000,None,.42 if n=='cave' else .10);g=ground(n,b,40000 if n=='cave' else 9000);_,ii=cKDTree(P).query(g) if len(P) else (0,0)
             V,N,F,c=load(n);_,jj=cKDTree(V).query(g,k=5);gi=(c[jj,0]**2).mean(1);gg=c[jj,3].mean(1);gk=R.choice([3,3,4],len(g));gs=.3+.75*R.rand(len(g))**1.7;m2=min(len(g),190 if n=='cave' else 24);o=R.permutation(len(g))[:m2]

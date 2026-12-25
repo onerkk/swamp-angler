@@ -57,10 +57,19 @@ static F cave(F x,F y,F z){
   F top=C[i][2]*2.2f*ss(4,17,y)+C[i][2]*1.8f*ss(3.5f,-3,y),r=C[i][3]+top*.75f+.16f*sinf(an*9+1.7f*ns(y*.3f,i,0)*3)+.045f*sinf(y*8+3*ns(an,y*.5f,i))+.22f*ns(an*1.6f,y*.35f,i*3.f);col=mn(col,(d-r)*.8f);}
  void_=smax(void_,-col,1.6f);
  /* 外部山體 */
- F hx=x-8,hz=z+88;F e=ell(hx,y+6,hz,74,58,99);
+ F hx=x-8,hz=z+88;
+ /* 喀斯特孤峰群：六座高低、粗細、朝向都不同的陡峰，從同一片低矮的岩座長出來。以前是一個橢圓球，遠看像綠色的半顆球 */
+ static const F PK[][6]={{-22,-94,34,72,.5f,1.28f},{34,-52,26,50,2.1f,1.2f},{31,-143,42,62,1.1f,1.12f},{-37,-40,21,35,2.7f,1.22f},{54,-14,13,19,.2f,1.15f},{-45,-152,25,46,.9f,1.18f},{2,-14,20,25,1.5f,1.25f},{2,-66,24,33,.1f,1.1f}};
+ F e=ell(hx,y+6,hz,74,25,99);
+ for(int i=0;i<8;i++){const F*t=PK[i];F cs=cosf(t[4]),sn=sinf(t[4]),dx=x-t[0],dz=z-t[1];if(dx*dx+dz*dz>(t[2]*2.f+16)*(t[2]*2.f+16))continue;
+  F u=(dx*cs+dz*sn)/t[5],w=(-dx*sn+dz*cs)*t[5],bx=u+6.f*ns(x*.032f+i*11,y*.02f,z*.032f)+2.f*ns(x*.09f,y*.035f,z*.09f+i*5),bz=w+6.f*ns(x*.032f+50,y*.02f,z*.032f+i*7)+2.f*ns(x*.09f+31,y*.035f,z*.09f);
+  F lean=1+.16f*ns(y*.05f,i*3.7f,2),rho=sqrtf(bx*bx+bz*bz)/(t[2]*lean),yy=mx(y,0)/(t[3]*(1+.22f*ns(x*.055f,i*5.f,z*.055f)));F k=powf(powf(rho,2.5f)+powf(yy,1.75f),1/2.1f);
+  e=smin(e,(k-1)*mn(t[2],t[3])*.78f,4);}
+ e=smax(e,(sqrtf(hx*hx/(75*75)+hz*hz/(100*100))-1)*75,7); /* 岸線不超出原本的範圍，航道不變 */
  F ridge=5.5f*rg(x*.028f,y*.02f,z*.028f,3)+2.2f*fbk(x*.09f,y*.05f,z*.09f,3);F lay=y*.21f+1.1f*ns(x*.028f,0,z*.028f),lf=lay-floorf(lay);F strata=1.25f*ss(0,.10f,lf)*ss(1,.42f,lf)*(.5f+.9f*fabsf(ns(x*.04f,floorf(lay)*3.f,z*.04f)))-.5f; /* 石灰岩層理：一層層外凸的岩簷 */
  strata=-strata;
- F hill=e*.85f-ridge+strata+.7f*ss(.1f,0,wor(x*.07f,y*.02f,z*.07f))+1.5f*fabsf(ns(x*.15f,y*.025f,z*.15f))-3.1f*rg(x*.05f,y*.022f,z*.05f,3)-1.15f*rg(x*.17f,y*.05f,z*.17f,3)+.42f*fabsf(ns(x*.62f,y*.07f,z*.62f))-.35f*fbk(x*.5f,y*.5f,z*.5f,3)+2.1f+1.9f*expf(-((y-.8f)/1.2f)*((y-.8f)/1.2f));
+ strata*=(.25f+.75f*ss(-.15f,.35f,ns(x*.03f+7,y*.03f,z*.03f)))*(1-.75f*ss(26,52,y)); /* 岩層只在部分崖面露出來，不是一圈圈的千層糕 */
+ F hill=e*.85f-ridge*(.55f+.45f*ss(4,30,y))*(1-.5f*ss(40,62,y))+strata+.7f*ss(.1f,0,wor(x*.07f,y*.02f,z*.07f))+1.5f*fabsf(ns(x*.15f,y*.025f,z*.15f))-3.1f*rg(x*.05f,y*.022f,z*.05f,3)-1.15f*rg(x*.17f,y*.05f,z*.17f,3)+.42f*fabsf(ns(x*.62f,y*.07f,z*.62f))-.35f*fbk(x*.5f,y*.5f,z*.5f,3)+2.1f+1.9f*expf(-((y-.8f)/1.2f)*((y-.8f)/1.2f));
  hill=smax(hill,-(z-19+4*ns(x*.06f,y*.05f,1))*-1.f,4); /* 正面削成崖 */
  F g=smin(hill,y+3.6f-.9f*ns(x*.05f,0,z*.05f),1);
  return smax(g,-void_,1.1f);}
@@ -153,8 +162,12 @@ static F speleo(int k,F x,F y,F z){F d=1e3f;
  if(k==0){d=drip(x,y,z,.52f,3.6f,1);d=smin(d,drip(x-.46f,y,z-.1f,.26f,1.5f,2),.22f);d=smin(d,drip(x+.36f,y,z-.38f,.3f,2.0f,3),.22f);d=smin(d,drip(x+.1f,y,z+.5f,.2f,1.0f,4),.2f);}
  else if(k==1){for(int i=0;i<15;i++){F a=i*2.399f,r=.17f*sqrtf(i);d=smin(d,drip(x-r*cosf(a)*1.25f,y,z-r*sinf(a)*.8f,.13f+.12f*h1(i,1,1),.7f+2.0f*h1(i,2,5)*h1(i,4,5),i+10.f),.12f);}}
  else if(k==2){/* 石簾 */F wv=.34f*sinf(x*2.3f)+.16f*sinf(x*5.1f+1);F bot=-1.9f-.75f*sinf(x*1.1f+.6f)-.18f*fabsf(sinf(x*7));F th=.075f+.05f*fabsf(sinf(x*13+wv*3))+.22f*ss(-.5f,0,y);d=fabsf(z-wv*(1-.25f*y*-.3f))-th;d=smax(d,bot-y,.08f);d=smax(d,fabsf(x)-1.7f-.1f*y,.15f);d=smax(d,y-.25f,.1f);d*=.55f;}
- else if(k==3){/* 石筍 */F h=2.7f;F t=cl(y/h,0,1),a=atan2f(z,x);F r=.62f*(1-t)+.17f+.42f*expf(-y*2.4f);F q=y*2.6f+.5f*ns(a,y*.5f,3);F f=q-floorf(q);r+=.10f*(1-f)*(1-.5f*t);r*=1+.05f*sinf(a*8);d=sqrtf(x*x+z*z)-r;d=smax(d,y-h,.22f);d=smax(d,-y-.4f,.1f);d*=.7f;F x2=x-.75f,z2=z+.25f;F r2=.30f*(1-cl(y/1.2f,0,1))+.1f+.2f*expf(-y*3);F d2=smax(sqrtf(x2*x2+z2*z2)-r2,y-1.2f,.12f);d2=smax(d2,-y-.4f,.1f);d=smin(d,d2*.7f,.2f);}
- else if(k==4){/* 矮胖石筍＋蓮花盤 */F a=atan2f(z,x),r=sqrtf(x*x+z*z);F h=1.15f;F R=1.05f-.3f*y+.05f*sinf(a*11)+.05f*ns(a*2,y*3,1);d=smax(r-R,y-h-.12f*ns(x*2,0,z*2),.35f);d=smax(d,-y-.4f,.1f);F q=y*4;F f=q-floorf(q);d+=.05f*f;d*=.7f;}
+ else if(k==3){/* 石筍：流石一層層裹上去，層次寬窄不一、有直向的水溝，旁邊黏著兩根小的。以前是等距的圓盤，像鮮奶油 */
+  F h=2.7f,sx=x+.10f*ns(y*.9f,3,1),sz=z+.10f*ns(y*.9f,9,4),a=atan2f(sz,sx),t=cl(y/h,0,1);F r=.56f*powf(1-t,.8f)+.13f+.34f*expf(-y*2.2f);
+  F q=y*2.1f+1.1f*ns(sx*1.6f,y*.5f,sz*1.6f),f=q-floorf(q);r+=.045f*(1-f)*(.3f+1.4f*fabsf(ns(floorf(q)*3.1f,a,2)))*(1-.5f*t);r+=.055f*ns(a*1.9f,y*.35f,6)+.028f*ns(a*5.f,y*.5f,1)-.018f*rg(a*3.f,y*.3f,5,2);
+  d=sqrtf(sx*sx+sz*sz)-r;d=smax(d,y-h,.26f);d=smax(d,-y-.4f,.1f);d*=.7f;
+  static const F Q[2][4]={{.72f,-.25f,.27f,1.25f},{-.48f,.55f,.20f,.8f}};for(int i=0;i<2;i++){F x2=x-Q[i][0]+.05f*ns(y*2,i,0),z2=z-Q[i][1],a2=atan2f(z2,x2);F r2=Q[i][2]*powf(1-cl(y/Q[i][3],0,1),.7f)+.07f+.18f*expf(-y*3)+.03f*ns(a2*2,y,i+4.f);F d2=smax(sqrtf(x2*x2+z2*z2)-r2,y-Q[i][3],.14f);d2=smax(d2,-y-.4f,.1f);d=smin(d,d2*.7f,.24f);}}
+ else if(k==4){/* 矮胖石筍：歪斜的土丘，邊緣有流掛 */F a=atan2f(z,x),r=sqrtf(x*x+z*z);F h=1.05f+.16f*ns(x*1.1f,2,z*1.1f);F R=1.02f-.34f*y+.10f*ns(a*1.4f,y*.8f,1)+.05f*ns(a*4.f,y*1.2f,5);d=smax(r-R,y-h-.16f*ns(x*1.7f,0,z*1.7f),.5f);d=smax(d,-y-.4f,.1f);F q=y*3+.9f*ns(x*1.3f,y*.6f,z*1.3f);F f=q-floorf(q);d+=.030f*f-.02f*rg(a*3.f,y*.5f,2,2);d*=.7f;}
  else{/* 巨型鐘乳 */d=drip(x,y,z,1.15f,6.4f,21);for(int i=0;i<7;i++){F a=i*.9f+.3f;d=smin(d,drip(x-cosf(a)*(.7f+.3f*h1(i,7,7)),y,z-sinf(a)*(.7f+.3f*h1(i,8,7)),.34f,1.6f+2.4f*h1(i,9,2),i+30.f),.4f);}}
  return d-.012f*fbk(x*6,y*3,z*6,2);}
 

@@ -21,7 +21,7 @@ SITE={
  'grotto':dict(h=.25,soft=1.35,mix={'lime':.90,'bed':.10},wide=14.,tight=10.,amp=.62,tris=205000,reach=95,top=60),
  'arch':dict(h=.36,soft=1.7,mix={'bed':.58,'lime':.42},wide=18.,tight=13.,amp=.9,tris=205000,reach=120,top=110),
  'karst':dict(h=.48,soft=1.9,mix={'lime':.74,'bed':.26},wide=21.,tight=13.,amp=.95,tris=230000,reach=70,top=130),
- 'cave':dict(h=.27,soft=1.0,mix={'bed':.55,'lime':.45},wide=14.,tight=9.5,amp=.78,tris=280000,reach=80,top=45),
+ 'cave':dict(h=.27,soft=1.0,mix={'bed':.55,'lime':.45},wide=14.,tight=9.5,amp=.78,tris=280000,reach=80,top=88),
  'fjord':dict(h=.95,soft=3.0,mix={'joint':1.},wide=44.,tight=34.,amp=.95,tris=210000,reach=150,top=260),
  'volcano':dict(h=.75,soft=2.0,mix={'joint':1.},wide=30.,tight=18.,amp=.9,tris=190000,reach=400,top=200,flat=.985),
  'berg':dict(h=.42,soft=1.0,mix={'joint':.58,'bed':.42},wide=20.,tight=13.,amp=.55,tris=190000,reach=400,top=80,flat=.88),   # 冰崖斷面的裂塊和岩壁節理同一種形狀，表面改用冰的著色
