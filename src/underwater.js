@@ -360,7 +360,7 @@ function start(fdIn){
   const a0=Math.random()*Math.PI*2,R0=3.2+fd.L*2;S.set(Math.cos(a0)*R0,BAIT.y+rand(-.5,.3),Math.sin(a0)*R0);
   dirv.subVectors(BAIT,S);dirv.y=0;dirv.normalize();perp.set(-dirv.z,0,dirv.x);C.copy(BAIT).addScaledVector(dirv,-(fd.L*(fd.sp.sh.snout?.72:.5)+.02));C.y=BAIT.y-.02;
   camA=Math.atan2(perp.z,perp.x)+rand(-.35,.35);{const q=X.uwSun.value,s=Math.cos(camA)*q.x+Math.sin(camA)*q.z;if(s>.12){camA+=Math.PI;}}   // 鏡頭朝著太陽那一側：魚的輪廓有光，光柱也在畫面裡
-  prog=0;biteT=-1;worm.visible=true;pos.copy(S);prev.copy(S);yaw=Math.atan2(-dirv.z,dirv.x);tt=0;cameraReady=false;on=true;camA0=camA;if(icePair)icePair.rotation.y=-camA0;focus0.copy(C);SU.uwDrop.value.set(0,0,W.U.uTime.value,.35);populateShoal();
+  prog=0;biteT=-1;worm.visible=true;pos.copy(S);prev.copy(S);yaw=Math.atan2(-dirv.z,dirv.x);tt=0;cameraReady=false;on=true;exWas=0;camA0=camA;if(icePair)icePair.rotation.y=-camA0;focus0.copy(C);SU.uwDrop.value.set(0,0,W.U.uTime.value,.35);populateShoal();
 }
 function end(){on=false;clearShoal();if(fish){scene.remove(fish);fish=null;}}
 const lc=new T.Vector3();

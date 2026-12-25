@@ -3,7 +3,8 @@
 1. 手機顯示晶片極限（每支著色器最多 16 張貼圖、15 組內插向量）：check-phone-gpu 只看水面，這裡補水下。
 2. 魚不能變成一團黑、夜裡也不能比白天亮：白天、傍晚、夜裡各畫一次，量魚身的亮度（2026-12-25 反光貼圖編碼錯誤，魚在傍晚整條全黑）。
 3. 魚停在餌前面時嘴要朝著餌；預先備好之後，潛下去那一刻幾乎不用再編譯著色器。
-CHROMIUM_PATH 可指定瀏覽器。
+4. 魚名卡和洩力面板在四種螢幕尺寸都不能疊在一起。
+CHROMIUM_PATH 可指定瀏覽器；SPOTS_ONLY=dock,atoll 可只跑幾個釣點。
 """
 import importlib.util
 import json
@@ -53,6 +54,12 @@ SHOT = r"""L=>{const R=__W.renderer,gl=R.getContext(),s=__UWT.s,n0=R.info.progra
  gl.readPixels(Math.round((c.x*.5+.5)*w-k/2),Math.round((c.y*.5+.5)*h-k/2),k,k,gl.RGBA,gl.UNSIGNED_BYTE,px);
  let sum=0,top=0;for(let i=0;i<px.length;i+=4){const q=Math.max(px[i],px[i+1],px[i+2]);sum+=q;top=Math.max(top,q);}
  return [Math.round(sum/(k*k)),top,R.info.programs.length-n0];}"""
+
+CARD = r"""()=>{const G=__G,t=document.getElementById('uwTag'),d=document.getElementById('dragDock');G.state='wait';G.timer=9;G.nib=3;step(2);
+ document.body.classList.add('underwater');t.classList.remove('hidden');document.getElementById('uName').textContent='條紋狼鱸混種大型個體';
+ const a=t.getBoundingClientRect(),b=d.getBoundingClientRect(),over=b.width&&a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
+ const out=a.left<0||a.right>innerWidth;t.classList.add('hidden');document.body.classList.remove('underwater');G.state='idle';
+ return over||out?[a.top,a.bottom,b.top,b.bottom].map(Math.round):null;}"""
 
 HOUR = r"""h=>{const q=__G.state;__G.state='idle';for(let i=0;i<3;i++){__G.hour=h;step(1);__G.hour=h;}__G.state=q;}"""
 GO = r"""i=>{if(__G.boatExterior)document.getElementById('boatStation').click();__G.state='idle';__goSpot(i);}"""
@@ -125,6 +132,11 @@ def main():
             print(name, place, '（時刻, 平均亮度, 最亮, 新著色器, 朝向誤差）', row, '最多貼圖', page.evaluate('__gpuMax'), flush=True)
             bad = page.evaluate('__gpuBad')
             assert not bad, bad
+        for w, h in ((320, 640), (360, 780), (412, 892), (873, 393)):
+            page.set_viewport_size(dict(width=w, height=h))
+            hit = page.evaluate(CARD)
+            if hit:
+                fails.append('%d×%d：魚名卡被洩力面板蓋住 %s' % (w, h, hit))
         browser.close()
     assert not fails, '\n'.join(dict.fromkeys(fails))
     print('PASS 水下 %d 種環境：' % len(seen), '、'.join(sorted(seen)))

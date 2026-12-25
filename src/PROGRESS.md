@@ -15,7 +15,7 @@
   - 素材：`tools/underwater/weeds.py`（水草圖集）、`CORAL_NEAR=4.5 tools/wonders/coral.py`（珊瑚特寫兩級）。
   - 教訓：PMREMGenerator.fromScene 的自訂著色器一定要 `#include <encodings_fragment>`，少了它反光貼圖是壞的，魚在某些角度整條變黑，白天剛好看不出來。
   - 教訓：`texture.clone()` 在圖片下載完之前呼叫，複本永遠拿不到圖。碼頭木樁與橫樑因此一直是素色；改用 `createTextureVariants`。檢查方法：找 `version>0 && !image` 的貼圖。
-  - 檢查：`tests/check-underwater.py`（17 個釣點 × 三個時刻：手機貼圖上限、魚身亮度、朝向、潛下去要編譯幾支），`tests/underwater.test.js`。
+  - 檢查：`tests/check-underwater.py`（17 個釣點 × 三個時刻：手機貼圖上限、魚身亮度、朝向、潛下去要編譯幾支、魚名卡不和洩力面板重疊），`tests/underwater.test.js`。
 - **素材載入重做（2026-12-24 夜）**：使用者實機出海看到方塊船、假天空、沒有海拱。慢網路（1.5 Mbps）重現：
   ① Draco 解壓縮程式由背景執行緒自己下載、限時 12～15 秒，逾時後整場不再重試，所有模型永久失敗；② 出海時 25 MB 同時搶頻寬，船 4 MB 排在魚後面（秘境素材讓它更嚴重）；
   ③ GitHub Pages 每次部署都改掉所有檔案的 ETag，玩家每次更新都整套重抓；④ 黑幕最多等 10 秒就放行，露出備用船。

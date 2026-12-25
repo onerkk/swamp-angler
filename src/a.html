@@ -564,7 +564,8 @@ body.underwater #top2,body.underwater #joy,body.underwater #magWin,body.underwat
 body.underwater #top{opacity:.28}
 body.underwater #c{animation:waterLensIn .55s ease-out}
 @keyframes waterLensIn{from{filter:blur(3px) brightness(.72)}to{filter:none}}
-body.underwater #uwTag{left:18px;top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 190px);transform:none;max-width:calc(100vw - 36px);filter:drop-shadow(0 3px 8px #0008);border-left:3px solid var(--rc,#adc99c)}
+/* 魚名卡放在洩力面板（底邊 172px、高 42px）的上方，兩個不能疊在一起 */
+body.underwater #uwTag{left:18px;top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 228px);transform:none;max-width:calc(100vw - 36px);filter:drop-shadow(0 3px 8px #0008);border-left:3px solid var(--rc,#adc99c)}
 body.underwater #uwTag .lv{background:rgba(15,31,28,.82);color:#eceddf;padding:10px 12px;border-radius:0}
 body.underwater #uwTag .nm{background:rgba(15,31,28,.82);padding:10px 14px;border-radius:0 8px 8px 0;min-width:0}
 body.underwater #uwTag .nm b{color:#f4f3e8;font-size:19px}
