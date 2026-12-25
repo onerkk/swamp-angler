@@ -288,7 +288,7 @@ if(T.GLTFLoader){
         if(side===1)x=(rnd()<.5?-1:1)*(11.5+6*rnd())+1.05;
         const base=cove.shoreZ(x);
         z=back?5+rnd()*7:base+rnd()*3.4;
-        const y=groundY(x,z);if(y<.05||Math.abs(x)<3&&z>5.5||Math.abs(x+7.6)<4.2&&z>8&&z<14)continue;
+        const y=groundY(x,z);if(lakeTrails.dist(x,z)<.7||y<.05||Math.abs(x)<3&&z>5.5||Math.abs(x+7.6)<4.2&&z>8&&z<14)continue;
         const model=g.scene.children[i%Math.min(g.scene.children.length,3)];
         if(!model)continue;
         if(!bundles.has(model)){
@@ -353,7 +353,7 @@ if(T.GLTFLoader){
     let seed=307;const rnd=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296),mats=s.stones.map(()=>[]),tints=s.stones.map(()=>[]),tmp=new T.Object3D();
     for(let i=0;i<46;i++){
       let x=(rnd()-.5)*81;if(Math.abs(x)<2.2)x+=x<0?-3:3;if(i%5===1)x=(rnd()<.5?-1:1)*(11.5+6*rnd())+1.05;
-      const z=cove.shoreZ(x)+.2+rnd()*2.38,y=groundY(x,z);if(y<-.1)continue;
+      const z=cove.shoreZ(x)+.2+rnd()*2.38,y=groundY(x,z);if(y<-.1||lakeTrails.dist(x,z)<1.3)continue;
       const w=.34+rnd()**3*2.5,t=i%7,h=dims[t].y*w,k=.80+rnd()*.34;cove.shade(x,z,w*.66,.72);
       tmp.position.set(x,y+h*.20,z);tmp.scale.set(w*(.9+rnd()*.25),w*(.9+rnd()*.3),w*(.9+rnd()*.25));tmp.rotation.set((rnd()-.5)*.3,rnd()*6.283,(rnd()-.5)*.3,'YXZ');tmp.updateMatrix();
       mats[t].push(tmp.matrix.clone());tints[t].push(new T.Color(k,k*.99,k*.97));

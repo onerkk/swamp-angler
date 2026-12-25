@@ -27,7 +27,7 @@ function simulate({practice=false,assist=false,obstacle=false,speed=10,hz=60,sho
   if(obstacle)PH.addBox({x:-5,y:-2,z:-14},{x:5,y:15,z:-13.99});PH.refresh();
   const ctx={G,PH,FishingPhysics:Physics,stepFishingPhysics,practice:{active:()=>practice},easy:()=>assist,
     tv:v(),tv2b:v(),bob:new T.Object3D(),Snd:{whoosh:no},rod:{},BAITS:[{}],META:{useBait:()=>({}),gear:()=>({rod:{cast:30}})},
-    WL:{wind:()=>({x:1,z:0,speed})},LURE:{bobberVis:no},W:{shoreR:()=>shore,swell:()=>.35},...stub({shoreR:()=>shore}),
+    WL:{wind:()=>({x:1,z:0,speed})},LURE:{bobberVis:no},W:{shoreR:()=>shore,swell:()=>.35},...stub({shoreR:()=>shore}),TOWN:{castEnd:(a,b,x,z)=>({x,z:Math.min(-4.5,z)})},
     hangPos:v=>v.set(0,2,-2),setPoint:(v,p)=>v.copy(p),toast:no,setAct:no,setPower:no,landBobber:()=>{G.state='wait';}};
   vm.createContext(ctx);
   const a=d.indexOf("else if(st==='cast'){",d.indexOf('function update(dt,elapsed=dt)')),b=d.indexOf("else if(st==='lure'){",a);

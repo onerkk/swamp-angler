@@ -1,11 +1,12 @@
 /* Landing is measured from the reachable rail, never from the boat's centre. */
-function fishingLanding(physics,base,fish,length,boat,dock=false){
+/* edge：岸釣時由漁村模組提供「離人最近、魚到得了的水邊」 */
+function fishingLanding(physics,base,fish,length,boat,brink=null){
  const radius=Math.max(.12,length*.22);
  if(!boat){
-  const d=Math.hypot(fish.x-base.x,fish.z-base.z);if(!dock)return{near:d<2.6,boat:false,gap:Infinity};
-  // 碼頭：魚貼到木板邊緣，人走兩步就能撈到；大魚身體粗，貼著邊緣時中心點離得比較遠
-  const gap=Math.hypot(fish.x-Math.max(-1.35,Math.min(1.35,fish.x)),fish.z-Math.max(-3.36,Math.min(6.2,fish.z)));
-  return{near:d<4||gap<=radius+.55&&d<5.4,boat:false,gap:Infinity};
+  const d=Math.hypot(fish.x-base.x,fish.z-base.z);if(!brink)return{near:d<2.6,boat:false,gap:Infinity};
+  // 魚貼到木板邊緣或腳前的水線，人走兩步就能撈到；大魚身體粗，貼著邊緣時中心點離得比較遠
+  const e=brink(base,fish,radius),gap=Math.hypot(fish.x-e.x,fish.z-e.z);
+  return{near:d<3.4||gap<=.75&&d<7.8,boat:false,gap:Infinity,edge:e};
  }
  const hull=physics.boxes.find(b=>b.label==='船體');
  if(!hull)return{near:false,boat:true,gap:Infinity};
@@ -14,13 +15,11 @@ function fishingLanding(physics,base,fish,length,boat,dock=false){
  // The bow and nearby side rails are reachable; do not scoop across the whole yacht.
  return{near:gap<=radius+.85&&reach<=5.8,boat:true,gap,reach,edge};
 }
-function fishingLandingTarget(physics,base,fish,length){
+function fishingLandingTarget(physics,base,fish,length,edge=null){
  const hull=physics.boxes.find(b=>b.label==='船體');
- if(!hull){ // 岸邊或碼頭：把魚帶到離人最近、又不在木板底下的水面
-  const r=Math.max(.12,length*.22)+.12,dock=physics.boxes.some(b=>b.label==='碼頭底下');
-  if(!dock){const d=Math.max(.01,Math.hypot(fish.x-base.x,fish.z-base.z)),k=Math.min(1,2.2/d);return{x:base.x+(fish.x-base.x)*k,y:fish.y,z:base.z+(fish.z-base.z)*k};}
-  const z=Math.max(-3.2,Math.min(.6,fish.z)),edges=[{x:-1.35-r,y:fish.y,z},{x:1.35+r,y:fish.y,z},{x:Math.max(-1.2,Math.min(1.2,fish.x)),y:fish.y,z:-3.36-r}];
-  return edges.sort((a,b)=>Math.hypot(a.x-fish.x,a.z-fish.z)-Math.hypot(b.x-fish.x,b.z-fish.z))[0];
+ if(edge||!hull){ // 岸邊或碼頭：把魚帶到離人最近、又不在木板底下的水面
+  if(edge){const e=edge(base,fish,Math.max(.12,length*.22));return{x:e.x,y:fish.y,z:e.z};}
+  const d=Math.max(.01,Math.hypot(fish.x-base.x,fish.z-base.z)),k=Math.min(1,2.2/d);return{x:base.x+(fish.x-base.x)*k,y:fish.y,z:base.z+(fish.z-base.z)*k};
  }
  const p=FishingPhysics.local(fish,hull),r=Math.max(.12,length*.22)+.2;
  let q={x:Math.max(hull.min.x,Math.min(hull.max.x,p.x)),y:fish.y,z:Math.max(hull.min.z,Math.min(hull.max.z,p.z))};

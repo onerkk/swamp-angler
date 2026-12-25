@@ -2,11 +2,13 @@
    樹形、枝幹、葉片都來自實物掃描（tools/trees 離線產生）：枝幹是簡化後的掃描網格，樹冠是一簇簇真葉片拍成的葉簇面，
    照原本的位置與方向排回去，所以繞著看每個角度都不同、前後葉簇會互相遮擋。
    依距離分三級，再遠才換成貼圖。每次只把鏡頭看得到的樹送去畫。 */
+/* 樹擋在鏡頭和人中間時，擋住的那一塊變成半透明網點；w＝0 關閉。angler.js 每格更新 */
+const GROVE_SEE={value:{x:0,y:0,z:0,w:0}};
 function createGrove(T,c){
 'use strict';
 const {X,U,HAZE,tex,path,tier}=c;let geo=null,wait=[],asked=0;
 const mat=new T.ShaderMaterial({side:T.DoubleSide,extensions:{derivatives:true},
-  uniforms:Object.assign({uLf:{value:tex('leaf_d.webp')},uLn:{value:tex('leaf_n.webp')},uBk:{value:tex('bark_d.jpg')},uLC:U.uLightCol,uHz:U.uHorizon,uZe:U.uZenith,uWindV:U.uWind},X),
+  uniforms:Object.assign({uLf:{value:tex('leaf_d.webp')},uLn:{value:tex('leaf_n.webp')},uBk:{value:tex('bark_d.jpg')},uLC:U.uLightCol,uHz:U.uHorizon,uZe:U.uZenith,uWindV:U.uWind,uSee:GROVE_SEE},X),
   vertexShader:`attribute vec4 aQ;attribute vec4 aT;attribute vec2 aK;uniform float uT;uniform vec3 uWindV;varying vec2 vUv;varying vec3 vWP,vN;varying vec4 vQ;varying vec3 vK;varying float vI5;
    void main(){vI5=step(4.5,aK.x);float s=aT.w,a=fract(sin(dot(aT.xz,vec2(12.9,78.2)))*43758.5)*6.283,cc=cos(a),sn=sin(a);mat2 M=mat2(cc,sn,-sn,cc);
     vec3 p=position*s;p.xz*=.86+.3*fract(a*3.7);
@@ -14,9 +16,11 @@ const mat=new T.ShaderMaterial({side:T.DoubleSide,extensions:{derivatives:true},
     p+=aQ.b*aQ.g*vec3(sin(uT*3.1+aQ.a*40.+p.x*2.),sin(uT*3.9+aQ.a*61.)*.7,cos(uT*2.7+aQ.a*33.+p.z*2.))*.045*g;
     p.xz=M*p.xz;vec3 n=normal;n.xz=M*n.xz;vec4 w=modelMatrix*vec4(aT.xyz+p-vec3(0.,.06*s,0.),1.);
     vWP=w.xyz;vN=normalize(mat3(modelMatrix)*n);vUv=uv;vQ=aQ;vK=vec3(aK.y,fract(a*5.13),s);gl_Position=projectionMatrix*viewMatrix*w;}`,
-  fragmentShader:`uniform sampler2D uLf,uLn,uBk;uniform vec3 uLC,uHz,uZe,uSun;uniform float uSunK,uLight,uNight,uRainK,uSnow;uniform vec4 uLamp;varying vec2 vUv;varying vec3 vWP,vN;varying vec4 vQ;varying vec3 vK;varying float vI5;
+  fragmentShader:`uniform sampler2D uLf,uLn,uBk;uniform vec3 uLC,uHz,uZe,uSun;uniform float uSunK,uLight,uNight,uRainK,uSnow;uniform vec4 uLamp,uSee;varying vec2 vUv;varying vec3 vWP,vN;varying vec4 vQ;varying vec3 vK;varying float vI5;
    ${HAZE}
-   void main(){vec3 V=normalize(cameraPosition-vWP),N=normalize(vN),n=N,al;float snowy=0.,ao=vQ.r,leaf=step(.5,vQ.b),far=clamp(length(vWP-cameraPosition)/140.,0.,1.);
+   void main(){
+    if(uSee.w>0.){vec3 a=vWP-cameraPosition,b=uSee.xyz-cameraPosition;float t=dot(a,b)/dot(b,b);if(t<.93){float r=mix(.34,.62,clamp(t,0.,1.)),d=min(length(a-b*max(t,0.)),max(0.,length(a)-.35));vec2 g=mod(gl_FragCoord.xy,4.);float h=fract(dot(floor(g),vec2(.4375,.3125))+.03);if(h<uSee.w*(1.-smoothstep(r*.45,r,d))*.94)discard;}}
+    vec3 V=normalize(cameraPosition-vWP),N=normalize(vN),n=N,al;float snowy=0.,ao=vQ.r,leaf=step(.5,vQ.b),far=clamp(length(vWP-cameraPosition)/140.,0.,1.);
     if(leaf>.5){vec3 q=texture2D(uLn,vUv).rgb;if(q.b<mix(.46,.27,far)+vI5*.10)discard;
       vec3 q0=dFdx(vWP),q1=dFdy(vWP);vec2 s0=dFdx(vUv),s1=dFdy(vUv);vec3 tx=normalize(q0*s1.y-q1*s0.y+1e-6),ty=normalize(q1*s0.x-q0*s1.x+1e-6);
       n=normalize(N+(tx*(q.x*2.-1.)+ty*(q.y*2.-1.))*mix(.85,.35,far));

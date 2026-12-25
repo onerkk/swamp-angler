@@ -223,25 +223,25 @@ function grips(dt,ten,st){
 }
 
 /* 鏡頭：退到右後上方。鏡頭仍是頭的子物件，所以轉頭、抬頭、搏魚震動都照舊 */
-const eye=V(),goalCam=V(),dirCam=V(),shotAt=V();let fightK=0,roamK=0,chatK=0;
+const eye=V(),goalCam=V(),dirCam=V(),shotAt=V();let fightK=0,roamK=0,chatK=0,lift=0;
 function camera(dt){
   const on=ready&&wants()?1:0;view+=(on-view)*ease(on?5:7,dt);if(view<.002&&!on)view=0;if(view>.998&&on)view=1;
   const cam=W.camera;
-  if(!view){if(shown){cam.position.set(0,0,0);cam.rotation.x=0;show(false);}return;}
+  if(!view){GROVE_SEE.value.w=0;if(shown){cam.position.set(0,0,0);cam.rotation.x=0;show(false);}return;}
   const tall=cam.aspect<1,k=view*view*(3-2*view),fight=fightK+=((G.state==='fight'?1:0)-fightK)*ease(2.2,dt);
   // 位置只跟著左右轉；抬頭低頭時鏡頭小幅升降，不會整個甩到頭頂或地下
   const pitch=W.head.rotation.x;
   // 橫向搏魚時左下角有線張力面板：鏡頭移到左後方，人就站在面板右邊
   const roam=roamK+=((c.stroll&&c.stroll()?1:0)-roamK)*ease(3,dt);                 // 走動時鏡頭再退後一點、人在畫面中間
   const chat=chatK+=((c.stroll&&c.stroll()?.talk?1:0)-chatK)*ease(3.4,dt);
-  goalCam.set((tall?.50-.12*fight:.85-1.45*fight)*(1-.72*roam),(tall?.16:.12)+.04*fight-pitch*(tall?1.15:.9)+.22*roam,(tall?2.9:2.5)+roam*(tall?.75:.9));
+  goalCam.set((tall?.50-.12*fight:.85-1.45*fight)*(1-.5*roam),(tall?.22:.18)+.04*fight-pitch*(tall?1.15:.9)+.14*roam,(tall?3.15:2.85)+roam*(tall?.45:.5));   // 走路和站定的鏡頭距離接近：停下來時畫面不會往前衝一大步
   W.head.updateMatrixWorld(true);W.head.getWorldPosition(eye);dirCam.copy(goalCam).applyQuaternion(W.player.getWorldQuaternion(q));
   const shot=c.stroll&&c.stroll()?.shot;if(shot)shotAt.set(shot.x,shot.y,shot.z);if(chat>.002&&shotAt.lengthSq())dirCam.lerp(tmp2.subVectors(shotAt,eye),chat*chat*(3-2*chat));
   goalCam.copy(dirCam).applyQuaternion(W.head.getWorldQuaternion(q).invert());
   // 往上看時鏡頭會被壓到地面以下：保持在腳邊的地面或水面之上
-  let len=1;const floor=c.ground(eye.x+dirCam.x,eye.z+dirCam.z,eye.y)+.38;
-  if(eye.y+dirCam.y<floor){tmp.set(0,floor-eye.y-dirCam.y,0).applyQuaternion(q);goalCam.add(tmp);}
-  len=c.clear?c.clear(eye,dirCam):1;
+  const len=c.clear?c.clear(eye,dirCam,dt):1,floor=c.ground(eye.x+dirCam.x*len,eye.z+dirCam.z*len,eye.y)+.38;
+  lift+=(Math.max(0,floor-eye.y-dirCam.y*len)/len-lift)*ease(14,dt);dirCam.y+=lift;goalCam.copy(dirCam).applyQuaternion(q);
+  {const g=GROVE_SEE.value;g.x=eye.x;g.y=eye.y-.35;g.z=eye.z;g.w=k;}
   cam.position.copy(goalCam).multiplyScalar(k*len);cam.rotation.x=.10*k;
   show(view>.35);
 }

@@ -5,6 +5,13 @@ const hamletZone={
   y:z=>{const s=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};return .80+.75*s(7,15,z)+.75*s(26.5,31.5,z);},
   at:(x,z)=>{const u=(x-1)/20,v=(z-23)/20,r=Math.pow(u*u*u*u+v*v*v*v,.25),t=Math.max(0,Math.min(1,(r-.8)/.2));return 1-t*t*(3-2*t);}
 };
+/* 湖岸步道：從漁村往兩側走到伸進湖裡的岬角。步道上和岬角前端不長樹、不放大石頭，人走得過去、也有地方拋竿 */
+const lakeTrails={
+  lines:[[-1,9.4,-7.6,9.0],[-7.6,9.0,-13.4,7.4],[-13.4,7.4,-15.2,.6],[-15.2,.6,-14.2,-7.2],[1.2,9.2,8.8,9.2],[8.8,9.2,15.4,7.6],[15.4,7.6,17.8,.8],[17.8,.8,16.6,-7.0]],
+  capes:[[-13.9,-8.2,4.4],[16.4,-8.0,4.4]],
+  dist(x,z){let d=1e9;for(const [a,b,c,e] of this.lines){const t=Math.max(0,Math.min(1,((x-a)*(c-a)+(z-b)*(e-b))/((c-a)**2+(e-b)**2)));d=Math.min(d,Math.hypot(x-a-(c-a)*t,z-b-(e-b)*t));}return d;},
+  open(x,z,r){if(this.dist(x,z)<r)return true;for(const [a,b,c] of this.capes)if(Math.hypot(x-a,z-b)<c*Math.min(1,r/1.6))return true;return false;}
+};
 function lakeCove(T){
   const x0=-46,z0=-18,nx=150,nz=144,step=.625,width=nx+1;
   const sat=x=>Math.max(0,Math.min(1,x));
@@ -164,7 +171,7 @@ function coveSedges(T,cove,U){
 function coveTrees(cove){
   let seed=3894;
   const rand=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296),out=[];
-  const plant=(x,z,h,bush)=>{const y=cove.surface(x,z);if(y<.07||Math.abs(x)<2.4&&z<12||hamletZone.at(x,z)>(bush?.35:.02)&&z>(bush?9:7.4))return;cove.shade(x,z,h*.5,.53);out.push([x,y,z,h,bush?1:0]);};
+  const plant=(x,z,h,bush)=>{const y=cove.surface(x,z);if(lakeTrails.open(x,z,bush?1.25:2.3))return;if(y<.07||Math.abs(x)<2.4&&z<12||hamletZone.at(x,z)>(bush?.35:.02)&&z>(bush?9:7.4))return;cove.shade(x,z,h*.5,.53);out.push([x,y,z,h,bush?1:0]);};
   // 樹叢疏密不一；棧橋正後方留出視線，岸邊幾處小灣露出濕泥
   for(let i=0;i<84;i++){const x=-40+rand()*81;plant(x,i<38?cove.shoreZ(x)+4.4+rand()*10:9+rand()*29,5.2+rand()*7.6,false);}
   for(let i=0;i<128;i++){const x=-40+rand()*81;plant(x,cove.shoreZ(x)+1+rand()*6,.7+rand()*1.9,true);}

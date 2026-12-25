@@ -156,13 +156,35 @@ def main():
             ok(name + '路腳不打滑', slip['ratio'] < limit and slip['stride'] > .55 and slip['low'] > -.07, slip)
             print('   ', slip)
 
-        # 回釣位：走回碼頭、自己拿出竿子，按一次就能蓄力
-        page.evaluate("document.getElementById('joy').dispatchEvent(new PointerEvent('pointerup',{pointerId:5,bubbles:true}));__TOWN.walkTo('dock',null,[0,1.4])")
+        # 一邊走一邊用手指轉視角：鏡頭只能聽手指的，角度不可以來回跳，鏡頭位置也不可以突然衝一段
+        page.evaluate(JOY, [None, 0])
+        for name, at, push, step in (('往右轉', (-8, 12, 1.2), (-34, -20), -4), ('往左轉', (-3, 20, 0), (20, -45), 5), ('岸邊步道', (-14.6, 3, 0), (30, -36), -5)):
+            page.evaluate('p=>{__TOWN.place(...p);step(4)}', at)
+            page.evaluate(JOY, push)
+            page.evaluate('step(16)')
+            got = page.evaluate("""d=>{const c=__W.renderer.domElement,o=[];let x=230;const f=t=>c.dispatchEvent(new PointerEvent(t,{pointerId:9,bubbles:true,clientX:x,clientY:300}));f('pointerdown');for(let i=0;i<40;i++){x+=d;f('pointermove');step(1);__W.scene.updateMatrixWorld(true);const p=__W.camera.getWorldPosition(new THREE.Vector3());o.push([__W.player.rotation.y,p.x,p.y,p.z]);}f('pointerup');
+              let back=0,jump=0,a=null,v=null;for(let i=1;i<o.length;i++){const y=o[i][0]-o[i-1][0],w=Math.hypot(o[i][1]-o[i-1][1],o[i][2]-o[i-1][2],o[i][3]-o[i-1][3]);if(a!==null&&a*y<-1e-6)back++;if(v!==null)jump=Math.max(jump,Math.abs(w-v));a=y;v=w;}return{back,jump:+jump.toFixed(3)};}""", step)
+            ok('走路' + name + '鏡頭不拉扯', got['back'] == 0 and got['jump'] < .12, got)
+            print('   ', got)
+            page.evaluate(JOY, [None, 0])
+
+        # 停在岸邊任何地方：竿子在原地拿出來，人和鏡頭方向都不會被拉走
+        for name, at in (('碼頭中段', (-.4, 1.2, 1.1)), ('西岬', (-13.9, -8.4, .3)), ('東岬', (16.4, -8.4, -.4))):
+            page.evaluate('p=>{__TOWN.place(...p);step(40)}', at)
+            got = page.evaluate("[__TOWN.active(),__G.base.x,__G.base.z,Math.atan2(Math.sin(__W.player.rotation.y),Math.cos(__W.player.rotation.y)),document.getElementById('actLbl').textContent]")
+            ok(name + '原地就能釣', not got[0] and abs(got[1] - at[0]) + abs(got[2] - at[1]) < .3 and abs(got[3] - at[2]) < .05 and '蓄力' in got[4], got)
+            layout(name)
+        # 站著可以轉一整圈；背對湖時不會把魚餌丟到岸上
+        page.evaluate("""()=>{const c=__W.renderer.domElement;let x=300;const f=t=>c.dispatchEvent(new PointerEvent(t,{pointerId:9,bubbles:true,clientX:x,clientY:300}));f('pointerdown');for(let i=0;i<60;i++){x-=10;f('pointermove');step(1);}f('pointerup');step(20);}""")
+        ok('轉身超過半圈', abs(page.evaluate('__G.yaw')) > 3, page.evaluate('__G.yaw'))
+
+        # 回碼頭
+        page.evaluate("__TOWN.walkTo('dock',()=>__TOWN.face(0),[0,.6])")
         for _ in range(80):
             page.evaluate('step(16)')
             if not page.evaluate('__TOWN.active()'):
                 break
-        ok('回到釣位', page.evaluate("!__TOWN.active()&&__W.player.position.x===0&&/蓄力/.test(document.getElementById('actLbl').textContent)"), page.evaluate("[__TOWN.me.x,__TOWN.me.z,__TOWN.me.cam,document.getElementById('actLbl').textContent]"))
+        ok('走回碼頭', page.evaluate("!__TOWN.active()&&Math.abs(__G.base.x)<.4&&Math.abs(__G.base.z-.6)<.5&&/蓄力/.test(document.getElementById('actLbl').textContent)"), page.evaluate("[__TOWN.me.x,__TOWN.me.z,__TOWN.me.cam,document.getElementById('actLbl').textContent]"))
         page.evaluate("()=>{const b=document.getElementById('actBtn');b.dispatchEvent(new PointerEvent('pointerdown',{pointerId:1,bubbles:true,clientX:200,clientY:600}));step(12);}")
         ok('立刻能蓄力', page.evaluate("__G.state==='charge'&&__G.third"), page.evaluate('__G.state'))
         browser.close()
