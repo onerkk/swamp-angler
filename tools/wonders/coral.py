@@ -64,4 +64,5 @@ def glb(path,ms):
     for k,(v,n,f,c) in ms.items():
         v=v.astype(np.float32);p=dict(POSITION=acc(v,5126,'VEC3',34962,min=v.min(0).tolist(),max=v.max(0).tolist()),NORMAL=acc(n.astype(np.float32),5126,'VEC3',34962),COLOR_0=acc((c*255).round().astype(np.uint8),5121,'VEC4',34962,normalized=True));i=acc(f.astype(np.uint32).ravel(),5125,'SCALAR',34963);j['nodes'].append(dict(mesh=len(j['meshes']),name=k));j['meshes'].append(dict(name=k,primitives=[dict(attributes=p,indices=i)]))
     b+=b'\0'*(-len(b)%4);j['buffers'][0]['byteLength']=len(b);t=json.dumps(j,separators=(',',':')).encode();t+=b' '*(-len(t)%4);open(path,'wb').write(struct.pack('<4sIIII',b'glTF',2,28+len(t)+len(b),len(t),0x4E4F534A)+t+struct.pack('<II',len(b),0x004E4942)+b)
-glb(RAW+'coral.glb',mesh);print(os.path.getsize(RAW+'coral.glb')//1024,'KB')
+NEAR=os.environ.get('CORAL_NEAR')   # 水下鏡頭貼近看用的細緻版：CORAL_NEAR=5 python3 coral.py …（第 0 級 4.5 倍、第 1 級 1.9 倍面數）
+f_=RAW+('coral_near.glb' if NEAR else 'coral.glb');glb(f_,mesh);print(os.path.getsize(f_)//1024,'KB')

@@ -104,10 +104,17 @@ const postTex=dataTex(64,128,(u,v,o)=>{ const n=fbm(u*8,v*30,3), g=sstep(.58,.66
   for(let k=0;k<3;k++) o[k]=(w[k]+(dr[k]-w[k])*g)*(.7+.6*n); });
 const postMat=new T.MeshStandardMaterial({map:postTex, roughness:.85});
 // 樁頂：鋸開的木頭斷面（深褐年輪、龜裂），不是會反光的白色圓盤
-const endTex=dataTex(64,64,(u,v,o)=>{ const x=u*2-1, y=v*2-1, r=Math.hypot(x,y), ring=.5+.5*Math.sin(r*38+fbm(u*6,v*6,2)*6), crack=Math.pow(Math.abs(Math.sin(Math.atan2(y,x)*3+fbm(u*3,v*3,2)*4)),40)*.6;
+const endTex=dataTex(64,64,(u,v,o)=>{ const x=u*2-1, y=v*2-1, r=Math.hypot(x,y), ring=.5+.5*Math.sin(r*38+fbm(u*6,v*6,2)*6), crack=Math.pow(Math.abs(Math.sin(Math.atan2(y,x)*3+fbm(u*3,v*3,2)*4)),60)*.26;
   const k=(.55+.25*ring)*(1-crack)*(1-.35*sstep(.8,1,r)); o[0]=78*k; o[1]=62*k; o[2]=46*k; });
 const endMat=new T.MeshStandardMaterial({map:endTex, roughness:.97, metalness:0});
-for(const x of [-1.18,1.18]) for(const z of [-3.1,-.4,2.3,5.0]){ const m=new T.Mesh(new T.CylinderGeometry(.11,.12,2.6,10),[postMat,endMat,endMat]); m.position.set(x,-.3,z); m.rotation.y=Math.random()*6.28; m.userData.lake=true; scene.add(m); PH.addObject(m,()=>m.visible,"碼頭木樁"); }
+// 木樁是一截真的樹幹：不是正圓、頂端邊緣被踩磨圓了
+function postGeometry(seed){const n=26,rows=8,g=new T.CylinderGeometry(.11,.12,2.6,n,rows),p=g.attributes.position;
+  for(let i=0;i<p.count;i++){let x=p.getX(i),y=p.getY(i),z=p.getZ(i);const r=Math.hypot(x,z),a=Math.atan2(z,x);if(Math.abs(y-(1.3-2.6/rows))<1e-3)y=1.284;
+    if(r>.01){const k=(1+.045*Math.sin(2*a+seed)+.03*Math.sin(3*a-seed*2+y*.5)+.012*Math.sin(9*a+seed*5))*(y>1.299?.90:1);x*=k;z*=k;}
+    p.setXYZ(i,x,y+(y>1.27?.006*Math.sin(a*2+seed):0),z);}
+  g.computeVertexNormals();const q=g.attributes.normal;for(let k=0;k<=rows;k++){const a=k*(n+1),b=a+n,v=new T.Vector3(q.getX(a)+q.getX(b),q.getY(a)+q.getY(b),q.getZ(a)+q.getZ(b)).normalize();q.setXYZ(a,v.x,v.y,v.z);q.setXYZ(b,v.x,v.y,v.z);}
+  return g;}
+for(const x of [-1.18,1.18]) for(const z of [-3.1,-.4,2.3,5.0]){ const m=new T.Mesh(postGeometry(x*3+z),[postMat,endMat,endMat]); m.position.set(x,-.3,z); m.rotation.y=Math.random()*6.28; m.userData.lake=true; scene.add(m); PH.addObject(m,()=>m.visible,"碼頭木樁"); }
 const beamMat=new T.MeshStandardMaterial({map:woodTex, color:0x8a7a68, roughness:.9});
 for(const x of [-1.0,1.0]){ const m=new T.Mesh(new T.BoxGeometry(.12,.16,9.5),beamMat); m.position.set(x,.7,1.4); m.userData.lake=true; scene.add(m); PH.addObject(m,()=>m.visible,"碼頭橫梁"); }
 

@@ -240,9 +240,11 @@ function assetLane(path,scope){
   if(/^models\/wonders\//.test(p)){
     if(scope.arrive&&(p.startsWith('models/wonders/'+scope.arrive+'.')||p.startsWith('models/wonders/'+scope.arrive+'_near')||scope.arrive===scope.site&&/\/tex\/[^/]+$/.test(p)))return 0;
     if(scope.site&&p.startsWith('models/wonders/'+scope.site))return l==='sea'||scope.site==='cave'?.5:1;
+    if(/coral_near/.test(p))return l==='sea'?1.2:2.5;                           // 珊瑚特寫：只有海上的水下鏡頭用
     if(/critters|relic|speleo/.test(p))return 2;
     return /_far\.glb$|\/tex\//.test(p)?1:1.5;
   }
+  if(/^models\/underwater\//.test(p))return l==='sea'?1.5:.8;                  // 水草：湖邊第一次拋竿後就會用到
   if(p==='rock_reef.glb')return l==='sea'?.5:3;                                 // 礁灰岩：海上的礁岩釣點與環礁才用得到
   if(/^models\/lod\//.test(p))return 3;
   if(/^models\/(fish_|crust_)|^models\/(bluegill|crappie|lmbass|smbass|channel|flathead|gar|barra|grouper|tuna|marlin|ribbon|king_v2|trout|pike|tigershark|gwhite|dolphin|whale|whale2|gull|eagle|gator|flyfish)\.glb$/.test(p))return 2;

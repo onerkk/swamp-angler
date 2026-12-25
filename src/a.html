@@ -88,6 +88,7 @@ html{scroll-padding-top:env(safe-area-inset-top,0px)}
 #toast{width:max-content;font-size:14px;line-height:1.55;text-wrap:pretty;padding:8px 12px}
 body.fighting #toast{top:calc(env(safe-area-inset-top,0px) + 12px);max-width:calc(100vw - 128px)}
 #toast.show{opacity:1;transform:translate(-50%,0)}
+@media (orientation:landscape) and (max-height:540px){body:not(.fighting) #toast{top:calc(env(safe-area-inset-top,0px) + 132px)}}   /* 橫拿時提示要排在兩列按鈕下面 */
 #toast.good{color:var(--good)}#toast.bad{color:var(--bad)}#toast.warn{color:var(--warn)}
 #fight{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 134px);width:min(88vw,420px);padding:10px 14px 6px;border-radius:16px;background:var(--glass);border:1px solid var(--stroke);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);z-index:4}
 #fight .hd{display:flex;justify-content:space-between;align-items:baseline;font-size:14px;font-weight:700;margin-bottom:4px}

@@ -977,9 +977,14 @@ window.__HOME=createHome({save,persist:()=>persist(),toast:(...a)=>toastHome(...
 const META=createMeta({W,save,persist,toast,Snd,SPECIES,RAR,P,setCoins,vib,PRESETS,goSpot,curSpot:()=>G.spot,setHour:h=>{ G.hour=h; W.setTime(h,true); }});
 /* Warm only after the first visible frame. A fast cast may get here first. */
 let waterScene;
+/* 水下鏡頭看到的是哪一種水：在秘境範圍內以秘境為準，否則看釣點 */
+function underwaterPlace(){
+  if(G.loc==='ice')return'ice';const s=WON.siteAt?.(G.base.x,G.base.z);
+  return s&&(s.w.loc==='sea')===(G.loc==='sea')&&(s.w.id!=='cave'||WON.openSky(G.base.x,G.base.z)<.5)?s.w.id:SPOTS[G.spot].id;
+}
 function ensureWaterScene(){
   if(!waterScene){
-    const scene=createUnderwater(W,P);
+    const scene=createUnderwater(W,P,{WON,place:underwaterPlace});
     scene.resize(innerWidth,innerHeight);
     waterScene=scene;
   }
@@ -989,8 +994,10 @@ const UW={
   active:()=>waterScene?.active()||false,resize:(w,h)=>waterScene?.resize(w,h),
   start:fd=>ensureWaterScene().start(fd),update:dt=>waterScene?.update(dt),
   end:()=>waterScene?.end(),bite:()=>waterScene?.bite(),
-  setProgress:t=>waterScene?.setProgress(t),render:()=>waterScene?.render()
+  setProgress:t=>waterScene?.setProgress(t),render:()=>waterScene?.render(),prepare:()=>ensureWaterScene().prepare()
 };
+/* 線在水裡、魚還沒靠近：先把水下鏡頭要用的場景和著色器一小件一小件備好，潛下去那一刻才不會停頓 */
+setInterval(()=>{if(G.state!=='wait'||G.fd||document.hidden||UW.active()||HOME3D.active())return;try{UW.prepare();}catch(e){window.__DIAG?.add('underwater',e.message);}},180);
 const tvSea=new THREE.Vector3();
 window.__MDL=createModels(W); const MDL=window.__MDL,RESIDENTS=createSurfaceResidents(W,P,MDL);
 // 打開設定、商店等面板或新手指引時，鱷魚與女鬼都不會發動（玩家沒在看湖面）
@@ -1260,7 +1267,7 @@ function sceneMissing(){
 function stockUp(){
   const net=window.__NET;setTimeout(stockUp,90000);
   if(!net||navigator.connection?.saveData||document.hidden||SEA.loc()!=='lake'||net.pending(2).items)return;
-  net.prefetch(['models/yacht.glb',...W.photoFilesFor('sea',G.hour),...W.photoFilesFor('sea',G.hour+3),...WON.farFiles()]).catch(()=>{});
+  net.prefetch(['models/underwater/weeds.webp','models/wonders/coral_near.glb','models/yacht.glb',...W.photoFilesFor('sea',G.hour),...W.photoFilesFor('sea',G.hour+3),...WON.farFiles()]).catch(()=>{});
 }
 const arrival=createArrival(window,{fade:fadeEl,net:window.__NET,missing:sceneMissing,reveal:()=>fadeOutWhenReady(),
   leave:{ok:()=>true,label:()=>SEA.loc()==='lake'?'先進場，畫面會陸續補上':'先回湖邊',

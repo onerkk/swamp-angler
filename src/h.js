@@ -192,8 +192,9 @@ const rep=(t,x,y,srgb)=>{ t.wrapS=t.wrapT=T.RepeatWrapping; t.repeat.set(x,y); t
 const dDiff=tl.load('dock_diff.jpg'), dNor=tl.load('dock_nor.jpg'), dRough=tl.load('dock_rough.jpg');
 if(P.dockMats){ const {plankMat,postMat,beamMat}=P.dockMats;
   Object.assign(plankMat,{map:rep(dDiff,.078,1.035,true),normalMap:rep(dNor,.078,1.035),roughnessMap:rep(dRough,.078,1.035),roughness:1}); plankMat.needsUpdate=true;   // 一片木板只對到照片上一塊板子，少掉一節一節的接縫
-  for(const m of [postMat,beamMat]){ Object.assign(m,{map:rep(dDiff.clone(),.4,1.6,true),normalMap:rep(dNor.clone(),.4,1.6),roughnessMap:rep(dRough.clone(),.4,1.6),roughness:1,color:new T.Color(.75,.72,.68)});
-    m.map.needsUpdate=m.normalMap.needsUpdate=m.roughnessMap.needsUpdate=true; m.needsUpdate=true; }
+  // 木樁和橫樑：同一張照片、不同的鋪法。圖片下載完才會補進每一份複本（直接複製還沒載好的貼圖，複本永遠是空的，木樁就只剩一片素色）
+  const woodV=createTextureVariants(T,tl),wood=(f,srgb,k)=>{const t=woodV(f,.4,k);if(srgb)t.encoding=T.sRGBEncoding;t.anisotropy=8;return t;};
+  [postMat,beamMat].forEach((m,i)=>{Object.assign(m,{map:wood('dock_diff.jpg',true,1.6+i*1e-4),normalMap:wood('dock_nor.jpg',false,1.6+i*1e-4),roughnessMap:wood('dock_rough.jpg',false,1.6+i*1e-4),roughness:1,color:new T.Color(.75,.72,.68)});m.needsUpdate=true;});
   // 木樁：泡水多年的圓木樁——深褐、木紋直向、霧面不反光（原本用木板照片橫貼，加上反射天空，看起來像金屬管）
   { const pm=postMat; pm.map.rotation=Math.PI/2; pm.normalMap.rotation=Math.PI/2; pm.map.repeat.set(1.6,.5); pm.normalMap.repeat.set(1.6,.5); pm.roughnessMap=null;
     pm.color=new T.Color(.42,.34,.27); pm.roughness=.96; pm.metalness=0; pm.envMapIntensity=.25; pm.needsUpdate=true; } }

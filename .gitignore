@@ -6,3 +6,4 @@ tools/trees/.work/
 tools/trees/__pycache__/
 tools/cliffs/__pycache__/
 tools/cliffs/*.so
+__pycache__/
