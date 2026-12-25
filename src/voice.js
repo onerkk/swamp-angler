@@ -54,7 +54,7 @@ function createVoicePlayer(env){
   let first=null;
   function download(id){
     const guard=new AbortController(),timer=setTimeout(()=>guard.abort(),9000);
-    return Promise.resolve().then(()=>env.fetch('voices/'+id+'.mp3?v=cast3',{signal:guard.signal}))
+    return Promise.resolve().then(()=>env.fetch('voices/'+id+'.mp3?v=cast4',{signal:guard.signal}))
       .then(res=>{if(!res.ok)throw Error('no clip');return res.arrayBuffer();})
       .finally(()=>clearTimeout(timer));
   }

@@ -309,11 +309,11 @@ function setup(g){
     if(!wrist||!root) continue;
     if(other) other.scale.setScalar(1e-4);
     o.traverse(m=>{ m.frustumCulled=false; if(m.isMesh){ m.layers.set(2);m.renderOrder=2; (Array.isArray(m.material)?m.material:[m.material]).forEach(mm=>{ mm.envMapIntensity=.32; mm.roughness=.95; mm.metalness=0; mm.bumpMap=WEAVE; mm.bumpScale=.0016;
-      // Keep the fabric folds readable against backlight, without oily highlights.
+      // 袖子和第三人稱身上的墨綠毛衣同一個顏色；深色布料才換，皮膚不動
       mm.onBeforeCompile=sh=>{
         sh.fragmentShader=sh.fragmentShader.replace('#include <roughnessmap_fragment>',
           '#include <roughnessmap_fragment>\nroughnessFactor=max(.66,roughnessFactor);')
-          .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb+=vec3(.012,.016,.020)*(1.-smoothstep(.025,.15,diffuseColor.r));');
+          .replace('#include <map_fragment>', '#include <map_fragment>\n{float dk=1.-smoothstep(.05,.17,diffuseColor.r),lu=dot(diffuseColor.rgb,vec3(.3,.59,.11));diffuseColor.rgb=mix(diffuseColor.rgb,lu*vec3(.46,.88,.58)+vec3(.005,.013,.008),dk);}');
       }; mm.needsUpdate=true; }); } });   // 布料不像塑膠：降低環境反光、全霧面，加上細細的布紋凹凸
     o.updateMatrixWorld(true);
     const wl=new T.Vector3().setFromMatrixPosition(wrist.matrixWorld), rl=new T.Vector3().setFromMatrixPosition(root.matrixWorld);

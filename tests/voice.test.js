@@ -37,7 +37,7 @@ test('each voice has its own versioned, nonempty MP3 matching the deployment man
 test('warm, start, mouth envelope, live gain, ducking and recovery use the same audio clock',async()=>{
   const {player:p,ctx,world,music,settings,requests,sources}=rig();
   p.warm(['mer-1','mer-1']);assert.ok(p.say('mer-1','mer',2,.2));
-  await tick();assert.equal(requests.length,1);assert.equal(requests[0].url,'voices/mer-1.mp3?v=cast3');
+  await tick();assert.equal(requests.length,1);assert.equal(requests[0].url,'voices/mer-1.mp3?v=cast4');
   requests[0].finish();await tick();
   const src=sources[0];assert.equal(src.startTime,5.2);assert.equal(p.mouth('mermaid'),0);
   assert.equal(p.mouth('king'),null);
