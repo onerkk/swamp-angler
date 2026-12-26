@@ -542,12 +542,12 @@ function attach(host,key,o){ const h={host,loaded:false,actions:{},mixer:null,ga
     host.children.slice().forEach(c=>{ c.visible=false; });
     host.add(wrap);if(typeof W!=='undefined'&&W.qualityTextures)W.qualityTextures(wrap); host.userData.real=true; h.wrap=wrap;
     if(g.animations&&g.animations.length&&o.anim!==false){ const mx=new T.AnimationMixer(obj); h.mixer=mx;
-      const jaw=key==='gwhite'?sharkMandible(T,obj):null;
+      const jaw=key==='gwhite'?sharkMandible(T,obj):null,flex=key==='dolphin'?spineFlex(T,obj):null;
       mixers.push({update(dt){
         if(!host.visible)return;
-        if(jaw)jaw.reset();
+        if(jaw)jaw.reset();if(flex)flex.reset();
         mx.update(dt*h.tempo);
-        if(jaw)jaw.set(h.gape);
+        if(jaw)jaw.set(h.gape);if(flex&&h.bend)flex.set(h.bend);
       }});
       g.animations.forEach(cl=>{ if(cl.duration>0)h.actions[cl.name]=mx.clipAction(cl); });
       const first=(o.clip&&Object.keys(h.actions).find(k=>k.indexOf(o.clip)>=0))||Object.keys(h.actions)[0];

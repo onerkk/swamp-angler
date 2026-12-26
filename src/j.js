@@ -95,7 +95,7 @@ function makeDolphin(){ const g=new T.Group();
   const tail=new T.Mesh(new T.ShapeGeometry(fl),dMat); tail.rotation.x=-Math.PI/2; tail.position.set(0,0,-.92); g.add(tail);
   for(const s of [1,-1]){ const p=new T.Mesh(new T.SphereGeometry(1,10,6),dMat); p.scale.set(.16,.02,.07); p.position.set(s*.2,-.1,.35); p.rotation.y=s*.6; g.add(p); }
   g.scale.setScalar(1); g.visible=false; g.traverse(o=>{ o.frustumCulled=false; }); S.add(g); return g; }
-const dolphins=[]; for(let i=0;i<6;i++) dolphins.push({g:makeDolphin(),ph:0,t:0,on:false});
+const dolphins=[]; for(let i=0;i<(window.__GFX==='low'?7:12);i++) dolphins.push({g:makeDolphin(),ph:0,t:0,on:false});
 if(window.__MDL) dolphins.forEach(o=>o.rig=window.__MDL.attach(o.g,'dolphin',{len:2.4,target:'+z',clip:'Swim',onLoad:()=>{W.optics.add(o.g);W.submerged.add(o.g,{solid:true});}}));
 
 /* ---------- 鯨魚（座頭鯨） ---------- */
@@ -130,13 +130,45 @@ function partSys(N,size,opacity,grav,drag){ const pos=new Float32Array(N*3), vel
 const mistTex=(()=>{ const cv=document.createElement('canvas'); cv.width=cv.height=64; const g=cv.getContext('2d');
   for(let i=0;i<14;i++){ const x=16+Math.random()*32, y=16+Math.random()*32, r=6+Math.random()*12, rg=g.createRadialGradient(x,y,0,x,y,r); rg.addColorStop(0,'rgba(255,255,255,.28)'); rg.addColorStop(1,'rgba(255,255,255,0)'); g.fillStyle=rg; g.fillRect(0,0,64,64); }
   return new T.CanvasTexture(cv); })();
-const SPRAY=partSys(2400,.5,.95,9.8,.12), MIST=partSys(900,2.6,.16,1.2,.9); MIST.mat.map=mistTex; MIST.mat.needsUpdate=true;
+/* 水花：每個粒子是一小簇水珠和水絲（四種樣子、各自旋轉、越飛越散），不是一顆圓球 */
+const sprayTex=(()=>{const cv=document.createElement('canvas');cv.width=cv.height=256;const g=cv.getContext('2d');
+  for(let q=0;q<4;q++){const ox=(q%2)*128,oy=(q>>1)*128;g.save();g.beginPath();g.rect(ox+1,oy+1,126,126);g.clip();
+    const cx=ox+64,cy=oy+64;for(let i=0;i<5;i++){const x=cx+rand(-22,22),y=cy+rand(-22,22),r=rand(14,34),m=g.createRadialGradient(x,y,0,x,y,r);m.addColorStop(0,'rgba(255,255,255,.17)');m.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=m;g.fillRect(ox,oy,128,128);}
+    g.strokeStyle='#fff';for(let i=0;i<9;i++){const a=rand(0,6.28),r=rand(6,26),l=rand(8,26),b=a+rand(-.5,.5);g.globalAlpha=rand(.2,.55);g.lineWidth=rand(.5,1.5);g.beginPath();g.moveTo(cx+Math.cos(a)*r,cy+Math.sin(a)*r);g.quadraticCurveTo(cx+Math.cos(a)*(r+l*.5),cy+Math.sin(a)*(r+l*.5),cx+Math.cos(b)*(r+l),cy+Math.sin(b)*(r+l));g.stroke();}
+    g.fillStyle='#fff';for(let i=0;i<150;i++){const a=rand(0,6.28),r=56*Math.pow(Math.random(),.72);g.globalAlpha=rand(.35,1);g.beginPath();g.arc(cx+Math.cos(a)*r,cy+Math.sin(a)*r,(.35+1.5*Math.pow(Math.random(),3))*(1.25-r/80),0,7);g.fill();}
+    g.restore();}g.globalAlpha=1;return new T.CanvasTexture(cv);})();
+function spraySys(N,grav,drag){
+  const pos=new Float32Array(N*3),look=new Float32Array(N*4),vel=new Float32Array(N*3),life=new Float32Array(N),full=new Float32Array(N),base=new Float32Array(N),g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(pos,3));g.setAttribute('aLook',new T.BufferAttribute(look,4));
+  const m=new T.ShaderMaterial({uniforms:{map:{value:sprayTex},color:{value:new T.Color(1,1,1)},uScale:{value:800}},transparent:true,depthWrite:false,
+    vertexShader:'attribute vec4 aLook;uniform float uScale;varying vec4 l;void main(){l=aLook;vec4 v=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*v;gl_PointSize=aLook.y<.004?0.:max(1.5,aLook.x*uScale/max(-v.z,.1));}',
+    fragmentShader:'uniform sampler2D map;uniform vec3 color;varying vec4 l;void main(){vec2 p=gl_PointCoord-.5;float c=cos(l.z),s=sin(l.z);p=mat2(c,s,-s,c)*p;if(max(abs(p.x),abs(p.y))>.49)discard;float a=texture2D(map,(p+.5+vec2(mod(l.w,2.),floor(l.w*.5)))*.5).a*l.y;if(a<.012)discard;gl_FragColor=vec4(color,a);\n#include <tonemapping_fragment>\n#include <encodings_fragment>\n}'});
+  m.color=m.uniforms.color.value;const pts=new T.Points(g,m);pts.frustumCulled=false;pts.visible=false;S.add(pts);let head=0;for(let i=0;i<N;i++)pos[i*3+1]=-999;
+  return{mat:m,emit(x,y,z,n,spd,up,spread,lf,size=.85,dx=0,dz=0){n=Math.max(1,Math.round(n*(window.__effectBudget?.particleScale??1)));for(let k=0;k<n;k++){const i=head;head=(head+1)%N;const a=Math.random()*6.283,r=Math.random()*spread,hs=spd*(.3+Math.random()*.7),w=Math.random();
+      pos[i*3]=x+Math.cos(a)*r;pos[i*3+1]=y+Math.random()*Math.min(.5,size*.4);pos[i*3+2]=z+Math.sin(a)*r;vel[i*3]=Math.cos(a)*hs+dx*(.4+.8*w);vel[i*3+1]=up*(.35+Math.random()*.85);vel[i*3+2]=Math.sin(a)*hs+dz*(.4+.8*w);
+      full[i]=life[i]=lf*(.6+Math.random()*.6);base[i]=size*(.45+.95*Math.random());look[i*4+2]=Math.random()*6.283;look[i*4+3]=Math.floor(Math.random()*3.999);}},
+    tick(dt,wind){let any=false;m.uniforms.uScale.value=innerHeight*W.getPR()/(2*Math.tan(W.camera.fov*Math.PI/360));const dk=Math.exp(-drag*dt);for(let i=0;i<N;i++){if(life[i]<=0)continue;any=true;life[i]-=dt;vel[i*3+1]-=grav*dt;vel[i*3]=vel[i*3]*dk+(wind||0)*dt;vel[i*3+2]*=dk;
+        pos[i*3]+=vel[i*3]*dt;pos[i*3+1]+=vel[i*3+1]*dt;pos[i*3+2]+=vel[i*3+2]*dt;const k=1-life[i]/full[i];
+        if(life[i]<=0||pos[i*3+1]<-.35){life[i]=0;pos[i*3+1]=-999;look[i*4+1]=0;continue;}look[i*4]=base[i]*(.55+1.25*k);look[i*4+1]=Math.min(1,k*14)*Math.pow(1-k,1.15)*.95;}
+      if(any){g.attributes.position.needsUpdate=true;g.attributes.aLook.needsUpdate=true;}pts.visible=any;}};
+}
+const SPRAY=spraySys(1800,9.8,.45), MIST=partSys(900,2.6,.16,1.2,.9); MIST.mat.map=mistTex; MIST.mat.needsUpdate=true;
 const foamTex=(()=>{ const cv=document.createElement('canvas'); cv.width=cv.height=256; const g=cv.getContext('2d');
   for(let i=0;i<900;i++){ const a=Math.random()*6.283, r=70+Math.random()*55*Math.random()+Math.random()*40, x=128+Math.cos(a)*r*.95, y=128+Math.sin(a)*r*.95, s2=1+Math.random()*4; g.fillStyle=`rgba(255,255,255,${.15+Math.random()*.5})`; g.beginPath(); g.arc(x,y,s2,0,7); g.fill(); }
   const rg=g.createRadialGradient(128,128,10,128,128,128); rg.addColorStop(0,'rgba(255,255,255,.35)'); rg.addColorStop(.6,'rgba(255,255,255,.12)'); rg.addColorStop(1,'rgba(255,255,255,0)'); g.fillStyle=rg; g.fillRect(0,0,256,256); return new T.CanvasTexture(cv); })();
 const foams=[]; for(let i=0;i<4;i++){ const m=new T.Mesh(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2),new T.MeshBasicMaterial({map:foamTex,transparent:true,opacity:0,depthWrite:false,color:0xf4fbff})); m.visible=false; m.renderOrder=2; S.add(m); foams.push({m,t:9,dur:1,r0:1,r1:1}); }
 function foam(x,z,r0,r1,dur){ const f=foams.find(q=>q.t>=q.dur)||foams[0]; Object.assign(f,{t:0,dur,r0,r1}); f.m.position.set(x,W.swell(x,z,G.t)+.02,z); f.m.rotation.y=Math.random()*6.28; f.m.visible=true; }
-function updFoam(dt){ for(const f of foams){ if(f.t>=f.dur){ f.m.visible=false; continue; } f.t+=dt;f.m.position.y=W.swell(f.m.position.x,f.m.position.z,G.t)+.02; const k=f.t/f.dur, r=f.r0+(f.r1-f.r0)*(1-Math.pow(1-k,2)); f.m.scale.set(r*2,1,r*2); f.m.material.opacity=.9*(1-k); } }
+/* 海豚留下的白浪痕：順著游動方向拉長、慢慢散開。一次畫完，不管幾條都是一次繪製 */
+const TRAIL=(()=>{const N=40,g=new T.InstancedBufferGeometry(),q=new T.PlaneGeometry(1,1).rotateX(-Math.PI/2);g.index=q.index;g.setAttribute('position',q.attributes.position);g.setAttribute('uv',q.attributes.uv);
+  const a=new T.InstancedBufferAttribute(new Float32Array(N*4),4),b=new T.InstancedBufferAttribute(new Float32Array(N*4),4);a.setUsage(T.DynamicDrawUsage);b.setUsage(T.DynamicDrawUsage);g.setAttribute('aAt',a);g.setAttribute('aBy',b);
+  const m=new T.Mesh(g,new T.ShaderMaterial({uniforms:{map:{value:foamTex},uC:{value:new T.Color(1,1,1)}},transparent:true,depthWrite:false,
+    vertexShader:'attribute vec4 aAt,aBy;varying vec2 q;varying float k;void main(){q=uv;k=aAt.w;vec3 p=position;float c=cos(aBy.x),s=sin(aBy.x);vec2 e=vec2(p.x*aBy.z,p.z*aBy.y);gl_Position=projectionMatrix*modelViewMatrix*vec4(aAt.x+e.x*c+e.y*s,aAt.y,aAt.z-e.x*s+e.y*c,1.);}',
+    fragmentShader:'uniform sampler2D map;uniform vec3 uC;varying vec2 q;varying float k;void main(){vec4 t=texture2D(map,q);float a=t.a*k;if(a<.004)discard;gl_FragColor=vec4(uC*(.86+.14*t.r),a);}'}));
+  m.frustumCulled=false;m.renderOrder=2;m.visible=false;m.name='pod-trail';S.add(m);return{m,a,b,N,list:Array.from({length:N},()=>({t:9,dur:1})),head:0};})();
+function streak(x,z,v,len,wide,dur){const f=TRAIL.list[TRAIL.head=(TRAIL.head+1)%TRAIL.N];Object.assign(f,{x,z,yaw:Math.atan2(v.x,v.z)+rand(-.12,.12),len,wide,dur,t:0});}
+function updTrail(dt){let any=0;TRAIL.list.forEach((f,i)=>{f.t+=dt;const k=f.t/f.dur;if(k>=1){TRAIL.a.setW(i,0);return;}any=1;const e=1-(1-k)*(1-k);TRAIL.a.setXYZW(i,f.x,W.swell(f.x,f.z,G.t)+.025,f.z,Math.min(1,f.t*9)*(1-k)**1.4*.85);TRAIL.b.setXYZW(i,f.yaw,f.len*(1+.55*e),f.wide*(.55+1.5*e),0);});
+  TRAIL.m.visible=!!any;if(any){TRAIL.a.needsUpdate=TRAIL.b.needsUpdate=true;TRAIL.m.material.uniforms.uC.value.copy(SPRAY.mat.color);}}
+let podSound=0;const d3=(v,a)=>v.x*Math.cos(a)-v.z*Math.sin(a);
+function updFoam(dt){updTrail(dt); for(const f of foams){ if(f.t>=f.dur){ f.m.visible=false; continue; } f.t+=dt;f.m.position.y=W.swell(f.m.position.x,f.m.position.z,G.t)+.02; const k=f.t/f.dur, r=f.r0+(f.r1-f.r0)*(1-Math.pow(1-k,2)); f.m.scale.set(r*2,1,r*2); f.m.material.opacity=.9*(1-k); } }
 // 噴氣：一道往上衝、被風吹斜、慢慢散開的白霧柱
 function blow(x,z){const water=W.swell(x,z,G.t); for(let k=0;k<6;k++) setTimeout(()=>{ SPRAY.emit(x,water+.35,z,110,.55,13,.25,1.9); MIST.emit(x,water+.6+k*.6,z,26,.6,6.5,.35,3.6); },k*70); if(!c.Snd.world?.('blow',{x,y:1,z},{gain:.85,ref:16,max:320,rate:.82,echo:.8})) c.Snd.splash?.(.5,{x,z}); }
 // 巨大落水：放射狀水牆、四散水滴、白霧、泡沫圈、海面漣漪、船身震動
@@ -221,11 +253,11 @@ function startEv(id){ Object.assign(ev,{id,t:0,shot:false,data:{}}); const b=bas
   else if(id==='golden'){ ev.dur=40; }
   else if(id==='dolphin'){ ev.dur=26; const side=Math.random()<.5?1:-1, d=rand(18,32);
     ev.data={p:fwd(hd+side*.9,new T.Vector3()).multiplyScalar(d).add(b),v:fwd(hd-side*Math.PI/2,new T.Vector3()).multiplyScalar(6)};
-    const count=Math.floor(rand(3,7));
+    const pod=podLayout(dolphins.length);
     dolphins.forEach((o,i)=>{
-      const front=rand(-1.2,1.2)-Math.floor(i/2)*2.95,across=(i%2?-1:1)*rand(1.5,3.4);
-      o.off=new T.Vector3(Math.cos(hd)*front+Math.sin(hd)*across,0,-Math.sin(hd)*front+Math.cos(hd)*across);
-      o.cyc=rand(1.78,2.63);o.t=rand(0,o.cyc);o.on=i<count;o.height=undefined;
+      const q=pod[i];Object.assign(o,q);
+      o.off=new T.Vector3(Math.cos(hd)*q.front*Math.sign(d3(ev.data.v,hd))+Math.sin(hd)*q.across,0,-Math.sin(hd)*q.front*Math.sign(d3(ev.data.v,hd))+Math.cos(hd)*q.across);
+      o.on=true;o.height=undefined;if(o.rig)o.rig.bend=z=>podBend(o,o.t,z,6);
     }); }
   else if(id==='whale'){ ev.dur=34; const a=hd+rand(-.35,.35), p=fwd(a,new T.Vector3()).multiplyScalar(rand(28,38)).add(b), dir=a+Math.PI/2*(Math.random()<.5?1:-1); ev.data={p,dir,stage:0}; }
   else if(id==='shark'){ ev.dur=22; ev.data={a:rand(0,6.28),r:rand(9,15)}; sfin.visible=true; }
@@ -256,26 +288,33 @@ function updEv(dt,t,wx,day){
   }
   else if(ev.id==='meteor'){ if(window.__SKY&&Math.random()<dt*2.6) window.__SKY.spawn(Math.random()<.12); }
   else if(ev.id==='dolphin'){
-    d.p.addScaledVector(d.v,dt);
+    d.p.addScaledVector(d.v,dt);const hx=d.v.x/6,hz=d.v.z/6;let heard=0;
     for(const o of dolphins){
       if(!o.on)continue;
       const g=o.g,previous=o.height;
-      o.t+=dt;
-      dolphinStroke(o,o.t,o.cyc,6);
-      const drift=.57*Math.sin(.82*o.t),bank=.09*Math.cos(.82*o.t);
-      tv.copy(d.p).add(o.off);
-      tv.x+=drift*d.v.z/6;tv.z-=drift*d.v.x/6;
+      o.t+=dt;const [h,vy]=podHeight(o,o.t);o.height=h;
+      const drift=.34*Math.sin(.55*o.t+o.group),bank=.05*Math.cos(.55*o.t+o.group);
+      tv.copy(d.p).add(o.off);tv.x+=drift*hz;tv.z-=drift*hx;
       const water=W.swell(tv.x,tv.z,t);
-      g.position.set(tv.x,water+o.height,tv.z);
-      hullClear(g.position,1.4);g.visible=true;
-      g.rotation.set(o.pitch,Math.atan2(d.v.x,d.v.z)+bank,-bank,'YXZ');
-      if(o.rig)o.rig.tempo=o.height<0?1.86:.86;
-      if((previous<0&&o.height>=0)||(previous>=0&&o.height<0)){
-        const entering=o.height<0;
-        P.splash(g.position.x,water,g.position.z,entering?21:12,entering?.94:.6);
-        W.addRipple(g.position.x,g.position.z,entering?.56:.34);
-        foam(g.position.x,g.position.z,.3,entering?1.6:1.1,1.45);
-        if(entering&&g.position.distanceToSquared(cw)<625){const p=g.position;c.Snd.splash(.6,p);if(Math.random()<.5)c.Snd.world?.('blow',{x:p.x,y:.3,z:p.z},{gain:.26,ref:7,rate:1.5,gap:.5});}
+      g.position.set(tv.x,water+h,tv.z);
+      hullClear(g.position,1.4);g.visible=true;const p=g.position;
+      g.rotation.set(-Math.atan2(vy,6),Math.atan2(d.v.x,d.v.z)+bank,-bank*1.6,'YXZ');
+      if(o.rig)o.rig.tempo=h<-.3?1.5:.7;
+      // 身體有一段正穿過水面：沿著那一段一直帶起水膜與細沫
+      const near=p.distanceToSquared(cw),reach=Math.min(1,Math.abs(h)/.42);
+      if(reach<1&&near<3600&&Math.random()<dt*(o.kind==='roll'?16:34)){const z=(vy>0?-1:1)*(1-reach)*.9+rand(-.5,.5);SPRAY.emit(p.x+hx*z,water+.03,p.z+hz*z,o.kind==='roll'?1:3,.45,.9+.7*Math.abs(vy)/3,.16,.62,o.kind==='roll'?.34:.52,hx*1.6,hz*1.6);}
+      const up=previous!==undefined&&previous<-.12&&h>=-.12,down=previous!==undefined&&previous>=-.12&&h<-.12;
+      if(up){
+        // 頭一出水先呼氣：一小團霧
+        const q=.85;MIST.emit(p.x+hx*q,water+.32,p.z+hz*q,9,.35,1.7,.10,.9);
+        P.splash(p.x+hx*.9,water,p.z+hz*.9,o.kind==='roll'?6:14,o.kind==='roll'?.38:.62,hx,hz);SPRAY.emit(p.x+hx*.7,water+.03,p.z+hz*.7,o.kind==='roll'?4:13,.6,o.kind==='roll'?1:1.9,.16,.7,o.kind==='roll'?.36:.55,hx*2.6,hz*2.6);
+        streak(p.x+hx*.3,p.z+hz*.3,d.v,o.kind==='roll'?1.5:2.3,o.kind==='roll'?.55:.95,2.4);W.addRipple(p.x,p.z,.24);
+      }
+      if(down){
+        const big=o.kind==='high'?1.7:o.kind==='leap'?1:.4;
+        P.splash(p.x+hx*.7,water,p.z+hz*.7,Math.round(20*big),.55+.42*big,hx,hz);SPRAY.emit(p.x+hx*.6,water+.03,p.z+hz*.6,Math.round(17*big),1.05,1.7+1.2*big,.26,.85,.62,hx*2.2,hz*2.2);
+        streak(p.x+hx*.7,p.z+hz*.7,d.v,1.9+.9*big,.9+.5*big,3.1);W.addRipple(p.x+hx*.7,p.z+hz*.7,.26+.26*big);
+        if(near<900&&(podSound-=1)<0&&!heard++){podSound=2;c.Snd.splash(.32+.22*big,p);if(Math.random()<.6)c.Snd.world?.('blow',{x:p.x,y:.3,z:p.z},{gain:.26,ref:7,rate:1.5,gap:.5});}
       }
     }
   }
@@ -419,5 +458,5 @@ function update(dt,t){
     WAKE.update(dt,t,rowing?W.skiffWake:null);
   }
 }
-return {crew:skipper.pose,reefReady:()=>!atReef()||reefAsk===2,gulls:()=>ev.id==='flock'?flock.filter(m=>m.visible):[],yacht,recordPhoto,photoTarget,hullClear,hullOut,hullDims:()=>({HX,HZ0,HZ1}),setLoc,update,onHook,endChase,stolen:()=>{ const v=stolenF; stolenF=false; return v; },loc:()=>loc};
+return {event:()=>ev.id,crew:skipper.pose,reefReady:()=>!atReef()||reefAsk===2,gulls:()=>ev.id==='flock'?flock.filter(m=>m.visible):[],yacht,recordPhoto,photoTarget,hullClear,hullOut,hullDims:()=>({HX,HZ0,HZ1}),setLoc,update,onHook,endChase,stolen:()=>{ const v=stolenF; stolenF=false; return v; },loc:()=>loc};
 }

@@ -21,3 +21,6 @@ test('每一個互動點都有對應的主按鈕、村民與可走的路',()=>{
 test('眷村素材總量控制在 7 MB 內（八棟房子加整村道具），單檔不超過 1.35 MB',()=>{
   let sum=0;const walk=p=>{for(const n of fs.readdirSync(p)){const q=path.join(p,n),s=fs.statSync(q);if(s.isDirectory())walk(q);else{sum+=s.size;assert(s.size<1.35e6,n+' '+s.size);}}};walk(path.join(root,'models/village'));assert(sum<7e6,String(sum));
 });
+test('牆面著色器在低畫質（沒有法線貼圖）時也編得過',()=>{
+  const v=read('src/village.js');for(const m of v.matchAll(/normal:('[^,]*?texture2D\(normalMap[\s\S]*?),?\s*\}\)/g))assert.match(m[1],/#ifdef USE_NORMALMAP/);assert.match(v,/#ifdef USE_NORMALMAP/);
+});

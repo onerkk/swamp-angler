@@ -72,8 +72,8 @@ if(typeof module!=='undefined'&&module.exports)module.exports={MARINE_PARTS,mari
 // Distances in metres, time in seconds. A dolphin's centre of mass follows a
 // free arc above the water. The underwater recovery joins both its height
 // and its slope at the endpoints, even if the caller skips a frame.
-function dolphinStroke(state,time,period,speed){
-  const duration=Math.min(1.11,period*.53),recovery=period-duration;
+function dolphinStroke(state,time,period,speed,air){
+  const duration=air||Math.min(1.11,period*.53),recovery=period-duration;
   const t=time%period;
   if(t<duration){
     state.height=4.905*t*(duration-t);
@@ -85,6 +85,37 @@ function dolphinStroke(state,time,period,speed){
   }
   state.pitch=-Math.atan2(state.vy,speed);
   return state;
+}
+
+/* ---------- 海豚群 ----------
+   真正趕路的海豚群：同一個方向、三三兩兩一小隊幾乎同時出水，弧線又低又平（離水只有半公尺上下），
+   一半以上只是露出背和背鰭換氣，偶爾才有一隻高高躍起。kind：roll＝換氣、leap＝低跳、high＝高躍 */
+function podLayout(n,rnd=Math.random){
+  const out=[],r=(a,b)=>a+rnd()*(b-a);let i=0,row=0;
+  while(i<n){
+    const size=Math.min(n-i,2+Math.floor(rnd()*3)),gf=-row*3.1+r(-.9,.9),ga=(row%2?1:-1)*r(.8,3.6),cyc=r(1.75,2.35),t0=r(0,cyc);
+    for(let k=0;k<size;k++){
+      const roll=rnd(),kind=roll<.50?'roll':roll<.94?'leap':'high',air=kind==='high'?r(.98,1.12):r(.50,.72);
+      out.push({front:gf+r(-.55,.55),across:ga+(k-(size-1)/2)*r(1.05,1.5),cyc:kind==='high'?air*2.3:cyc,air,kind,t:t0+r(-.13,.13)*cyc+cyc,depth:r(.72,1.0),group:row});i++;
+    }
+    row++;
+  }
+  return out;
+}
+/* 質量中心離水面的高度與上升速度。roll 只讓背脊出水，leap／high 是真正的拋物線 */
+function podHeight(o,t){
+  if(o.kind!=='roll'){const s=dolphinStroke({},((t%o.cyc)+o.cyc)%o.cyc,o.cyc,6,o.air);return[s.height,s.vy];}
+  const w=2*Math.PI/o.cyc,top=-.10,mid=top-o.depth*.5,a=o.depth*.5;return[mid+a*Math.cos(w*t),-a*w*Math.sin(w*t)];
+}
+/* 身體沿著自己走過的弧線彎：身長方向 z 公尺處（頭在前＝正）的切線角度，相對於身體中心。背會拱起來，不是一根棍子在轉 */
+function podBend(o,t,z,speed,gain=1.25){const at=q=>Math.atan2(podHeight(o,q)[1],speed);return gain*(at(t+z/speed)-at(t));}
+const DOLPHIN_SPINE=[['spine.001_01',.45,1],['spine.002_02',.68,1],['spine.003_03',.90,1],['jaw_04',1.12,1],['tail_015',-.09,-1],['tail_01_016',-.33,-1],['tail_02_017',-.57,-1],['tail_03_018',-.80,-1],['tail_04_019',-1.0,-1]];
+/* 游泳動畫之外再疊一層彎曲。每格先還原，動畫混合器才不會越疊越多 */
+function spineFlex(T,body){
+  const list=DOLPHIN_SPINE.map(([name,z,sign])=>({b:body.getObjectByName(T.PropertyBinding.sanitizeNodeName(name)),z,sign,q:null})).filter(e=>e.b),rot=new T.Quaternion(),X=new T.Vector3(1,0,0);if(!list.length)return null;
+  for(const e of list)e.q=e.b.quaternion.clone();
+  return{reset(){for(const e of list)e.b.quaternion.copy(e.q);},
+    set(angle){let head=0,tail=0;for(const e of list){e.q.copy(e.b.quaternion);const a=angle(e.z),d=e.sign>0?a-head:a-tail;if(e.sign>0)head=a;else tail=a;e.b.quaternion.multiply(rot.setFromAxisAngle(X,e.sign*d));}}};
 }
 
 // The whole whale pitches down. Keep the base of the flukes at the free
@@ -146,7 +177,7 @@ function animalFinish(T,root,key,box){
           p.applyMatrix4(o.matrixWorld);
           const y=(p.y-box.min.y)/height;
           let k=Math.max(0,Math.min(1,(y-.26)*2.2));k=k*k*(3-2*k);
-          const rgb=key==='dolphin'?[1.16-.74*k,1.23-.64*k,1.27-.43*k]:
+          const rgb=key==='dolphin'?[1.34-.62*k,1.38-.56*k,1.40-.42*k]:
             key==='gator'?[.57-.2*k,.66-.21*k,.49-.19*k]:
             key==='flyfish'?[.88-.59*k,1.14-.54*k,1.88-.42*k]:
             [1-.33*k,1-.23*k,1.02-.12*k];
@@ -158,4 +189,4 @@ function animalFinish(T,root,key,box){
     }
   });
 }
-if(typeof module!=='undefined'&&module.exports)Object.assign(module.exports,{dolphinStroke,soundWhale,predatorGape,sharkMandible,animalFinish});
+if(typeof module!=='undefined'&&module.exports)Object.assign(module.exports,{podLayout,podHeight,podBend,spineFlex,DOLPHIN_SPINE,dolphinStroke,soundWhale,predatorGape,sharkMandible,animalFinish});

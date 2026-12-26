@@ -55,7 +55,7 @@ function materials(){
   const n=f=>tex(DIR+'tex/'+f+'_n.webp'),d=(f,k)=>tex(DIR+'tex/'+f+'_d.webp',true,k||8),white=new T.Color(1,1,1),time={uTownTime:U.time};
   const grime=d('grime'),brick=d('brick'),brickN=n('brick'),clip=(f,k)=>{const t=tex(DIR+'tex/'+f+'.webp',true,k||8);return t;};
   const wall=aged(std({map:d('wall'),normalMap:n('wall'),roughness:.93,color:white}),'wall',{u:{uGrime:{value:grime},uBrick:{value:brick},uBrickN:{value:brickN}},head:'uniform sampler2D uGrime,uBrick,uBrickN;\n',map:WALL,
-    normal:'{vec3 mapN=mix(texture2D(normalMap,vUv*.46).xyz,texture2D(uBrickN,vUv/2.7).xyz,wallBare)*2.-1.;mapN.xy*=mix(.75,1.15,wallBare);normal=perturbNormal2Arb(-vViewPosition,normal,mapN,faceDirection);}'});
+    normal:'\n#ifdef USE_NORMALMAP\n'+'{vec3 mapN=mix(texture2D(normalMap,vUv*.46).xyz,texture2D(uBrickN,vUv/2.7).xyz,wallBare)*2.-1.;mapN.xy*=mix(.75,1.15,wallBare);normal=perturbNormal2Arb(-vViewPosition,normal,mapN,faceDirection);}'+'\n#endif\n'   /* 低畫質會拿掉法線貼圖 */});
   return{wall,
     paint:aged(std({map:d('paint'),normalMap:n('paint'),roughness:.66,color:white}),'paint',{map:COAT('.66','2.2'),rough:'float roughnessFactor=mix(.92,.56,coatK);'}),
     tin:aged(std({map:d('tin'),roughness:.6,color:white,side:T.DoubleSide,envMapIntensity:.75}),'tin',{map:COAT('.99','1.8'),rough:'float roughnessFactor=mix(.95,.46,coatK);'}),

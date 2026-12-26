@@ -544,13 +544,6 @@ float causF(vec2 p, float t){
   #endif
   float c=min(a,b)*1.75;return c*c*.95+.06*c;
 }
-vec2 wv(vec2 p, vec2 d, float len, float amp, float dist){
-  float k = 6.2831853/len; float w = sqrt(9.81*k);
-  float irregular=noise2(p*.73+vec2(uTime*.09,-uTime*.07))*2.1+noise2(p*1.91-vec2(uTime*.12,uTime*.05))*.8;
-  float ph=dot(d,p)*k-w*uTime+irregular;
-  float fade = 1.0 - smoothstep(len*22.0*(1.0 + 3.0*uSea), len*80.0*(1.0 + 4.0*uSea), dist);
-  return d*(amp*k*cos(ph)*fade);
-}
 ${waterWaveGLSL()}
 vec3 noised(vec2 x){
   vec2 i = floor(x); vec2 f = fract(x); vec2 u = f*f*(3.0 - 2.0*f); vec2 du = 6.0*f*(1.0 - f);
@@ -633,35 +626,29 @@ void main(){
     }
   }
   #endif
-  if(uDetail>.5){
-  // Wind ripples change the surface normal between geometry vertices.
-  g+=wv(p,wd,.42,.0008+.0018*uWind.z,dist)*(1.0-smoothstep(.06,.23,footprint));
-  g+=wv(p,vec2(wd.y,-wd.x),.23,.0004+.0009*uWind.z,dist)*(1.0-smoothstep(.03,.13,footprint));
-  }
   if(uSea>.5){
     // 三層不同尺度、不同方向的實際波譜。解析不到的坡度交給粗糙度，遠方不閃爍
     vec2 cr=vec2(-wd.y,wd.x),q=vec2(dot(p,wd),dot(p,cr));
     float force=mix(.42,1.28,clamp(uWind.z,0.,1.))*(.74+.52*gust)*(1.-.3*uRain);
     vec2 s=waveSlope(q/19.-vec2(uTime*.052,0.),.0)*.30;
     s+=waveSlope(q/6.3-vec2(uTime*.13,-uTime*.021),.62)*.30*(1.-smoothstep(.35,1.6,footprint));
-    if(uWaterLOD<1.5)s+=waveSlope(q/2.3-vec2(uTime*.27,uTime*.04),-.41)*.30*(1.-smoothstep(.09,.5,footprint));
+    if(uWaterLOD<1.5)s+=waveSlope(q/2.3-vec2(uTime*.27,uTime*.04),-.41)*.28*(1.-smoothstep(.09,.5,footprint));
+    s+=waveSlope(q/.83-vec2(uTime*.46,-uTime*.05),.27)*.20*(1.-smoothstep(.03,.17,footprint));
     s*=force;g+=s.x*wd+s.y*cr;
     seaRough=clamp((.055+.12*force)*(.55+.45*smoothstep(.02,.9,footprint)),.05,.26);
   }
-  if(uDetail>.5){
-  vec2 gd = vec2(0.0); float na = 0.014; float nf = 1.4;
-  vec2 drift = vec2(uTime*0.11, uTime*0.07);
-  if(uSea<.5)for(int i = 0; i < 4; i++){
-    // 細波紋層數依材質等級：高 4 層、中 3 層、低 2 層（最細的層在手機解析度下本來就看不太出來）
-    if(float(i) > 3.5 - uWaterLOD) break;
-    float fade = 1.0 - smoothstep(50.0*(1.0 + 2.0*uSea)/nf, 180.0*(1.0 + 2.0*uSea)/nf, dist);
-    if(fade<=0.0 || nf*footprint>=.8) break;
-    gd += noised(p*nf + drift).yz*nf*na*fade*(1.0-smoothstep(.24,.8,nf*footprint));
-    nf *= 2.2; na *= 0.5; drift = vec2(-drift.y, drift.x)*1.3;
+  float lakeRough=0.;
+  if(uSea<.5){
+    // 湖面的風紋：同一張波譜貼圖取三個尺度、三個方向。有的地方被風吹皺、有的地方平靜（ruff），像真的湖一樣一片一片
+    vec2 cr=vec2(-wd.y,wd.x),q=vec2(dot(p,wd),dot(p,cr));
+    float a=smoothstep(.45,1.8,footprint),b=smoothstep(.15,.75,footprint),c=smoothstep(.045,.26,footprint);
+    vec2 s=waveSlope(q/6.9-vec2(uTime*.080,uTime*.006),.25)*.22*(1.-a)+waveSlope(q/2.3-vec2(uTime*.20,-uTime*.03),-.55)*.27*(1.-b);
+    if(uWaterLOD<1.5)s+=waveSlope(q/.79-vec2(uTime*.40,uTime*.07),.9)*.23*(1.-c);
+    float k=amp*(.55+.75*uWind.z);g+=(s.x*wd+s.y*cr)*k;
+    // 太遠、解析不到的小波不丟掉：變成粗糙度，讓倒影散開、反光變寬
+    lakeRough=k*(.065*a+.079*b+.068*c);
   }
-  // Short wind-driven wavelets ride on the swells. Avoid mirror-smooth patches
-  // in light wind, and filter them out well before the horizon.
-  g += gd*amp;
+  if(uDetail>.5){
   if(uRain > 0.01){
     // 雨打在水面：湖上是一圈圈擴散的漣漪；海上有風有浪，雨點只留下密密麻麻的小凹點，漣漪還沒擴散就被浪打散
     float rf = uRain*(1.0 - smoothstep(mix(8.0, 4.0, uSea), mix(30.0, 16.0, uSea), dist))*(1.0 - 0.8*dw)*(1.0 - 0.45*uSea);
@@ -705,9 +692,9 @@ void main(){
     // 粗糙海面的平均菲涅耳：低角度不會變成整片鏡子，遠海才會比天空深
     F=(.02+.98*pow(1.-NdV,5.*exp(-2.69*seaRough)))/(1.+22.7*pow(seaRough,1.5));
     F*=1.-.3*uRain;
-  }
-  vec3 R = reflect(-V, N); R.y = abs(R.y)*.9+.015+seaRough*uSea*(.35+.9*smoothstep(20.,240.,dist)); R = normalize(R);
-  envSoft=uSea*mix(5.4,6.4,smoothstep(.05,.24,seaRough));
+  }else F=(.02+.98*pow(1.-NdV,5.*exp(-2.69*lakeRough)))/(1.+22.7*pow(lakeRough,1.5))*(1.-.12*uRain);
+  vec3 R = reflect(-V, N); R.y = abs(R.y)*.9+.015+seaRough*uSea*(.35+.9*smoothstep(20.,240.,dist))+lakeRough*.9; R = normalize(R);
+  envSoft=uSea>.5?mix(5.4,6.4,smoothstep(.05,.24,seaRough)):1.2+26.*lakeRough;
   vec3 refl = envRay(vW, R, false, true);
   envSoft=0.;
   refl*=openSky;
@@ -720,16 +707,25 @@ void main(){
       vec2 localWater=p-uBoat.xy;
       hullBand=1.-smoothstep(mix(3.,5.,uSea),mix(7.,12.,uSea),dot(localWater,localWater));
     }
-    float reflectionReach=mix(.22,.65,uSea)*clamp(dist*.12,1.0,4.0);
-    vec4 displaced=uReflMat*vec4(vW.x+N.x*reflectionReach,vW.y*hullBand,vW.z+N.z*reflectionReach,1.0);
-    vec2 ruv=displaced.xy/max(displaced.w,.001);
+    vec2 look=V.xz/max(.001,length(V.xz)),side=vec2(look.y,-look.x);
+    float low=clamp(V.y,.012,1.),far=mix(46.,150.,uSea);far/=far+dist;                 // 越靠近對岸的水面，倒影越清楚
+    vec2 tilt=mix(N.xz,-gl,mix(.35*smoothstep(10.,60.,dist),.78,uSea));   // 大的起伏決定倒影往哪裡偏，細波只負責把它抹開，邊緣才不會變成碎點
+    float rise=max(2.*dot(tilt,look),-low*.94)*far,turn=2.*dot(tilt,side)*low*far;
+    float spread=((.9*lakeRough+.10*length(N.xz+gl)*smoothstep(10.,60.,dist))*(1.-uSea)+.62*seaRough*uSea)*far;                         // 解析不到的小波：上下散開
+    vec4 here=uReflMat*vec4(vW.x,vW.y*hullBand,vW.z,1.),lift=uReflMat*vec4(0.,dist,0.,0.),slide=uReflMat*vec4(side.x*dist,0.,side.y*dist,0.);
+    vec4 displaced=here+lift*(rise+spread*.55)+slide*turn;vec2 ruv=displaced.xy/max(displaced.w,.001);
+    vec4 blurAt=here+lift*(rise+spread*1.75)+slide*turn;vec2 streak=blurAt.xy/max(blurAt.w,.001)-ruv;
     // 波面把取樣點推出畫面邊緣時沿用最邊上的倒影，否則畫面左右會出現一條鋸齒亮邊
     vec2 over=max(vec2(0.),abs(ruv-.5)-.5);
     float inReflection=(1.-smoothstep(.10,.24,max(over.x,over.y)))*step(.001,displaced.w);
     vec4 rc = texture2D(uRefl, clamp(ruv, 0.002, 0.998));
-    if(uSea>.5||isleK>.0){ // 波面把倒影上下拉長
-      float st=.011+.05*seaRough*clamp(dist*.04,.35,1.);
-      rc=rc*.4+.22*(texture2D(uRefl,clamp(ruv+vec2(st*.18,st),.002,.998))+texture2D(uRefl,clamp(ruv-vec2(st*.15,st),.002,.998)))+.16*texture2D(uRefl,clamp(ruv+vec2(-st*.3,st*2.1),.002,.998));rc.rgb/=max(rc.a,.001)*step(.001,rc.a)+step(rc.a,.001);} rc.rgb = pow(max(rc.rgb, vec3(0.0)), vec3(2.2));
+    { // 沿著拉長的方向取五點
+      float st=length(streak);streak*=st>.0?min(1.,.16/st):0.;
+      if(st>.0012){
+        vec4 sum=rc*.30+.235*(texture2D(uRefl,clamp(ruv+streak*.55,.002,.998))+texture2D(uRefl,clamp(ruv-streak*.45,.002,.998)))+.115*(texture2D(uRefl,clamp(ruv+streak*1.25,.002,.998))+texture2D(uRefl,clamp(ruv-streak*.95,.002,.998)));
+        sum.rgb/=max(sum.a,.001)*step(.001,sum.a)+step(sum.a,.001);rc=sum;
+      }
+    } rc.rgb = pow(max(rc.rgb, vec3(0.0)), vec3(2.2));
     float reflectedObject=clamp(rc.a,0.,1.)*inReflection*(1.-.35*uRain);
     refl = mix(refl,TM(rc.rgb)*.92,reflectedObject);
     // Only strengthen reflected geometry close to an actual hull. Preserve
@@ -771,7 +767,7 @@ void main(){
     float silt=noise2(bedPoint*.37)*.62+noise2(bedPoint*1.9)*.38;
     gravel=mix(gravel,vec3(.085,.105,.046),smoothstep(.46,.7,silt)*.55);
     float caustic=0.0;if(uSunVis>0.0)caustic=causF(bedPoint,uTime)*.28+causF(bedPoint*1.73+4.1,uTime*.79)*.12;
-    vec3 transmittance=exp(-vec3(.58,.27,.38)*travel);
+    vec3 transmittance=exp(-vec3(.56,.37,.50)*travel);
     vec3 bedLight=gravel*(.38+uLightK*.65+caustic*uSunVis*csh)*(1.0-.65*uRain);
     vec3 transmitted=TM(bedLight*transmittance+body*(1.0-transmittance));
     float clearWater=(1.0-smoothstep(6.0,30.0,dist))*(1.0-.55*uRain)*(1.0-dw);
@@ -787,7 +783,7 @@ void main(){
     float currentBand=noise2(p*.047+wd*uTime*.012);
     float swell=clamp(.48+waveSample.y*.68+.34*(slope-.48)+.32*(currentBand-.5),0.,1.);
     float clarity=.74+.40*swell+.12*gust;
-    vec3 offshore=uSeaCol*vec3(.52,.57,.85);
+    vec3 offshore=uSeaCol*vec3(.46,.76,.92);
     vec3 deepC=mix(offshore,vec3(.009,.080,.115),uReef)*exposure*clarity;
     deepC+=vec3(.006,.036,.040)*swell*swell*solar;
     { // 逆光時光線穿過浪尖：翠綠色透光
@@ -856,9 +852,9 @@ void main(){
     if(soft>.12&&dist<45.){float grit=dot(texture2D(uLakeBed,bp*.33).rgb,vec3(.33,.38,.29)),rip=sin(dot(bp,vec2(4.1,1.7))+3.2*noise2(bp*.6)+1.3*noise2(bp*1.7));
       bed*=mix(1.,clamp(.45+1.25*grit,.5,1.35),soft*(1.-smoothstep(20.,45.,dist)));bed*=1.+.10*rip*soft*(1.-patchy)*(1.-smoothstep(12.,30.,dist));}
     float caus=(causF(bp*.62,uTime)+.6*causF(bp*1.31+7.,uTime*1.15))*solarI*exp(-dep*.22)*smoothstep(.0,1.2,dep)*.8;
-    vec3 trans=exp(-vec3(.42,.115,.085)*uIsleBed.w*(dep*invC+dep*.6));
+    vec3 trans=exp(-mix(vec3(.46,.27,.36),vec3(.42,.115,.085),uSea)*uIsleBed.w*(dep*invC+dep*.6));
     float lit=(.10+.90*uLightK)*openSky*mix(1.,.34,uNight);
-    vec3 inscat=uSea>.5?mix(vec3(.008,.098,.112),uSeaCol*vec3(.5,.72,.95),smoothstep(1.5,12.,dep)):mix(vec3(.006,.050,.042),vec3(.004,.024,.024),smoothstep(1.,7.,dep));
+    vec3 inscat=uSea>.5?mix(vec3(.008,.098,.112),uSeaCol*vec3(.5,.72,.95),smoothstep(1.5,12.,dep)):mix(vec3(.022,.046,.030),vec3(.010,.024,.019),smoothstep(1.,7.,dep));
     vec3 shallow=TM(bed*trans*lit*(.42+.6*solarI+mix(.6,1.5,uSea)*caus))+inscat*(1.-trans)*lit*(.6+.4*solarI);
     // 船燈照進水裡
     vec3 toL=uLamp.xyz-vec3(p.x,0.,p.y);float ld=dot(toL,toL);
@@ -969,7 +965,7 @@ void main(){
     float disturbed=min(1.,agitation*6.)+smoothstep(2.6,.1,abs(shore-.6))*.8*isleK+crest*.45;
     float spark=smoothstep(.62,.9,noise2(p*13.+uTime*.6))*.5;
     col+=vec3(.03,.42,1.0)*(disturbed*(.35+1.1*bn)+spark*disturbed+smoothstep(.34,.6,bn)*.10)*uGlowTide*(1.-smoothstep(30.,170.,dist)); }
-  float mist = uMist*0.4*smoothstep(12.0, 90.0, dist);
+  float mist = uMist*mix(.4,.17,uDay*(1.-uRain)*smoothstep(.1,.5,uSunDir.y))*smoothstep(12.0, 90.0, dist);
   vec3 fogC = uPhoto > 0.5 ? photoHaze(vec3(-V.x, 0.015, -V.z)) : fogColor(-V);
   // The unresolved part scatters the horizon radiance, leaving the near
   // reflection and local ripple contrast intact.
@@ -1059,7 +1055,7 @@ function bedTexture(file,aniso){const N=512,d=new Uint8Array(N*N*4).fill(120),t=
 new T.ImageLoader().load('models/wonders/tex/caustic.webp',im=>{causticIm=im;beds.forEach(b=>b.light(im));});
 const bedTex=bedTexture('models/home/clean_pebbles_Diffuse.jpg',8);
 let reefBedTex=null;
-const WU = Object.assign({}, U, {uLakeBed:{value:bedTex}, uRip:{value:rip}, uRipCount:{value:0}, uDeep:{value:new T.Vector3(0.010,0.019,0.011)}, uScatter:{value:new T.Vector3(0.018,0.045,0.026)}, uWave:{value:1.0},
+const WU = Object.assign({}, U, {uLakeBed:{value:bedTex}, uRip:{value:rip}, uRipCount:{value:0}, uDeep:{value:new T.Vector3(.013,.018,.011)}, uScatter:{value:new T.Vector3(.030,.044,.026)}, uWave:{value:1.0},
   uWaveTex:{value:flatTex(128,128,0)},uIsleTex:{value:flatTex(255,255,255)},uIsle:{value:new T.Vector4(0,0,0,0)},uIsleGlow:{value:V()},uIsleBed:{value:new T.Vector4(.6,.55,.42,1)},uLamp:{value:new T.Vector4(0,0,0,0)},uGlowTide:{value:0} });
 let waterRelief=false;
 /* 水面用到三十多次雜訊，每次現算要六十幾個運算。改成查表：把 512×512 的亂數放進波浪貼圖沒用到的透明度通道，不多佔一張貼圖。
@@ -1424,7 +1420,7 @@ function setSea(on){
     reefBedTex=bedTexture('models/home/coral_gravel_Diffuse.jpg',4);
   }
   WU.uLakeBed.value=on?reefBedTex:bedTex;
-  if(!!on!==!!seaMode)ripS.clear(); seaMode=on; U.uSea.value=on?1:0; seaGrid.visible=water.visible; if(on){ WU.uDeep.value.set(.006,.03,.06); WU.uScatter.value.set(.02,.10,.12); } else { WU.uDeep.value.set(.010,.019,.011); WU.uScatter.value.set(.018,.045,.026); } }
+  if(!!on!==!!seaMode)ripS.clear(); seaMode=on; U.uSea.value=on?1:0; seaGrid.visible=water.visible; if(on){ WU.uDeep.value.set(.006,.03,.06); WU.uScatter.value.set(.02,.10,.12); } else { WU.uDeep.value.set(.013,.018,.011); WU.uScatter.value.set(.030,.044,.026); } }
 let photoHook=null;
 function invalidateEnvironment(){wxDirty=true;}
 function setPhotoHook(f){ photoHook=f;wxDirty=true; }
@@ -1433,7 +1429,7 @@ function setPhotoActive(){ wxDirty=true;envHour=-99;U.uPhoto.value=1; skyMat.ton
 let shelter=0;function setShelter(k){shelter=k;}
 function setWind(x,z,s){ const calm=seaMode?-.34:0; U.uWind.value.set(x,z,s+(calm-s)*shelter); }
 // 水色：每個水域的水本身顏色不同（浮萍灣藻綠、倒木區單寧茶色、深水中央墨綠藍…），換釣點時慢慢轉過去
-const WT={d:new T.Vector3(.010,.019,.011),s:new T.Vector3(.018,.045,.026)};
+const WT={d:new T.Vector3(.013,.018,.011),s:new T.Vector3(.030,.044,.026)};
 function setWaterTint(d,s){ WT.d.set(d[0],d[1],d[2]); WT.s.set(s[0],s[1],s[2]); }
 function tintTick(dt){ const k=Math.min(1,dt*.6); WU.uDeep.value.lerp(WT.d,k); WU.uScatter.value.lerp(WT.s,k); }
 return Object.assign(api,{ WU,warm:warmFrame,handLayer:VM,waterReady:()=>waterRelief,setShelter,setCover,sunLight,hemi,drawVisibility,storyStage, syncOutdoorCamera,godRays,raysOn,setEffects,prepareScene,updateEnvironment,resetGraphics,suspendEffects,invalidateEnvironment,interiorReflection,radiance,qualityTextures,setWaterDetail,optics,setShadows,submerged,setWaterTint, tintTick, setIce, setRefl, reflHide:o=>reflHide.push(o), setSea, isSea:()=>seaMode, setPhotoHook, setPhotoActive, setWind, setWeather, renderer, scene, camera, player, head, U, EYE_Y, shoreR, lakeRadius:shoreR0, setTime, update, addRipple, swell, resize, setPR, getPR:()=>pr, setHeldCatch:o=>{heldCatch=o;}, render, info });
