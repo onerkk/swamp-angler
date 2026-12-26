@@ -1,6 +1,6 @@
 /* 僅重新驗證遊戲首頁。主程式由啟動器核對版本，素材沿用 HTTP 快取。
    同網域可能還有其他應用，不清除 Cache Storage 或玩家資料。 */
-const VER='swamp-20261226132512';
+const VER='swamp-20261226132609';
 self.addEventListener('install',e=>{ self.skipWaiting(); });
 self.addEventListener('activate',e=>{e.waitUntil(self.clients.claim());});
 self.addEventListener('fetch',e=>{
