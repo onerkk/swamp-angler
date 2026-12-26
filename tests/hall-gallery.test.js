@@ -7,10 +7,10 @@ const {mergeMeshesByMaterial}=require('../src/batching.js');
 
 test('標本館依序裝載、直式完整取景、重入不重建，變更收藏後才釋放',()=>{
   let scene,cam,focus,placed=0;
-  const ctx=new Proxy({createRadialGradient:()=>({addColorStop(){}})},{
+  const ctx=new Proxy({createRadialGradient:()=>({addColorStop(){}}),createLinearGradient:()=>({addColorStop(){}}),measureText:t=>({width:t.length*20})},{
     get:(o,k)=>o[k]||(()=>{})
   });
-  const node={classList:{add(){},remove(){}},style:{},querySelector(){return this},
+  const node={classList:{add(){},remove(){},toggle(){}},style:{},querySelector(){return this},
     appendChild(){},addEventListener(){},getContext(){return ctx}};
   const renderer={domElement:node,getSize(v){return v.set(376,815)},
     getRenderTarget(){return null},setRenderTarget(){},render(s,c){scene=s;cam=c;s.updateMatrixWorld(true)},

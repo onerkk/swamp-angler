@@ -1,0 +1,10 @@
+標本館素材（models/hall/*.webp）怎麼來的
+
+1. 生態窗背景：遊戲自己的水下場景拍的，不用外面的照片。
+   - blue2／blue5：外海水下 12–20 公尺，鏡頭略朝上（藍水、光束）
+   - reef0：月光灣珊瑚礁　karst0：千峰海灣水下　lily3：睡蓮湖水下　ice0：冰湖水下
+   - 尺寸 1024×529、清晨或正午、關掉介面與魚。存成 <資料夾>/<名稱>.jpg
+2. 地面、牆面：Poly Haven（CC0）terrazzo_tiles、painted_plaster_wall，程式會自己下載再調色。
+3. 館名：Noto Serif TC／Noto Sans TC（OFL），字型檔放同一個資料夾：NotoSerifTC.ttf、NotoSansTC.ttf（可變字重）。
+
+重做：python3 tools/hall/make.py <背景照片資料夾> <字型資料夾>

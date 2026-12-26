@@ -168,7 +168,8 @@ test('Upright mounts use measured height, face the aisle and stand on support pi
   for(const [side,id,L] of [[1,'mermaid',1.8],[-1,'seaking',3.17],[-1,'seahorse',1.1]]){
     const group=new T.Group(),fishG=new T.Group();
     group.add(new T.Mesh(new T.BoxGeometry(.41,1,.17),new T.MeshStandardMaterial()));
-    const it={sp:{id},rec:{L},side,x:4.8*side,z:-5};
+    /* 生態窗的上下緣跟著標本的身高走（hall.js 的 layout） */
+    const it={sp:{id},rec:{L},side,x:4.8*side,z:-5,arch:{y0:.72,yt:.72+L+1.9}};
     const material=new T.MeshStandardMaterial();
     const window={__MDL:{fishReady:()=>true,fish:()=>({group})}};
     vm.runInNewContext(place+';place(it)',{T,window,it,fishG,owned(){},HH:9,aim:-1,idx:0,
@@ -180,5 +181,6 @@ test('Upright mounts use measured height, face the aisle and stand on support pi
     const base=fishG.children.filter(o=>o!==group);
     const top=Math.max(...base.map(o=>new T.Box3().setFromObject(o).max.y));
     assert.ok(top>=b.min.y&&top<b.min.y+.03);
+    assert.ok(b.min.y>it.arch.y0&&b.max.y<it.arch.yt,'整隻要在生態窗裡面');
   }
 });

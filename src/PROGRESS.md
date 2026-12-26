@@ -336,6 +336,9 @@
   - 離開釣點被拒時照實說原因（`busyNote`）。橫向時霜汐字幕讓到航行指引下面。
   - 測試：`tests/rocks.test.js`；`check-shop.py`、`check-moon-assets.py` 已改成配合現在的下載與抵達流程，全部通過。
 
+- 2026-12-26 標本館重做成「湖海標本館」（第 3 段）：每件標本一座拱形生態窗（背景＝遊戲自己的水下場景 `models/hall/dio_*.webp`，依魚的棲地選 `waterOf`）、深藍牆、天窗水紋光、地面倒影（`drawMirror`，低畫質關）、打光柱、解說牌（`plate`）。
+  做法與重做指令在 `tools/hall/README`。走到標本前面時搖桿與名牌淡掉（`.look`）。測試 `tests/hall-gallery.test.js`、`tests/myth-models.test.js`。
+
 ## 待做（依序）
 1.（進行中：已做小屋陰影有變化才重算、小物不投影、戶外靜止時陰影 0.5 秒一次、換地點與新模型載入後預先編譯著色器 window.__warm）全面 FPS 優化（不減特效，優化不必要計算）：診斷顯示資源累積（lake→sea→ice→home 幾何 113→431、程式 238）、長任務來自著色器編譯與貼圖上傳、小屋陰影圖每秒 30 次、potted_plant 卵石 32k 三角形投影。下一段先做：靜態場景陰影改成有變化才更新、離開地點釋放幾何貼圖、預先編譯著色器、裝飾物不投影
 0.（已完成 god rays、TAA）畫面技術移植（參考 VictorZakharov/threejs-nanites，WebGPU 專案，只移植 WebGL 能做的）：
