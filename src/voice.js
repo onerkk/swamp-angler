@@ -4,7 +4,7 @@
 'use strict';
 function createVoicePlayer(env){
   let ctx,voice,world,score,save,master,active=null;
-  const store=new Map(),priorities={bay:0,fish:1,release:1,mer:2,gift:2,ledger:2,chapter:3,page:3,try:3,lantern:3,intro:4,film:4};
+  const store=new Map(),priorities={bay:0,talk:1,fish:1,release:1,mer:2,gift:2,ledger:2,chapter:3,page:3,try:3,lantern:3,intro:4,film:4};
   let bytes=0,clearAt=0;
   const cap=14*1024*1024;
   const now=()=>env.performance.now()/1000;
@@ -54,7 +54,7 @@ function createVoicePlayer(env){
   let first=null;
   function download(id){
     const guard=new AbortController(),timer=setTimeout(()=>guard.abort(),9000);
-    return Promise.resolve().then(()=>env.fetch('voices/'+id+'.mp3?v=cast4',{signal:guard.signal}))
+    return Promise.resolve().then(()=>env.fetch('voices/'+id+'.mp3?v=cast5',{signal:guard.signal}))
       .then(res=>{if(!res.ok)throw Error('no clip');return res.arrayBuffer();})
       .finally(()=>clearTimeout(timer));
   }

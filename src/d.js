@@ -235,6 +235,8 @@ const ANGLER=createAngler(W,P,{G,
   enabled:()=>save.view3!==false&&!HOME3D.active()&&!TIDE.active()&&!TROPHY_HALL.active()&&!UW.active()&&!END.on()&&!G.cinePan&&!(G.drillK>.01)&&!(G.look&&G.look.snap),
   standing:()=>{const s=SPOTS[G.spot];return !s.kayak&&!(s.yacht&&G.boatStation==='helm');},
   stroll:()=>TOWN.active()?TOWN.me:null,
+  /* 起魚到收魚：G.trophy.front＝已經換成正面鏡頭，魚拿在他手上 */
+  trophy:()=>G.trophy&&(G.state==='land'||G.state==='catch'||G.state==='post')?G.trophy:null,
   glow:(x,z)=>{if(!TOWN.active())return null;const n=TOWN.night()*1.7,g=TOWN.glowAt(x,z);return n>.01?[g[0]*n,g[1]*n,g[2]*n]:null;},clear:(eye,d,dt)=>TOWN.clear(eye,d,dt),
   foot:(x,z,eye)=>G.loc==='lake'?(W.townPose?TOWN.floorAt(x,z):Math.max(.2,P.dockTop?P.dockTop(x,z):eye-1.65)):eye-1.62,
   ground:(x,z,eye)=>G.loc==='ice'?eye-1.62:Math.max(W.swell?W.swell(x,z,G.t):0,G.loc==='lake'&&P.dockTop?P.dockTop(x,z):-9,G.loc==='lake'&&z>4?TOWN.groundY(x,z):-9)});
@@ -619,6 +621,11 @@ function positionHeldCatch(g){
 function resizeCatchView(){
   const rect=catchView.getBoundingClientRect();
   catchRect=rect.width>0&&rect.height>0?rect:null;
+  if(G.trophy){
+    // 直向時卡片從下面升上來：人和魚放進卡片上方剩下的畫面
+    if(!catchRect){const tag=$('tag').getBoundingClientRect(),card=ui.catch.querySelector('.card').getBoundingClientRect(),top=tag.height?tag.bottom+8:innerHeight*.12;catchRect={left:0,top,width:innerWidth,height:Math.max(innerHeight*.26,(card.height?card.top:innerHeight*.6)-top-8)};}
+    G.trophy.rect=catchRect;
+  }
   if(G.state==='catch'&&G.fish.group.parent===W.camera&&G.fd.sp.special!=='mermaid') positionHeldCatch(G.fish.group);
 }
 function openCatchPanel(){
@@ -629,9 +636,25 @@ function openCatchPanel(){
   catchPanel.scrollTop=0;
   resizeCatchView();
 }
+/* 魚在手上：過一陣子用力甩一次尾，鰓蓋跟著呼吸，身上一直滴水 */
+function holdSway(dt){
+  const g=G.fish.group,L=G.fd.L;G.thr=(G.thr||0)-dt;if(G.thr<=0){G.thr=rand(2.2,4.6);if(!G.fd.item){G.thrT=.7;Snd.fish('fin');vib(12);}}
+  const e=G.thrT>0?(G.thrT-=dt,Math.sin(Math.min(1,G.thrT/.7)*Math.PI)):0,th=e*Math.sin(G.t*(L>1.2?13:21));G.trophy.th=th;
+  G.fish.uni.uAmp.value=.02+.02*Math.max(0,Math.sin(G.t*2.1))+e*(L>1.2?.10:.16);G.fish.uni.uSwim.value+=dt*(5+e*24);
+  G.drip=(G.drip||0)-dt;if(G.drip<=0&&g.visible){G.drip=rand(.10,.32);Snd.fish('drip');const p=g.localToWorld(new THREE.Vector3(rand(-.35,.35),-.12,0));P.splash(p.x,p.y,p.z,1,.07);}
+}
+/* 放生：雙手往前送，魚滑進水裡 */
+function letGo(dt){
+  const g=G.fish.group,k=Math.min(1,G.stT/.32),T3=G.trophy;T3.out=k*k*(3-2*k);
+  if(G.stT<.32){holdSway(dt);G.from.copy(g.position);return;}
+  T3.free=true;const t=G.stT-.32;W.head.getWorldQuaternion(tq);tv.set(0,0,-1).applyQuaternion(tq);tv.y=0;tv.normalize();
+  g.position.set(G.from.x+tv.x*1.9*t,G.from.y+.55*t-4.9*t*t,G.from.z+tv.z*1.9*t);g.rotateZ(-dt*1.5);G.fish.uni.uAmp.value=.2;G.fish.uni.uSwim.value+=dt*26;
+  if(g.position.y<0&&!G.splashed){G.splashed=true;P.splash(g.position.x,0,g.position.z,34,1.1);W.addRipple(g.position.x,g.position.z,.9);if(!Snd.fish('release'))Snd.splash(.8,g.position);}
+}
 function presentCatch(){
   const g=G.fish.group;
-  if(G.fd.sp.special!=='mermaid'){
+  if(G.trophy)G.trophy.front=true;
+  else if(G.fd.sp.special!=='mermaid'){
     W.camera.add(g);g.rotation.set(0,0,0);W.setHeldCatch(g);
   }
   catchBounds=null;catchMesh=null;
@@ -647,6 +670,7 @@ function land(){
     fishPos(G.landFrom,-.05);P.splash(G.landFrom.x,0,G.landFrom.z,40,1.3);W.addRipple(G.landFrom.x,G.landFrom.z,1);
   }
   if(!Snd.fish('near')) Snd.splash(1.2); vib([30,40,30]); const g=G.fish.group; g.visible=G.fd.sp.special!=='mermaid'; if(g.parent!==W.scene) W.scene.attach(g);
+  G.trophy=ANGLER.shown()&&G.fd.sp.special!=='mermaid'?{g,front:false,th:0,out:0,rect:null}:null;
   g.position.copy(G.landFrom); te.set(0,G.f.az0+G.f.theta+Math.PI/2,0); g.quaternion.setFromEuler(te); G.landQ.copy(g.quaternion); P.shadow.material.opacity=0;
 }
 function showCard(){
@@ -814,7 +838,9 @@ function finishCatch(sell){
         window.AnglerVoice.say(window.CatchVoice.release(G.fd),'release',3.6);
       }
       G.luck=Math.min(.25,G.luck+.08); toast('放生了，下一竿稀有魚機率提高','good',1800); } }
-  W.scene.attach(g); G.state='post'; G.stT=0; G.postSell=sell||keep; G.from.copy(g.position);
+  W.scene.attach(g);
+  if(G.trophy&&(sell||keep||G.fd.item)){G.trophy=null;g.visible=false;g.scale.setScalar(1);G.state='idle';return;}   // 收下：鏡頭直接剪回身後，不在手上縮小消失
+  G.state='post'; G.stT=0; G.postSell=sell||keep; G.from.copy(g.position);
 }
 function coinFly(v){ const el=document.createElement('div'); el.className='fly'; el.textContent='+'+v.toLocaleString()+' 🪙';
   const r=ui.coin.getBoundingClientRect(); el.style.left='42%'; el.style.top='58%';
@@ -1729,6 +1755,7 @@ function update(dt,elapsed=dt){
     const g=G.fish.group; rod.pitchT=.45; bob.visible=false; lineOn=st!=='post';
     W.head.updateMatrixWorld(true);
     if(G.merShow){ lineOn=false; }
+    else if(st==='land'&&G.netting&&G.trophy?.front){ G.stT+=elapsed; lineOn=false; holdSway(dt); if(G.stT>=3){ G.netting=false; G.netSplash=false; G.netAt=null; presentCatch(); } }
     else if(st==='land'&&G.netting){
       // 抄網起魚：①網子伸到魚旁、探進水裡 ②魚被兜進網袋 ③整網提出水面（網袋被拉垂、滴水）④拉到眼前，魚在網裡掙扎
       G.stT+=elapsed; const t=G.stT, L=G.fd.L, n=NET.g, hoopR=Math.max(.55,L*.6);
@@ -1744,11 +1771,15 @@ function update(dt,elapsed=dt){
       const pos=new THREE.Vector3().copy(start).lerp(overRail,sstep(0,.4,t));if(t>.4)pos.copy(overRail).lerp(rim,sstep(.4,.7,t));pos.y-=.2*p2*(1-p3);
       // Clear the rail before swinging the net in front of the player.
       const onBoat=!!(SPOTS[G.spot].kayak||SPOTS[G.spot].yacht);
-      const raisedY=Math.max(lift.y,W.player.position.y+hoopR*2.1);
+      const raisedY=G.trophy?Math.max(water+hoopR*1.7,W.player.position.y+.10):Math.max(lift.y,W.player.position.y+hoopR*2.1);
       pos.y+=(raisedY-pos.y)*p3;
       pos.x=lerp(pos.x,lift.x,p4);pos.z=lerp(pos.z,lift.z,p4);
       pos.y=lerp(pos.y,lift.y,onBoat?sstep(2.25,2.7,t):p4);
       n.position.copy(pos); n.rotation.set(0,yaw-Math.PI/4,0,'YXZ'); n.rotateZ(-.25-(1-p3)*.2);   /* 手把朝向右下的自己，網框微微朝鏡頭傾斜看得到網袋 */
+      if(G.trophy){   // 第三人稱：長柄從網框直直連到他手上
+        const hand=ANGLER.netHand(new T.Vector3()),ax=hand.clone().sub(pos).normalize(),az=ax.clone().cross(new T.Vector3(0,1,0)).normalize(),ay=az.clone().cross(ax);
+        n.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(ax,ay,az));G.trophy.net={at:hand,along:ax.negate()};
+      }
       NET.shape(p2*(1-.4*p3)+.15,t*6);
       if(t>.7){ const inBag=new T.Vector3(0,-.25*hoopR/.5,0).applyQuaternion(n.quaternion).add(n.position); g.position.lerp(inBag,Math.max(p3,Math.min(1,dt*10))); te.set(0,yaw+lerp(Math.PI/2,.25,p4),0,'YXZ'); g.quaternion.slerp(tq.setFromEuler(te).multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0,0,1),.5)),Math.min(1,dt*8)); }
       if(t>.7&&!G.netSplash){ G.netSplash=true; P.splash(G.netAt.x,0,G.netAt.z,50,1.4); W.addRipple(G.netAt.x,G.netAt.z,1.2); if(!Snd.fish('net')) Snd.splash(1.2,G.netAt); vib([40,30,60]); }
@@ -1756,6 +1787,7 @@ function update(dt,elapsed=dt){
       if(p3>0&&p3<1&&Math.random()<dt*30) P.splash(n.position.x+rand(-.3,.3),n.position.y-.35*hoopR,n.position.z+rand(-.3,.3),1,.14);   // 網袋一路滴水
       G.fish.uni.uAmp.value=.08+.25*Math.max(0,Math.sin(t*7)); G.fish.uni.uSwim.value+=dt*14;
       rod.pitchT=.3; rod.bendT=.35;
+      if(G.trophy&&t>=2.15&&!G.trophy.front){ G.trophy.front=true; G.trophy.net=null; n.visible=false; }
       if(t>=3.0){ G.netting=false; G.netSplash=false; G.netAt=null; n.visible=false; presentCatch(); }
     }
     else if(st==='land'){
@@ -1763,10 +1795,12 @@ function update(dt,elapsed=dt){
       G.stT+=elapsed; const T1=1.1, T2=2.3, T3=2.75, t=G.stT, L=G.fd.L, D=dispDist();
       rod.pitchT=t<T1?.38:t<T2?.3:.45; rod.bendT=t<T2?.55+.12*Math.sin(t*9):.3;
       const tip=rod.tipW, hangLen=.55+L*.2;
+      if(G.trophy?.front){ lineOn=false; holdSway(dt); if(t>=2.75){ G.swing=null; G.liftSplash=false; presentCatch(); } }
+      else {
       if(!G.swing) G.swing={a:0,v:1.6};
       G.swing.v+=(-9.8/Math.max(.4,hangLen)*Math.sin(G.swing.a))*dt+(Math.random()-.5)*dt*6*(t<T2?1:.3); G.swing.v*=Math.exp(-dt*.8); G.swing.a+=G.swing.v*dt;   // 擺盪＋魚掙扎
       W.head.getWorldQuaternion(tq); const yaw=new THREE.Euler().setFromQuaternion(tq,'YXZ').y;
-      if(t<T2){ const hl=.55+L*.2; let hang=tv.copy(tip); if(t>=T1){ const DD=Math.max(D*1.15,L*1.7+.5); W.head.localToWorld(tv2.set(.06,.3*DD+.12+L*.35,-DD)); hang.lerp(tv2,sstep(T1,T2,t)); }   // 大魚吊得遠一點、高一點，不會穿過鏡頭和手
+      if(t<T2){ const hl=.55+L*.2; let hang=tv.copy(tip); if(t>=T1){ const DD=G.trophy?Math.max(.85,L*.75):Math.max(D*1.15,L*1.7+.5); W.head.localToWorld(G.trophy?tv2.set(.25,.10+L*.35,-DD):tv2.set(.06,.3*DD+.12+L*.35,-DD)); hang.lerp(tv2,sstep(T1,T2,t)); }   // 大魚吊得遠一點、高一點，不會穿過鏡頭和手
         const sx=Math.sin(G.swing.a)*hl, mouth=tv2.set(hang.x+Math.cos(yaw)*sx,hang.y-hl*Math.cos(G.swing.a),hang.z-Math.sin(yaw)*sx);
         if(t<T1){ const e=sstep(0,T1,t), from=new THREE.Vector3().copy(G.landFrom); mouth.copy(from.lerp(mouth,e)); mouth.y+=Math.sin(Math.PI*e)*.35; }   // 從水裡被拉起、劃一道弧線到竿尖下
         te.set(0,yaw+Math.sin(t*1.7)*.35,0,'YXZ'); g.quaternion.setFromEuler(te); /* 魚身側面朝向鏡頭，隨吊線慢慢轉 */ g.rotateZ(Math.PI/2+G.swing.a*.6); g.updateMatrixWorld(true);
@@ -1777,7 +1811,11 @@ function update(dt,elapsed=dt){
         if(t<T1&&g.position.y>-.1&&!G.liftSplash){ G.liftSplash=true; P.splash(g.position.x,0,g.position.z,46,1.4); W.addRipple(g.position.x,g.position.z,1.1); if(P.foamBurst) P.foamBurst(g.position.x,g.position.z,10,.45+.4*(G.fd&&G.fd.L||.5)); if(!Snd.fish('lift')) Snd.splash(1.3,g.position); vib([20,30,60]); }
         if(Math.random()<dt*14) P.splash(g.position.x,g.position.y-L*.45,g.position.z,1,.12);   // 身上滴水
       } else { const s=sstep(T2,T3,t); W.head.localToWorld(tv.set(0,.14*D,-D)); g.position.lerp(tv,s); g.quaternion.slerp(tq,s); G.fish.uni.uAmp.value=.1; G.fish.uni.uSwim.value+=dt*12; }
+      if(G.trophy&&t>=1.95){ G.trophy.front=true; Snd.fish('fin'); }
       if(t>=T3){ G.swing=null; G.liftSplash=false; presentCatch(); }
+      }
+    } else if(st==='catch'&&G.trophy){
+      G.stT+=dt; lineOn=false; holdSway(dt);
     } else if(st==='catch'){
       // 拿在手上的魚：不時用力甩尾掙扎（整條魚跟著扭），身上一直滴水，鰓蓋呼吸般微微起伏
       G.stT+=dt; G.thr=(G.thr||0)-dt; if(G.thr<=0){ G.thr=rand(1.6,3.4); G.thrT=.55; Snd.fish('fin'); vib(12); }
@@ -1788,16 +1826,17 @@ function update(dt,elapsed=dt){
       G.drip=(G.drip||0)-dt; if(G.drip<=0){ G.drip=rand(.08,.25); Snd.fish('drip'); g.updateMatrixWorld(true); const dp=g.localToWorld(new THREE.Vector3(rand(-.4,.4),-.12,0)); P.splash(dp.x,dp.y,dp.z,1,.08); }
     } else {
       G.stT+=dt; const s=Math.min(1,G.stT/.6);
-      if(G.postSell){ g.scale.setScalar(G.fd.L*(1-s)); }
+      if(G.trophy){ lineOn=false; letGo(dt); }
+      else if(G.postSell){ g.scale.setScalar(G.fd.L*(1-s)); }
       else { g.position.y=G.from.y-9.8*.5*G.stT*G.stT; if(g.position.y<0&&!G.splashed){ G.splashed=true; P.splash(g.position.x,0,g.position.z,30,1); W.addRipple(g.position.x,g.position.z,.8); if(!Snd.fish('release')) Snd.splash(.8,g.position); } }
-      if(s>=1&&(G.postSell||g.position.y<-1)){ g.visible=false; g.scale.setScalar(1); G.splashed=false; G.state='idle'; }
+      if(s>=1&&(G.postSell||g.position.y<-1)){ g.visible=false; g.scale.setScalar(1); G.splashed=false; G.trophy=null; G.state='idle'; }
     }
     // 魚線一直綁在魚嘴上：起魚飛上來的過程中，線跟著魚走，不會先跑到手邊等魚
     if(lineOn){ g.updateMatrixWorld(true); g.localToWorld(tv.set(.5,.02,0)); lineEnd=tv; slack=st==='land'?.02:.05; }
   }
   if((G.drillK||0)>.5) lineOn=false;
   const atHelm=!!(SPOTS[G.spot].yacht&&G.boatStation==='helm');
-  const landscapeCatch=!!G.merShow||!!G.cinePan||(G.state==='catch'&&!!catchRect);
+  const landscapeCatch=!!G.merShow||!!G.cinePan||(G.state==='catch'&&!!catchRect)||!!G.trophy?.front;
   const stroll=TOWN.active();P.rodGroup.visible=!G.boatExterior&&!atHelm&&!landscapeCatch&&!stroll;if(atHelm||G.boatExterior||stroll)bob.visible=false;
   const attached=st==='idle'||st==='intro'||st==='charge'||(st==='cast'&&G.delay>0);
   if(lineEnd)lineEndpoint.copy(lineEnd);

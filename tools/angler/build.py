@@ -1,7 +1,7 @@
 """主角（第三人稱）：微軟 Rocketbox 人物庫 Male_Adult_05（MIT 授權）＋人物庫的真人動作捕捉。
 用法：python3 tools/angler/build.py <Microsoft-Rocketbox 資料夾> <輸出.glb> [預覽資料夾]
 需要 pip 的 bpy（Blender）。做的事：
-  1. 表情骨頭併進頭部（80 → 53 根），手機少算一半矩陣。
+  1. 表情骨頭只留五根（下巴、兩片上眼皮、兩顆眼球），其餘併進頭部；這五根不帶動作，由遊戲驅動說話、眨眼和視線。
   2. 動作只取旋轉與骨盆高低，前進量去掉（遊戲自己移動），每秒 15 格。
   3. 頭上戴遊戲原有的漁夫帽；身體與臉的貼圖縮到 1024，粗糙度由高光圖換算。"""
 import bpy,sys,os,math
@@ -20,7 +20,8 @@ for o in list(bpy.data.objects):
 arm.animation_data_clear()
 # ---- 表情骨頭併進頭部
 FACE=['REye','LEye','MJaw','MBottomLip','MTongue','LMouthBottom','RMouthBottom','RMasseter','LMasseter','MUpperLip','RCaninus','LCaninus','REyeBlinkBottom','LEyeBlinkBottom','RUpperlip','LUpperlip','RMouthCorner','LMouthCorner','RCheek','LCheek','REyeBlinkTop','LEyeBlinkTop','RInnerEyebrow','LInnerEyebrow','MMiddleEyebrow','ROuterEyebrow','LOuterEyebrow','MNose']
-names={'Bip01 '+n for n in FACE}
+KEEP={'MJaw','REyeBlinkTop','LEyeBlinkTop','REye','LEye'};JAW={'MBottomLip','MTongue','LMouthBottom','RMouthBottom'}   # 下唇、舌頭、嘴角下緣跟著下巴走
+names={'Bip01 '+n for n in FACE if n not in KEEP}
 def put_to(obj,src,dst):
     g=obj.vertex_groups.get(dst) or obj.vertex_groups.new(name=dst)
     ids={v.index for v in obj.vertex_groups if v.name in src}
@@ -28,7 +29,7 @@ def put_to(obj,src,dst):
         w=sum(e.weight for e in v.groups if e.group in ids)
         if w>0:g.add([v.index],w,'ADD')
     for v in [v for v in obj.vertex_groups if v.name in src]:obj.vertex_groups.remove(v)
-put_to(body,names,'Bip01 Head')
+put_to(body,{'Bip01 '+n for n in JAW},'Bip01 MJaw');put_to(body,{n for n in names if n[6:] not in JAW},'Bip01 Head')
 bpy.context.view_layer.objects.active=arm;arm.select_set(True)
 bpy.ops.object.mode_set(mode='EDIT')
 for n in names:
@@ -37,7 +38,7 @@ for n in names:
 bpy.ops.object.mode_set(mode='OBJECT')
 print('骨頭',len(arm.data.bones))
 # ---- 動作
-fps=15;keep={b.name for b in arm.data.bones}
+fps=15;keep={b.name for b in arm.data.bones if b.name[6:] not in KEEP}
 def bags(act):
     for lay in act.layers:
         for st in lay.strips:
@@ -67,7 +68,7 @@ for name,f in CLIPS.items():
     print(name,'秒',round((b-a)/30,2),'格',len(rows))
     for o in new:bpy.data.objects.remove(o)
     for x in set(bpy.data.actions)-old:bpy.data.actions.remove(x)
-MAIN=[b.name for b in arm.data.bones]
+MAIN=[b.name for b in arm.data.bones if b.name in keep]
 for pb in arm.pose.bones:pb.rotation_mode='QUATERNION'
 arm.animation_data_create()
 for name,(rows,sec) in clips.items():
@@ -106,11 +107,11 @@ def tex(n,size,mode='color'):
 for m in body.data.materials:
     kind=m.name.split('_')[-1];m.use_nodes=True;nt=m.node_tree;nt.nodes.clear()
     out=nt.nodes.new('ShaderNodeOutputMaterial');bs=nt.nodes.new('ShaderNodeBsdfPrincipled');nt.links.new(bs.outputs[0],out.inputs[0])
-    c=nt.nodes.new('ShaderNodeTexImage');c.image=tex(kind+'_color',1024 if kind=='body' else 512);nt.links.new(c.outputs[0],bs.inputs['Base Color'])
+    c=nt.nodes.new('ShaderNodeTexImage');c.image=tex(kind+'_color',1024 if kind in('body','head') else 512);nt.links.new(c.outputs[0],bs.inputs['Base Color'])
     if kind=='opacity':
         nt.links.new(c.outputs[1],bs.inputs['Alpha']);bs.inputs['Roughness'].default_value=.7;continue
     r=nt.nodes.new('ShaderNodeTexImage');r.image=tex(kind+'_specular',512,'rough');sp=nt.nodes.new('ShaderNodeSeparateColor');nt.links.new(r.outputs[0],sp.inputs[0]);nt.links.new(sp.outputs[1],bs.inputs['Roughness'])
-    nn=nt.nodes.new('ShaderNodeTexImage');nn.image=tex(kind+'_normal',1024 if kind=='body' else 512,'normal');nm=nt.nodes.new('ShaderNodeNormalMap');nt.links.new(nn.outputs[0],nm.inputs[1]);nt.links.new(nm.outputs[0],bs.inputs['Normal'])
+    nn=nt.nodes.new('ShaderNodeTexImage');nn.image=tex(kind+'_normal',1024 if kind in('body','head') else 512,'normal');nm=nt.nodes.new('ShaderNodeNormalMap');nt.links.new(nn.outputs[0],nm.inputs[1]);nt.links.new(nm.outputs[0],bs.inputs['Normal'])
 # ---- 背包與肩帶：貼圖直接取自主角身上的布料與皮革，和身體同一張圖、同一次繪製
 import bmesh
 UVN=body.data.uv_layers.active.name

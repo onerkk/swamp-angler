@@ -736,6 +736,7 @@ body[data-fishing-state="bite"] #toast{left:29vw;max-width:calc(58vw - 22px)}
 #toast{top:calc(var(--hudY,150px) + 12px);left:calc((100vw - var(--hud-side,0px))/2);max-width:min(86vw,calc(100vw - var(--hud-side,0px) - 28px))}
 @media(orientation:portrait){body.magOn{--hud-side:94px}}
 @media(orientation:landscape){#toast{max-width:min(60vw,calc(100vw - var(--hud-side,0px) - 28px))}}
+body.catching #toast{top:calc(env(safe-area-inset-top,0px) + 12px)}   /* 展示漁獲時上方狀態列收起來，提示放到最上面，不蓋住魚的名牌 */
 /* 有美景可拍：停靠時用光暈提醒，不放大，才不會壓到隔壁 */
 #bCam.docked.pulse{animation:none;color:#ffe0a0;background:radial-gradient(circle at 50% 50%,rgba(255,205,110,.55),rgba(255,205,110,.10) 72%);box-shadow:none}
 #bCam.docked.pulse svg{animation:camGlow .8s ease-in-out infinite alternate}@keyframes camGlow{to{transform:scale(1.16)}}

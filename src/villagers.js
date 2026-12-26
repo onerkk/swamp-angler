@@ -4,24 +4,15 @@
 function createVillagers(W,TOWN,c){
 'use strict';
 const T=THREE,G=c.G,save=c.save,DIR='models/village/',V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),$=id=>document.getElementById(id);
+const L=window.VillageLines.say,pick=a=>a[Math.floor(Math.random()*a.length)];
 const clamp=(x,a,b)=>x<a?a:x>b?b:x,ease=(k,dt)=>1-Math.exp(-k*dt),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)),UP=V(0,1,0);
 const S=save.town=Object.assign({day:'',list:[],rep:{},met:{},gift:{},done:0},save.town||{});
 const CAST={
-  mei:{name:'湄姐',role:'湖月釣具・老闆娘',spot:'shop',at:[-6.18,1.91,19.3],yaw:1.763,rest:'idle',turn:1,
-    hi:['第一次見？我是湄姐，這間釣具舖從我阿爸手上接下來的。碼頭後面這一村，就我們幾戶人家。','缺餌、缺線都找我。修竿也行，斷在哪裡我一看就知道你怎麼用力的。'],
-    talk:['今天水色不錯，餌挑對比竿子貴重要。','別人都說魚聰明，其實是你的影子太長。','浮標先試探兩下，第三下才是真的，記住啊。','我阿爸說，湖有自己的脾氣，順著它就好。']},
-  man:{name:'阿滿姨',role:'湖畔食堂・掌廚',spot:'food',at:[10.05,1.75,17.83],yaw:-1.798,rest:'work',turn:.5,
-    hi:['哎呀，生面孔！坐，先喝口熱湯再說。我叫阿滿，這村子的人都在我這裡吃飯。','你釣得到魚，我就煮得出味道。吃飽了手才穩。'],
-    talk:['魚要現殺，湯要慢火，人要睡飽。','福伯又把藥忘在桌上了，你看到他幫我唸兩句。','下雨天鱸魚最肥，我都等那幾天。','那盞紅燈籠亮著，就是還有湯。']},
-  hai:{name:'阿海',role:'補網人',spot:'nets',at:[-6.27,0,10.99],yaw:3.63,rest:'work',turn:1,
-    hi:['喔，你踩到我的網了……開玩笑的。我叫阿海，船和網都歸我修。','晚上看到湖中間有光，別急著划過去，先看清楚是月亮還是燈。'],
-    talk:['網破一個洞，補三個結。急不得。','划船看風，不要看浪，浪會騙人。','枯木底下有大傢伙，我的鉤子都送給牠了。','船底刮到石頭的聲音，我在這裡都聽得見。']},
-  fu:{name:'福伯',role:'退休的老漁夫',spot:'bench',at:[-1.9,0,14.2],drop:.17,yaw:1.5,rest:'idle',turn:0,
-    hi:['坐。看湖不用錢。大家叫我福伯，在這湖上六十年了。','我有個老搭檔，一支竹竿拋得比誰都遠。他常說，等魚的時候才看得見自己。'],
-    talk:['年輕的時候追大魚，現在喜歡看小魚翻身。','天剛亮那半個鐘頭，抵得過一整個下午。','風從山那邊來，魚就靠我們這邊。','別數釣到幾條，數你安靜了多久。']},
-  chao:{name:'小潮',role:'村裡的孩子',spot:'fire',at:[-.72,0,22.75],yaw:.9,rest:'idle',turn:.6,
-    hi:['哇，你背的包包好大！我叫小潮，牠叫浪花，牠會跟喜歡的人走喔！','你可以坐下來烤火，火邊的時間過得特別快，一下子就天黑了。'],
-    talk:['浪花昨天追鴨子，結果自己掉進水裡！','我以後要釣到比福伯那條還大的！','晚上這裡全部的燈會一起亮，超漂亮的。','我知道哪裡有貓的雕像，在湄姐門口！']}
+  mei:{name:'湄姐',role:'湖月釣具・老闆娘',spot:'shop',at:[-6.18,1.91,19.3],yaw:1.763,rest:'idle',turn:1},
+  man:{name:'阿滿姨',role:'湖畔食堂・掌廚',spot:'food',at:[10.05,1.75,17.83],yaw:-1.798,rest:'work',turn:.5},
+  hai:{name:'阿海',role:'補網人',spot:'nets',at:[-6.27,0,10.99],yaw:3.63,rest:'work',turn:1},
+  fu:{name:'福伯',role:'退休的老漁夫',spot:'bench',at:[-1.9,0,14.2],drop:.17,yaw:1.5,rest:'idle',turn:0},
+  chao:{name:'小潮',role:'村裡的孩子',spot:'fire',at:[-.72,0,22.75],yaw:.9,rest:'idle',turn:.6}
 };
 const people={},load=f=>new Promise((ok,no)=>new T.GLTFLoader().load(DIR+f+'.glb',ok,undefined,no));
 let started=false,dog=null,birds=[],clock=0,open=null,focusK=0;
@@ -33,7 +24,7 @@ function start(){
   if(started||!TOWN.ready())return;started=true;
   for(const [id,k] of Object.entries(CAST))load(id).then(g=>{
     const o=g.scene,root=new T.Group(),p={id,def:k,root,o,B:bonesOf(o),mats:[],acts:{},w:{},look:0,yaw:k.yaw};dress(o,p.mats);root.add(o);root.name='npc-'+id;
-    const y=k.at[1]||TOWN.groundY(k.at[0],k.at[2])+.01-(k.drop||0);root.position.set(k.at[0],y,k.at[2]);root.rotation.y=k.yaw;p.mixer=new T.AnimationMixer(o);
+    const y=k.at[1]||TOWN.groundY(k.at[0],k.at[2])+.01-(k.drop||0);root.updateMatrixWorld(true);p.face=createFace(T,p.B);root.position.set(k.at[0],y,k.at[2]);root.rotation.y=k.yaw;p.mixer=new T.AnimationMixer(o);
     for(const a of g.animations){const act=p.acts[a.name]=p.mixer.clipAction(a);p.w[a.name]=a.name===k.rest?1:0;act.play();act.time=Math.random()*a.duration;act.setEffectiveWeight(p.w[a.name]);}
     p.clean=[p.B.Neck,p.B.Head].filter(Boolean).map(b=>({b,q:b.quaternion.clone()}));const l=TOWN.glowAt(k.at[0],k.at[2]);p.glow=[Math.max(.25,l[0]),Math.max(.15,l[1]),Math.max(.07,l[2])];people[id]=p;TOWN.root.add(root);TOWN.solid([k.at[0],k.at[2],.32]);
   }).catch(e=>console.warn('村民',id,e.message||e));
@@ -51,6 +42,8 @@ function person(p,dt,near){
   const goal=talking&&p.def.turn?p.def.yaw+wrap(to-p.def.yaw)*p.def.turn:p.def.yaw;p.yaw+=wrap(goal-p.yaw)*ease(4,dt);p.root.rotation.y=p.yaw;
   if(!near)return;for(const k of p.clean)k.b.quaternion.copy(k.q);p.mixer.update(dt);for(const k of p.clean)k.q.copy(k.b.quaternion);
   const a=wrap(to-p.yaw),see=(d<5.2&&TOWN.active()&&Math.abs(a)<1.75)?clamp(a,-1.05,1.05):0;p.look+=(see-p.look)*ease(4,dt);
+  {const on=talking||see!==0,speak=window.AnglerVoice?.mouth?.('v-'+p.id),typing=talking&&open.t<open.len?Math.max(0,.30+.30*Math.sin(clock*19)*Math.sin(clock*7.3+1)):0;
+    p.face.step(dt,speak!=null?speak:typing,on?clamp(a-p.look*.9,-.42,.42):0,0,on);}
   if(Math.abs(p.look)>.01){p.root.updateMatrixWorld(true);if(p.B.Neck)spin(p.B.Neck,q.setFromAxisAngle(UP,p.look*.4));if(p.B.Head)spin(p.B.Head,q.setFromAxisAngle(UP,p.look*.5));}
 }
 /* 狗：玩家在廣場附近走動就跟上來，停下就坐著搖尾巴 */
@@ -80,17 +73,22 @@ function birdStep(k,dt){
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate();};
 const rngOf=s=>{let h=2166136261;for(const k of s)h=Math.imul(h^k.charCodeAt(0),16777619);return()=>{h=Math.imul(h^h>>>15,2246822507);h=Math.imul(h^h>>>13,3266489909);return((h^=h>>>16)>>>0)/4294967296;};};
 const ASK={
-  man:(r,sp)=>({t:'catch',sp:sp.id,n:sp.rar?1:2,say:'今天想煮'+sp.name+'，菜市場買的就是差一味。幫我釣 '+(sp.rar?'1':'2')+' 尾回來好不好？',thx:'哇，鰓還是紅的！這才叫鮮。'}),
-  mei:r=>({t:'perfect',n:2+(r()*2|0),say:'我想看看你的手感。連續不連續都沒關係，給我幾次漂亮的「完美起鉤」。',thx:'手腕有進步，這點小意思收下。'}),
-  hai:r=>({t:'weight',n:4+(r()*5|0),say:'新補的網要試承重。你把漁獲重量湊給我看，夠了我就知道這網行不行。',thx:'網撐得住，謝啦。'}),
-  fu:(r,sp)=>{const night=r()<.5;return{t:night?'night':'dawn',n:1,say:night?'晚上的湖才會說真話。天黑之後，釣一條上來給我看看。':'天剛亮的時候最好。清晨釣一條，不管大小，跟我說牠長什麼樣子。',thx:'嗯，就是這個樣子。你有在看湖。'};},
-  chao:r=>({t:'size',n:28+(r()*5|0)*4,say:'我跟同學打賭，你可以釣到比我手臂還長的魚！拜託拜託！',thx:'真的耶！我要去跟他們說！'})
+  man:(r,sp)=>({t:'catch',sp:sp.id,n:sp.rar?1:2}),
+  mei:r=>({t:'perfect',n:2+(r()*2|0)}),
+  hai:r=>({t:'weight',n:4+(r()*5|0)}),
+  fu:r=>({t:r()<.5?'night':'dawn',n:1}),
+  chao:r=>({t:'size',n:28+(r()*5|0)*4})
 };
+/* 舊存檔裡的委託帶著舊句子：一律以現在的台詞為準 */
+const askOf=q=>L[q.who].ask[q.t==='dawn'?1:0],thxOf=q=>L[q.who].thx[0];
+/* 聊天：不連續講同一句；下雨、入夜時有一半機會講當下的事 */
+const last={};
+function chat(who){const k=L[who],now=[];if((W.U.uRain?.value||0)>.25)now.push(...k.rain);if(TOWN.night()>.6)now.push(...k.night);let t;for(let i=0;i<8;i++){t=now.length&&Math.random()<.5?pick(now):pick(k.talk);if(t!==last[who])break;}last[who]=t;return t;}
 function pool(){return c.species().filter(s=>!s.special&&(s.rar||0)<=1&&!s.water&&!s.loc&&!(s.spots&&!s.spots.includes('dock'))&&(s.lvl?.[0]||1)<=Math.max(8,save.lv)&&!/item/.test(s.id));}
 function refresh(){
   const d=today();if(S.day===d&&S.list.length)return;const keep=S.list.filter(q=>q.on&&!q.paid),r=rngOf(d+(save.lv>>3)),ids=Object.keys(CAST);S.day=d;
   for(let i=ids.length-1;i>0;i--){const j=r()*(i+1)|0;[ids[i],ids[j]]=[ids[j],ids[i]];}
-  const P=pool();S.list=keep.slice(0,3);for(const who of ids){if(S.list.length>=3+keep.length||S.list.some(q=>q.who===who))continue;const sp=P[r()*P.length|0]||{id:'bluegill',name:'藍鰓太陽魚',rar:0},a=ASK[who](r,sp);S.list.push({who,t:a.t,sp:a.sp,n:a.n,have:0,on:0,paid:0,coin:Math.round((260+r()*220)*(1+Math.min(60,save.lv)*.035)/10)*10,xp:Math.round(60+save.lv*3.2),say:a.say,thx:a.thx});if(S.list.length>=5)break;}
+  const P=pool();S.list=keep.slice(0,3);for(const who of ids){if(S.list.length>=3+keep.length||S.list.some(q=>q.who===who))continue;const sp=P[r()*P.length|0]||{id:'bluegill',name:'藍鰓太陽魚',rar:0},a=ASK[who](r,sp);S.list.push({who,t:a.t,sp:a.sp,n:a.n,have:0,on:0,paid:0,coin:Math.round((260+r()*220)*(1+Math.min(60,save.lv)*.035)/10)*10,xp:Math.round(60+save.lv*3.2)});if(S.list.length>=5)break;}
   c.persist();
 }
 const nameOf=id=>(c.species().find(s=>s.id===id)||{}).name||id;
@@ -110,7 +108,7 @@ const box=document.createElement('div');box.id='talk';box.hidden=true;box.setAtt
 const [nameE,roleE,heartE,sayE,listE,rowE]=['.tk-head b','.tk-head small','.tk-head i','p','.tk-list','.tk-row'].map(s=>box.querySelector(s));
 box.querySelector('.tk-x').addEventListener('click',close);for(const e of['pointerdown','pointermove'])box.addEventListener(e,x=>x.stopPropagation());
 let typing=0;
-function say(text){clearInterval(typing);let i=0;sayE.setAttribute('aria-label',text);sayE.textContent='';if(matchMedia('(prefers-reduced-motion:reduce)').matches){sayE.textContent=text;return;}typing=setInterval(()=>{i+=2;sayE.textContent=text.slice(0,i);if(i>=text.length)clearInterval(typing);},34);if(open)open.t=0;}
+function say(text){clearInterval(typing);const voiced=window.VillageLines.of(text);if(voiced)window.AnglerVoice?.say(voiced,'talk');else window.AnglerVoice?.stop('talk');let i=0;sayE.setAttribute('aria-label',text);sayE.textContent='';if(matchMedia('(prefers-reduced-motion:reduce)').matches){sayE.textContent=text;return;}typing=setInterval(()=>{i+=2;sayE.textContent=text.slice(0,i);if(i>=text.length)clearInterval(typing);},34);if(open){open.t=0;open.len=text.length*.17+.3;}}
 sayE.addEventListener('click',()=>{clearInterval(typing);sayE.textContent=sayE.getAttribute('aria-label')||'';});
 function buttons(list){rowE.textContent='';for(const [t,f,k] of list){const b=document.createElement('button');b.type='button';b.textContent=t;if(k)b.className=k;b.addEventListener('click',()=>{c.tick&&c.tick();f();});rowE.appendChild(b);}}
 function rows(list){listE.textContent='';listE.hidden=!list.length;for(const r of list){const b=document.createElement(r.act?'button':'div');if(r.act)b.type='button';b.className='tk-item'+(r.on?' on':'');const l=document.createElement('span'),s=document.createElement('small'),m=document.createElement('em');l.textContent=r.name;s.textContent=r.note||'';m.textContent=r.right||'';const w=document.createElement('div');w.append(l,s);b.append(w,m);if(r.act)b.addEventListener('click',()=>{c.tick&&c.tick();r.act();});listE.appendChild(b);}}
@@ -118,40 +116,40 @@ const hearts=who=>{const r=S.rep[who]||0,n=Math.min(5,Math.floor(r/2));return '�
 function face(who){const p=people[who],k=CAST[who],x=p?p.root.position.x:k.at[0],z=p?p.root.position.z:k.at[2];TOWN.focus(x,z,p?p.root.position.y:undefined,who==='chao'?.95:who==='fu'?1.22:1.45,who==='man'?2.5:2.1);}
 function talk(who){
   const k=CAST[who];refresh();open={who,t:0,greet:false};box.hidden=false;document.body.classList.add('talking');nameE.textContent=k.name;roleE.textContent=k.role;heartE.textContent=hearts(who);face(who);
-  if(!S.met[who]){S.met[who]=1;open.greet=true;c.persist();say(k.hi[0]);rows([]);buttons([['接著說',()=>{open.greet=false;if(who==='mei'&&!S.gift.hello){S.gift.hello=1;save.coins+=300;save.baits=save.baits||{};save.baits.shrimp=(save.baits.shrimp||0)+5;c.setCoins();c.sync();c.persist();c.toast('湄姐的見面禮：🪙300、活蝦 ×5','good',2800);}say(k.hi[1]);menu(who);}]]);return;}
-  say(k.talk[Math.floor(Math.random()*k.talk.length)]);menu(who);
+  if(!S.met[who]){S.met[who]=1;open.greet=true;c.persist();say(L[who].hi[0]);rows([]);buttons([['接著說',()=>{open.greet=false;if(who==='mei'&&!S.gift.hello){S.gift.hello=1;save.coins+=300;save.baits=save.baits||{};save.baits.shrimp=(save.baits.shrimp||0)+5;c.setCoins();c.sync();c.persist();c.toast('湄姐的見面禮：🪙300、活蝦 ×5','good',2800);}say(L[who].hi[1]);menu(who);}]]);return;}
+  say(chat(who));menu(who);
 }
 function menu(who){
   const qv=S.list.find(q=>q.who===who&&!q.paid),b=[];rows([]);heartE.textContent=hearts(who);
   if(qv&&qv.on&&full(qv))b.push(['交付委託',()=>pay(qv),'main']);else if(qv&&!qv.on)b.push(['有事要幫忙嗎',()=>offer(qv),'main']);else if(qv)rows([{name:'委託進行中',note:goal(qv),right:'🪙'+qv.coin}]);
   if(who==='mei')b.push(['逛逛釣具舖',()=>{close();c.shop();}]);if(who==='man')b.push(['點一道菜',dishes]);if(who==='chao')b.push(['坐下烤火',rest]);if(who==='hai')b.push(['看看哪裡能去',()=>{close();c.map();}]);if(who==='fu')b.push(['請教釣法',tips]);
-  b.push(['聊聊天',()=>{const t=CAST[who].talk;say(t[Math.floor(Math.random()*t.length)]);}],['先走了',close]);buttons(b);
+  b.push(['聊聊天',()=>say(chat(who))],['先走了',close]);buttons(b);
 }
-function offer(q){say(q.say);rows([{name:goal(q),note:'報酬：🪙'+q.coin+'、經驗 '+q.xp+'、好感',right:''}]);buttons([['沒問題',()=>{q.on=1;c.persist();rows([]);say('那就拜託你了。做好了再回來找我。');menu(q.who);},'main'],['下次吧',()=>{menu(q.who);}]]);}
+function offer(q){say(askOf(q));rows([{name:goal(q),note:'報酬：🪙'+q.coin+'、經驗 '+q.xp+'、好感',right:''}]);buttons([['沒問題',()=>{q.on=1;c.persist();rows([]);say(L[q.who].ok[0]);menu(q.who);},'main'],['下次吧',()=>{menu(q.who);}]]);}
 function pay(q){
   q.paid=1;S.done++;S.rep[q.who]=(S.rep[q.who]||0)+1;save.coins+=q.coin;c.setCoins();c.addXP(q.xp);open.joy=true;setTimeout(()=>{if(open)open.joy=false;},2600);let more='';const r=S.rep[q.who];save.baits=save.baits||{};
   if(r%2===0&&r<=10){const gift={mei:['live',4,'活魚餌'],man:['shrimp',8,'活蝦'],hai:['live',3,'活魚餌'],fu:['moon',1,'月光餌'],chao:['shrimp',6,'活蝦']}[q.who];save.baits[gift[0]]=(save.baits[gift[0]]||0)+gift[1];more='，還多送了'+gift[2]+' ×'+gift[1];}
-  c.sync();c.persist();c.coin();c.toast('🪙'+q.coin+'　經驗 +'+q.xp+more,'good',3200);say(q.thx);menu(q.who);
+  c.sync();c.persist();c.coin();c.toast('🪙'+q.coin+'　經驗 +'+q.xp+more,'good',3200);say(thxOf(q));menu(q.who);
 }
 const DISH=[{n:'炭烤鱸魚',fx:'meal_str',d:'💪 力氣：魚累得更快',m:10,p:380},{n:'山菜魚湯',fx:'luck',d:'🍀 好運：更容易遇到稀有魚',m:8,p:520},{n:'蔥油河蝦',fx:'glow',d:'♨️ 咬餌更快',m:8,p:420}];
 function dishes(){
-  const free=(S.rep.man||0)>=2&&S.freeDay!==today(),left=id=>Math.ceil(((save.fx?.[id]||0)-Date.now())/6e4);say(free?'熟客了，今天第一道我請。':'今天有這幾樣，趁熱。');
+  const free=(S.rep.man||0)>=2&&S.freeDay!==today(),left=id=>Math.ceil(((save.fx?.[id]||0)-Date.now())/6e4);say(free?L.man.free[0]:L.man.dish[0]);
   rows(DISH.map(k=>({name:k.n,note:k.d+' '+k.m+' 分鐘'+(left(k.fx)>0?'（剩 '+left(k.fx)+' 分）':''),right:free?'請客':'🪙'+k.p,act:()=>{
-    if(!free&&save.coins<k.p){say('錢不夠啊？先去釣兩條來換。');return;}if(free)S.freeDay=today();else{save.coins-=k.p;c.setCoins();}
-    save.fx=save.fx||{};save.fx[k.fx]=Math.max(save.fx[k.fx]||0,Date.now())+k.m*6e4;c.persist();window.__ECO?.render?.();c.coin();c.toast('🍽 '+k.n+'：'+k.d+' '+k.m+' 分鐘','good',2800);dishes();say('慢慢吃，小心燙。');}})));
+    if(!free&&save.coins<k.p){say(L.man.poor[0]);return;}if(free)S.freeDay=today();else{save.coins-=k.p;c.setCoins();}
+    save.fx=save.fx||{};save.fx[k.fx]=Math.max(save.fx[k.fx]||0,Date.now())+k.m*6e4;c.persist();window.__ECO?.render?.();c.coin();c.toast('🍽 '+k.n+'：'+k.d+' '+k.m+' 分鐘','good',2800);dishes();say(L.man.eat[0]);}})));
   buttons([['吃飽了',()=>menu('man')]]);
 }
-function rest(){say('烤火的時候，要等到什麼時候？');const h=((G.hour%24)+24)%24;rows([['清晨',5.6,'魚口最好，湖面有霧'],['正午',11.5,'水色最清楚'],['黃昏',17.6,'滿天彩霞'],['深夜',21.5,'全村的燈都亮了']].map(([n,t,d])=>({name:'等到'+n,note:d,right:String(Math.floor(t)).padStart(2,'0')+':'+String(Math.round(t%1*60)).padStart(2,'0'),act:()=>{close();c.pass(t+(t<=h?24:0)+Math.floor(G.hour/24)*24,n);}})));buttons([['再等等',()=>menu('chao')]]);}
+function rest(){say(L.chao.fire[0]);const h=((G.hour%24)+24)%24;rows([['清晨',5.6,'魚口最好，湖面有霧'],['正午',11.5,'水色最清楚'],['黃昏',17.6,'滿天彩霞'],['深夜',21.5,'全村的燈都亮了']].map(([n,t,d])=>({name:'等到'+n,note:d,right:String(Math.floor(t)).padStart(2,'0')+':'+String(Math.round(t%1*60)).padStart(2,'0'),act:()=>{close();c.pass(t+(t<=h?24:0)+Math.floor(G.hour/24)*24,n);}})));buttons([['再等等',()=>menu('chao')]]);}
 function tips(){
-  const per=c.period(),P=pool().filter(s=>(s.time?.[per]??1)>=1).sort((a,b)=>(b.time?.[per]??1)-(a.time?.[per]??1)).slice(0,3),n={dawn:'清晨',day:'白天',dusk:'黃昏',night:'夜裡'}[per];
-  say(n+'的碼頭，現在最肯吃餌的是這幾種。');rows(P.map(s=>{const k=c.bait(s);return{name:s.name,note:'愛吃 '+k,right:(s.time?.[per]??1)>=1.3?'很活躍':'活躍'};}));buttons([['記下了',()=>menu('fu')]]);
+  const per=c.period(),P=pool().filter(s=>(s.time?.[per]??1)>=1).sort((a,b)=>(b.time?.[per]??1)-(a.time?.[per]??1)).slice(0,3),n={dawn:0,day:1,dusk:2,night:3}[per]||0;
+  say(L.fu.tip[n]);rows(P.map(s=>{const k=c.bait(s);return{name:s.name,note:'愛吃 '+k,right:(s.time?.[per]??1)>=1.3?'很活躍':'活躍'};}));buttons([['記下了',()=>menu('fu')]]);
 }
 function board(){
   refresh();open={who:null,t:0};box.hidden=false;document.body.classList.add('talking');nameE.textContent='漁村公告';roleE.textContent='今日委託每天更新';heartE.textContent='';TOWN.focus(3.35,12.4,TOWN.groundY(3.35,12.4),1.45,2.6,{x:2.57,z:10.56});say('完成過 '+S.done+' 件委託。點一張就帶你去找那個人。');
   rows(S.list.map(q=>({name:CAST[q.who].name+'：'+goal(q),note:q.paid?'已完成':q.on?(full(q)?'可以回去交付了':'進行中'):'還沒接下',right:q.paid?'✓':'🪙'+q.coin,on:q.on&&!q.paid,act:q.paid?null:()=>{close();go(q.who);}})));
   buttons([['目標與成就',()=>{close();c.goals();}],['釣魚大賽',()=>{close();c.tour();}],['看完了',close]]);
 }
-function close(){if(!open)return;open=null;clearInterval(typing);box.hidden=true;document.body.classList.remove('talking');TOWN.focus(null);}
+function close(){if(!open)return;open=null;window.AnglerVoice?.stop('talk');clearInterval(typing);box.hidden=true;document.body.classList.remove('talking');TOWN.focus(null);}
 function go(who){return TOWN.walkTo(CAST[who].spot,()=>{if(!open)talk(who);});}
 
 /* ---------- 追蹤提示：HUD 上的一張小牌，點了就沿石板路走過去 ---------- */
