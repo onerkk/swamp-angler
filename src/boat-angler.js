@@ -273,9 +273,12 @@ function createBoatAngler(T){
     return map;
   }
   const fill={value:new T.Vector3()};
-  let mesh;
+  let mesh,bodiless=false;
+  // Once the real protagonist is loaded he sits here himself (src/angler.js)
+  // and only the paddle is still drawn. The pose below keeps driving both.
+  function drop(){if(!mesh)return;mesh.parent?.remove(mesh);mesh.geometry.dispose();mesh.material.map?.dispose();mesh.material.dispose();mesh.skeleton.dispose();mesh=null;}
   function build(yacht,paddle){
-    torso();face();sleeves();trousers(yacht);
+    if(!bodiless){torso();face();sleeves();trousers(yacht);}
     if(!yacht&&paddle)paddleWood(paddle);
     const geometry=new T.BufferGeometry();
     geometry.setAttribute('position',new T.Float32BufferAttribute(pos,3));
@@ -316,11 +319,13 @@ function createBoatAngler(T){
     lower.quaternion.setFromUnitVectors(up,tangent.subVectors(hand.position,elbow).normalize());
   }
   let steering=0,sweep=1;
-  function update({boat,yacht=false,visible,dt,time,speed=0,turn=0,paddle,phase=0,effort=0,drive=1,day=1,exposure=1}){
+  const pose={boat:null,on:false,deck:0,seat:seat.position,body:body.rotation,head:head.rotation,shaft,left:arms[0].hand,right:arms[1].hand};
+  function update({boat,yacht=false,visible,dt,time,speed=0,turn=0,paddle,phase=0,effort=0,drive=1,day=1,exposure=1,crew=false}){
+    pose.boat=boat;pose.on=!!visible;
     if(!visible){if(mesh)mesh.visible=false;return;}
-    if(!mesh)build(yacht,paddle);
-    if(mesh.parent!==boat)boat.add(mesh);
-    mesh.visible=true;
+    if(crew!==bodiless){bodiless=crew;drop();}
+    if(!mesh&&!(crew&&yacht))build(yacht,paddle);
+    if(mesh){if(mesh.parent!==boat)boat.add(mesh);mesh.visible=true;}
     fill.value.set(.33+.26*day,.44+.12*day,.63-.12*day).multiplyScalar(.56/Math.max(.15,exposure));
     // A pivot uses a forward stroke on one side and a backing stroke on
     // the other. Ease the sweep across the recovery instead of teleporting.
@@ -338,6 +343,7 @@ function createBoatAngler(T){
     // Scout cushion at y=.755 m, wheel centre at (-.192,1.044,.516).
     // While the GLB loads, align the whole pose to the temporary deck.
     const deck=yacht?(helm?.deck??.106)-.106:0;
+    pose.deck=deck;
     if(yacht)seat.position.set(-.135,deck+.858,1.049);
     else seat.position.set(0,.274,-.222);
     body.position.copy(seat.position);
@@ -379,6 +385,6 @@ function createBoatAngler(T){
   function tip(side,out){
     return out.set(side*1.43,0,0).applyQuaternion(shaft.quaternion).add(shaft.position);
   }
-  return {update,tip};
+  return {update,tip,pose};
 }
 if(typeof module!=='undefined'&&module.exports)module.exports={createBoatAngler};

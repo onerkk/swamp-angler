@@ -554,7 +554,7 @@ function update(dt,t){
     skiffWake.speed=driver.boatV||0;skiffWake.turn=driver.boatW||0;
     canoeLighting?.(driver.boatExterior);
     paddler.update({boat,dt,time:t,visible:driver.boatExterior,speed:driver.boatV,turn:driver.boatW,
-      paddle:padG,phase:padPh,effort:padOn,drive:driver.boatDrive,day,exposure:W.renderer.toneMappingExposure});
+      paddle:padG,phase:padPh,effort:padOn,drive:driver.boatDrive,day,exposure:W.renderer.toneMappingExposure,crew:!!driver.crewReal});
     if(driver.boatExterior&&padOn>.6){
       const side=Math.sin(padPh)>0?-1:1;
       boat.localToWorld(paddler.tip(side,bladeW));
@@ -579,7 +579,7 @@ function update(dt,t){
   gEye.emissiveIntensity=(1-W.info.day)*2.2;
 }
 return {
-  update, paddle, boatReal:()=>!!boat.userData.real, padOn:()=>padOn, padGrip, obstacles:OBST, setZone(i){ zoneI=i; wantSpot(i); }, zoneId:()=>SPOTS[zoneI].base||SPOTS[zoneI].id,zoneIndex:()=>zoneI, setSpot(i){ spotI=i; zoneI=i; wantSpot(i); gs={mode:'off'}; gator.visible=false; tapB.classList.add('hidden'); },
+  update, paddle, crew:paddler.pose, boatReal:()=>!!boat.userData.real, padOn:()=>padOn, padGrip, obstacles:OBST, setZone(i){ zoneI=i; wantSpot(i); }, zoneId:()=>SPOTS[zoneI].base||SPOTS[zoneI].id,zoneIndex:()=>zoneI, setSpot(i){ spotI=i; zoneI=i; wantSpot(i); gs={mode:'off'}; gator.visible=false; tapB.classList.add('hidden'); },
   raid:dist=>{ if(gs.mode==='off'&&raidOk()){ spawnRaid(dist); return true; } return false; }, gatorMode:()=>gs.mode,
   spotAff:id=>sp().aff[id]||1, sizeB:()=>sp().size, rareB:()=>sp().rare+.15*cur.f,
   wxAff(id){ let m=1; if(cur.r>.5&&['lmbass','smbass','channel','bowfin'].includes(id)) m*=1.3; if(cur.c>.5&&['lmbass','smbass'].includes(id)) m*=1.15; return m; },

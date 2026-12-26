@@ -1,4 +1,4 @@
-/*APPV:20261226014200*/
+/*APPV:20261226015306*/
 // A restored species may be known without a measured catch. Keep this state
 // separate from zero, from an undiscovered species and from a measured record.
 const CatchRecords=(()=>{
@@ -4394,9 +4394,12 @@ function createBoatAngler(T){
     return map;
   }
   const fill={value:new T.Vector3()};
-  let mesh;
+  let mesh,bodiless=false;
+  // Once the real protagonist is loaded he sits here himself (src/angler.js)
+  // and only the paddle is still drawn. The pose below keeps driving both.
+  function drop(){if(!mesh)return;mesh.parent?.remove(mesh);mesh.geometry.dispose();mesh.material.map?.dispose();mesh.material.dispose();mesh.skeleton.dispose();mesh=null;}
   function build(yacht,paddle){
-    torso();face();sleeves();trousers(yacht);
+    if(!bodiless){torso();face();sleeves();trousers(yacht);}
     if(!yacht&&paddle)paddleWood(paddle);
     const geometry=new T.BufferGeometry();
     geometry.setAttribute('position',new T.Float32BufferAttribute(pos,3));
@@ -4437,11 +4440,13 @@ function createBoatAngler(T){
     lower.quaternion.setFromUnitVectors(up,tangent.subVectors(hand.position,elbow).normalize());
   }
   let steering=0,sweep=1;
-  function update({boat,yacht=false,visible,dt,time,speed=0,turn=0,paddle,phase=0,effort=0,drive=1,day=1,exposure=1}){
+  const pose={boat:null,on:false,deck:0,seat:seat.position,body:body.rotation,head:head.rotation,shaft,left:arms[0].hand,right:arms[1].hand};
+  function update({boat,yacht=false,visible,dt,time,speed=0,turn=0,paddle,phase=0,effort=0,drive=1,day=1,exposure=1,crew=false}){
+    pose.boat=boat;pose.on=!!visible;
     if(!visible){if(mesh)mesh.visible=false;return;}
-    if(!mesh)build(yacht,paddle);
-    if(mesh.parent!==boat)boat.add(mesh);
-    mesh.visible=true;
+    if(crew!==bodiless){bodiless=crew;drop();}
+    if(!mesh&&!(crew&&yacht))build(yacht,paddle);
+    if(mesh){if(mesh.parent!==boat)boat.add(mesh);mesh.visible=true;}
     fill.value.set(.33+.26*day,.44+.12*day,.63-.12*day).multiplyScalar(.56/Math.max(.15,exposure));
     // A pivot uses a forward stroke on one side and a backing stroke on
     // the other. Ease the sweep across the recovery instead of teleporting.
@@ -4459,6 +4464,7 @@ function createBoatAngler(T){
     // Scout cushion at y=.755 m, wheel centre at (-.192,1.044,.516).
     // While the GLB loads, align the whole pose to the temporary deck.
     const deck=yacht?(helm?.deck??.106)-.106:0;
+    pose.deck=deck;
     if(yacht)seat.position.set(-.135,deck+.858,1.049);
     else seat.position.set(0,.274,-.222);
     body.position.copy(seat.position);
@@ -4500,7 +4506,7 @@ function createBoatAngler(T){
   function tip(side,out){
     return out.set(side*1.43,0,0).applyQuaternion(shaft.quaternion).add(shaft.position);
   }
-  return {update,tip};
+  return {update,tip,pose};
 }
 if(typeof module!=='undefined'&&module.exports)module.exports={createBoatAngler};
 /* ===== 臉：說話、眨眼、視線 =====
@@ -4531,7 +4537,8 @@ if(typeof module!=='undefined'&&module.exports)module.exports=createFace;
    釣竿仍然掛在「眼睛」（W.head）底下，和第一人稱是同一支、同一套物理；這裡只做兩件事：
    把鏡頭退到身後，再讓身體站到眼睛的位置、兩隻手用反向關節握住真正的竿子和搖柄。
    所以拋竿、搏魚、收線的手感兩種視角完全一樣，也不會有「竿子在手外面」的問題。
-   魚上岸後（present）換成正面鏡頭：他放下竿子，雙手把魚捧給你看。 */
+   魚上岸後（present）換成正面鏡頭：他放下竿子，雙手把魚捧給你看。
+   在船上（c.seat）是同一個人坐著：獨木舟上釣魚、划槳，或坐在遊艇駕駛座握著方向盤。 */
 function createAngler(W,P,c){
 'use strict';
 const T=THREE,G=c.G,V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
@@ -4610,7 +4617,7 @@ function carry(k,dt){
   const st=G.state,fight=st==='fight'?1:0,sw=fwd>0?Math.sin((1-fwd)*Math.PI):0;
   want.fromArray(fight?CARRY.fight:CARRY.rest);if(fight)want.z+=.10*pull;
   want.lerp(tmp.fromArray(CARRY.back),back*.95).lerp(tmp.fromArray(CARRY.swing),sw);
-  spot.lerp(want,ease(11,dt));aside+=((fight?.10:.30)*(1-back)-aside)*ease(8,dt);
+  want.z-=.20*seatK;want.y+=.03*seatK;spot.lerp(want,ease(11,dt));aside+=((fight?.10:.30)*(1-back)-aside)*ease(8,dt);
   const tilt=.75*back-.10*sw;                                                    // 蓄力時竿尖揚過肩膀，甩出去再壓低
   rig.position.set(0,0,0);rig.rotation.set(tilt,-aside,-.05);rig.updateWorldMatrix(true,true);
   W.head.worldToLocal(gripPoint(grip0));tmp.copy(spot).applyQuaternion(qp.copy(W.head.quaternion).invert());
@@ -4689,6 +4696,7 @@ function pose(dt){
   stride+=((stroll?stroll.speed:sp)-stride)*ease(8,dt);
   if(yaw===null)yaw=face;if(stroll){yaw=face;twist=0;}let diff=wrap(face-yaw);
   if(stride>.25||Math.abs(diff)>.7||seat>.5)yaw+=diff*ease(stride>.25?9:4.5,dt);diff=wrap(face-yaw);twist+=(diff-twist)*ease(10,dt);
+  const sit=c.seat?c.seat():null;seatK+=((sit?1:0)-seatK)*ease(sit&&!shown?99:9,dt);if(sit){const rel=wrap(face-sit.boat.rotation.y);yaw=sit.boat.rotation.y+rel*.30;twist=clamp(rel*.70,-.95,.95);}
   floorY=floorY===null||Math.abs(ground-floorY)>1.2||!stroll?ground:floorY+(ground-floorY)*ease(13,dt);     // 上下台階時身體平順升降，不是一格跳上去
   root.position.set(tmp.x,floorY,tmp.z);root.rotation.set(0,yaw+Math.PI,0);
   /* 動作混合：站、張望、走、跑 */
@@ -4696,12 +4704,16 @@ function pose(dt){
   // 閒著時偶爾轉頭看看兩邊的湖面：只有頭和一點肩膀在動，手一直握著竿子
   if((lookT-=dt)<0){lookAt=lookAt?0:(Math.random()<.5?-1:1)*(.45+Math.random()*.35);lookT=lookAt?1.8+Math.random()*2.2:6+Math.random()*8;}
   glance+=((G.state==='idle'||G.state==='wait'?lookAt*(1-walk):0)-glance)*ease(2.6,dt);
+  if(sit)sitDown(dt,sit,wrap(yaw-sit.boat.rotation.y));
+  else{
+  root.rotation.set(0,yaw+Math.PI,0);
   const goal={idle:1-walk,walk:walk*(1-run),run:walk*run,sit:0,cheer:0};
   for(const k in weight){weight[k]+=(goal[k]-weight[k])*ease(k==='walk'||k==='run'?9:3.5,dt);if(acts[k]){acts[k].enabled=weight[k]>.002;acts[k].setEffectiveWeight(weight[k]);}}
   const warp=cadence(dt,stroll?stroll.speed:sp,run);
   /* 動作播放器遇到「和上一格一樣」的數值不會重寫骨頭；先把骨頭還原成它上次給的值，疊上去的轉角才不會一格一格累積 */
   for(const k of clean)k.b.quaternion.copy(k.q);mixer.update(dt);for(const k of clean)k.q.copy(k.b.quaternion);root.updateMatrixWorld(true);
   plant(dt,warp,ground,eyeY,!!stroll||stride>.3&&G.loc==='ice');
+  }
   /* 身體的力氣：蓄力往後拉、放開往前送、搏魚時整個人往後坐 */
   const st=G.state,f=st==='fight'?G.f:null,ten=f?f.T||0:0;
   if(last==='charge'&&st!=='charge')fwd=1;last=st;
@@ -4757,6 +4769,42 @@ function grips(dt,ten,st){
     hint.copy(UP).multiplyScalar(-.8).addScaledVector(right,H.side*((H.sd===crank?.55:1.1)+.4*both)).addScaledVector(front,-.32);
     take(H,(H.sd===crank?1.02:1.22)+.15*ten+(busy?.05:0)+.1*both,dt,hint);
   }
+}
+
+/* ---------- 坐在船上 ----------
+   seat：boat 船的物件（公尺，船頭朝 -Z）、at 坐墊位置、floor 船底高度、kind 'rod' 釣魚／'paddle' 划槳／'helm' 開船。
+   船怎麼晃，人就跟著怎麼晃；腳踩在船底，膝蓋自然彎起來。 */
+const boatQ=new T.Quaternion(),turnQ=new T.Quaternion(),seatAt=V(),boatUp=V(),pelvis=V();let seatK=0;
+function sitDown(dt,sit,rel){
+  for(const k in weight){const go=k==='sit'?1:0;weight[k]=go;if(acts[k]){acts[k].enabled=!!go;acts[k].setEffectiveWeight(go);if(k==='sit')acts[k].timeScale=.6;}}
+  for(const k of clean)k.b.quaternion.copy(k.q);mixer.update(dt);for(const k of clean)k.q.copy(k.b.quaternion);
+  const b=sit.boat;b.updateWorldMatrix(true,false);b.getWorldQuaternion(boatQ);boatUp.set(0,1,0).applyQuaternion(boatQ);
+  root.quaternion.copy(boatQ).multiply(turnQ.setFromAxisAngle(UP,Math.PI+rel));root.position.set(0,0,0);root.updateMatrixWorld(true);
+  B.Pelvis.getWorldPosition(pelvis);b.localToWorld(seatAt.copy(sit.at));root.position.copy(seatAt).sub(pelvis).addScaledVector(boatUp,sit.kind==='helm'?.10:.115);root.updateMatrixWorld(true);
+  legs.forEach((l,i)=>{
+    // 左右腳一前一後，踩在船底；腳掌維持平放
+    b.localToWorld(footAt[i].set(sit.at.x+l.side*(sit.kind==='helm'?.13:.15),sit.floor+.085,sit.at.z-(sit.reach||.62)-(l.side>0?.10:0)));l.end.getWorldQuaternion(footQ[i]);
+    hint.copy(boatUp).addScaledVector(tmp.set(l.side*.34,0,-.35).applyQuaternion(boatQ),1);reach(l.up,l.lo,l.end,footAt[i],hint);
+    l.end.parent.getWorldQuaternion(qp).invert();l.end.quaternion.copy(qp.multiply(footQ[i]));l.end.updateMatrixWorld(true);
+  });
+  stride=0;planted=0;floorY=null;for(const l of legs)l.off=null;
+}
+/* 划槳、開船：身體的擺動和手的位置來自船那邊原有的划槳節奏（boat-angler.js），這裡讓真正的人照著做 */
+const palmDir=V();
+function crew(dt,sit){
+  const p=sit.pose;sitDown(dt,sit,0);tmp.set(1,0,0).applyQuaternion(boatQ);right.copy(tmp);front.set(0,0,-1).applyQuaternion(boatQ);
+  for(const b of spine){turn(b,boatUp,p.body.y/spine.length);turn(b,front,-p.body.z/spine.length);turn(b,right,(p.body.x+(sit.kind==='helm'?.06:-.04))/spine.length);}
+  if(B.Neck)turn(B.Neck,boatUp,(p.head.y-p.body.y)*.4);if(B.Head){turn(B.Head,boatUp,(p.head.y-p.body.y)*.5);turn(B.Head,right,-p.body.x*.7);turn(B.Head,front,-(p.head.z-p.body.z)*.8);}
+  for(const H of hands){
+    const h=H.side>0?p.right:p.left;H.at=H.at||V();H.q=H.q||new T.Quaternion();
+    sit.boat.localToWorld(gripAt.copy(h.position));along.set(1,0,0).applyQuaternion(h.quaternion).applyQuaternion(boatQ);
+    if(sit.kind==='paddle'){along.multiplyScalar(-H.side);inward.copy(front).multiplyScalar(.75).addScaledVector(boatUp,-.65);}
+    else if(H.side<0){if(along.dot(boatUp)<0)along.negate();inward.copy(front).multiplyScalar(.8).addScaledVector(right,.45);}
+    else{along.copy(right).negate().addScaledVector(front,.2);inward.copy(boatUp).negate().addScaledVector(front,.4);}
+    palmAt(H,gripAt,along,inward,H.at,H.q);
+  }
+  for(const H of hands){hint.copy(boatUp).multiplyScalar(-.8).addScaledVector(right,H.side*.7).addScaledVector(front,-.35);take(H,1.05,dt,hint);}
+  if(visage)visage.step(dt,window.AnglerVoice?.mouth?.('player')||0,0,0,false);
 }
 
 /* ---------- 把魚拿在手上 ----------
@@ -4817,21 +4865,25 @@ function clearSet(list,cam,at,low,wide){
 function restoreSet(){for(const x of moved)if(x.i>=0){x.o.setMatrixAt(x.i,x.m);x.o.instanceMatrix.needsUpdate=true;}else x.o.visible=true;moved=[];}
 const hold={},holdQ=new T.Quaternion(),footAt=[V(),V()],footQ=[new T.Quaternion(),new T.Quaternion()];
 function present(dt,tr){
-  const free=tr.free,g=tr.g,L=g.scale.x||1;W.player.getWorldPosition(tmp);const eyeY=tmp.y;
+  const free=tr.free,sit=c.seat?c.seat():null,g=tr.g,L=g.scale.x||1;W.player.getWorldPosition(tmp);const eyeY=tmp.y;
   if(tr.fit!==g.children[0]||tr.fitL!==L){
     // 換鏡頭的那一刻（或魚的模型剛換成精細版）：量這尾魚，決定怎麼拿
     const p=profile(g)||{x0:-.5,x1:.5,lo:()=>-.1,hi:()=>.1,bottom:-.1,top:.1,half:.05},len=(p.x1-p.x0)*L,tall=(p.top-p.bottom)*L;
-    Object.assign(hold,{p,len,tall,half:p.half*L});hold.floor=len>2.35||tall>.55;hold.stand=hold.floor&&tall>.85;hold.cr=hold.stand||len<1.5?0:1;
+    Object.assign(hold,{p,len,tall,half:p.half*L});hold.floor=len>2.35||tall>.55;hold.stand=hold.floor&&tall>.85;hold.cr=hold.stand||len<1.5?0:1;hold.sit=!!sit;if(sit){hold.floor=hold.stand=false;hold.cr=0;}
     if(!tr.fit){stance=lean=twist=glance=back=fwd=pull=0;planted=0;floorY=null;for(const l of legs)l.off=null;tr.age=0;tr.side=Math.sign(tmp2.copy(W.U.uSunDir.value).dot(tmp.set(-1,0,0).applyQuaternion(W.player.getWorldQuaternion(q))))||1;
-      W.player.getWorldPosition(tmp2);const at=V(tmp2.x,c.foot(tmp2.x,tmp2.z,tmp2.y),tmp2.z);let b=scout(tr,at,W.player.rotation.y,tr.side,len,hold.floor?0:.8);if(b.bad>1){const o=scout(tr,at,W.player.rotation.y,-tr.side,len,hold.floor?0:.8);if(o.bad<b.bad-.5){b=o;tr.side=-tr.side;}}tr.phi=b.phi;tr.bad=b.bad;tr.near=b.near;}
+      if(!sit){W.player.getWorldPosition(tmp2);const at=V(tmp2.x,c.foot(tmp2.x,tmp2.z,tmp2.y),tmp2.z);let b=scout(tr,at,W.player.rotation.y,tr.side,len,hold.floor?0:.8);if(b.bad>1){const o=scout(tr,at,W.player.rotation.y,-tr.side,len,hold.floor?0:.8);if(o.bad<b.bad-.5){b=o;tr.side=-tr.side;}}tr.phi=b.phi;tr.bad=b.bad;tr.near=b.near;}
+    }
     tr.fit=g.children[0];tr.fitL=L;W.player.getWorldPosition(tmp);
   }
   {tmp2.copy(W.U.uSunDir.value).setY(0).normalize();W.player.getWorldQuaternion(q);const k=.75+.75*clamp(-tmp2.dot(tmp.set(-Math.sin(tr.phi||0),0,-Math.cos(tr.phi||0)).applyQuaternion(q)),0,1)*clamp(W.U.uSunDir.value.y*8+.4,0,1);for(const m of skins)m.envMapIntensity=k;}
   W.player.getWorldPosition(tmp);tr.age+=dt;const H=hold,cr=H.cr,up=1-Math.pow(1-clamp(tr.age/.55,0,1),3);
-  yaw=W.player.rotation.y+(tr.phi||0);twist=0;root.rotation.set(0,yaw+Math.PI,0);W.player.getWorldQuaternion(q).premultiply(q2.setFromAxisAngle(UP,tr.phi||0));right.set(1,0,0).applyQuaternion(q);front.set(0,0,-1).applyQuaternion(q);
+  yaw=sit?sit.boat.rotation.y:W.player.rotation.y+(tr.phi||0);twist=0;root.rotation.set(0,yaw+Math.PI,0);q.setFromAxisAngle(UP,yaw);right.set(1,0,0).applyQuaternion(q);front.set(0,0,-1).applyQuaternion(q);
   // 大魚佔的地方比較深：人往後退，讓魚留在碼頭、甲板或岸上，不會懸在水面外
   const fz=(H.floor?.30:.31-.05*cr)+H.half*(H.floor?1:.75),stepBack=H.floor?fz+H.half+.12:.34*cr;
-  root.position.copy(tmp).addScaledVector(front,-stepBack);const floor=c.foot(root.position.x,root.position.z,eyeY);root.position.y=floor;
+  let floor;
+  if(sit){sitDown(dt,sit,0);floor=sit.boat.position.y;}
+  else{
+  root.position.copy(tmp).addScaledVector(front,-stepBack);floor=c.foot(root.position.x,root.position.z,eyeY);root.position.y=floor;
   for(const k in weight){const go=k==='idle'?1:0;weight[k]=go;if(acts[k]){acts[k].enabled=!!go;acts[k].setEffectiveWeight(go);}}
   for(const k of clean)k.b.quaternion.copy(k.q);mixer.update(dt);for(const k of clean)k.q.copy(k.b.quaternion);root.updateMatrixWorld(true);
   // 蹲：腳留在原地，身體往下、往後坐，膝蓋向外打開
@@ -4840,21 +4892,22 @@ function present(dt,tr){
     root.position.y-=.43*cr;root.position.addScaledVector(front,-.15*cr);root.updateMatrixWorld(true);
     legs.forEach((l,i)=>{hint.copy(front).addScaledVector(right,l.side*.62);reach(l.up,l.lo,l.end,footAt[i],hint);l.end.parent.getWorldQuaternion(qp).invert();l.end.quaternion.copy(qp.multiply(footQ[i]));l.end.updateMatrixWorld(true);});
   }
+  }
   const breath=Math.sin(tr.age*1.5)*.006,heavy=clamp(H.len/1.4,0,1);
   for(const b of spine){turn(b,right,(.03+.11*heavy*(1-cr)-.30*cr-(H.stand?.34:0)+breath)/spine.length);}
   /* 魚：頭朝他的左手邊，側面對著鏡頭 */
-  tmp.copy(root.position);if(cr>.01)tmp.addScaledVector(front,.15*cr);tmp.y=H.floor?c.foot(tmp.x+front.x*fz,tmp.z+front.z*fz,eyeY):floor;
-  const fy=H.floor?-H.p.bottom*L+.015:(1.13-.07*heavy)*(1-cr)+(.50-H.p.bottom*L*.9)*cr-.17*(1-up)+breath,th=tr.th||0;
+  if(sit)sit.boat.localToWorld(tmp.copy(sit.at));else tmp.copy(root.position);if(cr>.01)tmp.addScaledVector(front,.15*cr);tmp.y=H.floor?c.foot(tmp.x+front.x*fz,tmp.z+front.z*fz,eyeY):floor;
+  const fy=sit?.80-.24*smooth(.5,1.5,H.len)-H.p.bottom*L-.14*(1-up)+breath:H.floor?-H.p.bottom*L+.015:(1.13-.07*heavy)*(1-cr)+(.50-H.p.bottom*L*.9)*cr-.17*(1-up)+breath,th=tr.th||0;
   a.copy(right).negate();if(!free){m4.makeBasis(a,UP,front);holdQ.setFromRotationMatrix(m4);
   g.quaternion.copy(holdQ).multiply(q2.setFromEuler(new T.Euler(H.floor?0:.10+th*.10,(H.floor?0:.05)+Math.sin(tr.age*.7)*(H.floor?0:.03)+th*(H.floor?.03:.16),(H.floor?0:.07)+th*(H.floor?.02:.10),'YXZ')));
-  g.position.copy(tmp).addScaledVector(front,fz+(tr.out||0)*.30).addScaledVector(UP,fy+(tr.out||0)*.05);g.position.addScaledVector(a,-(H.p.x0+H.p.x1)*.5*L);g.updateMatrixWorld(true);}
+  g.position.copy(tmp).addScaledVector(front,fz+(tr.out||0)*.30).addScaledVector(UP,fy+(tr.out||0)*(sit?.22:.05));g.position.addScaledVector(a,-(H.p.x0+H.p.x1)*.5*L);g.updateMatrixWorld(true);}
   H.at=H.at||V();H.at.copy(tmp).addScaledVector(front,fz);H.at.y=floor;
   /* 兩隻手：左手托在鰓後，右手扶著尾柄。放在地上的大魚改成手掌按在背上 */
   const mid=(H.p.x0+H.p.x1)/2,span=Math.max(H.len,.01),out=[clamp(span*.34,.055,.36),clamp(span*.24,.055,.36)];
   let bend=0;
   if(free){
     H.bend*=1-ease(5,dt);for(const b of spine)turn(b,right,-H.bend/spine.length);
-    for(const hd of hands){tmp2.copy(root.position).addScaledVector(right,hd.side*(cr>.5?.24:.30)).addScaledVector(front,cr>.5?.34:.16);tmp2.y=floor+(cr>.5?.60:.95);hd.at.lerp(tmp2,ease(5,dt));}
+    for(const hd of hands){const low=sit||cr>.5;tmp2.copy(sit?tmp:root.position).addScaledVector(right,hd.side*(low?.22:.30)).addScaledVector(front,low?.38:.16);tmp2.y=floor+(low?.60:.95);hd.at.lerp(tmp2,ease(5,dt));}
   }else for(let turnN=0;turnN<6;turnN++){
     let over=0;
     for(const hd of hands){
@@ -4878,8 +4931,8 @@ const camQ=new T.Quaternion();
 function portrait(dt,tr){
   if(tr.rect&&tr.view)for(const k of['left','top','width','height'])tr.view[k]+=(tr.rect[k]-tr.view[k])*ease(7,dt);
   const cam=W.camera,H=hold,iw=innerWidth,ih=innerHeight,r=tr.view=tr.view||{left:0,top:ih*.12,width:iw,height:ih*(iw<ih?.62:.80)},tan=Math.tan(cam.fov*Math.PI/360),crouch=.43*H.cr;
-  const top=1.93-crouch,low=H.floor?-.12:H.cr>.5?.02:Math.min(.90,1.04-H.tall),tallM=top-low,wide=Math.max(H.len*1.12,H.floor?1.5:.92),push=1+.13*Math.pow(1-clamp(tr.age/2.6,0,1),3);
-  const D=Math.max(tallM*ih/(2*tan*r.height),wide*ih/(2*tan*r.width),1.15)*push,az=tr.az=tr.side*(.30+.05*Math.sin(tr.age*.35)),el=.07+.09*H.cr+(H.floor?.06:0);
+  const top=H.sit?1.34:1.93-crouch,low=H.sit?.34:H.floor?-.12:H.cr>.5?.02:Math.min(.90,1.04-H.tall),tallM=top-low,wide=Math.max(H.len*1.12,H.floor?1.5:.92),push=1+.13*Math.pow(1-clamp(tr.age/2.6,0,1),3);
+  const D=Math.max(tallM*ih/(2*tan*r.height),wide*ih/(2*tan*r.width),1.15)*push,az=tr.az=tr.side*(.30+.05*Math.sin(tr.age*.35)),el=.07+.09*H.cr+(H.floor?.06:0)+(H.sit?.10:0);
   dirCam.copy(front).applyAxisAngle(UP,az).multiplyScalar(Math.cos(el));dirCam.y=Math.sin(el);camQ.setFromRotationMatrix(m4.lookAt(dirCam,tmp.set(0,0,0),UP));
   goalCam.copy(H.at);goalCam.y+=(top+low)/2;goalCam.addScaledVector(dirCam,D);goalCam.y=Math.max(goalCam.y,c.ground(goalCam.x,goalCam.z,H.at.y+1.6)+.3);
   camQ.multiply(q2.setFromAxisAngle(tmp.set(0,1,0),Math.atan(((r.left+r.width/2)/iw-.5)*2*tan*cam.aspect))).multiply(q2.setFromAxisAngle(tmp.set(1,0,0),Math.atan(((r.top+r.height/2)/ih-.5)*2*tan)));
@@ -4892,7 +4945,7 @@ let facing=false;
 const eye=V(),goalCam=V(),dirCam=V(),shotAt=V();let fightK=0,roamK=0,chatK=0,lift=0;
 function camera(dt){
   const on=ready&&wants()?1:0;view+=(on-view)*ease(on?5:7,dt);if(view<.002&&!on)view=0;if(view>.998&&on)view=1;
-  const cam=W.camera,tr=trophy();if(ready&&tr&&tr.front&&tr.fit){view=1;return portrait(dt,tr);}
+  const cam=W.camera,tr=trophy();if(G.boatExterior){view=0;if(shown)show(false);root.visible=crewOn;return;}if(ready&&tr&&tr.front&&tr.fit){view=1;return portrait(dt,tr);}
   if(facing){facing=false;restoreSet();for(const m of skins)m.envMapIntensity=.75;cam.position.set(0,0,0);cam.rotation.set(0,0,0);was.copy(W.player.position);}
   if(!view){GROVE_SEE.value.w=0;if(shown){cam.position.set(0,0,0);cam.rotation.x=0;show(false);}return;}
   const tall=cam.aspect<1,k=view*view*(3-2*view),fight=fightK+=((G.state==='fight'?1:0)-fightK)*ease(2.2,dt);
@@ -4901,7 +4954,8 @@ function camera(dt){
   // 橫向搏魚時左下角有線張力面板：鏡頭移到左後方，人就站在面板右邊
   const roam=roamK+=((c.stroll&&c.stroll()?1:0)-roamK)*ease(3,dt);                 // 走動時鏡頭再退後一點、人在畫面中間
   const chat=chatK+=((c.stroll&&c.stroll()?.talk?1:0)-chatK)*ease(3.4,dt);
-  goalCam.set((tall?.50-.12*fight:.85-1.45*fight)*(1-.5*roam),(tall?.22:.18)+.04*fight-pitch*(tall?1.15:.9)+.14*roam,(tall?3.15:2.85)+roam*(tall?.45:.5));   // 走路和站定的鏡頭距離接近：停下來時畫面不會往前衝一大步
+  const row=seatK;                                                              // 船上：鏡頭高一點，看得到船身和船頭前面的水
+  goalCam.set((tall?.50-.12*fight:.85-1.45*fight)*(1-.5*roam)*(1-.25*row),.38*row+(tall?.22:.18)+.04*fight-pitch*(tall?1.15:.9)+.14*roam,(tall?3.15:2.85)+roam*(tall?.45:.5));   // 走路和站定的鏡頭距離接近：停下來時畫面不會往前衝一大步
   W.head.updateMatrixWorld(true);W.head.getWorldPosition(eye);dirCam.copy(goalCam).applyQuaternion(W.player.getWorldQuaternion(q));
   const shot=c.stroll&&c.stroll()?.shot;if(shot)shotAt.set(shot.x,shot.y,shot.z);if(chat>.002&&shotAt.lengthSq())dirCam.lerp(tmp2.subVectors(shotAt,eye),chat*chat*(3-2*chat));
   goalCam.copy(dirCam).applyQuaternion(W.head.getWorldQuaternion(q).invert());
@@ -4909,7 +4963,7 @@ function camera(dt){
   const len=c.clear?c.clear(eye,dirCam,dt):1,floor=c.ground(eye.x+dirCam.x*len,eye.z+dirCam.z*len,eye.y)+.38;
   lift+=(Math.max(0,floor-eye.y-dirCam.y*len)/len-lift)*ease(14,dt);dirCam.y+=lift;goalCam.copy(dirCam).applyQuaternion(q);
   {const g=GROVE_SEE.value;g.x=eye.x;g.y=eye.y-.35;g.z=eye.z;g.w=k;}
-  cam.position.copy(goalCam).multiplyScalar(k*len);cam.rotation.x=.10*k;
+  cam.position.copy(goalCam).multiplyScalar(k*len);cam.rotation.x=(.10-.10*row)*k;
   show(view>.35);
 }
 function show(on){
@@ -4920,9 +4974,18 @@ function show(on){
   if(on){was.copy(W.player.position);yaw=null;}
 }
 let lampOn=false;
+let crewOn=false;
+let order=0;
 function update(dt){
   if(expected())load();
   if(!ready)return;
+  G.crewReal=true;
+  // 船艙裡有一層擋水的深度遮罩：坐在船上時人要比它先畫，小腿和靴子才看得到
+  {const o=c.seat&&c.seat()?-2:0;if(o!==order){order=o;for(const m of mesh)m.renderOrder=o;}}
+  /* 船外視角：划槳、開船的就是主角本人 */
+  const sit=c.seat?c.seat():null,on=!!(sit&&sit.kind!=='rod'&&sit.pose?.on);
+  if(on){if(!crewOn){crewOn=true;root.visible=true;}crew(Math.min(dt,.1),sit);return;}
+  if(crewOn){crewOn=false;root.visible=shown;yaw=null;}
   if(shown){pose(Math.min(dt,.1));const g=c.glow&&c.glow(root.position.x,root.position.z);if(g||lampOn){lampOn=!!g;for(const m of skins)m.emissive.setRGB(g?g[0]:0,g?g[1]:0,g?g[2]:0);}}
 }
 /* 這個釣點會從身後看、但人還沒載入：抵達畫面要等他。連續失敗就不再擋路，先用第一人稱進場 */
@@ -10981,7 +11044,7 @@ function update(dt,t){
     skiffWake.speed=driver.boatV||0;skiffWake.turn=driver.boatW||0;
     canoeLighting?.(driver.boatExterior);
     paddler.update({boat,dt,time:t,visible:driver.boatExterior,speed:driver.boatV,turn:driver.boatW,
-      paddle:padG,phase:padPh,effort:padOn,drive:driver.boatDrive,day,exposure:W.renderer.toneMappingExposure});
+      paddle:padG,phase:padPh,effort:padOn,drive:driver.boatDrive,day,exposure:W.renderer.toneMappingExposure,crew:!!driver.crewReal});
     if(driver.boatExterior&&padOn>.6){
       const side=Math.sin(padPh)>0?-1:1;
       boat.localToWorld(paddler.tip(side,bladeW));
@@ -11006,7 +11069,7 @@ function update(dt,t){
   gEye.emissiveIntensity=(1-W.info.day)*2.2;
 }
 return {
-  update, paddle, boatReal:()=>!!boat.userData.real, padOn:()=>padOn, padGrip, obstacles:OBST, setZone(i){ zoneI=i; wantSpot(i); }, zoneId:()=>SPOTS[zoneI].base||SPOTS[zoneI].id,zoneIndex:()=>zoneI, setSpot(i){ spotI=i; zoneI=i; wantSpot(i); gs={mode:'off'}; gator.visible=false; tapB.classList.add('hidden'); },
+  update, paddle, crew:paddler.pose, boatReal:()=>!!boat.userData.real, padOn:()=>padOn, padGrip, obstacles:OBST, setZone(i){ zoneI=i; wantSpot(i); }, zoneId:()=>SPOTS[zoneI].base||SPOTS[zoneI].id,zoneIndex:()=>zoneI, setSpot(i){ spotI=i; zoneI=i; wantSpot(i); gs={mode:'off'}; gator.visible=false; tapB.classList.add('hidden'); },
   raid:dist=>{ if(gs.mode==='off'&&raidOk()){ spawnRaid(dist); return true; } return false; }, gatorMode:()=>gs.mode,
   spotAff:id=>sp().aff[id]||1, sizeB:()=>sp().size, rareB:()=>sp().rare+.15*cur.f,
   wxAff(id){ let m=1; if(cur.r>.5&&['lmbass','smbass','channel','bowfin'].includes(id)) m*=1.3; if(cur.c>.5&&['lmbass','smbass'].includes(id)) m*=1.15; return m; },
@@ -14747,7 +14810,7 @@ function update(dt,t){
     scoutWake.bow=hull.bow;scoutWake.stern=hull.stern;scoutWake.beam=hull.beam;
     scoutWake.deckBow=hull.deckBow;scoutWake.deckMain=hull.deckMain;scoutWake.slam=slamK;
     WAKE.update(dt,t,scoutWake);
-    skipper.update({boat:yacht,yacht:true,visible:G.boatExterior,dt,time:t,speed:v,turn:G.boatW,
+    skipper.update({boat:yacht,yacht:true,crew:!!G.crewReal,visible:G.boatExterior,dt,time:t,speed:v,turn:G.boatW,
       day:W.U.uDay.value,exposure:W.renderer.toneMappingExposure});
     const station=yacht.userData.stations[G.boatStation==='helm'?'helm':'fishing'],pose=yachtAnglerPose(T,yacht,station);G.angler=G.angler||new T.Vector3();G.angler.copy(pose.position);G.fishingYaw=pose.yaw;W.player.position.copy(pose.position);
   }else{if(yacht.userData.buoyancy)yacht.userData.buoyancy.ready=false;G.angler=null;G.fishingYaw=0;
@@ -14755,7 +14818,7 @@ function update(dt,t){
     WAKE.update(dt,t,rowing?W.skiffWake:null);
   }
 }
-return {reefReady:()=>!atReef()||reefAsk===2,gulls:()=>ev.id==='flock'?flock.filter(m=>m.visible):[],yacht,recordPhoto,photoTarget,hullClear,hullOut,hullDims:()=>({HX,HZ0,HZ1}),setLoc,update,onHook,endChase,stolen:()=>{ const v=stolenF; stolenF=false; return v; },loc:()=>loc};
+return {crew:skipper.pose,reefReady:()=>!atReef()||reefAsk===2,gulls:()=>ev.id==='flock'?flock.filter(m=>m.visible):[],yacht,recordPhoto,photoTarget,hullClear,hullOut,hullDims:()=>({HX,HZ0,HZ1}),setLoc,update,onHook,endChase,stolen:()=>{ const v=stolenF; stolenF=false; return v; },loc:()=>loc};
 }
 /* ===== 雨打水面、大白鯊奪魚、閃避 ===== */
 const SH4={};
@@ -20899,7 +20962,7 @@ const PWA=(()=>{ let deferred=null, installed=matchMedia('(display-mode: standal
   window.addEventListener('appinstalled',()=>{ installed=true; deferred=null; });
 /* 自動偵測新版本：網頁內建這次部署的版本號，定時（開啟時、每 10 分鐘、切回畫面時）比對伺服器上的 version.json；
    有新版就在畫面上方跳出「有新版本」，玩家按下後清掉舊快取並重新載入（存檔在 localStorage，不受影響） */
-(()=>{ const APP_VER='20261226014200'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
+(()=>{ const APP_VER='20261226015306'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
   { const tag=document.createElement('div'); tag.id='verTag'; tag.textContent='版本 '+APP_VER.slice(4,8)+'-'+APP_VER.slice(8,12); tag.style.cssText='position:fixed;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 6px);z-index:95;font:11px system-ui;color:rgba(255,255,255,.45);pointer-events:none';
     document.body.appendChild(tag); const sb=document.getElementById('startBtn'); if(sb) sb.addEventListener('click',()=>setTimeout(()=>tag.remove(),400)); }   /* 標題畫面右下角顯示版本號：一眼就能確認手機上跑的是不是最新版 */
   const bar=document.createElement('div');bar.id='updateNotice'; bar.style.cssText='position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translateX(-50%);z-index:90;display:none;align-items:center;gap:10px;padding:9px 14px;border-radius:999px;background:rgba(20,30,48,.92);border:1px solid rgba(255,214,120,.6);color:#ffe3a3;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.45);font-family:sans-serif';
@@ -25148,9 +25211,13 @@ if(!SPOTS[save.spot]||(SPOTS[save.spot].kayak&&!save.kayak)||(SPOTS[save.spot].y
 if(typeof save.hour==='number'&&Number.isFinite(save.hour))G.hour=save.hour;
 const ARMS=createArms(W,P); window.__ARMS=ARMS;
 /* 第三人稱主角：站著釣魚時（碼頭、冰湖、遊艇釣位）預設從身後看，「視角」鈕可切換，記在存檔裡 */
+const canoeSeat={kind:'rod',at:new T.Vector3(0,.274,-.222),floor:-.183,reach:.66},helmSeat={kind:'helm',at:new T.Vector3(),floor:0,reach:.40};
 const ANGLER=createAngler(W,P,{G,
   enabled:()=>save.view3!==false&&!HOME3D.active()&&!TIDE.active()&&!TROPHY_HALL.active()&&!UW.active()&&!END.on()&&!G.cinePan&&!(G.drillK>.01)&&!(G.look&&G.look.snap),
-  standing:()=>{const s=SPOTS[G.spot];return !s.kayak&&!(s.yacht&&G.boatStation==='helm');},
+  standing:()=>{const s=SPOTS[G.spot];return s.kayak?WL.boatReal():!(s.yacht&&G.boatStation==='helm');},
+  /* 坐在船上：獨木舟（釣魚、划槳）和遊艇駕駛座。坐墊、船底高度量自船的模型 */
+  seat:()=>{const s=SPOTS[G.spot];if(s.kayak){const p=WL.crew;if(!p.boat)return null;canoeSeat.boat=p.boat;canoeSeat.pose=p;canoeSeat.kind=G.boatExterior?'paddle':'rod';return canoeSeat;}
+    if(s.yacht&&G.boatExterior&&SEA.crew.boat){const p=SEA.crew;helmSeat.boat=p.boat;helmSeat.pose=p;helmSeat.at.copy(p.seat);helmSeat.floor=p.deck+.106;return helmSeat;}return null;},
   stroll:()=>TOWN.active()?TOWN.me:null,
   /* 起魚到收魚：G.trophy.front＝已經換成正面鏡頭，魚拿在他手上 */
   trophy:()=>G.trophy&&(G.state==='land'||G.state==='catch'||G.state==='post')?G.trophy:null,
@@ -26093,9 +26160,9 @@ const chase=createBoatCamera(T,W.camera,PH);
 const boatView=$('boatView'),boatCenter=$('boatCenter'),boatMenu=$('boatMenu');
 const boatChart=$('boatChart'),boatStationButton=$('boatStation'),voyageBar=$('voyageBar'),viewLabel=boatView.querySelector('span');
 const viewBtn=$('viewBtn'),viewText=viewBtn.querySelector('span');
-/* 站著釣魚時的視角切換：從身後看主角，或回到自己的眼睛 */
+/* 釣魚時的視角切換：從身後看主角，或回到自己的眼睛（獨木舟上也一樣）；繞著船看是另一顆「船外」 */
 function viewTile(){
-  const s=SPOTS[G.spot],no=!ANGLER.ready()||s.kayak||G.state!=='idle'||G.voyaging||!!(s.yacht&&G.boatStation==='helm');
+  const s=SPOTS[G.spot],no=!ANGLER.ready()||G.state!=='idle'||G.voyaging||!!(s.yacht&&G.boatStation==='helm');
   if(viewBtn.hidden!==no)viewBtn.hidden=no;
   const t=save.view3===false?'第三人稱':'第一人稱';if(viewText.textContent!==t)viewText.textContent=t;
 }
@@ -26111,7 +26178,7 @@ function exterior(on){
   G.boatExterior=on;
   dragPtr=null;
   if(!on)chase.reset();else chase.center();
-  viewLabel.textContent=on?'第一人稱':'第三人稱';
+  viewLabel.textContent=on?'第一人稱':'船外';
   boatView.setAttribute('aria-label','切換至'+viewLabel.textContent);
   boatView.setAttribute('aria-pressed',String(on));
   boatCenter.hidden=true;
@@ -26948,7 +27015,7 @@ requestAnimationFrame(frame);
       return digest?url+'?v='+digest.slice(0,8):url;
     });
     // 所有素材走同一條排隊：眼前需要的先下載、失敗自動重試、下載過的長期存在手機（src/asset-net.js）
-    const mirror="";
+    const mirror="https://cdn.jsdelivr.net/gh/onerkk/swamp-angler@61951f5100659f46e7d940c4068dfd3c78432055/";
     const net=window.__NET=createAssetNet(window,{revisions,mirror:/\.github\.io$/.test(location.hostname)?mirror:'',report:(kind,msg)=>window.__DIAG?.add?.(kind,msg)});
     let bootLoc='lake';try{bootLoc=SPOTS[JSON.parse(localStorage.getItem('swampAngler.v1')||'{}').spot]?.loc||'lake';}catch(_){}
     net.setLanes(path=>{const W=window.__W,G=window.__G,loc=window.__SEALOC?.()||G?.loc||bootLoc;
@@ -26985,4 +27052,4 @@ requestAnimationFrame(frame);
   catch(e){ console.error(e); showErr('這個瀏覽器無法啟動 WebGL 3D 畫面。<br><small>'+String(e&&e.message||e)+'</small>'); }
 })();
 
-/*ENDAPPV:20261226014200*/
+/*ENDAPPV:20261226015306*/

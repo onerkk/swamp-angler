@@ -411,7 +411,7 @@ function update(dt,t){
     scoutWake.bow=hull.bow;scoutWake.stern=hull.stern;scoutWake.beam=hull.beam;
     scoutWake.deckBow=hull.deckBow;scoutWake.deckMain=hull.deckMain;scoutWake.slam=slamK;
     WAKE.update(dt,t,scoutWake);
-    skipper.update({boat:yacht,yacht:true,visible:G.boatExterior,dt,time:t,speed:v,turn:G.boatW,
+    skipper.update({boat:yacht,yacht:true,crew:!!G.crewReal,visible:G.boatExterior,dt,time:t,speed:v,turn:G.boatW,
       day:W.U.uDay.value,exposure:W.renderer.toneMappingExposure});
     const station=yacht.userData.stations[G.boatStation==='helm'?'helm':'fishing'],pose=yachtAnglerPose(T,yacht,station);G.angler=G.angler||new T.Vector3();G.angler.copy(pose.position);G.fishingYaw=pose.yaw;W.player.position.copy(pose.position);
   }else{if(yacht.userData.buoyancy)yacht.userData.buoyancy.ready=false;G.angler=null;G.fishingYaw=0;
@@ -419,5 +419,5 @@ function update(dt,t){
     WAKE.update(dt,t,rowing?W.skiffWake:null);
   }
 }
-return {reefReady:()=>!atReef()||reefAsk===2,gulls:()=>ev.id==='flock'?flock.filter(m=>m.visible):[],yacht,recordPhoto,photoTarget,hullClear,hullOut,hullDims:()=>({HX,HZ0,HZ1}),setLoc,update,onHook,endChase,stolen:()=>{ const v=stolenF; stolenF=false; return v; },loc:()=>loc};
+return {crew:skipper.pose,reefReady:()=>!atReef()||reefAsk===2,gulls:()=>ev.id==='flock'?flock.filter(m=>m.visible):[],yacht,recordPhoto,photoTarget,hullClear,hullOut,hullDims:()=>({HX,HZ0,HZ1}),setLoc,update,onHook,endChase,stolen:()=>{ const v=stolenF; stolenF=false; return v; },loc:()=>loc};
 }

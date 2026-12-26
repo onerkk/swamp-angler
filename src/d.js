@@ -231,9 +231,13 @@ if(!SPOTS[save.spot]||(SPOTS[save.spot].kayak&&!save.kayak)||(SPOTS[save.spot].y
 if(typeof save.hour==='number'&&Number.isFinite(save.hour))G.hour=save.hour;
 const ARMS=createArms(W,P); window.__ARMS=ARMS;
 /* 第三人稱主角：站著釣魚時（碼頭、冰湖、遊艇釣位）預設從身後看，「視角」鈕可切換，記在存檔裡 */
+const canoeSeat={kind:'rod',at:new T.Vector3(0,.274,-.222),floor:-.183,reach:.66},helmSeat={kind:'helm',at:new T.Vector3(),floor:0,reach:.40};
 const ANGLER=createAngler(W,P,{G,
   enabled:()=>save.view3!==false&&!HOME3D.active()&&!TIDE.active()&&!TROPHY_HALL.active()&&!UW.active()&&!END.on()&&!G.cinePan&&!(G.drillK>.01)&&!(G.look&&G.look.snap),
-  standing:()=>{const s=SPOTS[G.spot];return !s.kayak&&!(s.yacht&&G.boatStation==='helm');},
+  standing:()=>{const s=SPOTS[G.spot];return s.kayak?WL.boatReal():!(s.yacht&&G.boatStation==='helm');},
+  /* 坐在船上：獨木舟（釣魚、划槳）和遊艇駕駛座。坐墊、船底高度量自船的模型 */
+  seat:()=>{const s=SPOTS[G.spot];if(s.kayak){const p=WL.crew;if(!p.boat)return null;canoeSeat.boat=p.boat;canoeSeat.pose=p;canoeSeat.kind=G.boatExterior?'paddle':'rod';return canoeSeat;}
+    if(s.yacht&&G.boatExterior&&SEA.crew.boat){const p=SEA.crew;helmSeat.boat=p.boat;helmSeat.pose=p;helmSeat.at.copy(p.seat);helmSeat.floor=p.deck+.106;return helmSeat;}return null;},
   stroll:()=>TOWN.active()?TOWN.me:null,
   /* 起魚到收魚：G.trophy.front＝已經換成正面鏡頭，魚拿在他手上 */
   trophy:()=>G.trophy&&(G.state==='land'||G.state==='catch'||G.state==='post')?G.trophy:null,
@@ -1176,9 +1180,9 @@ const chase=createBoatCamera(T,W.camera,PH);
 const boatView=$('boatView'),boatCenter=$('boatCenter'),boatMenu=$('boatMenu');
 const boatChart=$('boatChart'),boatStationButton=$('boatStation'),voyageBar=$('voyageBar'),viewLabel=boatView.querySelector('span');
 const viewBtn=$('viewBtn'),viewText=viewBtn.querySelector('span');
-/* 站著釣魚時的視角切換：從身後看主角，或回到自己的眼睛 */
+/* 釣魚時的視角切換：從身後看主角，或回到自己的眼睛（獨木舟上也一樣）；繞著船看是另一顆「船外」 */
 function viewTile(){
-  const s=SPOTS[G.spot],no=!ANGLER.ready()||s.kayak||G.state!=='idle'||G.voyaging||!!(s.yacht&&G.boatStation==='helm');
+  const s=SPOTS[G.spot],no=!ANGLER.ready()||G.state!=='idle'||G.voyaging||!!(s.yacht&&G.boatStation==='helm');
   if(viewBtn.hidden!==no)viewBtn.hidden=no;
   const t=save.view3===false?'第三人稱':'第一人稱';if(viewText.textContent!==t)viewText.textContent=t;
 }
@@ -1194,7 +1198,7 @@ function exterior(on){
   G.boatExterior=on;
   dragPtr=null;
   if(!on)chase.reset();else chase.center();
-  viewLabel.textContent=on?'第一人稱':'第三人稱';
+  viewLabel.textContent=on?'第一人稱':'船外';
   boatView.setAttribute('aria-label','切換至'+viewLabel.textContent);
   boatView.setAttribute('aria-pressed',String(on));
   boatCenter.hidden=true;

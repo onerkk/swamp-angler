@@ -40,7 +40,7 @@
 if(typeof fetch==='function'&&typeof AbortController==='function'){
   const controller=new AbortController();
   const manual=new URL(location.href).searchParams.has('bootRetry');
-  const request=fetch('app_main.js?v=20261226014200',{
+  const request=fetch('app_main.js?v=20261226015306',{
     signal:controller.signal,mode:'same-origin',cache:manual?'reload':'force-cache',priority:'high'
   });
   request.catch(()=>{});
@@ -51,7 +51,7 @@ if(typeof fetch==='function'&&typeof AbortController==='function'){
 /* 3D 引擎（六十萬位元組的程式）：依內容指紋存在手機，更新遊戲版本時不必重抓；第一次從鏡像抓，
    2.5 秒沒有回應就同時向本站要，誰先到用誰。每一份都核對指紋，對不上就不用。 */
 window.__engine=(()=>{
-  const files=[["vendor/three.min.js","dc43b1a25df6212e"],["vendor/GLTFLoader.js","004fb02161be4093"],["vendor/DRACOLoader.js","682abe1be3e4e3b0"],["vendor/SkeletonUtils.js","cc2e2e1a3183ab55"],["vendor/RGBELoader.js","f6ba8cf5df528f1f"]],mirror=/\.github\.io$/.test(location.hostname)?"":'',NAME='swamp-angler-engine';
+  const files=[["vendor/three.min.js","dc43b1a25df6212e"],["vendor/GLTFLoader.js","004fb02161be4093"],["vendor/DRACOLoader.js","682abe1be3e4e3b0"],["vendor/SkeletonUtils.js","cc2e2e1a3183ab55"],["vendor/RGBELoader.js","f6ba8cf5df528f1f"]],mirror=/\.github\.io$/.test(location.hostname)?"https://cdn.jsdelivr.net/gh/onerkk/swamp-angler@61951f5100659f46e7d940c4068dfd3c78432055/":'',NAME='swamp-angler-engine';
   const hex=async text=>{try{const d=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));return [...new Uint8Array(d)].map(b=>b.toString(16).padStart(2,'0')).join('').slice(0,16);}catch(_){return '';}};
   const get=async(url,sum)=>{const r=await fetch(url,{credentials:'omit'});if(!r.ok)throw new Error('HTTP '+r.status);const text=await r.text(),got=await hex(text);if(got&&got!==sum)throw new Error('內容不符');return text;};
   const run=(text,name)=>{const el=document.createElement('script');el.dataset.src=new URL(name,location.href).href;el.textContent=text+'\n//# sourceURL='+name;document.head.appendChild(el);el.remove();};
@@ -957,7 +957,7 @@ window.__CDN={base:'https://cdn.jsdelivr.net/gh/onerkk/swamp-angler@main/',on:fa
       <button id="viewBtn" type="button" hidden aria-label="切換視角"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="3.100"/><path d="M5.800 20c.300-4.500 2.600-7 6.200-7s5.900 2.500 6.200 7M3 9V5.500h3.500M21 9V5.500h-3.500"/></svg><span>第一人稱</span></button>
       <button id="boatCenter" type="button" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4M9 15l3-7 3 7"/></svg><span>回正</span></button>
       <button id="boatChart" type="button" hidden aria-label="秘境海圖"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.2"/><path d="M12 5.4l2.3 6.6-2.3 6.6L9.7 12z"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2"/></svg><span>海圖</span></button>
-      <button id="boatView" type="button" hidden><svg viewBox="0 0 24 24"><path d="M2 12q10-16 20 0-10 16-20 0Z"/><circle cx="12" cy="12" r="3"/></svg><span>第三人稱</span></button>
+      <button id="boatView" type="button" hidden><svg viewBox="0 0 24 24"><path d="M2 12q10-16 20 0-10 16-20 0Z"/><circle cx="12" cy="12" r="3"/></svg><span>船外</span></button>
       <button id="boatStation" type="button" hidden aria-label="前往駕駛座"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.4"/><path d="M12 1v8m0 6v8M1 12h8m6 0h8M4 4l6 6m4 4 6 6M4 20l6-6m4-4 6-6"/></svg><span><u>前往</u>駕駛座</span></button>
     </div>
     <div id="dragDock"><span class="dk">洩力</span></div>
@@ -1021,7 +1021,7 @@ window.__entry=(()=>{
   const el=id=>document.getElementById(id);
   const cover=el('intro'),wait=el('entryWait'),bar=el('entryBar'),value=el('entryValue');
   const label=el('entryStage'),clock=el('entryClock'),note=el('loadNote'),button=el('startBtn');
-  const total=Number('2527238');
+  const total=Number('2533584');
   let since=0,timer,previous=-1,entering=false;
   function tick(){
     const seconds=Math.floor((performance.now()-since)/1000);
@@ -1076,7 +1076,7 @@ window.__entry=(()=>{
 /* The document and game script can come from separate cache generations.
    Fetch in parallel with the deferred engine, but start only one matching pair. */
 (async function loadGame(){
-  const version='20261226014200';
+  const version='20261226015306';
   const note=document.getElementById('loadNote'),button=document.getElementById('startBtn');
   const ui=window.__entry;
   const current=new URL(location.href);
