@@ -34,8 +34,7 @@ SETUP = r"""()=>{const T=THREE,W=__W,G=__G,V=()=>new T.Vector3();let B=null;
  window.__still=()=>{const a=__props();step(40);const b=__props();step(40);const c=__props();window.__fixed={};for(const k in a)if(a[k]===b[k]&&b[k]===c[k])__fixed[k]=a[k];return Object.keys(__fixed).length;};
  // 只算「被收起來沒放回去」：身邊的東西消失、整批小道具多了空位（天上的鳥、遠處的東西自己會來來去去）
  window.__restored=()=>{const now=__props(),by={},n=[],me=V();W.player.getWorldPosition(me);W.scene.traverse(o=>by[o.uuid]=o);for(const k in __fixed){if(!(k in now)||now[k]===__fixed[k])continue;const o=by[k];if(o.isInstancedMesh){const had=new Set(__fixed[k].split(','));if(now[k].split(',').every(i=>had.has(i)))continue;}else{if(now[k])continue;o.geometry.computeBoundingSphere();if(o.localToWorld(o.geometry.boundingSphere.center.clone()).distanceTo(me)>9)continue;}n.push((o.name||o.parent?.name||o.type)+' '+o.material.type);}return n;};
- window.__hook=(L,net)=>{const p=V();W.player.getWorldPosition(p);const r=W.player.rotation.y;for(let k=0;k<12;k++){__testFight(p.x-Math.sin(r)*3,p.z-Math.cos(r)*3);step(3);if(!(G.fd?.item&&L>.6))break;G.fish.group.visible=false;G.state='idle';step(3);}   // 鉤到罐子、箱子時不放大，重抽一尾魚
-  if(G.state!=='fight')return'沒有進入搏魚 '+G.state;
+ window.__hook=(L,net)=>{const p=V();W.player.getWorldPosition(p);const r=W.player.rotation.y;__testFight(p.x-Math.sin(r)*3,p.z-Math.cos(r)*3);step(3);if(G.state!=='fight')return'沒有進入搏魚 '+G.state;
   G.fd.L=L;G.fd.w=L*L*L*11;G.fish.group.scale.setScalar(L);G.f.pos&&G.f.pos.set(p.x-Math.sin(r)*2.6,-.05,p.z-Math.cos(r)*2.6);G.f.netted=net;window.__ASSIST=Object.assign({},window.__ASSIST,{active:()=>true});for(let i=0;i<30&&G.state==='fight';i++){G.f.slk=1;step(1);}return G.state==='land'?'':'沒有起魚 '+G.state;};
  window.__held=()=>{const bad=[],b=bones(),g=G.fish.group;W.scene.updateMatrixWorld(true);if(!W.camera.matrixWorld.elements.every(Number.isFinite))return['鏡頭是無效數字'];if(!G.trophy?.front)return['沒有換成正面鏡頭'];
   if(G.trophy.side0){   // 船舷邊的大魚：手要拉著導線、線要連到魚嘴、魚要浮在水面
@@ -48,6 +47,8 @@ SETUP = r"""()=>{const T=THREE,W=__W,G=__G,V=()=>new T.Vector3();let B=null;
  window.__framed=()=>{const bad=[],r=G.trophy.rect,b=bones(),g=G.fish.group;W.scene.updateMatrixWorld(true);const box=new T.Box3();g.traverseVisible(o=>{if(o.isMesh)box.expandByObject(o);});const L=G.fd.L,m=innerWidth*.05;
   for(const[n,p]of[['臉',at(b.Head)],['魚頭',g.localToWorld(new T.Vector3(.42,0,0))],['魚尾',g.localToWorld(new T.Vector3(-.42,0,0))]]){const[x,y,z]=px(p);if(z>1||x<r.left-m||x>r.left+r.width+m||y<r.top-m||y>r.top+r.height+m)bad.push(n+'在畫面外 '+[x,y].map(Math.round)+'（可用 '+[r.left,r.top,r.width,r.height].map(Math.round)+'）');}return bad;};
  window.__back=()=>{const bad=[];if(G.state!=='idle')bad.push('沒有回到待機 '+G.state);if(G.trophy)bad.push('起魚狀態沒清掉');if(!G.third)bad.push('主角不見了');if(!(W.camera.position.length()>1.2))bad.push('鏡頭沒回到身後 '+W.camera.position.length().toFixed(2));if(Math.abs(W.camera.rotation.y)>.02)bad.push('鏡頭歪掉');if(G.fish.group.visible)bad.push('魚還留在畫面上');return bad;};}"""
+
+FISH = os.getenv('CATCH_FISH', 'flathead')   # 換魚種測：CATCH_FISH=gar
 
 CASES = [
     # 地點、直向或橫向、[(魚長, 抄網, 收法)]
@@ -74,7 +75,7 @@ def main():
         page.route('**/*', lambda r: r.continue_() if '127.0.0.1' in r.request.url else r.abort())
         page.add_init_script("if(!localStorage.getItem('swampAngler.v1'))localStorage.setItem('swampAngler.v1',%s)" % json.dumps(json.dumps(phone.SAVE)))
         page.add_init_script(phone.LIMIT)
-        page.goto('http://127.0.0.1:%d/index.html' % server.server_port, wait_until='domcontentloaded')
+        page.goto('http://127.0.0.1:%d/index.html?fish=%s' % (server.server_port, FISH), wait_until='domcontentloaded')
         page.wait_for_function('!!window.__GAME_READY&&!!window.tick')
         page.evaluate("document.getElementById('startBtn').click();step(6)")
         page.evaluate(hud.QUIET)

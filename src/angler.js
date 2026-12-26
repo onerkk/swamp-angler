@@ -369,7 +369,7 @@ function present(dt,tr){
   if(tr.fit!==g.children[0]||tr.fitL!==L){
     // 換鏡頭的那一刻（或魚的模型剛換成精細版）：量這尾魚，決定怎麼拿
     const p=profile(g)||{x0:-.5,x1:.5,lo:()=>-.1,hi:()=>.1,bottom:-.1,top:.1,half:.05},len=(p.x1-p.x0)*L,tall=(p.top-p.bottom)*L;
-    Object.assign(hold,{p,len,tall,half:p.half*L});hold.floor=len>2.35||tall>.74;hold.sit=!!sit;hold.side=!!tr.side0;if(sit||hold.side)hold.floor=false;
+    Object.assign(hold,{p,len,tall,half:p.half*L,tiny:clamp((.38-len)/.20,0,1)});hold.floor=len>2.35||tall>.74;hold.sit=!!sit;hold.side=!!tr.side0;if(sit||hold.side)hold.floor=false;
     // 放在地上的大魚：蹲多低看魚背多高，兩隻手都要按得到
     {const m=(p.x0+p.x1)/2,k=-.03,y=Math.min(p.skin?p.skin(m-.36/L,k,true):.1,p.skin?p.skin(m+.36/L,k,true):.1);hold.cr=sit||hold.side?0:hold.floor?clamp((1.09-(y-p.bottom)*L)/.43,0,1):len<1.5?0:1;}hold.stand=hold.floor?1-hold.cr:0;
     if(!tr.fit){stance=lean=twist=glance=back=fwd=pull=0;planted=0;floorY=null;for(const l of legs)l.off=null;tr.age=0;tr.side=Math.sign(tmp2.copy(W.U.uSunDir.value).dot(tmp.set(-1,0,0).applyQuaternion(W.player.getWorldQuaternion(q))))||1;
@@ -383,7 +383,7 @@ function present(dt,tr){
   yaw=sit?sit.boat.rotation.y:W.player.rotation.y+(tr.phi||0);twist=0;root.rotation.set(0,yaw+Math.PI,0);q.setFromAxisAngle(UP,yaw);right.set(1,0,0).applyQuaternion(q);front.set(0,0,-1).applyQuaternion(q);
   if(H.side)return boatside(dt,tr,eyeY,up);
   // 大魚佔的地方比較深：人往後退，讓魚留在碼頭、甲板或岸上，不會懸在水面外
-  const fz=(H.floor?.32+.15*cr:.31-.05*cr)+H.half*(H.floor?1:.75),stepBack=H.floor?fz+H.half+.12:.34*cr;
+  const fz=(H.floor?.32+.15*cr:.31-.05*cr)+H.half*(H.floor?1:.75)+(sit?.08:.17)*H.tiny,stepBack=H.floor?fz+H.half+.12:.34*cr;
   let floor;
   if(sit){sitDown(dt,sit,0);floor=sit.boat.position.y;}
   else{
@@ -399,9 +399,9 @@ function present(dt,tr){
   }
   const breath=Math.sin(tr.age*1.5)*.006,heavy=clamp(H.len/1.4,0,1);
   for(const b of spine){turn(b,right,(.03+.11*heavy*(1-cr)-.30*cr-H.stand*.34+breath)/spine.length);}
-  /* 魚：頭朝他的左手邊，側面對著鏡頭 */
+  /* 魚：頭朝他的左手邊，側面對著鏡頭。手掌大的小魚往鏡頭前面送一點、手指攤平，才看得清楚 */
   if(sit)sit.boat.localToWorld(tmp.copy(sit.at));else tmp.copy(root.position);if(cr>.01)tmp.addScaledVector(front,.15*cr);tmp.y=H.floor?c.foot(tmp.x+front.x*fz,tmp.z+front.z*fz,eyeY):floor;
-  const fy=sit?.80-.24*smooth(.5,1.5,H.len)-H.p.bottom*L-.14*(1-up)+breath:H.floor?-H.p.bottom*L+.015:(1.13-.07*heavy)*(1-cr)+(.50-H.p.bottom*L*.9)*cr-.17*(1-up)+breath,th=tr.th||0;
+  const fy=.15*H.tiny*up+(sit?.80-.24*smooth(.5,1.5,H.len)-H.p.bottom*L-.14*(1-up)+breath:H.floor?-H.p.bottom*L+.015:(1.13-.07*heavy)*(1-cr)+(.50-H.p.bottom*L*.9)*cr-.17*(1-up)+breath),th=tr.th||0;
   a.copy(right).negate();if(!free){m4.makeBasis(a,UP,front);holdQ.setFromRotationMatrix(m4);
   g.quaternion.copy(holdQ).multiply(q2.setFromEuler(new T.Euler(H.floor?0:.10+th*.10,(H.floor?0:.05)+Math.sin(tr.age*.7)*(H.floor?0:.03)+th*(H.floor?.03:.16),(H.floor?0:.07)+th*(H.floor?.02:.10),'YXZ')));
   g.position.copy(tmp).addScaledVector(front,fz+(tr.out||0)*.30).addScaledVector(UP,fy+(tr.out||0)*(sit?.22:.05));g.position.addScaledVector(a,-(H.p.x0+H.p.x1)*.5*L);g.updateMatrixWorld(true);}
@@ -419,7 +419,7 @@ function present(dt,tr){
       for(const hd of hands){
         const x=mid+(hd.side>0?-out[0]:out[1])/L,top=H.floor;hd.at=hd.at||V();hd.q=hd.q||new T.Quaternion();
         if(hd.fit!==tr.fit||hd.fitL!==L){hd.fit=tr.fit;hd.fitL=L;hd.z=(H.p.thick?H.p.thick(x):.05)*(top?-.5:-.12);hd.y=H.p.skin?H.p.skin(x,hd.z,top):top?.1:-.1;}
-        g.localToWorld(gripAt.set(x,hd.y,hd.z));
+        g.localToWorld(gripAt.set(x,hd.y,hd.z));gripAt.y-=.022*H.tiny;
         if(top){along.copy(right).multiplyScalar(-hd.side).addScaledVector(front,.35);inward.copy(UP).negate().addScaledVector(front,.25);}
         else{along.copy(right).multiplyScalar(hd.side).addScaledVector(front,-.30);inward.copy(UP).addScaledVector(front,-.22);}
         palmAt(hd,gripAt,along,inward,hd.at,hd.q);hd.up.getWorldPosition(s);over=Math.max(over,s.distanceTo(hd.at)-hd.arm*.985);
@@ -435,7 +435,7 @@ function present(dt,tr){
     }
     if(over>.03&&H.narrow>.45){H.narrow*=.8;for(const hd of hands)hd.fit=null;}                                          // 還是搆不到：兩手靠近一點拿
   }
-  for(const hd of hands){hint.copy(UP).multiplyScalar(-.7).addScaledVector(right,hd.side*.85).addScaledVector(front,-.45);take(hd,H.floor?.22:.42,dt,hint);}
+  for(const hd of hands){hint.copy(UP).multiplyScalar(-.7).addScaledVector(right,hd.side*.85).addScaledVector(front,-.45);take(hd,H.floor?.22:.42-.34*H.tiny,dt,hint);}
   /* 先低頭看魚，再抬頭看鏡頭；過幾秒又忍不住看一眼手上的魚 */
   const peek=tr.age<.75||(tr.age%6.4)>4.9;H.look=(H.look??1);H.look+=((peek?1:0)-H.look)*ease(4.5,dt);if(tr.age<=dt)H.look=1;
   const az=(tr.az||0),leaned=.30*cr+H.stand*.34+(free?H.bend:H.bend=bend);
@@ -447,8 +447,8 @@ const camQ=new T.Quaternion();
 function portrait(dt,tr){
   if(tr.rect&&tr.view)for(const k of['left','top','width','height'])tr.view[k]+=(tr.rect[k]-tr.view[k])*ease(7,dt);
   const cam=W.camera,H=hold,iw=innerWidth,ih=innerHeight,r=tr.view=tr.view||{left:0,top:ih*.12,width:iw,height:ih*(iw<ih?.62:.80)},tan=Math.tan(cam.fov*Math.PI/360),crouch=.43*H.cr;
-  const top=H.sit?1.34:1.93-crouch,low=H.side?H.low:H.sit?.34:H.floor?-.12:H.cr>.5?.02:Math.min(.90,1.04-H.tall),tallM=top-low,wide=Math.max(H.len*1.12,H.floor?1.5:.92),push=1+.13*Math.pow(1-clamp(tr.age/2.6,0,1),3);
-  const D=Math.max(tallM*ih/(2*tan*r.height),wide*ih/(2*tan*r.width),1.15)*push,az=tr.az=tr.side*(.30+.05*Math.sin(tr.age*.35)),el=.07+.09*H.cr+(H.floor?.06:0)+(H.sit?.10:0)+(H.side?.17:0);
+  const top=(H.sit?1.34:1.93-crouch)-.05*H.tiny,low=H.side?H.low:H.sit?.34+.22*H.tiny:H.floor?-.12:H.cr>.5?.02:Math.min(.90,1.04-H.tall)+.24*H.tiny,tallM=top-low,wide=Math.max(H.len*1.12,H.floor?1.5:.92-.14*H.tiny),push=1+.13*Math.pow(1-clamp(tr.age/2.6,0,1),3);
+  const D=Math.max(tallM*ih/(2*tan*r.height),wide*ih/(2*tan*r.width),1.15)*push,az=tr.az=tr.side*(.30+.05*Math.sin(tr.age*.35)),el=.07+.09*H.cr+(H.floor?.06:0)+(H.sit?.10:0)+(H.side?.17:0)+.17*H.tiny;
   dirCam.copy(front).applyAxisAngle(UP,az).multiplyScalar(Math.cos(el));dirCam.y=Math.sin(el);camQ.setFromRotationMatrix(m4.lookAt(dirCam,tmp.set(0,0,0),UP));
   goalCam.copy(H.at);goalCam.y+=(top+low)/2;goalCam.addScaledVector(dirCam,D);goalCam.y=Math.max(goalCam.y,c.ground(goalCam.x,goalCam.z,H.at.y+1.6)+.3);
   camQ.multiply(q2.setFromAxisAngle(tmp.set(0,1,0),Math.atan(((r.left+r.width/2)/iw-.5)*2*tan*cam.aspect))).multiply(q2.setFromAxisAngle(tmp.set(1,0,0),Math.atan(((r.top+r.height/2)/ih-.5)*2*tan)));
