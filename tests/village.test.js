@@ -18,6 +18,6 @@ test('每一個互動點都有對應的主按鈕、村民與可走的路',()=>{
   const act=d.slice(d.indexOf('const TOWN_DO='),d.indexOf('function townAct'));for(const id of ids){assert(new RegExp('(^|[,{\\s])'+id+':\\[').test(act),'主按鈕 '+id);assert(new RegExp('[{,]'+id+':').test(v.slice(v.indexOf('const NODE='),v.indexOf('function node('))),'路線 '+id);}
   for(const who of['mei','man','hai','fu','chao']){assert(fs.existsSync(path.join(root,'models/village/'+who+'.glb')));assert(f.includes("  "+who+":{name:"));}
 });
-test('漁村素材總量控制在 5.5 MB 內，單檔不超過 0.9 MB',()=>{
-  let sum=0;const walk=p=>{for(const n of fs.readdirSync(p)){const q=path.join(p,n),s=fs.statSync(q);if(s.isDirectory())walk(q);else{sum+=s.size;assert(s.size<9e5,n+' '+s.size);}}};walk(path.join(root,'models/village'));assert(sum<5.5e6,String(sum));
+test('眷村素材總量控制在 7 MB 內（八棟房子加整村道具），單檔不超過 1.35 MB',()=>{
+  let sum=0;const walk=p=>{for(const n of fs.readdirSync(p)){const q=path.join(p,n),s=fs.statSync(q);if(s.isDirectory())walk(q);else{sum+=s.size;assert(s.size<1.35e6,n+' '+s.size);}}};walk(path.join(root,'models/village'));assert(sum<7e6,String(sum));
 });

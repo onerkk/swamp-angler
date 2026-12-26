@@ -288,12 +288,12 @@ vec3 photoRelight(vec3 c, vec3 d){
     float noon=day*smoothstep(.15,.73,uSunDisk.y);
     float warm=(1.-smoothstep(.09,.60,uSunDisk.y))*(1.-night);
     float axis=facing*facing; axis=axis*axis*axis;
-    vec3 horizon=mix(uHorizon*vec3(1.18,.95,1.),vec3(.48,.676,.835),noon);
+    vec3 horizon=mix(uHorizon*vec3(1.18,.95,1.),vec3(.60,.78,.92),noon);
     // 晨昏的地平線不是一圈同樣的顏色：太陽那側是金橘，背對太陽那側是地球影子的藍灰
     float az2=dot(normalize(d.xz+1e-4),normalize(uSunDisk.xz+1e-4)),hl=dot(horizon,vec3(.3,.59,.11));
     horizon=mix(horizon,mix(hl*vec3(.70,.80,1.16),horizon*vec3(1.10,1.02,.80)+uGlow*.10,smoothstep(-.50,.92,az2)),warm*.88);
-    vec3 zenith=mix(uZenith,vec3(.040,.164,.409),noon);
-    vec3 air=mix(horizon,zenith,1.-exp(-4.1*alt));
+    vec3 zenith=mix(uZenith,vec3(.088,.270,.575),noon);
+    vec3 air=mix(horizon,zenith,1.-exp(-mix(4.1,2.7,noon)*alt));
     float sun=uSunVis*(1.0-.94*uOvcK);
     float occ=0.;
     if(uCloudReady>.5 && uDetail>.5 && alt>.02 && sky>.01 && night<.99 && uOvcK<.99){

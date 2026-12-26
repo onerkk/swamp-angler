@@ -475,10 +475,14 @@ const byId=Object.fromEntries(sites.map(s=>[s.w.id,s]));
 const skins=(s,far=false)=>[rockMaterial(s.w.kind,s.w,far),...(far?[]:s.real||[])].flatMap(m=>['uA','uN','uB','uM','uC','uO','uG','uH'].map(k=>m.userData.own[k]?.value).filter(Boolean));
 const dressed=(s,far=false)=>{const k=far?'farOn':'nearOnce';return s.st[k]||(skins(s,far).every(t=>!!t.image)&&(s.st[k]=1));};
 function loadFar(s){if(s.st.far)return;s.st.far=1;gltf(s.w.id+(s.w.single?'_near.glb':'_far.glb'),g=>{g.scene.traverse(m=>{if(m.isMesh){const q=new T.Mesh(dressGeometry(m.geometry),rockMaterial(s.w.kind,s.w,true));q.userData.farRock=true;q.renderOrder=-3;s.far.add(q);}});s.st.farReady=1;s.w.dress?.far?.(s);},()=>{s.st.far=0;s.retry=G.t+8;});}
+/* 從地圖四邊往內淹：淹得到的露天水面才是「洞外」。洞裡的天窗也沒有洞頂，但淹不進來，仍算水道 */
+function outsideWater(a,N){const out=new Uint8Array(N*N),st=[],go=i=>{if(!out[i]&&a[i*4]>64&&a[i*4+2]>250){out[i]=1;st.push(i);}};
+  for(let i=0;i<N;i++){go(i);go(N*(N-1)+i);go(i*N);go(i*N+N-1);}
+  while(st.length){const i=st.pop(),x=i%N;if(x)go(i-1);if(x<N-1)go(i+1);if(i>=N)go(i-N);if(i<N*(N-1))go(i+N);}return out;}
 function loadMap(s){if(s.st.map)return;s.st.map=1;const im=new Image();let own='';im.onload=()=>{if(own)URL.revokeObjectURL(own);
     const cv=document.createElement('canvas');cv.width=im.width;cv.height=im.height;const g=cv.getContext('2d',{willReadFrequently:true});g.drawImage(im,0,0);const d=g.getImageData(0,0,im.width,im.height).data,N=im.height,a=new Uint8Array(N*N*4);
     for(let y=0;y<N;y++)for(let x=0;x<N;x++){const i=(y*im.width+x)*4,j=(y*im.width+x+N)*4,k=(y*N+x)*4;a[k]=d[i];a[k+1]=d[i+2];a[k+2]=d[j];a[k+3]=d[i+1];}   // 岸距、天光、洞頂、水深
-    s.map={N,a};const t=s.tex=new T.Texture(im);t.flipY=false;t.generateMipmaps=false;t.minFilter=t.magFilter=T.LinearFilter;t.needsUpdate=true;for(const own of[rockMaterial(s.w.kind,s.w).userData.own,rockMaterial(s.w.kind,s.w,true).userData.own]){own.uMap.value=t;own.uMapAt.value.set(s.cx,s.cz,s.dir/s.w.map[2],1);}};
+    s.map={N,a,out:outsideWater(a,N)};const t=s.tex=new T.Texture(im);t.flipY=false;t.generateMipmaps=false;t.minFilter=t.magFilter=T.LinearFilter;t.needsUpdate=true;for(const own of[rockMaterial(s.w.kind,s.w).userData.own,rockMaterial(s.w.kind,s.w,true).userData.own]){own.uMap.value=t;own.uMapAt.value.set(s.cx,s.cz,s.dir/s.w.map[2],1);}};
   im.onerror=()=>{s.st.map=0;s.retry=G.t+8;};const src=PATH+s.w.id+'.png';if(net)net.blob(src).then(b=>{im.src=own=URL.createObjectURL(b);},im.onerror);else im.src=src;}
 /* 樹蔭：依每棵樹的位置把樹下的岩面與草地壓暗，樹才會「站」在地上 */
 function canopyShade(g,A){
@@ -553,8 +557,9 @@ function pushHull(base,head,yacht){
     if(!worst)break;hit=Math.max(hit,worst);}
   return{hit,turn};
 }
-/* 湖岸邊界：溶洞裡的水道算可航行區 */
-function navigable(x,z){const s=siteAt(x,z);if(!s||s.w.loc!=='lake')return false;return sd(x,z,s)>.5&&(ceiling(x,z)<60||z>s.w.at[1]+6);}
+/* 湖岸邊界：溶洞裡的水道（含天窗底下、貼著岩壁）算可航行區；洞後面的山谷不算 */
+function outside(s,x,z){const m=s.map,i=Math.round((s.dir*(x-s.cx)/s.w.map[2]+.5)*m.N-.5),j=Math.round((s.dir*(z-s.cz)/s.w.map[2]+.5)*m.N-.5);return i<0||j<0||i>=m.N||j>=m.N||m.out[j*m.N+i]===1;}
+function navigable(x,z){const s=siteAt(x,z);if(!s||s.w.loc!=='lake')return false;return sd(x,z,s)>0&&(z>s.w.at[1]+6||!outside(s,x,z));}
 /* 拋竿與搏魚：落點、魚的位置都要留在水裡 */
 function keepWet(from,p,m=.9){if(!siteAt(p.x,p.z)&&!siteAt(from.x,from.z))return p;const dx=p.x-from.x,dz=p.z-from.z,L=Math.hypot(dx,dz)||1;let ok=0;for(let t=0;t<=L;t+=.5){if(sd(from.x+dx*t/L,from.z+dz*t/L)<m)break;ok=t;}if(ok<L-.5){if(ok<1.8){slope(from.x,from.z,gd);p.x=from.x+gd.x*1.7;p.z=from.z+gd.z*1.7;return p;}   // 幾乎貼著岩壁：改落在朝開闊水域那一側
   ok-=.2;p.x=from.x+dx*ok/L;p.z=from.z+dz*ok/L;}return p;}

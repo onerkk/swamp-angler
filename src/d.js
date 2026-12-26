@@ -338,6 +338,8 @@ function snagTick(dt){
   }
 }
 const shoreEdge=()=>G.spot===0&&(G.loc||'lake')==='lake'?TOWN.edge:null;
+/* 船碰到湖岸線：最多停在原地，絕不能把船搬到別的地方（以前會從溶洞深處被拉回洞口） */
+function holdShore(x0,z0,x,z,R){ const r=Math.hypot(x,z), r0=Math.hypot(x0,z0); if(r<=R||r<r0) return null; if(r0>R) return {x:x0,z:z0}; const k=R/r, px=x*k, pz=z*k; return Math.hypot(px-x0,pz-z0)>Math.hypot(x-x0,z-z0)+.02?{x:x0,z:z0}:{x:px,z:pz}; }
 const shoreLimit=(x,z)=>WON.navigable(x,z)||WON.navigable(G.base.x,G.base.z)?1e6:W.shoreR(Math.atan2(x,-z));   // 溶洞水道穿過湖岸線
 /* 站著釣（碼頭、岸邊、冰湖）可以整圈轉身；坐在船上轉不了那麼多 */
 const yawLimit=a=>{const s=SPOTS[G.spot];return s.kayak?clamp(a,-1.35,1.35):s.yacht?clamp(a,-1.9,1.9):a;};
@@ -1329,7 +1331,7 @@ function updateKayak(dt){
   let nx=G.base.x,nz=G.base.z;
   if(!idle){
     nx-=Math.sin(heading)*KY.v*dt; nz-=Math.cos(heading)*KY.v*dt;
-    const r=Math.hypot(nx,nz), Rm=shoreLimit(nx,nz)-5; if(r>Rm){ nx*=Rm/r; nz*=Rm/r; KY.v*=-.2; }
+    { const h=holdShore(G.base.x,G.base.z,nx,nz,WON.navigable(nx,nz)?1e6:W.shoreR(Math.atan2(nx,-nz))-5); if(h){ nx=h.x; nz=h.z; KY.v*=-.2; } }
     if(G.loc!=='sea'&&Math.abs(nx)<2.2&&nz>-4.6&&nz<7){ if(2.2-Math.abs(nx)<nz+4.6){ nx=nx<0?-2.2:2.2; } else nz=-4.6; KY.v*=.3; }
   }
   const moved=moveBoatHull(PH,G.base,G.head,heading,nx,nz,s.yacht,s.yacht?SEA.hullDims():null,true);

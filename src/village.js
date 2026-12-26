@@ -1,5 +1,5 @@
-/* ===== 湖畔漁村 =====
-   碼頭後面能走上去的村子。建築是 tools/village 產生的真實幾何（樑柱、搭接屋瓦、窗櫺、石板），
+/* ===== 湖月新村 =====
+   碼頭後面能走上去的眷村。建築是 tools/village 產生的真實幾何（一片片的黑瓦、窗櫺、鐵窗、磚牆、浪板），
    環境遮蔽和每盞燈照到的範圍都已經烘進頂點，夜裡整村亮燈不需要任何即時光源。
    這個模組負責：載入與材質、煙與火、走動與碰撞、鏡頭、互動點。 */
 function createVillage(W,P,c){
@@ -14,52 +14,62 @@ const cove=W.coveGround?.cove,groundY=cove?cove.surface:()=>.8;
 /* ---------- 材質 ---------- */
 const tl=new T.TextureLoader();
 function tex(file,srgb,k){const t=tl.load(file);t.wrapS=t.wrapT=T.RepeatWrapping;if(srgb)t.encoding=T.sRGBEncoding;t.anisotropy=k||4;return t;}
-/* 夜裡的燈光：_GLOW 是烘好的照度，乘上物體自己的顏色再加進去 */
-function lit(m,key){
+/* 夜裡的燈光：_GLOW 是烘好的照度，乘上物體自己的顏色再加進去。
+   ao＝true 時 _GLOW 的 alpha 是環境遮蔽：只壓暗天光與反射光，太陽直接照到的地方照樣亮（以前乘在顏色上，陰影才會死黑） */
+function lit(m,key,ao){
   const prev=m.onBeforeCompile;m.onBeforeCompile=function(sh,r){prev&&prev.call(this,sh,r);sh.uniforms.uTownNight=U.night;
-    sh.vertexShader='attribute vec4 _glow;varying vec3 vGlow;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvGlow=_glow.rgb;');
-    sh.fragmentShader='uniform float uTownNight;varying vec3 vGlow;\n'+sh.fragmentShader.replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*vGlow*uTownNight*3.1;');};
-  m.customProgramCacheKey=()=>'town-'+key;return m;
+    sh.vertexShader='attribute vec4 _glow;varying vec4 vGlow;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvGlow=_glow;');
+    sh.fragmentShader='uniform float uTownNight;varying vec4 vGlow;\n'+sh.fragmentShader.replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*vGlow.rgb*uTownNight*3.1;');
+    if(ao)sh.fragmentShader=sh.fragmentShader.replace('#include <aomap_fragment>','#include <aomap_fragment>\n{float a=vGlow.w;reflectedLight.indirectDiffuse*=a;reflectedLight.indirectSpecular*=a*a;reflectedLight.directDiffuse*=mix(1.,a,.22);}');};
+  m.customProgramCacheKey=()=>'town-'+key+(ao?'-ao':'');return m;
 }
-const std=o=>new T.MeshStandardMaterial(Object.assign({vertexColors:true,metalness:0,envMapIntensity:.6,color:new T.Color(1.4,1.4,1.4)},o));
+const std=o=>new T.MeshStandardMaterial(Object.assign({vertexColors:true,metalness:0,envMapIntensity:1,color:new T.Color(1.4,1.4,1.4)},o));
 function canvas(w,h,draw){const k=document.createElement('canvas');k.width=w;k.height=h;draw(k.getContext('2d'),w,h);const t=new T.CanvasTexture(k);t.encoding=T.sRGBEncoding;t.anisotropy=8;return t;}
 const tile=t=>{t.wrapS=t.wrapT=T.RepeatWrapping;return t;};
-/* 招牌、暖簾、公告都畫在同一張圖上（分區和 build.py 的 SIGNUV 一致） */
-function signAtlas(){
-  const F='"Noto Serif TC","Source Han Serif TC","PMingLiU",serif';
-  return canvas(1024,1024,(g,w,h)=>{
-    const wood=(x,y,ww,hh,a,b)=>{const q=g.createLinearGradient(x,y,x,y+hh);q.addColorStop(0,a);q.addColorStop(1,b);g.fillStyle=q;g.fillRect(x,y,ww,hh);g.save();g.beginPath();g.rect(x,y,ww,hh);g.clip();
-      for(let i=0;i<90;i++){g.strokeStyle='rgba(20,10,4,'+(.05+Math.random()*.10)+')';g.lineWidth=.6+Math.random()*1.6;const yy=y+Math.random()*hh;g.beginPath();g.moveTo(x,yy);for(let k=0;k<=8;k++)g.lineTo(x+ww*k/8,yy+Math.sin(k*1.3+i)*3);g.stroke();}g.restore();};
-    const text=(s,x,y,size,col,sp,font)=>{g.font=(font||'900 ')+size+'px '+F;g.textAlign='center';g.textBaseline='middle';const n=s.length,step=size*(1+(sp||0));for(let i=0;i<n;i++){const xx=x+(i-(n-1)/2)*step;g.fillStyle='rgba(0,0,0,.55)';g.fillText(s[i],xx+3,y+4);g.fillStyle=col;g.fillText(s[i],xx,y);}};
-    wood(0,0,1024,256,'#3b2415','#28170c');text('湖月釣具',512,118,150,'#e7c98a',.16);g.font='600 30px '+F;g.fillStyle='#c9a565';g.textAlign='center';g.fillText('鉤線・浮標・路亞・修竿',512,224);
-    wood(0,256,1024,256,'#4a2413','#2f150b');text('湖畔食堂',512,374,150,'#f3dfb4',.16);g.font='600 30px '+F;g.fillStyle='#d8b07a';g.fillText('今日湖鮮・熱湯・溫茶',512,480);
-    // 暖簾：藍染布，白色家紋與字
-    {const q=g.createLinearGradient(0,512,0,768);q.addColorStop(0,'#1d2f4c');q.addColorStop(1,'#15243c');g.fillStyle=q;g.fillRect(0,512,1024,256);for(let i=0;i<1800;i++){g.fillStyle='rgba(255,255,255,'+Math.random()*.035+')';g.fillRect(Math.random()*1024,512+Math.random()*256,1,3);}
-      for(let i=1;i<5;i++){g.fillStyle='rgba(0,0,0,.35)';g.fillRect(1024*i/5-2,560,4,208);}
-      g.strokeStyle='#e8e4d6';g.lineWidth=7;for(const x of[102,922]){g.beginPath();g.arc(x,650,58,0,7);g.stroke();g.beginPath();g.moveTo(x-34,664);g.quadraticCurveTo(x,622,x+34,664);g.quadraticCurveTo(x,692,x-34,664);g.stroke();}
-      ['湖','の','幸'].forEach((s,i)=>{g.font='900 132px '+F;g.textAlign='center';g.textBaseline='middle';g.fillStyle='#ece7d8';g.fillText(['湖','之','鮮'][i],307+i*205,650);});}
-    wood(0,768,512,128,'#4d2f1a','#36200f');text('漁村公告',256,832,74,'#ecd39b',.12);
-    wood(0,896,256,128,'#4b3019','#2f1c0d');text('漁家',128,960,72,'#ead6a4',.1);
-    wood(256,896,256,128,'#5a2a18','#3a180c');text('活餌',384,960,72,'#f0dcae',.1);
-    // 公告紙張
-    wood(512,768,512,256,'#6a4a2c','#573a20');const paper=(x,y,ww,hh,r,col,lines,title)=>{g.save();g.translate(x+ww/2,y+hh/2);g.rotate(r);g.shadowColor='rgba(0,0,0,.5)';g.shadowBlur=7;g.shadowOffsetY=3;g.fillStyle=col;g.fillRect(-ww/2,-hh/2,ww,hh);g.shadowColor='transparent';
-      g.fillStyle='#4a2d18';g.font='900 17px '+F;g.textAlign='center';g.textBaseline='middle';g.fillText(title,0,-hh/2+17);g.fillStyle='rgba(60,40,24,.55)';for(let i=0;i<lines;i++)g.fillRect(-ww/2+12,-hh/2+34+i*12,(ww-24)*(i===lines-1?.55:.75+.25*Math.random()),2.6);
-      g.fillStyle='#a5281c';g.beginPath();g.arc(0,-hh/2+4,4.5,0,7);g.fill();g.restore();};
-    paper(530,784,118,146,-.05,'#efe3c4',7,'今日委託');paper(662,790,104,120,.04,'#e9d9b2',5,'湖況');paper(782,782,130,150,-.02,'#f3ead2',7,'釣魚大賽');paper(926,794,86,112,.07,'#e4d2a6',5,'尋物');paper(548,934,150,78,.03,'#e7d8b6',3,'明日天氣');paper(716,930,120,84,-.04,'#efe1bd',3,'收購漁獲');paper(858,936,142,76,.02,'#eadcb9',3,'渡船時刻');
-  });
+/* ---------- 老牆：灰泥、剝落的漆、露出來的紅磚 ----------
+   頂點顏色是漆色，alpha 是漆還剩多少。貼圖的 alpha 是掃描出來的掉漆形狀；兩者合起來決定哪裡還有漆、哪裡是水泥、哪裡露磚。
+   霉斑與雨水痕用同一張掃描圖，取不同比例，近看遠看都不會看出重複。 */
+const WALL=`
+vec2 q=vUv;vec4 P=texture2D(map,q*.46);float keep=(P.a-.3)/.7,wear=1.-vColor.a;
+vec3 G1=texture2D(uGrime,q*.37).rgb*1.8,G2=texture2D(uGrime,vec2(q.x*.83,q.y*.10)+.37).rgb*1.8;float L=texture2D(uGrime,q*.071+.21).g*1.8-1.;
+float t=mix(-.35,1.15,smoothstep(.20,.86,wear+L*.34)),paint=smoothstep(t-.12,t+.12,keep);
+float bare=smoothstep(-.02,.04,wear+L*.52+(keep-.5)*.20-.74);
+vec3 coat=P.rgb*1.6*vColor.rgb*1.4,cem=P.rgb*1.6*vec3(.47,.455,.425),bk=texture2D(uBrick,q/2.7).rgb;bk=mix(vec3(dot(bk,vec3(.33))),bk,1.12)*vec3(.66,.60,.58);
+vec3 col=mix(cem,coat,paint);col=mix(col,bk,bare);col*=1.-1.5*bare*(1.-bare);
+float dirt=clamp(.30+wear*1.25,0.,1.);col*=mix(vec3(1.),clamp(G1,.22,1.25),dirt*.66);col*=mix(vec3(1.),clamp(G2,.2,1.12),.20+dirt*.40);
+diffuseColor.rgb*=col;float wallBare=bare;`;
+const COAT=(bare,k)=>`
+vec4 P=texture2D(map,vUv);float keep=(P.a-.3)/.7,wear=1.-vColor.a,n=texture2D(map,vUv*.23+.31).a;
+float t=mix(-.42,1.10,wear),paint=smoothstep(t-.16,t+.16,keep*.72+(n-.3)*.4);
+diffuseColor.rgb*=mix(P.rgb*${bare},P.rgb*${k}*vColor.rgb*1.4,paint);float coatK=paint;`;
+function aged(m,key,o){
+  lit(m,key,true);const prev=m.onBeforeCompile;
+  m.onBeforeCompile=function(sh,r){prev.call(this,sh,r);Object.assign(sh.uniforms,o.u||{});let f=sh.fragmentShader;
+    f=(o.head||'')+f.replace('#include <map_fragment>',o.map||'#include <map_fragment>').replace('#include <color_fragment>',o.map?'':'#include <color_fragment>\ndiffuseColor.a=1.;');
+    if(o.normal)f=f.replace('#include <normal_fragment_maps>',o.normal);if(o.rough)f=f.replace('#include <roughnessmap_fragment>',o.rough);if(o.face)f=f.replace('#include <normal_fragment_begin>','float faceDirection=1.;vec3 normal=normalize(vNormal);vec3 geometryNormal=normal;');
+    sh.fragmentShader=f;if(o.vertex)sh.vertexShader='uniform float uTownTime;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n'+o.vertex);};
+  return m;
 }
 let mats=null;
 function materials(){
-  const n=f=>tex(DIR+'tex/'+f+'_n.webp'),d=(f,k)=>tex(DIR+'tex/'+f+'_d.webp',true,k||8),H='models/home/';
-  const m=(k,o)=>lit(std(o),k);
-  return{
-    siding:m('a',{map:d('siding'),normalMap:n('siding'),roughness:.82,color:new T.Color(3.1,2.62,2.15)}),boards:m('a',{map:d('boards'),normalMap:n('boards'),roughness:.8,color:new T.Color(2.5,2.15,1.8)}),shake:m('a',{map:d('shake'),normalMap:n('shake'),roughness:.9}),redshake:m('a',{map:d('redshake'),normalMap:n('redshake'),roughness:.86}),
-    thatch:m('a',{map:d('thatch'),normalMap:n('thatch'),roughness:.96,color:new T.Color(1.9,1.65,1.25)}),stone:m('a',{map:d('stone'),normalMap:n('stone'),roughness:.93}),green:m('a',{map:d('green'),normalMap:n('green'),roughness:.7}),cedar:m('a',{map:d('cedar'),normalMap:n('cedar'),roughness:.72,color:new T.Color(.74,.70,.66)}),
-    flag:m('a',{map:d('flag'),normalMap:n('flag'),roughness:.88,color:new T.Color(1.85,1.85,1.8)}),beam:m('a',{map:tex(H+'dark_wood_diff.jpg',true),normalMap:tex(H+'dark_wood_nor.jpg'),roughness:.8,color:new T.Color(3.3,3.1,2.85)}),deck:m('a',{map:tex(H+'wood_floor_deck_diff.jpg',true),normalMap:tex(H+'wood_floor_deck_nor.jpg'),roughness:.8,color:new T.Color(1.75,1.6,1.4)}),
-    plain:m('b',{roughness:.62}),sign:m('c',{map:signAtlas(),roughness:.78,side:T.DoubleSide,color:new T.Color(1.3,1.3,1.3)}),
-    net:m('d',{map:tile(canvas(128,128,(g,w)=>{g.clearRect(0,0,w,w);g.strokeStyle='#7d8b76';g.lineWidth=4;g.beginPath();for(let i=-4;i<8;i++){g.moveTo(i*32,0);g.lineTo(i*32+128,128);g.moveTo(i*32+32,0);g.lineTo(i*32-96,128);}g.stroke();})),alphaTest:.3,side:T.DoubleSide,roughness:1}),
-    lamp:std({color:0xcdb88c,emissive:0xff8a2a,roughness:.6}),paper:std({color:0xb3241a,emissive:0xff2406,roughness:.7}),
-    glass:std({color:0x26333a,roughness:.09,envMapIntensity:1.35,emissive:0xffffff,emissiveMap:windowGlow()}),
+  const n=f=>tex(DIR+'tex/'+f+'_n.webp'),d=(f,k)=>tex(DIR+'tex/'+f+'_d.webp',true,k||8),white=new T.Color(1,1,1),time={uTownTime:U.time};
+  const grime=d('grime'),brick=d('brick'),brickN=n('brick'),clip=(f,k)=>{const t=tex(DIR+'tex/'+f+'.webp',true,k||8);return t;};
+  const wall=aged(std({map:d('wall'),normalMap:n('wall'),roughness:.93,color:white}),'wall',{u:{uGrime:{value:grime},uBrick:{value:brick},uBrickN:{value:brickN}},head:'uniform sampler2D uGrime,uBrick,uBrickN;\n',map:WALL,
+    normal:'{vec3 mapN=mix(texture2D(normalMap,vUv*.46).xyz,texture2D(uBrickN,vUv/2.7).xyz,wallBare)*2.-1.;mapN.xy*=mix(.75,1.15,wallBare);normal=perturbNormal2Arb(-vViewPosition,normal,mapN,faceDirection);}'});
+  return{wall,
+    paint:aged(std({map:d('paint'),normalMap:n('paint'),roughness:.66,color:white}),'paint',{map:COAT('.66','2.2'),rough:'float roughnessFactor=mix(.92,.56,coatK);'}),
+    tin:aged(std({map:d('tin'),roughness:.6,color:white,side:T.DoubleSide,envMapIntensity:.75}),'tin',{map:COAT('.99','1.8'),rough:'float roughnessFactor=mix(.95,.46,coatK);'}),
+    tile:aged(std({map:grime,roughness:.86,color:white,envMapIntensity:.7}),'tile',{map:'vec3 g=texture2D(map,vUv).rgb*1.8,h=texture2D(map,vUv*.21+.4).rgb*1.8;diffuseColor.rgb*=vColor.rgb*1.4*clamp(g*g,.35,1.5)*mix(vec3(1.),h,.6);'}),
+    slab:aged(std({map:d('slab'),normalMap:n('slab'),roughness:.9,color:white}),'slab',{u:{uGrime:{value:grime}},head:'uniform sampler2D uGrime;\n',map:'vec3 g=texture2D(uGrime,vUv*.63).rgb*1.8;vec3 b=texture2D(map,vUv).rgb,h=texture2D(uGrime,vUv*.19+.3).rgb*1.8;b=mix(vec3(dot(b,vec3(.34))),b,.8);diffuseColor.rgb*=mix(b,vec3(.40,.385,.35),.42)*vColor.rgb*.76*clamp(g*g,.34,1.25)*mix(vec3(1.),clamp(h,0.,1.2),.7);'}),
+    cedar:aged(std({map:d('cedar'),normalMap:n('cedar'),roughness:.72,color:new T.Color(.86,.82,.76)}),'cedar',{}),
+    mosaic:aged(std({map:clip('mosaic'),roughness:.20,envMapIntensity:1.1}),'mosaic',{}),
+    plain:aged(std({roughness:.50}),'plain',{}),steel:aged(std({roughness:.36,metalness:.82,envMapIntensity:1.15}),'steel',{}),
+    sign:aged(std({map:clip('signs',12),roughness:.80,alphaTest:.45,color:white,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),'sign',{map:'diffuseColor*=texture2D(map,vUv);'}),
+    cloth:aged(std({map:clip('cloth'),roughness:.94,alphaTest:.5,side:T.DoubleSide,color:white}),'cloth',{u:time,map:'diffuseColor*=texture2D(map,vUv);',vertex:'transformed+=vec3(.020,0.,.028)*sin(uTownTime*1.6+position.x*1.9+position.y*2.6+position.z*1.3)+vec3(.010)*sin(uTownTime*3.7+position.y*5.+position.x*4.);'}),
+    vine:aged(std({map:clip('vine'),roughness:.72,alphaTest:.42,side:T.DoubleSide,color:white,envMapIntensity:.9}),'vine',{u:time,face:true,map:'diffuseColor*=texture2D(map,vUv);diffuseColor.rgb*=vColor.rgb*1.4;',vertex:'transformed+=vec3(.012,.006,.012)*sin(uTownTime*1.9+position.x*3.1+position.y*4.3+position.z*2.7);'}),
+    net:lit(std({map:tile(canvas(128,128,(g,w)=>{g.clearRect(0,0,w,w);g.strokeStyle='#5d8f7c';g.lineWidth=4;g.beginPath();for(let i=-4;i<8;i++){g.moveTo(i*32,0);g.lineTo(i*32+128,128);g.moveTo(i*32+32,0);g.lineTo(i*32-96,128);}g.stroke();})),alphaTest:.3,side:T.DoubleSide,roughness:1}),'net',true),
+    lamp:std({color:0xe8dcc0,emissive:0xffb060,roughness:.5}),paper:std({color:0xb3241a,emissive:0xff2406,roughness:.62}),
+    glass:std({color:0x44524f,roughness:.16,envMapIntensity:1.25,emissive:0xffffff,emissiveMap:windowGlow()}),
     pane:new T.MeshStandardMaterial({color:0xbfd3d6,transparent:true,opacity:.13,roughness:.04,envMapIntensity:1.6,depthWrite:false})};
 }
 /* 窗裡的燈光：暖色、上亮下暗，兩側有窗簾的影子 */
@@ -74,14 +84,20 @@ function bounded(im,list){
   g.boundingSphere=all.getBoundingSphere(new T.Sphere());g.boundingBox=all;im.geometry=g;im.frustumCulled=true;return im;
 }
 const PROPS=[ // 檔案, x, z, 轉向, 尺寸, 高度位移, 倒向
-  ['wooden_picnic_table',8.0,22.4,.5,1],['wooden_picnic_table',5.2,26.6,-.35,1],['painted_wooden_bench',-6.05,23.1,2.2,1],['painted_wooden_bench',-1.95,14.2,1.5,1],
-  ['stone_fire_pit',.6,21.2,0,.62],['wooden_stool_02',-.95,20.0,.7,1],['wooden_stool_02',2.35,20.5,-.9,1],['wooden_stool_02',1.3,23.0,2.8,1],
-  ['hand_truck',-6.2,15.6,2.5,1],['ocean_buoy',-5.0,12.9,.3,.42,-.18,.12],['rubber_boots',.02,31.35,3.1,1,.0],['standing_chalkboard_01',5.65,17.25,-1.9,1],
-  ['watering_can_metal_01',3.45,31.0,1.0,1],['wicker_basket_02',-8.15,12.0,.6,1],['wicker_basket_02',7.25,15.2,1.9,.9],['concrete_cat_statue',-6.35,17.05,1.9,1],
-  ['wooden_axe_02',4.7,34.4,.4,1,.42,.5],['planter_pot_clay',-6.75,21.75,0,1.25],['planter_pot_clay',3.95,31.35,0,1.4],['planter_pot_clay',-1.25,31.2,0,1.2]];
+  ['painted_wooden_bench',-6.05,23.1,2.2,1],['painted_wooden_bench',-1.95,14.2,1.5,1],['wooden_stool_02',-.95,20.0,.7,1],['wooden_stool_02',2.35,20.5,-.9,1],['wooden_stool_02',1.3,23.0,2.8,1],
+  ['hand_truck',-6.2,15.6,2.5,1],['ocean_buoy',-5.0,12.9,.3,.42,-.18,.12],['rubber_boots',3.25,31.45,3.1,1],['standing_chalkboard_01',5.65,17.25,-1.9,1],
+  ['watering_can_metal_01',3.45,31.0,1.0,1],['wicker_basket_02',-8.15,12.0,.6,1],['wicker_basket_02',7.25,15.4,1.9,.9],['concrete_cat_statue',-6.35,17.05,1.9,1],
+  ['planter_pot_clay',-6.75,21.75,0,1.25],['planter_pot_clay',4.7,31.45,0,1.4],['planter_pot_clay',-1.25,31.2,0,1.2],
+  ['plastic_monobloc_chair_01',-8.15,26.45,2.3,1],['plastic_monobloc_chair_01',-6.95,28.75,1.9,1],['plastic_monobloc_chair_01',7.9,9.95,3.0,1],['plastic_monobloc_chair_01',10.0,24.9,-2.4,1],
+  ['potted_plant_01',-2.42,9.45,.4,1],['potted_plant_01',2.86,9.5,2.1,1],['potted_plant_01',-6.05,16.7,1.2,.95],['potted_plant_01',9.5,26.0,2.9,1],['potted_plant_01',-7.35,29.35,.2,.9],
+  ['potted_plant_02',.95,31.5,.6,1],['potted_plant_02',10.6,10.25,2.2,1],['potted_plant_02',-9.35,24.8,1.4,1],['potted_plant_02',-4.35,24.05,3.,1.1],
+  ['potted_plant_04',-2.62,14.85,.3,1.5,1.035],['potted_plant_04',-2.62,15.45,1.3,1.7,1.035],['potted_plant_04',2.95,14.56,.8,1.6,1.355],['potted_plant_04',5.1,14.68,2.2,1.5,1.355],
+  ['plastic_crate_02',-6.55,22.55,.3,1],['plastic_crate_02',8.55,15.35,1.2,1],['plastic_crate_02',-10.2,8.95,.9,1],['cardboard_box_01',9.15,15.3,.2,1],['cardboard_box_01',-6.4,21.35,1.2,.9],
+  ['wooden_broom',-7.45,25.35,2.1,1,.10,.16],['dustpan',-7.05,25.2,.8,1],['old_tyre',-8.75,12.75,.4,1,.09,1.5],['old_tyre',-8.55,12.6,1.4,1,.24,1.56],['old_tyre',12.95,24.2,.9,1,.09,1.5],
+  ['barrel_03',-6.55,33.0,.3,1],['barrel_03',12.95,11.2,1.3,1],['barrel_03',7.05,15.95,.3,1],['plastic_bottle_gallon',-8.35,9.75,.4,1.2],['plastic_bottle_gallon',7.55,15.85,1.4,1.2],['round_wooden_table_02',-7.75,27.75,.3,.9]];
 const OLD=[ // 遊戲原本就有的掃描道具，減面後的版本（tools/village/recycle.mjs）
-  ['wine_barrel_01',-6.05,16.1,.3,1],['wine_barrel_01',-6.0,21.9,1.4,1],['wine_barrel_01',8.6,14.9,.8,1],['wooden_crate_01',-7.4,14.9,.5,1],['wooden_crate_01',-6.7,14.4,1.3,1],['wooden_crate_01',-9.1,9.3,.4,1],['wooden_crate_01',-8.6,9.8,1.1,.9],
-  ['lifebuoy',-7.05,22.35,1.77,1,1.55],['wooden_bucket_01',-5.2,10.2,.2,1],['wooden_bucket_01',2.9,33.0,1.1,1],['fishermans_hat',5.55,26.75,.6,1,.78],['pot_enamel_01',8.05,22.2,.4,1,.76],['vintage_oil_lamp',7.7,22.75,.4,1,.76],['wooden_crate_02',5.4,33.9,1.57,1]];
+  ['wooden_crate_01',-7.4,14.9,.5,1],['wooden_crate_01',-6.7,14.4,1.3,1],['wooden_crate_01',-9.9,9.3,.4,.9],
+  ['lifebuoy',-7.05,22.35,1.77,1,1.55],['wooden_bucket_01',-5.2,10.7,.2,1],['wooden_bucket_01',5.35,31.7,1.1,1],['fishermans_hat',5.55,26.75,.6,1,.80],['pot_enamel_01',8.18,22.42,.4,1,.80]];
 /* 同一種道具的每個零件都變成實例：再多張長椅也只是一次繪製 */
 function placeSet(dir,list){
   const by=new Map();for(const it of list){if(!by.has(it[0]))by.set(it[0],[]);by.get(it[0]).push(it);}
@@ -108,7 +124,7 @@ function load(){
   if(loading||ready||!cove)return;loading=true;
   Promise.all([glb(DIR+'village.glb'),fetch(DIR+'village.json').then(r=>{if(!r.ok)throw Error(r.status);return r.json();})]).then(([g,j])=>{
     bake=j;bake.ao=bytes(j.ao);bake.glow=bytes(j.glow);solids=j.solids.concat([[-5.6,33.4,.3],[8.9,32.6,.3],[-4.2,28.9,.28],[-14.6,31.6,.4]],(W.coveTrees||[]).filter(q=>!q[4]&&hamletZone.at(q[0],q[2])<.5).map(q=>[q[0],q[2],.10+.030*q[3]]));decks=j.decks||[];spots=j.spots.concat([['nets',-5.45,11.95,1.9],['bench',-.85,14.45,1.35]]);mats=materials();
-    g.scene.traverse(o=>{if(!o.isMesh)return;const k=o.name.replace('village_','')||o.material.name;o.material=mats[k]||mats[o.material.name]||mats.plain;o.name='town-'+k;o.receiveShadow=!/lamp|paper|glass|pane/.test(k);o.castShadow=!/lamp|glass|pane|flag|net|plain|sign/.test(k);o.renderOrder=k==='pane'?2:0;});
+    g.scene.traverse(o=>{if(!o.isMesh)return;const k=o.name.replace('village_','')||o.material.name;o.material=mats[k]||mats[o.material.name]||mats.plain;o.name='town-'+k;o.receiveShadow=!/lamp|paper|glass|pane/.test(k);o.castShadow=!/lamp|glass|pane|slab|net|sign|mosaic|steel/.test(k);o.renderOrder=k==='pane'?2:0;});
     root.add(g.scene);dressGround();plants();makeSmoke(j.smoke||[]);makeFire();boat();menuBoard();makeHalo(j.lamps);ready=true;c.changed&&c.changed();
     placeSet(DIR,PROPS);placeSet(DIR,OLD);flowers();mirror();
   }).catch(e=>{loading=false;console.warn('漁村載入失敗',e);setTimeout(load,20000);});
@@ -116,13 +132,13 @@ function load(){
 /* 地形頂點加上遮蔽與燈光；路和廣場四周踩實的土比較淡 */
 function dressGround(){
   const g=cove.geometry,p=g.attributes.position,col=g.attributes.color,gl=new Float32Array(p.count*4);
-  for(let i=0;i<p.count;i++){const x=p.getX(i),z=p.getZ(i),k=hamletZone.at(x,z);if(k<=0){const w=.8*clamp(1.35-lakeTrails.dist(x,z)/.62,0,1);if(w>0)col.setXYZ(i,lerp(col.getX(i),.92,w),lerp(col.getY(i),.82,w),lerp(col.getZ(i),.66,w));continue;}const a=field('ao',x,z)[0],w=glowAt(x,z);gl.set([w[0]/2,w[1]/2,w[2]/2,1],i*4);const t=lerp(1,.30+.70*a,k),worn=tread(x,z)*k;
+  for(let i=0;i<p.count;i++){const x=p.getX(i),z=p.getZ(i),k=hamletZone.at(x,z);if(k<=0){const w=.8*clamp(1.35-lakeTrails.dist(x,z)/.62,0,1);if(w>0)col.setXYZ(i,lerp(col.getX(i),.92,w),lerp(col.getY(i),.82,w),lerp(col.getZ(i),.66,w));continue;}const a=field('ao',x,z)[0],w=glowAt(x,z);gl.set([w[0]/2,w[1]/2,w[2]/2,1],i*4);const t=lerp(1,(.58+.42*a)*1.26,k),worn=tread(x,z)*k;
     col.setXYZ(i,lerp(col.getX(i),.92,worn)*t,lerp(col.getY(i),.82,worn)*t,lerp(col.getZ(i),.66,worn)*t);}
   col.needsUpdate=true;g.setAttribute('_glow',new T.BufferAttribute(gl,4));
 }
 if(W.coveGround)lit(W.coveGround.mat,'ground');
-const LANES=[[0,6,.1,9],[.1,9,.5,12.5],[.5,12.5,.6,16.5],[-2.6,20.2,-5.4,19],[4.6,19.8,7.3,18.6],[.9,25.4,1.5,28.4],[1.5,28.4,2.3,31.4],[-1,14,-7,11.5]];
-function laneDist(x,z){let d=Math.abs(Math.hypot(x-.6,z-21.2)-2.6)-2.2;for(const [a,b,e,f] of LANES){const t=clamp(((x-a)*(e-a)+(z-b)*(f-b))/((e-a)**2+(f-b)**2),0,1);d=Math.min(d,Math.hypot(x-a-(e-a)*t,z-b-(f-b)*t)-.85);}return d;}
+const LANES=[[.05,6.3,.1,9,1.18],[.1,9,.5,12.5,1.18],[.5,12.5,.6,16.8,1.18],[-2.6,20.2,-5.4,19.2,1.1],[4.6,19.8,7.6,18.8,1.2],[.9,25,1.6,28,1.02],[1.6,28,2.25,31.4,1.02],[2.2,11.7,.6,12,.85],[-3,24,-7.2,27.4,.85],[4.4,24.2,9.2,26.3,.9],[2.6,9.2,9,9.2,.8]];
+function laneDist(x,z){let d=Math.hypot(x-.6,z-21.2)-5;for(const [a,b,e,f,w] of LANES){const t=clamp(((x-a)*(e-a)+(z-b)*(f-b))/((e-a)**2+(f-b)**2),0,1);d=Math.min(d,Math.hypot(x-a-(e-a)*t,z-b-(f-b)*t)-w);}return d;}
 const tread=(x,z)=>Math.max(clamp(1-laneDist(x,z)/1.5,0,1),.85*clamp(1.35-lakeTrails.dist(x,z)/.62,0,1));
 /* 站在漁村或碼頭上時，水面照不到背後的房子和草：倒影那一趟整村不畫，省下將近一半的繪製 */
 function mirror(){const before=W.onReflection;W.onReflection=on=>{before?.(on);if(on){root.userData.back=root.visible;if(root.visible&&G.spot===0&&(!W.townPose||Math.abs(me.x)<12))root.visible=false;}else if(root.userData.back)root.visible=true;};}
@@ -130,7 +146,7 @@ let meadow=null;
 function plants(){meadow=createMeadow(T,{root,groundY,laneDist,trail:(x,z)=>lakeTrails.dist(x,z),inSolid,deckAt,glowAt,trees:W.coveTrees||[],lit,U,wx:W.U,shoreZ:x=>{const s=W.coveShoreZ?W.coveShoreZ(x):0;return Number.isFinite(s)?s:-99;},low:window.__GFX==='low'});}
 /* 花：窗台、花盆、牆腳。每個檔案裡有好幾株，挑著種 */
 function flowers(){
-  const F=[['flower_gazania',[[-6.75,21.75,.30],[3.95,31.35,.33],[-7.2,22.9,.0],[4.7,30.9,.0],[8.6,13.9,0],[-13.6,17.2,0],[6.2,13.4,0],[-3.3,25.9,0]],.85],['periwinkle_plant',[[-1.25,31.2,.28],[-2.4,31.9,0],[4.9,32.5,0],[-6.1,24.3,0],[2.9,14.3,0],[-3.4,12.9,0],[9.3,26.1,0]],.55],['shrub_04',[[-13.8,20.6,.001],[14.2,21.9,.001],[-3.6,34.2,.001],[6.6,36.2,.001]],.9]];
+  const F=[['flower_gazania',[[-6.75,21.75,.30],[4.7,31.45,.33],[-7.2,22.9,.0],[4.7,30.9,.0],[4.9,15.7,0],[-13.6,17.2,0],[4.95,11.2,0],[-3.3,25.9,0]],.85],['periwinkle_plant',[[-1.25,31.2,.28],[-2.4,31.9,0],[4.9,32.5,0],[-6.1,24.3,0],[2.9,14.3,0],[-3.4,12.9,0],[8.7,26.6,0]],.55],['shrub_04',[[-13.8,20.6,.001],[14.2,21.9,.001],[-3.6,34.2,.001],[6.6,36.2,.001]],.9]];
   for(const [name,at,s] of F)glb(DIR+name+'.glb').then(g=>{const kids=[];g.scene.updateMatrixWorld(true);g.scene.traverse(m=>{if(m.isMesh)kids.push(m);});if(!kids.length)return;
     const put=new Map();at.forEach(([x,z,dy],i)=>{for(let k=0;k<(dy?1:2);k++){const m=kids[(i*2+k)%kids.length],b=new T.Box3().setFromObject(m),ct=b.getCenter(V()),q=new T.Matrix4().compose(V(x+(k?.34:0),groundY(x,z)+(dy>.01?dy:-.02),z+(k?.2:0)),new T.Quaternion().setFromAxisAngle(V(0,1,0),i*1.7+k*2.2),V(s,s,s).multiplyScalar(.85+.3*((i*7+k*3)%5)/5)).multiply(new T.Matrix4().makeTranslation(-ct.x,-b.min.y,-ct.z)).multiply(m.matrixWorld);if(!put.has(m))put.set(m,[]);put.get(m).push(q);}});
     for(const [m,list] of put){const mt=m.material.clone();mt.transparent=false;mt.alphaTest=.4;mt.side=T.DoubleSide;mt.envMapIntensity=.6;const im=new T.InstancedMesh(m.geometry,mt,list.length);list.forEach((q,i)=>im.setMatrixAt(i,q));im.name='town-'+name;im.castShadow=im.receiveShadow=true;root.add(bounded(im,list));}
@@ -161,7 +177,7 @@ function makeFire(){
    'void main(){vec2 p=vec2(q.x-.5,q.y);float s=n(vec2(p.x*5.,p.y*3.4-t*2.3))*.62+n(vec2(p.x*11.,p.y*7.-t*3.9))*.38;p.x+=(s-.5)*.34*p.y;float w=.27*(1.-p.y)*(.55+.9*p.y)+.04;float f=smoothstep(1.,.12,abs(p.x)/w)*smoothstep(0.,.08,p.y)*smoothstep(1.02,.25,p.y+s*.62-.12);vec3 c=mix(vec3(1.,.10,.01),vec3(1.,.42,.06),smoothstep(.10,.60,f));c=mix(c,vec3(1.,.80,.36),smoothstep(.66,1.,f));gl_FragColor=vec4(c*(1.3+.5*s),min(1.,f*1.25));\n#include <encodings_fragment>\n}';
   const m=new T.ShaderMaterial({uniforms:{t:U.time},vertexShader:vs,fragmentShader:fs,transparent:true,depthWrite:false});
   fire=new T.Mesh(new T.PlaneGeometry(.80,.86),m);fire.position.set(.6,groundY(.6,21.2)+.53,21.2);fire.frustumCulled=false;fire.renderOrder=3;root.add(fire);
-  const logs=new T.Group();for(let i=0;i<4;i++){const l=new T.Mesh(new T.CylinderGeometry(.045,.055,.72,9),mats.beam);l.geometry.setAttribute('color',new T.Float32BufferAttribute(new Array(l.geometry.attributes.position.count*3).fill(.32),3));l.position.y=.17;l.rotation.set(1.05,i*1.57+.4,0,'YXZ');logs.add(l);}logs.position.set(.6,groundY(.6,21.2),21.2);root.add(logs);
+  const logs=new T.Group();for(let i=0;i<4;i++){const l=new T.Mesh(new T.CylinderGeometry(.045,.055,.72,9),mats.cedar);l.geometry.setAttribute('color',new T.Float32BufferAttribute(new Array(l.geometry.attributes.position.count*3).fill(.32),3));l.position.y=.17;l.rotation.set(1.05,i*1.57+.4,0,'YXZ');logs.add(l);}logs.position.set(.6,groundY(.6,21.2),21.2);root.add(logs);
 }
 
 /* ---------- 地面、碰撞 ---------- */
