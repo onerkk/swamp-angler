@@ -6,6 +6,9 @@ const HOUSE_MODELS={sofa_02:'sofa',sofa_03:'luohan',Ottoman_01:'footstool',throw
   potted_plant_01:'plant',wicker_basket_01:'basket',nettle_plant:'nettle',planter_box_01:'planter1',planter_box_02:'planter2',pot_enamel_01:'enamel'};
 /* 舊檔名 → 新家具。小屋的程式仍用舊名字要模型，擺放、互動都不用改 */
 function houseModel(file){const m=/^models\/home\/(\w+)\.glb$/.exec(file);return m&&HOUSE_MODELS[m[1]]?'models/house/'+HOUSE_MODELS[m[1]]+'.glb':file;}
+/* 進門一定會用到的檔案：在村裡閒著時先存進手機，推開門就到 */
+function houseFiles(){const t='atlas atlas_n dado dado_n decor leather oldwood plaster plaster_n rose rush terra2 terrazzo tile'.split(' ').map(n=>'tex/'+n+'.webp'),l='sky sun lamp fire tank wall'.split(' ').map(n=>'lm_'+n+'.webp');
+  return['house.glb','house.json',...l,'age.webp','pane.webp',...t,...new Set(Object.values(HOUSE_MODELS))].map(f=>'models/house/'+(/\./.test(f)?f:f+'.glb'));}
 /* 一天裡窗外的天光（線性）：時刻, r, g, b */
 const HOUSE_SKY=[[0,.018,.028,.052],[4.7,.018,.028,.052],[5.6,.22,.27,.40],[6.6,.92,.82,.78],[8.5,1.62,1.62,1.60],[12,2.05,2.12,2.20],[15,1.92,1.92,1.86],[16.8,1.55,1.32,1.04],[18,.86,.54,.40],[18.8,.24,.21,.30],[19.8,.026,.038,.068],[24,.018,.028,.052]];
 function houseSky(h){h=((h%24)+24)%24;let i=1;while(HOUSE_SKY[i][0]<h)i++;const a=HOUSE_SKY[i-1],b=HOUSE_SKY[i],k=(h-a[0])/(b[0]-a[0]);return[1,2,3].map(j=>a[j]+(b[j]-a[j])*k);}
@@ -26,8 +29,8 @@ const U={uSky:{value:V()},uSunB:{value:V()},uLamp:{value:V()},uFire:{value:V()},
   uViewA:{value:null},uViewB:{value:null},uViewK:{value:0},uViewL:{value:1},uMir:{value:null},uMirM:{value:new T.Matrix4()},uMirOn:{value:0},uLmA:{value:null},uLmB:{value:null},uAge:{value:null},uFrost:{value:null},uGlowC:{value:V()},uGlowW:{value:V()},uRain:{value:0},uEye:{value:V()}};
 /* 這一版引擎不會替基本材質更新 cameraPosition：每次要畫之前自己記下是哪一台鏡頭（倒影、環境、畫面各是一台） */
 const eye=(r,s,k)=>{U.uEye.value.setFromMatrixPosition(k.matrixWorld);};
-const owned=[],tl=new T.TextureLoader();
-function tex(f,o={}){const t=tl.load(f,o.ready);t.wrapS=t.wrapT=o.clamp?T.ClampToEdgeWrapping:T.RepeatWrapping;if(o.srgb!==false)t.encoding=T.sRGBEncoding;t.anisotropy=o.an||4;owned.push(t);return t;}
+const owned=[],tl=new T.TextureLoader();let coming=0;
+function tex(f,o={}){coming++;const got=()=>{coming--;},t=tl.load(f,got,undefined,got);t.wrapS=t.wrapT=o.clamp?T.ClampToEdgeWrapping:T.RepeatWrapping;if(o.srgb!==false)t.encoding=T.sRGBEncoding;t.anisotropy=o.an||4;owned.push(t);return t;}
 /* ---------- 著色器 ---------- */
 const HEAD=`
 uniform vec3 uSky,uSunB,uLamp,uFire,uTank,uWall,uSunC,uSunD,uCubeP;uniform samplerCube uCube;uniform sampler2D uPane;uniform float uCubeOn,uT;uniform vec3 uEye;
@@ -326,13 +329,21 @@ function tags(dt){
 }
 function wrap(h){
   home=h;S=h.scene;cam=h.cam;const o={};for(const k of Object.keys(h)){const d=Object.getOwnPropertyDescriptor(h,k);if(d.get)Object.defineProperty(o,k,d);else o[k]=h[k];}
-  o.enter=()=>{const r=h.enter();S=h.scene;cam=h.cam;dirty=true;cubeSig='';boot();return r;};
+  o.enter=()=>{const r=h.enter();S=h.scene;cam=h.cam;dirty=true;cubeSig='';readyAt=heldAt=0;boot();return r;};
   o.render=dt=>{try{before(Math.min(.1,dt||0));}catch(e){if(!failed){failed=true;c.report&&c.report('old-house',e.message);console.warn('old house',e);}}return h.render(dt);};
   o.exit=()=>{const r=h.exit();sleep();return r;};
   return o;
 }
 /* 離開小屋：貼圖與倒影先從顯示卡放掉，再進來時自動重傳 */
 function sleep(){owned.forEach(t=>t.dispose());if(cubes){cubes.forEach(q=>q.dispose());cubes=null;cur=0;}if(mir){mir.dispose();mir=null;}U.uCubeOn.value=0;U.uMirOn.value=0;U.uCube.value=null;face=6;dirty=true;}
-return{wrap,before,EX,prepare:boot,ready:()=>!!setG&&!todo.length,get U(){return U;}};
+/* 黑幕拉開前還缺什麼。房子、牆面貼圖一定要到；家具最多多等一會兒，網路慢時先進屋、擺設陸續到位 */
+let readyAt=0,heldAt=0;
+function missing(){
+  if(failed)return[];const now=performance.now();if(!heldAt)heldAt=now;if(!setG||setG.parent!==S)return['屋內'];
+  if(coming>0&&now-heldAt<25000)return['牆面與地板'];if(!readyAt)readyAt=now;
+  const busy=typeof createHomeModelQueue==='function'&&createHomeModelQueue.busy&&createHomeModelQueue.busy();if(now-readyAt<9000&&(busy||todo.length||now-readyAt<500))return['家具'];
+  return[];
 }
-if(typeof module!=='undefined'&&module.exports)module.exports={houseModel,houseSky,houseSun,houseProbe,HOUSE_MODELS,createOldHouse};
+return{wrap,before,EX,prepare:boot,missing,ready:()=>!!setG&&!todo.length,get U(){return U;}};
+}
+if(typeof module!=='undefined'&&module.exports)module.exports={houseFiles,houseModel,houseSky,houseSun,houseProbe,HOUSE_MODELS,createOldHouse};

@@ -22,7 +22,7 @@ function tick(){
   note.textContent=p.items?'正在下載'+need.join('、'):'正在布置'+need.join('、');
   fill.style.transform='scaleX('+floor.toFixed(3)+')';bar.setAttribute('aria-valuenow',Math.round(floor*100));
   size.textContent=host.navigator.onLine===false?'目前沒有網路，連上後會自動繼續'
-    :now-moved>9000?'網路不穩，正在自動重試':peak?'已下載 '+MB(peak-(p.total-p.loaded))+' / '+MB(peak)+' MB':'';
+    :p.items&&now-moved>9000?'網路不穩，正在自動重試':peak?'已下載 '+MB(peak-(p.total-p.loaded))+' / '+MB(peak)+' MB':'';
   if(leave&&now-since>20000&&leave.ok()){button.hidden=false;button.textContent=leave.label();}
 }
 button.addEventListener('click',()=>{if(!done)return;done=null;stop();leave.go();});

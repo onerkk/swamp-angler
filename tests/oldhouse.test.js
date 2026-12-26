@@ -1,11 +1,12 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),path=require('path');
 const T=require('../vendor/three.min.js');global.THREE=T;
-const root=path.join(__dirname,'..'),{houseModel,houseSky,houseSun,houseProbe,HOUSE_MODELS}=require('../src/oldhouse.js'),{createTankGarden}=require('../src/tank-garden.js');
+const root=path.join(__dirname,'..'),{houseFiles,houseModel,houseSky,houseSun,houseProbe,HOUSE_MODELS}=require('../src/oldhouse.js'),{createTankGarden}=require('../src/tank-garden.js');
 const json=JSON.parse(fs.readFileSync(path.join(root,'models/house/house.json'),'utf8'));
 test('舊家具名稱都有對應的新模型檔，沒有列到的照舊',()=>{
   for(const k in HOUSE_MODELS)assert.ok(fs.existsSync(path.join(root,houseModel('models/home/'+k+'.glb'))),k);
   assert.equal(houseModel('models/home/Rockingchair_01.glb'),'models/home/Rockingchair_01.glb');assert.equal(houseModel('fish.glb'),'fish.glb');
 });
+test('預先下載的清單每個檔案都存在',()=>{const L=houseFiles();assert.ok(L.length>30);for(const f of L)assert.ok(fs.existsSync(path.join(root,f)),f);});
 test('天光一整天連續，中午最亮、半夜最暗；陽光只在下午從西窗進來，愈晚愈斜',()=>{
   let last=houseSky(0);for(let h=.05;h<=24;h+=.05){const k=houseSky(h);k.forEach((v,i)=>assert.ok(Math.abs(v-last[i])<.12,h+' '+v));last=k;}
   assert.ok(houseSky(12)[1]>houseSky(8)[1]&&houseSky(8)[1]>houseSky(19)[1]&&houseSky(19)[1]>houseSky(1)[1]);

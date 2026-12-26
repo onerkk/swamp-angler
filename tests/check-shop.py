@@ -215,9 +215,14 @@ def check(browser, url, opts):
     assert p.evaluate("__G.state") == "idle", "The lake never finished arriving"
     p.evaluate("__goHome()")
     p.wait_for_function("__G.state==='home'", timeout=20000)
-    for _ in range(6):
-        p.evaluate("stepGame(10)")
-        p.wait_for_timeout(500)
+    # 房子、牆面、家具到齊才開門（arrival.hold）：門開了再走
+    for _ in range(120):
+        p.evaluate("stepGame(4)")
+        p.wait_for_timeout(300)
+        if not p.evaluate("document.getElementById('fade').classList.contains('on')"):
+            break
+    assert not p.evaluate("document.getElementById('fade').classList.contains('on')"), "The cabin never opened"
+    p.evaluate("stepGame(20)")
     face_cabinet(p)
     panel = p.locator("#shopUI")
 

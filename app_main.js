@@ -1,4 +1,4 @@
-/*APPV:20261226132609*/
+/*APPV:20261226133416*/
 // A restored species may be known without a measured catch. Keep this state
 // separate from zero, from an undiscovered species and from a measured record.
 const CatchRecords=(()=>{
@@ -473,6 +473,7 @@ function assetLane(path,scope){
   if(p==='rock_reef.glb')return l==='sea'?.5:3;                                 // 礁灰岩：海上的礁岩釣點與環礁才用得到
   if(/^models\/lod\//.test(p))return 3;
   if(/^models\/(fish_|crust_)|^models\/(bluegill|crappie|lmbass|smbass|channel|flathead|gar|barra|grouper|tuna|marlin|ribbon|king_v2|trout|pike|tigershark|gwhite|dolphin|whale|whale2|gull|eagle|gator|flyfish)\.glb$/.test(p))return 2;
+  if(/^music\/bgm\//.test(p))return 1.1;                                     // 背景音樂：排在眼前的場景後面、其他音效前面
   if(/\.(mp3|ogg|m4a|hdr)$/.test(p))return 2;
   if(/^(shop|media\/|music\/)/.test(p))return 2;
   return 1;
@@ -1978,6 +1979,9 @@ const HOUSE_MODELS={sofa_02:'sofa',sofa_03:'luohan',Ottoman_01:'footstool',throw
   potted_plant_01:'plant',wicker_basket_01:'basket',nettle_plant:'nettle',planter_box_01:'planter1',planter_box_02:'planter2',pot_enamel_01:'enamel'};
 /* 舊檔名 → 新家具。小屋的程式仍用舊名字要模型，擺放、互動都不用改 */
 function houseModel(file){const m=/^models\/home\/(\w+)\.glb$/.exec(file);return m&&HOUSE_MODELS[m[1]]?'models/house/'+HOUSE_MODELS[m[1]]+'.glb':file;}
+/* 進門一定會用到的檔案：在村裡閒著時先存進手機，推開門就到 */
+function houseFiles(){const t='atlas atlas_n dado dado_n decor leather oldwood plaster plaster_n rose rush terra2 terrazzo tile'.split(' ').map(n=>'tex/'+n+'.webp'),l='sky sun lamp fire tank wall'.split(' ').map(n=>'lm_'+n+'.webp');
+  return['house.glb','house.json',...l,'age.webp','pane.webp',...t,...new Set(Object.values(HOUSE_MODELS))].map(f=>'models/house/'+(/\./.test(f)?f:f+'.glb'));}
 /* 一天裡窗外的天光（線性）：時刻, r, g, b */
 const HOUSE_SKY=[[0,.018,.028,.052],[4.7,.018,.028,.052],[5.6,.22,.27,.40],[6.6,.92,.82,.78],[8.5,1.62,1.62,1.60],[12,2.05,2.12,2.20],[15,1.92,1.92,1.86],[16.8,1.55,1.32,1.04],[18,.86,.54,.40],[18.8,.24,.21,.30],[19.8,.026,.038,.068],[24,.018,.028,.052]];
 function houseSky(h){h=((h%24)+24)%24;let i=1;while(HOUSE_SKY[i][0]<h)i++;const a=HOUSE_SKY[i-1],b=HOUSE_SKY[i],k=(h-a[0])/(b[0]-a[0]);return[1,2,3].map(j=>a[j]+(b[j]-a[j])*k);}
@@ -1998,8 +2002,8 @@ const U={uSky:{value:V()},uSunB:{value:V()},uLamp:{value:V()},uFire:{value:V()},
   uViewA:{value:null},uViewB:{value:null},uViewK:{value:0},uViewL:{value:1},uMir:{value:null},uMirM:{value:new T.Matrix4()},uMirOn:{value:0},uLmA:{value:null},uLmB:{value:null},uAge:{value:null},uFrost:{value:null},uGlowC:{value:V()},uGlowW:{value:V()},uRain:{value:0},uEye:{value:V()}};
 /* 這一版引擎不會替基本材質更新 cameraPosition：每次要畫之前自己記下是哪一台鏡頭（倒影、環境、畫面各是一台） */
 const eye=(r,s,k)=>{U.uEye.value.setFromMatrixPosition(k.matrixWorld);};
-const owned=[],tl=new T.TextureLoader();
-function tex(f,o={}){const t=tl.load(f,o.ready);t.wrapS=t.wrapT=o.clamp?T.ClampToEdgeWrapping:T.RepeatWrapping;if(o.srgb!==false)t.encoding=T.sRGBEncoding;t.anisotropy=o.an||4;owned.push(t);return t;}
+const owned=[],tl=new T.TextureLoader();let coming=0;
+function tex(f,o={}){coming++;const got=()=>{coming--;},t=tl.load(f,got,undefined,got);t.wrapS=t.wrapT=o.clamp?T.ClampToEdgeWrapping:T.RepeatWrapping;if(o.srgb!==false)t.encoding=T.sRGBEncoding;t.anisotropy=o.an||4;owned.push(t);return t;}
 /* ---------- 著色器 ---------- */
 const HEAD=`
 uniform vec3 uSky,uSunB,uLamp,uFire,uTank,uWall,uSunC,uSunD,uCubeP;uniform samplerCube uCube;uniform sampler2D uPane;uniform float uCubeOn,uT;uniform vec3 uEye;
@@ -2298,16 +2302,24 @@ function tags(dt){
 }
 function wrap(h){
   home=h;S=h.scene;cam=h.cam;const o={};for(const k of Object.keys(h)){const d=Object.getOwnPropertyDescriptor(h,k);if(d.get)Object.defineProperty(o,k,d);else o[k]=h[k];}
-  o.enter=()=>{const r=h.enter();S=h.scene;cam=h.cam;dirty=true;cubeSig='';boot();return r;};
+  o.enter=()=>{const r=h.enter();S=h.scene;cam=h.cam;dirty=true;cubeSig='';readyAt=heldAt=0;boot();return r;};
   o.render=dt=>{try{before(Math.min(.1,dt||0));}catch(e){if(!failed){failed=true;c.report&&c.report('old-house',e.message);console.warn('old house',e);}}return h.render(dt);};
   o.exit=()=>{const r=h.exit();sleep();return r;};
   return o;
 }
 /* 離開小屋：貼圖與倒影先從顯示卡放掉，再進來時自動重傳 */
 function sleep(){owned.forEach(t=>t.dispose());if(cubes){cubes.forEach(q=>q.dispose());cubes=null;cur=0;}if(mir){mir.dispose();mir=null;}U.uCubeOn.value=0;U.uMirOn.value=0;U.uCube.value=null;face=6;dirty=true;}
-return{wrap,before,EX,prepare:boot,ready:()=>!!setG&&!todo.length,get U(){return U;}};
+/* 黑幕拉開前還缺什麼。房子、牆面貼圖一定要到；家具最多多等一會兒，網路慢時先進屋、擺設陸續到位 */
+let readyAt=0,heldAt=0;
+function missing(){
+  if(failed)return[];const now=performance.now();if(!heldAt)heldAt=now;if(!setG||setG.parent!==S)return['屋內'];
+  if(coming>0&&now-heldAt<25000)return['牆面與地板'];if(!readyAt)readyAt=now;
+  const busy=typeof createHomeModelQueue==='function'&&createHomeModelQueue.busy&&createHomeModelQueue.busy();if(now-readyAt<9000&&(busy||todo.length||now-readyAt<500))return['家具'];
+  return[];
 }
-if(typeof module!=='undefined'&&module.exports)module.exports={houseModel,houseSky,houseSun,houseProbe,HOUSE_MODELS,createOldHouse};
+return{wrap,before,EX,prepare:boot,missing,ready:()=>!!setG&&!todo.length,get U(){return U;}};
+}
+if(typeof module!=='undefined'&&module.exports)module.exports={houseFiles,houseModel,houseSky,houseSun,houseProbe,HOUSE_MODELS,createOldHouse};
 /* Bound model parsing/decode concurrency and reuse requests across home components. */
 function createHomeModelQueue(loader,report=()=>{},schedule=fn=>fn()){
  const cache=new Map(),pending=new Map(),queue=[];let running=false;
@@ -2316,6 +2328,8 @@ function createHomeModelQueue(loader,report=()=>{},schedule=fn=>fn()){
   const finish=(value,error)=>{running=false;pending.delete(job.file);if(!error)cache.set(job.file,value);for(const w of job.wait)deliver(error?w.error:w.ready,error||value);schedule(next,'next model');};
   try{loader.load(job.file,value=>finish(value,null),undefined,error=>finish(null,error||new Error('Home model load failed')));}catch(error){finish(null,error);}
  }
+ // 進門時黑幕要等家具到位：最近一次建立的佇列還有沒有事做
+ createHomeModelQueue.busy=()=>running||queue.length>0;
  return{load(file,ready,progress,error){if(typeof houseModel==='function')file=houseModel(file);if(cache.has(file)){deliver(ready,cache.get(file));return;}let job=pending.get(file);if(job){job.wait.push({ready,error});return;}job={file,wait:[{ready,error}]};pending.set(file,job);queue.push(job);next();}};
 }
 function disposeAquariumResident(root,optics){
@@ -21747,7 +21761,7 @@ const PWA=(()=>{ let deferred=null, installed=matchMedia('(display-mode: standal
   window.addEventListener('appinstalled',()=>{ installed=true; deferred=null; });
 /* 自動偵測新版本：網頁內建這次部署的版本號，定時（開啟時、每 10 分鐘、切回畫面時）比對伺服器上的 version.json；
    有新版就在畫面上方跳出「有新版本」，玩家按下後清掉舊快取並重新載入（存檔在 localStorage，不受影響） */
-(()=>{ const APP_VER='20261226132609'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
+(()=>{ const APP_VER='20261226133416'; window.__APP_VER=APP_VER; if(APP_VER.indexOf('APP_BUILD')>=0) return;
   { const tag=document.createElement('div'); tag.id='verTag'; tag.textContent='版本 '+APP_VER.slice(4,8)+'-'+APP_VER.slice(8,12); tag.style.cssText='position:fixed;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 6px);z-index:95;font:11px system-ui;color:rgba(255,255,255,.45);pointer-events:none';
     document.body.appendChild(tag); const sb=document.getElementById('startBtn'); if(sb) sb.addEventListener('click',()=>setTimeout(()=>tag.remove(),400)); }   /* 標題畫面右下角顯示版本號：一眼就能確認手機上跑的是不是最新版 */
   const bar=document.createElement('div');bar.id='updateNotice'; bar.style.cssText='position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translateX(-50%);z-index:90;display:none;align-items:center;gap:10px;padding:9px 14px;border-radius:999px;background:rgba(20,30,48,.92);border:1px solid rgba(255,214,120,.6);color:#ffe3a3;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.45);font-family:sans-serif';
@@ -26523,7 +26537,7 @@ function fadeOutWhenReady(){ let n=3, stable=0, last=''; const t0=performance.no
 function busyNote(what){const s=G.state;return s==='travel'?'景色還在準備，到了再'+what:s==='catch'?'先決定手上這條魚的去留再'+what:s==='tide'?'先回到岸上再'+what:s==='ending'?'等這段演出結束再'+what:'先收線再'+what;}
 let homeDoor=false;
 function goHome(){if(G.state==='home')return;homeDoor=TOWN.active()&&TOWN.near()==='home';if(TOWN.active())TOWN.reset();if(G.state!=='idle'){toast(busyNote('回家'),'warn');return;}if(!HOME.unlocked()){toast('完成主線第一章後才能整理小屋','warn');return;}persist();if(window.__DIAG)window.__DIAG.action('home','begin');G.state='travel';fadeSay('老漁人的小屋','推開門，爐火還溫著');fadeEl.classList.add('on');Snd.paddle();
- setTimeout(()=>{try{if(window.__DIAG)window.__DIAG.scene('home','loading');Snd.setIndoor?.(true);window.__GHOST?.stopAudio?.();if(W.suspendEffects)W.suspendEffects();if(typeof KY!=='undefined')KY.v=KY.w=KY.thr=KY.turn=0;const homeAt=performance.now();HOME3D.enter();window.__DIAG?.event('home-setup',Math.round(performance.now()-homeAt)+'ms');G.state='home';document.body.classList.add('athome');fadeOutWhenReady();toast('回到老漁人的小屋','good',1400);if(window.__DIAG)window.__DIAG.action('home','first-frame');}catch(err){recoverHome(err);}},650);}
+ setTimeout(()=>{try{if(window.__DIAG)window.__DIAG.scene('home','loading');Snd.setIndoor?.(true);window.__GHOST?.stopAudio?.();if(W.suspendEffects)W.suspendEffects();if(typeof KY!=='undefined')KY.v=KY.w=KY.thr=KY.turn=0;const homeAt=performance.now();HOME3D.enter();window.__DIAG?.event('home-setup',Math.round(performance.now()-homeAt)+'ms');G.state='home';document.body.classList.add('athome');if(!arrival.hold('老漁人的小屋'))fadeOutWhenReady();toast('回到老漁人的小屋','good',1400);if(window.__DIAG)window.__DIAG.action('home','first-frame');}catch(err){recoverHome(err);}},650);}
 function leaveHome(then){ if(G.state!=='home') return; G.state='travel'; if(!then)fadeSay('湖邊','帶上門，外面有風'); fadeEl.classList.add('on');
   setTimeout(()=>{ HOME3D.exit();Snd.setIndoor?.(false); document.body.classList.remove('athome'); G.state='idle'; if(then){ fadeEl.classList.remove('on'); then(); } else if(G.spot!==0){ fadeEl.classList.remove('on'); goSpot(0); } else { if(homeDoor){ homeDoor=false; TOWN.place(...TOWN.door()); }   /* 從門口進去的，出來也在門口 */ fadeOutWhenReady(); } },650); }
 window.__goHome=goHome; window.__startRetrieve=startRetrieve; window.__goSpot=i=>goSpot(i); window.__PROPS=P; window.__testFight=(x,z)=>{ G.to.set(x,0,z); G.castDist=Math.hypot(x-(G.angler||G.base).x,z-(G.angler||G.base).z); bob.position.set(x,0,z); G.state='wait'; bite(); FUN.hookEnd(); hook(true); };
@@ -27107,7 +27121,8 @@ $('fade').addEventListener('transitionend',e=>{if(e.target.id==='fade'&&!e.targe
 /* 抵達某個地點前，非有不可的東西：缺一樣就還不算到。黑幕會等它們，不再露出備用的方塊船或假天空（src/arrival.js） */
 function sceneMissing(){
   const need=[],sea=SEA.loc()==='sea';
-  if(HOME3D.active()||TIDE.active()||G.state==='home')return need;
+  if(HOME3D.active()||G.state==='home')return OLDHOUSE.missing();   // 小屋：房子、牆面、家具到齊才開門，不會先看到半成品
+  if(TIDE.active())return need;
   if(sea&&!SEA.yacht.userData.hull)need.push('釣魚艇');
   if(!sea&&SPOTS[G.spot]?.kayak&&!WL.boatReal())need.push('木船');
   if(W.photoReady&&!W.photoReady(G.hour))need.push('天空');
@@ -27122,11 +27137,11 @@ function sceneMissing(){
 function stockUp(){
   const net=window.__NET;setTimeout(stockUp,90000);
   if(!net||navigator.connection?.saveData||document.hidden||SEA.loc()!=='lake'||net.pending(2).items)return;
-  net.prefetch(['models/underwater/weeds.webp','models/wonders/coral_near.glb','models/yacht.glb',...W.photoFilesFor('sea',G.hour),...W.photoFilesFor('sea',G.hour+3),...WON.farFiles()]).catch(()=>{});
+  net.prefetch([...houseFiles(),'models/underwater/weeds.webp','models/wonders/coral_near.glb','models/yacht.glb',...W.photoFilesFor('sea',G.hour),...W.photoFilesFor('sea',G.hour+3),...WON.farFiles()]).catch(()=>{});
 }
 const arrival=createArrival(window,{fade:fadeEl,net:window.__NET,missing:sceneMissing,reveal:()=>fadeOutWhenReady(),
-  leave:{ok:()=>true,label:()=>SEA.loc()==='lake'?'先進場，畫面會陸續補上':'先回湖邊',
-    go:()=>{ if(SEA.loc()==='lake'){fadeEl.classList.remove('on');G.state='idle';}else{G.state='idle';goSpot(0);} }}});window.__ARRIVAL=arrival;
+  leave:{ok:()=>true,label:()=>G.state==='home'?'先進屋，擺設會陸續到位':SEA.loc()==='lake'?'先進場，畫面會陸續補上':'先回湖邊',
+    go:()=>{ if(G.state==='home'){fadeEl.classList.remove('on');}else if(SEA.loc()==='lake'){fadeEl.classList.remove('on');G.state='idle';}else{G.state='idle';goSpot(0);} }}});window.__ARRIVAL=arrival;
 /* 缺東西時停在「移動中」，到齊才讓玩家操作 */
 function holdScene(){ window.__NET?.pump(); if(ANGLER.expected())ANGLER.load(); if(arrival.hold(SPOTS[G.spot].name,()=>{ if(G.state==='travel')G.state='idle'; })){ G.state='travel'; return true; } return false; }
 // 診斷：替幾個可能很重的動作計時，長任務就能指名是誰（存檔、換釣點、場景釋放、避障路徑、小屋進出）
@@ -27801,7 +27816,7 @@ requestAnimationFrame(frame);
       return digest?url+'?v='+digest.slice(0,8):url;
     });
     // 所有素材走同一條排隊：眼前需要的先下載、失敗自動重試、下載過的長期存在手機（src/asset-net.js）
-    const mirror="https://cdn.jsdelivr.net/gh/onerkk/swamp-angler@42c4c2888300a0d2c66ca893a58e61f93a660658/";
+    const mirror="https://cdn.jsdelivr.net/gh/onerkk/swamp-angler@e611033d56b9be7498c704da6405741478953d95/";
     const net=window.__NET=createAssetNet(window,{revisions,mirror:/\.github\.io$/.test(location.hostname)?mirror:'',report:(kind,msg)=>window.__DIAG?.add?.(kind,msg)});
     let bootLoc='lake';try{bootLoc=SPOTS[JSON.parse(localStorage.getItem('swampAngler.v1')||'{}').spot]?.loc||'lake';}catch(_){}
     net.setLanes(path=>{const W=window.__W,G=window.__G,loc=window.__SEALOC?.()||G?.loc||bootLoc;
@@ -27838,4 +27853,4 @@ requestAnimationFrame(frame);
   catch(e){ console.error(e); showErr('這個瀏覽器無法啟動 WebGL 3D 畫面。<br><small>'+String(e&&e.message||e)+'</small>'); }
 })();
 
-/*ENDAPPV:20261226132609*/
+/*ENDAPPV:20261226133416*/

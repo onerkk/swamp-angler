@@ -758,7 +758,7 @@ function fadeOutWhenReady(){ let n=3, stable=0, last=''; const t0=performance.no
 function busyNote(what){const s=G.state;return s==='travel'?'景色還在準備，到了再'+what:s==='catch'?'先決定手上這條魚的去留再'+what:s==='tide'?'先回到岸上再'+what:s==='ending'?'等這段演出結束再'+what:'先收線再'+what;}
 let homeDoor=false;
 function goHome(){if(G.state==='home')return;homeDoor=TOWN.active()&&TOWN.near()==='home';if(TOWN.active())TOWN.reset();if(G.state!=='idle'){toast(busyNote('回家'),'warn');return;}if(!HOME.unlocked()){toast('完成主線第一章後才能整理小屋','warn');return;}persist();if(window.__DIAG)window.__DIAG.action('home','begin');G.state='travel';fadeSay('老漁人的小屋','推開門，爐火還溫著');fadeEl.classList.add('on');Snd.paddle();
- setTimeout(()=>{try{if(window.__DIAG)window.__DIAG.scene('home','loading');Snd.setIndoor?.(true);window.__GHOST?.stopAudio?.();if(W.suspendEffects)W.suspendEffects();if(typeof KY!=='undefined')KY.v=KY.w=KY.thr=KY.turn=0;const homeAt=performance.now();HOME3D.enter();window.__DIAG?.event('home-setup',Math.round(performance.now()-homeAt)+'ms');G.state='home';document.body.classList.add('athome');fadeOutWhenReady();toast('回到老漁人的小屋','good',1400);if(window.__DIAG)window.__DIAG.action('home','first-frame');}catch(err){recoverHome(err);}},650);}
+ setTimeout(()=>{try{if(window.__DIAG)window.__DIAG.scene('home','loading');Snd.setIndoor?.(true);window.__GHOST?.stopAudio?.();if(W.suspendEffects)W.suspendEffects();if(typeof KY!=='undefined')KY.v=KY.w=KY.thr=KY.turn=0;const homeAt=performance.now();HOME3D.enter();window.__DIAG?.event('home-setup',Math.round(performance.now()-homeAt)+'ms');G.state='home';document.body.classList.add('athome');if(!arrival.hold('老漁人的小屋'))fadeOutWhenReady();toast('回到老漁人的小屋','good',1400);if(window.__DIAG)window.__DIAG.action('home','first-frame');}catch(err){recoverHome(err);}},650);}
 function leaveHome(then){ if(G.state!=='home') return; G.state='travel'; if(!then)fadeSay('湖邊','帶上門，外面有風'); fadeEl.classList.add('on');
   setTimeout(()=>{ HOME3D.exit();Snd.setIndoor?.(false); document.body.classList.remove('athome'); G.state='idle'; if(then){ fadeEl.classList.remove('on'); then(); } else if(G.spot!==0){ fadeEl.classList.remove('on'); goSpot(0); } else { if(homeDoor){ homeDoor=false; TOWN.place(...TOWN.door()); }   /* 從門口進去的，出來也在門口 */ fadeOutWhenReady(); } },650); }
 window.__goHome=goHome; window.__startRetrieve=startRetrieve; window.__goSpot=i=>goSpot(i); window.__PROPS=P; window.__testFight=(x,z)=>{ G.to.set(x,0,z); G.castDist=Math.hypot(x-(G.angler||G.base).x,z-(G.angler||G.base).z); bob.position.set(x,0,z); G.state='wait'; bite(); FUN.hookEnd(); hook(true); };
@@ -1342,7 +1342,8 @@ $('fade').addEventListener('transitionend',e=>{if(e.target.id==='fade'&&!e.targe
 /* 抵達某個地點前，非有不可的東西：缺一樣就還不算到。黑幕會等它們，不再露出備用的方塊船或假天空（src/arrival.js） */
 function sceneMissing(){
   const need=[],sea=SEA.loc()==='sea';
-  if(HOME3D.active()||TIDE.active()||G.state==='home')return need;
+  if(HOME3D.active()||G.state==='home')return OLDHOUSE.missing();   // 小屋：房子、牆面、家具到齊才開門，不會先看到半成品
+  if(TIDE.active())return need;
   if(sea&&!SEA.yacht.userData.hull)need.push('釣魚艇');
   if(!sea&&SPOTS[G.spot]?.kayak&&!WL.boatReal())need.push('木船');
   if(W.photoReady&&!W.photoReady(G.hour))need.push('天空');
@@ -1357,11 +1358,11 @@ function sceneMissing(){
 function stockUp(){
   const net=window.__NET;setTimeout(stockUp,90000);
   if(!net||navigator.connection?.saveData||document.hidden||SEA.loc()!=='lake'||net.pending(2).items)return;
-  net.prefetch(['models/underwater/weeds.webp','models/wonders/coral_near.glb','models/yacht.glb',...W.photoFilesFor('sea',G.hour),...W.photoFilesFor('sea',G.hour+3),...WON.farFiles()]).catch(()=>{});
+  net.prefetch([...houseFiles(),'models/underwater/weeds.webp','models/wonders/coral_near.glb','models/yacht.glb',...W.photoFilesFor('sea',G.hour),...W.photoFilesFor('sea',G.hour+3),...WON.farFiles()]).catch(()=>{});
 }
 const arrival=createArrival(window,{fade:fadeEl,net:window.__NET,missing:sceneMissing,reveal:()=>fadeOutWhenReady(),
-  leave:{ok:()=>true,label:()=>SEA.loc()==='lake'?'先進場，畫面會陸續補上':'先回湖邊',
-    go:()=>{ if(SEA.loc()==='lake'){fadeEl.classList.remove('on');G.state='idle';}else{G.state='idle';goSpot(0);} }}});window.__ARRIVAL=arrival;
+  leave:{ok:()=>true,label:()=>G.state==='home'?'先進屋，擺設會陸續到位':SEA.loc()==='lake'?'先進場，畫面會陸續補上':'先回湖邊',
+    go:()=>{ if(G.state==='home'){fadeEl.classList.remove('on');}else if(SEA.loc()==='lake'){fadeEl.classList.remove('on');G.state='idle';}else{G.state='idle';goSpot(0);} }}});window.__ARRIVAL=arrival;
 /* 缺東西時停在「移動中」，到齊才讓玩家操作 */
 function holdScene(){ window.__NET?.pump(); if(ANGLER.expected())ANGLER.load(); if(arrival.hold(SPOTS[G.spot].name,()=>{ if(G.state==='travel')G.state='idle'; })){ G.state='travel'; return true; } return false; }
 // 診斷：替幾個可能很重的動作計時，長任務就能指名是誰（存檔、換釣點、場景釋放、避障路徑、小屋進出）

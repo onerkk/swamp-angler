@@ -6,6 +6,8 @@ function createHomeModelQueue(loader,report=()=>{},schedule=fn=>fn()){
   const finish=(value,error)=>{running=false;pending.delete(job.file);if(!error)cache.set(job.file,value);for(const w of job.wait)deliver(error?w.error:w.ready,error||value);schedule(next,'next model');};
   try{loader.load(job.file,value=>finish(value,null),undefined,error=>finish(null,error||new Error('Home model load failed')));}catch(error){finish(null,error);}
  }
+ // 進門時黑幕要等家具到位：最近一次建立的佇列還有沒有事做
+ createHomeModelQueue.busy=()=>running||queue.length>0;
  return{load(file,ready,progress,error){if(typeof houseModel==='function')file=houseModel(file);if(cache.has(file)){deliver(ready,cache.get(file));return;}let job=pending.get(file);if(job){job.wait.push({ready,error});return;}job={file,wait:[{ready,error}]};pending.set(file,job);queue.push(job);next();}};
 }
 function disposeAquariumResident(root,optics){
