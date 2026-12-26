@@ -82,6 +82,7 @@
 | [883450](https://freesound.org/s/883450/) | IENBA，Lava Ambience | s_lava |
 | [noaa-pmel-acoustics-hb-ship-amsnp-wav](https://archive.org/details/noaa-pmel-acoustics-hb-ship-amsnp-wav) | NOAA PMEL，美屬薩摩亞水下麥克風錄到的座頭鯨（公眾領域標章） | s_whale1、s_whale2、s_whale3 |
 
+- 古生物（`s_roar*`、`s_moan*`、`s_screech*`、`s_deep1`、`s_breach*`）：`tools/sound/creatures.py` 把上表的鱷魚、蒼鷺、鷹、座頭鯨、冰山低鳴、落水、湧浪與雷聲降速疊合而成
 - 循環段：首尾等功率交疊成週期訊號，檔案前後各多錄 .15 秒，播放時只繞中間那一圈，MP3 補的空白落在圈外
 - 立體聲（32 kHz 64 kbps）只給包圍四周的環境床；有位置的聲音一律單聲道（48 kbps 循環、56 kbps 單發），方向由播放時的 HRTF 算
 - 播放引擎 `src/spatial-sound.js`（方向、距離、遮蔽、回音）；哪裡有什麼聲音 `src/soundscape.js`；測試 `tests/spatial-sound.test.js`

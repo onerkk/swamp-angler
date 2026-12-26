@@ -111,7 +111,7 @@ def main():
     folder=sys.argv[1];only=set(sys.argv[2:]);bank=os.path.join(ROOT,'src/sound-bank.js');out=os.path.join(ROOT,'sfx/scene');table={}
     if os.path.exists(bank):table=json.loads(open(bank,encoding='utf8').read().split('/*表*/')[1])
     for k in list(table):
-        if k not in LOOPS and k not in SHOTS:del table[k]
+        if k not in LOOPS and k not in SHOTS and k not in('roar','moan','screech','deep','breach'):del table[k]   # 後五個由 creatures.py 產生
     size=0
     for k in LOOPS:
         f=f'{out}/s_{k}.mp3'

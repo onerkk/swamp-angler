@@ -39,6 +39,17 @@ function make(o){
     a.needsUpdate=b.needsUpdate=true;};
   return m;
 }
-return{make};
+/* 一次噴發：炸開的水霧往外衝、被重力拉回、慢慢散掉。fire() 觸發，之後每格 step() */
+function burst(o){
+  const n=o.n,m=make({src:[[0,0,0]],n,life:1,rise:1,drift:0,r0:1,r1:2,tint:o.tint,order:o.order??3}),A=m.geometry.attributes.aA.array,B=m.geometry.attributes.aB.array,Q=Array.from({length:n},()=>({t0:-99,life:1})),I=Q.map((_,i)=>i),D=new Float32Array(n);let head=0;m.visible=false;
+  m.userData.fire=(t,x,y,z,e={})=>{const c=Math.min(n,e.n||n);for(let k=0;k<c;k++){const q=Q[head=(head+1)%n],a=Math.random()*6.283,w=Math.sqrt(Math.random()),s=e.size||1;
+      Object.assign(q,{t0:t+Math.random()*(e.spread??.25),life:(e.life||3)*(.65+.7*Math.random()),x:x+Math.cos(a)*w*(e.r||1),y:y,z:z+Math.sin(a)*w*(e.r||1),vx:Math.cos(a)*w*(e.out||4)+(e.dx||0),vz:Math.sin(a)*w*(e.out||4)+(e.dz||0),vy:(e.up||6)*(1-.55*w)*(.55+.6*Math.random()),r0:s*(.5+.6*Math.random()),r1:s*(2.2+2.2*Math.random()),rot:a,spin:(Math.random()-.5)*1.4,k:Math.floor(Math.random()*7.99),al:e.alpha??.8});}m.visible=true;};
+  m.userData.step=(t,eye,fwd,wx=0,wz=0)=>{let any=0;for(let i=0;i<n;i++){const q=Q[i],L=(t-q.t0)/q.life,k=i*4;if(L<=0||L>=1){q.on=0;D[i]=-1e6;continue;}any=q.on=1;const s=t-q.t0,g=1.35,h=(1-Math.exp(-g*s))/g;   // 水霧很輕：阻力大，一下子就慢下來，然後飄著往下沉
+      q.px=q.x+q.vx*h+wx*s*s*.12;q.pz=q.z+q.vz*h+wz*s*s*.12;q.py=Math.max(q.y-.2,q.y+q.vy*h*1.5-.55*s*s*.9);q.r=q.r0+(q.r1-q.r0)*Math.pow(L,.6);q.a=q.al*Math.min(1,L*9)*Math.pow(1-L,1.25);q.L=L;D[i]=(q.px-eye.x)*fwd.x+(q.py-eye.y)*fwd.y+(q.pz-eye.z)*fwd.z;}
+    I.sort((a,b)=>D[b]-D[a]);let w=0;for(const i of I){const q=Q[i];if(!q.on)continue;A.set([q.px,q.py,q.pz,q.r],w*4);B.set([q.rot+q.spin*q.L,q.a,q.k+Math.min(.98,q.L),0],w*4);w++;}
+    m.geometry.instanceCount=w;m.visible=!!any;if(any)m.geometry.attributes.aA.needsUpdate=m.geometry.attributes.aB.needsUpdate=true;return!!any;};
+  return m;
+}
+return{make,burst};
 }
 if(typeof module!=='undefined'&&module.exports)module.exports={createPlumes};

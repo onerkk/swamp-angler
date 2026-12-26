@@ -671,7 +671,7 @@ W.onReflection=on=>{for(const s of sites){if(!s.nearOn)continue;
     if(s.spel)for(const m of s.spel){const q=m.userData.spel;if(!q.lo)continue;if(on){q.was=m.geometry;m.geometry=q.lo;}else if(q.was){m.geometry=q.was;q.was=null;}}
     s.grove?.reflect(on);if(!s.st.farReady)continue;if(shade<.9||(s.w.kind==='cave'||s.w.kind==='grotto')&&s.dist<46)continue;   // 洞口前要用近景倒影，遠景沒有洞內，會透出山頂的樹
     s.near.visible=!on;s.far.visible=on;}};
-const api={update,sites,byId,sd,room,ceiling,openSky,slope,siteAt,pushHull,navigable,keepWet,reach,active:()=>active,shade:()=>shade,rockMaterial,tex,HAZE,NOISE,TRI,X,puffs,plantArrays,tier,treeMaterial,loadFar,loadNear,loadMap,
+const api={update,plumes,sites,byId,sd,room,ceiling,openSky,slope,siteAt,pushHull,navigable,keepWet,reach,active:()=>active,shade:()=>shade,rockMaterial,tex,HAZE,NOISE,TRI,X,puffs,plantArrays,tier,treeMaterial,loadFar,loadNear,loadMap,
   drawHaze,ready:s=>!!(s.st.nearReady&&s.map&&s.data&&(!s.data.rocks||s.rocks)&&dressed(s)),
   /* 直接前往某個秘境：地形、航行圖、岩壁貼圖都到了才算抵達 */
   arrived(id){const s=byId[id];if(!s)return true;if(!s.st.near||!s.st.map||!s.st.far){loadFar(s);loadMap(s);loadNear(s);}

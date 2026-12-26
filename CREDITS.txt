@@ -57,3 +57,10 @@ scream_main.mp3 / scream_b.mp3 / wail.mp3 / gasp.mp3：OpenGameArt CC0（Screams
 赤焰火山（models/wonders/tex/lava_*、scoria_*、lavafall.webp）
 - 由美國地質調查局夏威夷火山觀測站的公有領域照片重製：vhp_img4945（卡莫庫納熔岩入海口）、vhp_img4742（熔岩瀑布）
 - 地形、水氣（models/fx/puff.webp）：本專案自製（tools/wonders、tools/fx）
+
+遠古巨獸（models/creatures/，皆為創用 CC 姓名標示 4.0，取自 Sketchfab；本專案拉直、減面、改骨架、重調體色與部分貼圖，見 tools/creatures）
+- 滄龍：「Tylosaurus」（https://sketchfab.com/3d-models/17a0332ed82b4383ae9fda9fa32b1080）、「Tylosaurus Head」（https://sketchfab.com/3d-models/0aad75bad3244aa18c2457b3c4c0dadc）— FreddyFoxFreddy
+- 魚龍：「ichthyosaurus」（https://sketchfab.com/3d-models/ef8609f5efa84984bc1800bdb36aac3c）— FreddyFoxFreddy
+- 蛇頸龍：「Pistosaur Animated」（https://sketchfab.com/3d-models/773667575a264c7baa4ec404115a044b）— ricksticky
+- 翼龍：「Geosternbergia」（https://sketchfab.com/3d-models/f86483edb64a4631a51dd254ada075db）— featherdragonheartman18
+- 授權全文：https://creativecommons.org/licenses/by/4.0/

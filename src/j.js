@@ -1,5 +1,5 @@
 /* ===== 出海與美景：遊艇、海豚、鯨魚、鯊魚、飛魚、彩虹、鳥群、流星雨、黃金時刻 ===== */
-const SCENES={rainbow:'彩虹',flock:'歸鳥成群',meteor:'流星雨',golden:'黃金時刻',dolphin:'海豚群',whale:'鯨魚',shark:'鯊魚巡游',flyfish:'飛魚掠海'};
+const SCENES={rainbow:'彩虹',flock:'歸鳥成群',meteor:'流星雨',golden:'黃金時刻',dolphin:'海豚群',whale:'鯨魚',shark:'鯊魚巡游',flyfish:'飛魚掠海',...ANCIENT};
 // The Scout deck is only 11 cm above the model waterline. When the stern
 // squats, ordinary depth testing draws ocean waves through the cockpit.
 // Widths measured inside the gunwales of the normalized six-metre hull.
@@ -119,6 +119,7 @@ let whaleLoaded=false; function loadWhale(){ if(whaleLoaded||!T.GLTFLoader) retu
 const dropTex=(()=>{ const cv=document.createElement('canvas'); cv.width=cv.height=32; const g=cv.getContext('2d'), rg=g.createRadialGradient(16,16,0,16,16,16); rg.addColorStop(0,'rgba(255,255,255,1)'); rg.addColorStop(.45,'rgba(240,248,255,.75)'); rg.addColorStop(1,'rgba(230,240,250,0)'); g.fillStyle=rg; g.fillRect(0,0,32,32); return new T.CanvasTexture(cv); })();
 function partSys(N,size,opacity,grav,drag){ const pos=new Float32Array(N*3), vel=new Float32Array(N*3), life=new Float32Array(N); const g=new T.BufferGeometry(); g.setAttribute('position',new T.BufferAttribute(pos,3));
   const m=new T.PointsMaterial({map:dropTex,size,transparent:true,opacity,depthWrite:false,color:0xf2f8ff}); const pts=new T.Points(g,m); pts.frustumCulled=false; S.add(pts); let head=0;
+  pts.onAfterRender=()=>{m.size=size;};pts.onBeforeRender=(r)=>{const rt=r.getRenderTarget();m.size=size*(rt?rt.height/r.domElement.height:1);};
   for(let i=0;i<N;i++) pos[i*3+1]=-999;
   return {mat:m,emit(x,y,z,n,spd,up,spread,lf){ for(let k=0;k<n;k++){ const i=head; head=(head+1)%N; const a=Math.random()*6.283, r=Math.random()*spread;
       pos[i*3]=x+Math.cos(a)*r; pos[i*3+1]=y+Math.random()*.5; pos[i*3+2]=z+Math.sin(a)*r;
@@ -142,11 +143,13 @@ function spraySys(N,grav,drag){
   const m=new T.ShaderMaterial({uniforms:{map:{value:sprayTex},color:{value:new T.Color(1,1,1)},uScale:{value:800}},transparent:true,depthWrite:false,
     vertexShader:'attribute vec4 aLook;uniform float uScale;varying vec4 l;void main(){l=aLook;vec4 v=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*v;gl_PointSize=aLook.y<.004?0.:max(1.5,aLook.x*uScale/max(-v.z,.1));}',
     fragmentShader:'uniform sampler2D map;uniform vec3 color;varying vec4 l;void main(){vec2 p=gl_PointCoord-.5;float c=cos(l.z),s=sin(l.z);p=mat2(c,s,-s,c)*p;if(max(abs(p.x),abs(p.y))>.49)discard;float a=texture2D(map,(p+.5+vec2(mod(l.w,2.),floor(l.w*.5)))*.5).a*l.y;if(a<.012)discard;gl_FragColor=vec4(color,a);\n#include <tonemapping_fragment>\n#include <encodings_fragment>\n}'});
-  m.color=m.uniforms.color.value;const pts=new T.Points(g,m);pts.frustumCulled=false;pts.visible=false;S.add(pts);let head=0;for(let i=0;i<N;i++)pos[i*3+1]=-999;
+  m.color=m.uniforms.color.value;const pts=new T.Points(g,m);pts.frustumCulled=false;pts.visible=false;S.add(pts);
+  // 倒影是另一張小圖：粒子大小要照那張圖的高度算，不然水面上會映出一片片大圓盤
+  pts.onBeforeRender=(r,s,cam)=>{const rt=r.getRenderTarget(),h=rt?rt.height:r.domElement.height;m.uniforms.uScale.value=h/2*Math.abs(cam.projectionMatrix.elements[5]);};let head=0;for(let i=0;i<N;i++)pos[i*3+1]=-999;
   return{mat:m,emit(x,y,z,n,spd,up,spread,lf,size=.85,dx=0,dz=0){n=Math.max(1,Math.round(n*(window.__effectBudget?.particleScale??1)));for(let k=0;k<n;k++){const i=head;head=(head+1)%N;const a=Math.random()*6.283,r=Math.random()*spread,hs=spd*(.3+Math.random()*.7),w=Math.random();
       pos[i*3]=x+Math.cos(a)*r;pos[i*3+1]=y+Math.random()*Math.min(.5,size*.4);pos[i*3+2]=z+Math.sin(a)*r;vel[i*3]=Math.cos(a)*hs+dx*(.4+.8*w);vel[i*3+1]=up*(.35+Math.random()*.85);vel[i*3+2]=Math.sin(a)*hs+dz*(.4+.8*w);
       full[i]=life[i]=lf*(.6+Math.random()*.6);base[i]=size*(.45+.95*Math.random());look[i*4+2]=Math.random()*6.283;look[i*4+3]=Math.floor(Math.random()*3.999);}},
-    tick(dt,wind){let any=false;m.uniforms.uScale.value=innerHeight*W.getPR()/(2*Math.tan(W.camera.fov*Math.PI/360));const dk=Math.exp(-drag*dt);for(let i=0;i<N;i++){if(life[i]<=0)continue;any=true;life[i]-=dt;vel[i*3+1]-=grav*dt;vel[i*3]=vel[i*3]*dk+(wind||0)*dt;vel[i*3+2]*=dk;
+    tick(dt,wind){let any=false;const dk=Math.exp(-drag*dt);for(let i=0;i<N;i++){if(life[i]<=0)continue;any=true;life[i]-=dt;vel[i*3+1]-=grav*dt;vel[i*3]=vel[i*3]*dk+(wind||0)*dt;vel[i*3+2]*=dk;
         pos[i*3]+=vel[i*3]*dt;pos[i*3+1]+=vel[i*3+1]*dt;pos[i*3+2]+=vel[i*3+2]*dt;const k=1-life[i]/full[i];
         if(life[i]<=0||pos[i*3+1]<-.35){life[i]=0;pos[i*3+1]=-999;look[i*4+1]=0;continue;}look[i*4]=base[i]*(.55+1.25*k);look[i*4+1]=Math.min(1,k*14)*Math.pow(1-k,1.15)*.95;}
       if(any){g.attributes.position.needsUpdate=true;g.attributes.aLook.needsUpdate=true;}pts.visible=any;}};
@@ -156,6 +159,7 @@ const foamTex=(()=>{ const cv=document.createElement('canvas'); cv.width=cv.heig
   for(let i=0;i<900;i++){ const a=Math.random()*6.283, r=70+Math.random()*55*Math.random()+Math.random()*40, x=128+Math.cos(a)*r*.95, y=128+Math.sin(a)*r*.95, s2=1+Math.random()*4; g.fillStyle=`rgba(255,255,255,${.15+Math.random()*.5})`; g.beginPath(); g.arc(x,y,s2,0,7); g.fill(); }
   const rg=g.createRadialGradient(128,128,10,128,128,128); rg.addColorStop(0,'rgba(255,255,255,.35)'); rg.addColorStop(.6,'rgba(255,255,255,.12)'); rg.addColorStop(1,'rgba(255,255,255,0)'); g.fillStyle=rg; g.fillRect(0,0,256,256); return new T.CanvasTexture(cv); })();
 const foams=[]; for(let i=0;i<4;i++){ const m=new T.Mesh(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2),new T.MeshBasicMaterial({map:foamTex,transparent:true,opacity:0,depthWrite:false,color:0xf4fbff})); m.visible=false; m.renderOrder=2; S.add(m); foams.push({m,t:9,dur:1,r0:1,r1:1}); }
+if(W.reflHide){foams.forEach(f=>W.reflHide(f.m));}
 function foam(x,z,r0,r1,dur){ const f=foams.find(q=>q.t>=q.dur)||foams[0]; Object.assign(f,{t:0,dur,r0,r1}); f.m.position.set(x,W.swell(x,z,G.t)+.02,z); f.m.rotation.y=Math.random()*6.28; f.m.visible=true; }
 /* 海豚留下的白浪痕：順著游動方向拉長、慢慢散開。一次畫完，不管幾條都是一次繪製 */
 const TRAIL=(()=>{const N=40,g=new T.InstancedBufferGeometry(),q=new T.PlaneGeometry(1,1).rotateX(-Math.PI/2);g.index=q.index;g.setAttribute('position',q.attributes.position);g.setAttribute('uv',q.attributes.uv);
@@ -219,10 +223,17 @@ function setLoc(l){ loc=l; G.loc=l; const sea=l==='sea', ice=l==='ice'; if(sea) 
 /* ---------- 美景事件 ---------- */
 const ev={id:null,t:0,dur:0,shot:false,data:{}}; let evT=rand(20,40), lastRain=0, forced=null, lakeT=0;
 const banner=$('scene');
+/* 遠古巨獸（src/ancients.js）：借用這裡的鯨魚、水花與泡沫 */
+const AN=createAncients(W,c,{crash,blow,foam,streak,SPRAY,MIST,hullClear,cw,sync(){},banner(name){banner.innerHTML='✨ '+name+'<small>按 📷 拍下來</small>';banner.classList.remove('hidden','mini');clearTimeout(banner._t);banner._t=setTimeout(()=>banner.classList.add('mini'),4500);$('bCam').classList.add('pulse');},
+  whale:{real:()=>!!whale.userData.real,show(v,reset){whale.visible=v;whale.scale.setScalar(reset||!v?1:.64);},at(x,y,z,yaw,pitch,roll){whale.position.set(x,y,z);whale.rotation.set(pitch,yaw,roll);},pose(t,tail,arch){whaleRig?.pose({t,tail,tailF:1,tailX:true,tailBend:0,arch,breathe:0});}},
+  prey:{show(v){const g=flyers[0]?.g;if(g){g.visible=v;g.scale.setScalar(v?2.1:1);}},at(x,y,z,yaw,pitch,roll){const g=flyers[0]?.g;if(g){g.position.set(x,y,z);g.rotation.set(pitch,yaw,roll);}}}});
+window.__ANC=AN;
+const swellAll=(x,z,t)=>W.swell(x,z,t)+AN.lift(x,z,t);   // 船身另外吃到落水推過來的那圈湧浪
 /* 海豚、鯨、鯊、飛魚需要開闊的水面：四周 45 公尺內有岩壁（海蝕洞、峰林水道、峽灣邊）就不出現 */
 function roomy(){const w=window.__WON;if(!w||!w.siteAt)return true;const b=base();for(let a=0;a<6.28;a+=.785)for(const r of[12,28,45]){const x=b.x+Math.cos(a)*r,z=b.z+Math.sin(a)*r;if(w.siteAt(x,z)&&w.room(x,z)<2.5)return false;}return true;}
 let roomAt=0;
 function canEv(id,day,wx){
+  if(ANCIENT[id])return false;   // 遠古巨獸另外抽，機率低得多
   if(/^(dolphin|flyfish|whale|shark)$/.test(id)&&!roomy())return false;
   const sea=loc==='sea', p=c.period();
   if(id==='rainbow') return bowShows(W.U.uSunDisk.value.y)&&W.U.uSunVis.value>.2&&wx.c<.75&&(lastRain>0||wx.r>.04&&wx.r<.45);   // 要剛下過雨、太陽夠低、背後有陽光
@@ -259,18 +270,21 @@ function startEv(id){ Object.assign(ev,{id,t:0,shot:false,data:{}}); const b=bas
   else if(id==='whale'){ ev.dur=34; const a=hd+rand(-.35,.35), p=fwd(a,new T.Vector3()).multiplyScalar(rand(28,38)).add(b), dir=a+Math.PI/2*(Math.random()<.5?1:-1); ev.data={p,dir,stage:0}; }
   else if(id==='shark'){ ev.dur=22; ev.data={a:rand(0,6.28),r:rand(9,15)}; sfin.visible=true; }
   else if(id==='flyfish'){ ev.dur=8; flyers.forEach(f=>{ f.on=true; f.t=-rand(0,4); f.p=fwd(hd+rand(-.6,.6),new T.Vector3()).multiplyScalar(rand(8,20)).add(b); f.a=hd+rand(-1.5,1.5); }); }
-  banner.innerHTML='✨ '+SCENES[id]+'<small>按 📷 拍下來</small>'; banner.classList.remove('hidden','mini'); clearTimeout(banner._t); banner._t=setTimeout(()=>banner.classList.add('mini'),3500); $('bCam').classList.add('pulse'); }
-function endAll(){ ev.id=null; banner.classList.add('hidden'); $('bCam').classList.remove('pulse'); rainbow.update(0); flock.forEach(m=>m.visible=false); dolphins.forEach(o=>{ o.on=false; o.g.visible=false; });
+  else if(ANCIENT[id]){ev.dur=AN.start(id);if(!ev.dur){ev.id=null;return;}}
+  banner.innerHTML='✨ '+SCENES[id==='mosa'?'whale':id]+'<small>按 📷 拍下來</small>'; banner.classList.remove('hidden','mini'); clearTimeout(banner._t); banner._t=setTimeout(()=>banner.classList.add('mini'),3500); $('bCam').classList.add('pulse'); }
+function endAll(){ ev.id=null; AN.end(); banner.classList.add('hidden'); $('bCam').classList.remove('pulse'); rainbow.update(0); flock.forEach(m=>m.visible=false); dolphins.forEach(o=>{ o.on=false; o.g.visible=false; });
   whale.visible=false; if(!chase) sfin.visible=false; flyers.forEach(f=>{ f.on=false; f.g.visible=false; }); mets.forEach(m=>m.m.visible=false); }
 function updEv(dt,t,wx,day){
   if(c.G&&c.G.state==='home'){ if(ev.id) endAll(); return; }   // 在小屋裡不會發生、也不會提示外面的事件
-  W.camera.getWorldPosition(cw);const sprayLight=Math.max(.08,Math.min(1,W.info.light));SPRAY.mat.color.setRGB(.75*sprayLight,.86*sprayLight,sprayLight);MIST.mat.color.copy(SPRAY.mat.color);for(const f of foams)f.m.material.color.copy(SPRAY.mat.color); SPRAY.tick(dt,0); MIST.tick(dt,1.2); updFoam(dt);
+  W.camera.getWorldPosition(cw);const sprayLight=Math.max(.08,Math.min(1,W.info.light));SPRAY.mat.color.setRGB(.75*sprayLight,.86*sprayLight,sprayLight);MIST.mat.color.copy(SPRAY.mat.color);for(const f of foams)f.m.material.color.copy(SPRAY.mat.color); SPRAY.tick(dt,0); MIST.tick(dt,1.2); updFoam(dt); AN.tick(dt);
   if(!ev.id){ evT-=dt; if(evT<=0){ evT=loc==='sea'?rand(30,60):rand(45,90); if(c.underwater()) return;
+      { const a=AN.asked(day,wx)||AN.pick(day,wx); if(a){ startEv(a); if(ev.id) return; } }
       if(forced&&canEv(forced,day,wx)){ startEv(forced); forced=null; return; } forced=null;
       const ids=Object.keys(SCENES).filter(id=>canEv(id,day,wx)); if(ids.length) startEv(ids[Math.floor(Math.random()*ids.length)]); } return; }
   if((roomAt-=dt)<0){roomAt=.6;if(/^(dolphin|flyfish|whale|shark)$/.test(ev.id)&&!roomy()){endAll();return;}}   // 船開進洞裡或水道，海豚就留在外海
   ev.t+=dt; const k=ev.t/ev.dur, d=ev.data;
-  if(ev.id==='rainbow'){ if(!rainbow.update(sstep(0,.12,k)*(1-sstep(.84,1,k))*(1-.8*wx.c))&&k>.02){endAll();return;} }
+  if(ANCIENT[ev.id])AN.update(ev.t,dt);
+  else if(ev.id==='rainbow'){ if(!rainbow.update(sstep(0,.12,k)*(1-sstep(.84,1,k))*(1-.8*wx.c))&&k>.02){endAll();return;} }
   else if(ev.id==='flock'){
     d.o.addScaledVector(d.v,dt);
     flock.forEach((m,i)=>{
@@ -428,7 +442,7 @@ function update(dt,t){
   lakeT-=dt; if(lakeT<=0){ lakeT=.25; const sea=(G.loc||loc)!=='lake'; S.children.forEach(o=>{ if(o.userData&&o.userData.lake){ const want=!sea&&(!W.caveDeep||!!o.userData.cave); if(o.visible!==want) o.visible=want; } }); }
   if(yacht.visible){
     const b=base(),v=G.boatV||0,k=Math.min(1,Math.abs(v)/22),plane=k*k*(3-2*k);
-    const motion=hullMotion(yacht.userData.buoyancy??={},W.swell,b.x,b.z,G.head,t,dt,plane,false);
+    const motion=hullMotion(yacht.userData.buoyancy??={},swellAll,b.x,b.z,G.head,t,dt,plane,false);
     setScoutTrim(yacht,b,motion,G.head,G.boatW,k,plane);
     if(yacht.userData.hull&&!yacht.userData.deckMasked){
       maskYachtDeck(T,yacht);

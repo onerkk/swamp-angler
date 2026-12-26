@@ -1,6 +1,11 @@
 # 進度紀錄（每段做完就更新；新回覆先讀這裡接續，不重新調查）
 
 ## 已上線
+- **遠古巨獸（2026-12-27）**：`src/ancients.js`。滄龍從船底游過、撞起鯨魚一起衝出水面；蛇頸龍在晨昏或霧裡伸出長脖子看人（湖上也會）；翼龍群貼水叼魚；魚龍群躍出水面。
+  - 抽籤：每次一般美景空檔抽一次，剛出現過休息 9 分鐘，機率 10 % 起、每次沒中加 3.5 %，平均約一刻鐘一次。紀錄 `save.anc`。劇情可用 `window.__ANC.summon(id)` 指定出場。
+  - 模型：`tools/creatures`（Blender `pip install bpy`）→ `node pack.mjs`。來源是 Objaverse 索引裡的 CC-BY 模型（作者見 CREDITS）；來路不明、名稱像從別的遊戲拆出來的一律不用。
+  - 教訓：three 的環境貼圖片段把 `r0 r1 v0…` 定義成數字，自訂著色器變數不能用這些名字；倒影是另一張小圖，粒子大小要照那張圖算（`onBeforeRender`），否則水面映出一片片大圓盤；脖子豎著時左右轉要繞世界垂直軸（`face()`）。
+  - 聲音 `tools/sound/creatures.py`：真實動物錄音降速疊合；手機喇叭放不出低音，要補中頻泛音（`phone()`）。
 - **赤焰火山對照 USGS 實拍重做（2026-12-27）**：以前是貼花崗岩掃描的圓錐，水氣是白色圓片。
   - 地形 `tools/wonders/geo.c` 的 `volc()`：緩坡熔岩台地、5～16 公尺碎屑崖（崩塌灣、岩柱、熔岩管洞口、海拱、落石）、火山渣錐與寄生渣丘。重建：`volcano.py`（網格＋光照＋航行圖＋熔岩瀑布路線）→ `place.py volcano` → `pack.mjs volcano` → `chart.py` → `check.py volcano`。不走 `tools/cliffs/clad.py`。
   - 岩面與熔岩貼圖取自 USGS 公有領域照片：`tools/wonders/basalt_tex.py`（`quilt.py` 的 `tile()` 只在邊上接合，看不出拼貼）。
