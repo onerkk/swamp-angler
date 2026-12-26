@@ -20,7 +20,7 @@ test('the offline recording script and the live chapter, book, boss and moon tex
   api.chapters(story);
   api.chapters(story); // Loading a second save must not append another script.
   assert.deepEqual(clean(api.all),lines.all);
-  const checks=[['boss',14],['chapter',14],['page',14],['book',10],['moon',8],['gift',16]];
+  const checks=[['boss',14],['chapter',25],['page',25],['book',10],['moon',8],['gift',16]];
   for(const [prefix,count] of checks)
     assert.equal(lines.all.filter(e=>e.id.startsWith(prefix+'-')).length,count,prefix);
   assert.match(lines.get('page-lantern').text,/爸爸不怪妳/);

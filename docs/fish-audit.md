@@ -52,7 +52,7 @@
 | golden | 黃金錦鯉 | Cyprinus aurum（傳說） | — | fish_golden.glb | 24576 | 獨立重建。高肩、長背鰭、兩對口鬚和琥珀色眼。 [正側](../tests/evidence/fish/golden-side.webp) · [轉身](../tests/evidence/fish/golden-turn.webp) |
 | ghost | 月光幽靈魚 | Lumina spectra（傳說） | — | fish_ghost.glb | 20392 | 獨立重建。窄尾柄、透明肌節、發光點和深叉尾。 [正側](../tests/evidence/fish/ghost-side.webp) · [轉身](../tests/evidence/fish/ghost-turn.webp) |
 | seabeast | 神話海馬獸 | Hippocampus draconis（幻想） | — | fish_seabeast.glb | 21387 | 保留原有頭身，另建分岔角、鬚、長尾和放射狀尾鰭。 [正側](../tests/evidence/fish/seabeast-side.webp) · [轉身](../tests/evidence/fish/seabeast-turn.webp) |
-| mermaid | 美人魚 | Sirena paludis（幻想） | — | mermaid_v2.glb | 50456 | 保存霜汐原臉部與角色動作，另建鱗甲、穩定鰭、尾部和鰭骨。 [正側](../tests/evidence/fish/mermaid-side.webp) · [轉身](../tests/evidence/fish/mermaid-turn.webp) |
+| mermaid | 美人魚 | Sirena paludis（幻想） | — | mermaid6.glb | 146519 | 依使用者的霜汐設定圖重做：真人比例的臉與身體（Dessen 頭部 CC BY 4.0、MakeHuman CC0）、動作捕捉、逐束長髮、逐片鱗與透光尾鰭。 [正側](../tests/evidence/fish/mermaid-side.webp) · [轉身](../tests/evidence/fish/mermaid-turn.webp) |
 
 ## 其他魚種與水生生物（54）
 

@@ -2,6 +2,13 @@
    碼頭後面能走上去的眷村。建築是 tools/village 產生的真實幾何（一片片的黑瓦、窗櫺、鐵窗、磚牆、浪板），
    環境遮蔽和每盞燈照到的範圍都已經烘進頂點，夜裡整村亮燈不需要任何即時光源。
    這個模組負責：載入與材質、煙與火、走動與碰撞、鏡頭、互動點。 */
+/* 夜裡村子的燈照在人身上：不是整個人一起發橘光，而是朝燈的那一面亮、背面暗；橘色收一點，像眼睛適應過燈光後看到的 */
+const lampTone=(r,g,b,k=.40)=>{const l=.3*r+.59*g+.11*b;return[r+(l-r)*k,g+(l-g)*k,b+(l-b)*k];};
+function lampShade(m,dir){
+  if(m.userData.lamp)return;m.userData.lamp=1;const prev=m.onBeforeCompile,key=m.customProgramCacheKey?m.customProgramCacheKey.bind(m):()=>'';
+  m.onBeforeCompile=(sh,r)=>{if(prev)prev.call(m,sh,r);sh.uniforms.uLampD={value:dir};sh.fragmentShader='uniform vec3 uLampD;\n'+sh.fragmentShader.replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n{vec3 lD=normalize((viewMatrix*vec4(uLampD,0.)).xyz);float lW=clamp(dot(normal,lD)*.5+.5,0.,1.);totalEmissiveRadiance*=.16+1.22*lW*lW;}');};
+  m.customProgramCacheKey=()=>key()+'|lamp';m.needsUpdate=true;
+}
 function createVillage(W,P,c){
 'use strict';
 const T=THREE,G=c.G,DIR='models/village/',V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
@@ -120,6 +127,7 @@ function field(k,x,z){ // 烘好的地面資料：雙線性內插
   const n=k==='ao'?1:3,A=bake[k],fu=u-i,fv=v-j,out=[];for(let q=0;q<n;q++){const g=(a,b)=>A[(b*bake.w+a)*n+q]/255;out.push(lerp(lerp(g(i,j),g(i+1,j),fu),lerp(g(i,j+1),g(i+1,j+1),fu),fv));}return out;
 }
 const glowAt=(x,z)=>bake?field('glow',x,z).map(v=>v*2):[0,0,0];
+const lampAt=(x,z,o)=>{const e=1.1,l=(a,b)=>{const g=glowAt(a,b);return g[0]+g[1];},gx=l(x+e,z)-l(x-e,z),gz=l(x,z+e)-l(x,z-e),n=Math.hypot(gx,gz);return o.set(n>.02?gx/n:.3,.62,n>.02?gz/n:.5).normalize();};
 const bytes=s=>Uint8Array.from(atob(s),k=>k.charCodeAt(0));
 function load(){
   if(loading||ready||!cove)return;loading=true;
@@ -203,7 +211,7 @@ const canStand=(x,z)=>onDock(x,z)||x>-27&&x<29&&z<43&&(z>5.2&&hamletZone.at(x,z)
 
 /* ---------- 走動 ----------
    搖桿的方向是「相對於鏡頭」：往上推就往畫面裡走，往左推人就轉向左邊走。推到底會小跑（速度就是兩段動作捕捉的自然速度，腳才不會打滑）。 */
-const me={x:0,y:2.4,z:0,face:0,cam:0,camT:0,held:0,pitch:-.06,v:0,walking:false,rest:0,auto:null};
+const me={x:0,y:2.4,z:0,face:0,cam:0,camT:0,held:0,pitch:-.06,v:0,speed:0,walking:false,rest:0,auto:null};   // speed 沒給初值時，自動走路的第一格是 undefined，主角整個上半身會變成 NaN 消失
 const EYE=1.60;let feel=null,bobY=0,stand=0;
 const can=()=>ready&&G.spot===0&&G.loc==='lake'&&G.state==='idle'&&c.free();
 function begin(){if(me.walking)return;const p=W.townPose||{x:0,z:0};me.walking=true;me.cam=me.camT=W.player.rotation.y;me.face=me.cam;me.pitch=G.pitchT||0;me.turnTo=null;me.x=p.x;me.z=p.z;me.y=W.player.position.y||floorAt(me.x,me.z)+EYE;G.walking=true;W.townPose=me;}
@@ -250,7 +258,7 @@ function move(sx,sy,dt){                                                        
   if(me.talkAt){                                                               // 說話中：面向對方，鏡頭移到肩後、兩個人都看得到
     const f=me.talkAt.from||me,d=Math.atan2(-(me.talkAt.x-f.x),-(me.talkAt.z-f.z));me.v+=(0-me.v)*ease(9,dt);me.face+=wrap(d-me.face)*ease(6,dt);
     // 鏡頭站到對方面前兩公尺、偏一點角度：看得到表情，玩家的肩膀留在畫面邊上
-    const a=d+Math.PI+.42,R=me.talkAt.r||2.05;me.shot={x:me.talkAt.x-Math.sin(a)*R,y:(me.talkAt.y||me.y-EYE)+(me.talkAt.h||1.42),z:me.talkAt.z-Math.cos(a)*R};me.cam+=wrap((G.third?a-Math.PI:d)-(innerWidth>innerHeight?.30:-.05)-me.cam)*ease(4,dt);me.camT=me.cam;me.pitch+=((innerWidth>innerHeight?-.13:-.20)-.10-(G.viewPitch||0)-me.pitch)*ease(3,dt);me.speed=0;G.pitchT=me.pitch;me.talk=1;bobY=0;pose();return;}
+    const a=d+Math.PI+.42,R=me.talkAt.r||2.05;me.shot={x:me.talkAt.x-Math.sin(a)*R,y:(me.talkAt.y||me.y-EYE)+(me.talkAt.h||1.42),z:me.talkAt.z-Math.cos(a)*R};me.cam+=wrap((G.third?a-Math.PI:d)-(innerWidth>innerHeight?.30:-.05)-me.cam)*ease(4,dt);me.camT=me.cam;{const wide=innerWidth>innerHeight,cy=me.shot.y,dy=(me.talkAt.face||cy+.04)-cy,want=wide?.20:.30,half=Math.tan(W.camera.fov*Math.PI/360);me.pitch+=(Math.atan2(dy,R)-Math.atan(want*half)-(G.third?.10:0)-(G.viewPitch||0)-me.pitch)*ease(3,dt);}me.speed=0;G.pitchT=me.pitch;me.talk=1;bobY=0;pose();return;}
   me.talk=0;me.shot=null;let dir=0,go=0;
   if(mag){me.auto=null;dir=me.cam+Math.atan2(-sx,sy);go=mag>.86?2.9:1.5*clamp(mag/.7,.55,1);me.turnTo=null;
     if(!me.held&&sy>-.2)me.camT-=sx*dt*.62;}                              // 手指在轉視角時，鏡頭完全聽手指的；放開一會兒才會慢慢跟上走的方向
@@ -309,8 +317,8 @@ function update(dt){
   if(meadow){W.camera.getWorldPosition(camAt);meadow.update(camAt,W.player.position.x,W.player.position.z,!!W.townPose||G.spot===0);}
   if(fire){fire.visible=true;fire.scale.setScalar(.72+.28*n);}
 }
-function focus(x,z,y,h,r,from){if(x===null){me.talkAt=null;me.pitch=clamp(me.pitch,-.3,.3);return;}begin();me.auto=null;me.talkAt={x,z,y,h,r,from};}
+function focus(x,z,y,h,r,from,face){if(x===null){me.talkAt=null;me.pitch=clamp(me.pitch,-.3,.3);return;}begin();me.auto=null;me.talkAt={x,z,y,h,r,from,face};}
 return{contact,update,move,reset,walkTo,focus,solid:s=>solids.push(s),push:pushOut,near,clear,floorAt,load,spots:()=>spots,me,ready:()=>ready,can,bob:()=>bobY,
-door:()=>{const n=node('home'),q=NODE.plazaN;return[n[0]+(q[0]-n[0])*.12,n[1]+(q[1]-n[1])*.12,Math.atan2(-(q[0]-n[0]),-(q[1]-n[1]))];},can0:canStand,walking:()=>me.walking,active:()=>me.walking,stop,place,canFish,castEnd,edge,wet,turn(dx,dy){me.camT-=dx*.0058;me.pitch=clamp(me.pitch-dy*.0036,-.5,.5);me.held=.9;me.turnTo=null;},face(a){me.turnTo=a;},glowAt,night:()=>Math.max(0,shownNight),groundY,root};
+door:()=>{const n=node('home'),q=NODE.plazaN;return[n[0]+(q[0]-n[0])*.12,n[1]+(q[1]-n[1])*.12,Math.atan2(-(q[0]-n[0]),-(q[1]-n[1]))];},can0:canStand,walking:()=>me.walking,active:()=>me.walking,stop,place,canFish,castEnd,edge,wet,turn(dx,dy){me.camT-=dx*.0058;me.pitch=clamp(me.pitch-dy*.0036,-.5,.5);me.held=.9;me.turnTo=null;},face(a){me.turnTo=a;},glowAt,lampAt,night:()=>Math.max(0,shownNight),groundY,root};
 }
 if(typeof module!=='undefined'&&module.exports)module.exports={createVillage};

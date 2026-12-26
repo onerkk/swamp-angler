@@ -7,7 +7,7 @@ test('a new pod crosses the camera rather than swimming away from the frame',()=
   const camera=new T.PerspectiveCamera();
   const env={ev:{},T,W:{camera},tv:new T.Vector3(),G:{head:0},base:()=>new T.Vector3(),rand:(a,b)=>(a+b)/2,
     dolphins:Array.from({length:6},()=>({})),fwd:(a,v)=>v.set(-Math.sin(a),0,-Math.cos(a)),podLayout,podBend,d3:(v,a)=>v.x*Math.cos(a)-v.z*Math.sin(a),
-    banner:{classList:{remove(){}}},SCENES:{},clearTimeout(){},setTimeout(){},$:()=>({classList:{add(){}}})};
+    banner:{classList:{remove(){},toggle(){}}},SCENES:{},SEE:()=>null,aim:()=>({ok:true,turn:''}),aimed:null,clearTimeout(){},setTimeout(){},$:()=>({classList:{add(){},toggle(){}}})};
   vm.runInNewContext(code.slice(code.indexOf('function startEv('),code.indexOf('function endAll(')),env);
   for(let a=0;a<6.28;a+=.1){
     camera.rotation.y=a;env.startEv('dolphin');

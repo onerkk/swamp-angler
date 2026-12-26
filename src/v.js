@@ -186,8 +186,76 @@ const CH=[
   intro:'水道通了。霜汐的聲音第一次這麼近：「月亮升起來的時候到月光灣來。我想讓你看看——我在水裡的樣子。」',
   tasks:[{t:'catch',zone:'moon',per:'night',n:3,txt:'夜裡在月光灣釣到 3 尾魚'},{t:'catch',zone:'tide',n:5,txt:'到蚵仔寮再撿 5 個小東西，帶去給她當禮物'},{t:'catch',loc:'ice',per:'night',n:2,txt:'夜裡在冰湖釣到 2 尾魚，替她照亮水道'}],
   page:'終幕　霜汐的回禮\n「她游得那麼自在，像整片海都是她的。游到玻璃一樣的水面前，她停下來，對我揮了揮手。\n我終於明白老漁人為什麼一輩子都在等月潮。」',
-  xp:20000,coins:12000,unlock:'稱號「海之友」；霜汐的回禮（可在手記裡重看）'}
+  xp:20000,coins:12000,unlock:'稱號「海之友」；霜汐的回禮（可在手記裡重看）'},
+
+/* ===== 遠航篇「海圖殘頁」：老漁人年輕時替標本館畫的那張圖，撕成九角，藏在九個地方。每一角的背面都寫著下一個去處 ===== */
+ {id:'s0',vol:1,spot:'dock',name:'遠航篇一　樑上的鐵筒',open:{after:'c1'},
+  intro:'福伯修船屋的時候，樑上掉下來一個鐵筒，裡面捲著半張海圖。紙邊有老漁人的字：「剩下的，自己去找。」',
+  tasks:[{t:'npc',who:'fu',n:1,txt:'回漁村找福伯，聽他說海圖的事'}],
+  page:'海圖殘頁\n「他年輕時跑過遠洋，替標本館畫一張沒人畫完的圖。九個地方，他去了九次，每到一處，就把那一角撕下來藏在那裡。\n福伯問過他為什麼。他說，畫得再準，也比不上自己到過。\n第一角不在海上。湖西北邊的岩岸有個洞，夜裡會發光。」',
+  xp:600,coins:500,unlock:'第一條線索'},
+ {id:'s1',vol:1,spot:'cave',name:'遠航篇二　會發光的洞',open:{after:'s0',kayak:1},
+  intro:'半張海圖的左下角畫著湖，西北邊的岩岸點了一個小點，旁邊寫：「進去以後把燈熄掉。」',
+  see:'燈一熄，洞頂整片亮起來，像有人把星星倒扣在水上。',
+  tasks:[{t:'see',id:'cave',n:1,txt:'划獨木舟沿湖岸往西北，找到那個會發光的洞'},{t:'tour',id:'cave',n:1,txt:'在洞裡停下來，好好看一圈（環景欣賞）'}],
+  page:'海圖第一角\n「鐘乳石一百年長一公分。石縫裡塞著一只玻璃瓶，瓶裡就是第一角。\n背面寫著：『洞裡的水是鹹的。湖和海，底下是通的。\n出海往東，先去看那些從海裡站起來的山。』」',
+  xp:2500,coins:1500,unlock:'海圖第一角'},
+ {id:'s2',vol:1,spot:'karst',name:'遠航篇三　站起來的山',open:{after:'s1',yacht:1},
+  intro:'第一角的背面畫了一排直直的石峰，像一群人站在水裡等船。碼頭往東，出海一公里不到。',
+  see:'石峰一根一根從海裡站起來。船開進去，連風都變小了。',
+  tasks:[{t:'see',id:'karst',n:1,txt:'出海往東，找到從海裡站起來的山'},{t:'chest',id:'karst',n:1,txt:'在石峰之間打開一個寶箱'}],
+  page:'海圖第二角\n「箱底壓著第二角，還有一截麻繩。他在這裡躲過颱風，把船綁在石峰上，綁了三天。\n『風停以後往西南走。有個洞會把海水變成藍色，船要低頭才進得去。』」',
+  xp:4000,coins:2500,unlock:'海圖第二角'},
+ {id:'s3',vol:1,spot:'grotto',name:'遠航篇四　藍色的房間',open:{after:'s2'},
+  intro:'第二角上只有一個圓圈，塗滿藍墨水，墨水滲到紙的另一面。',
+  see:'水是亮的，光從底下照上來。說話要小聲，不然整個洞都在跟著講。',
+  tasks:[{t:'see',id:'grotto',n:1,txt:'往西南，找到會把海水變藍的洞'},{t:'tour',id:'grotto',n:1,txt:'在洞裡看一圈（環景欣賞）'}],
+  page:'海圖第三角\n「洞口的岩壁上有一道舊漆，高度剛好跟我的船一樣。原來他也沒算好浪。\n『再往西，海上有一道門。挑太陽低的時候去，門裡會亮。』」',
+  xp:5000,coins:3000,unlock:'海圖第三角'},
+ {id:'s4',vol:1,spot:'arch',name:'遠航篇五　海上的門',open:{after:'s3'},
+  intro:'第三角畫著一道拱門，門中間空了一塊，寫著「太陽」。',
+  see:'那道門比我想的還高。海鳥從門頂飛過去，小得像灰塵。',
+  tasks:[{t:'see',id:'arch',n:1,txt:'往西，找到立在海上的門'},{t:'be',id:'arch',per:['dawn','dusk'],n:1,txt:'清晨或黃昏待在拱門旁，看太陽低下來'}],
+  page:'海圖第四角\n「陽光從門洞裡照過來，只有幾分鐘。第四角釘在拱門內側，被鹽結成一塊。\n『西北邊有一堆石頭，像人蓋出來的。不是人蓋的，是火燒的。』」',
+  xp:6000,coins:3500,unlock:'海圖第四角'},
+ {id:'s5',vol:1,spot:'basalt',name:'遠航篇六　火燒的石頭',open:{after:'s4'},
+  intro:'第四角上密密麻麻全是六角形，畫的人顯然數到一半就放棄了。',
+  see:'六角形，一根挨著一根。真的像有人蓋的。',
+  tasks:[{t:'see',id:'basalt',n:1,txt:'往西北，找到像人蓋出來的石柱'},{t:'catch',zone:'basalt',n:2,txt:'在石柱旁釣到 2 尾魚'}],
+  page:'海圖第五角\n「第五角塞在兩根石柱中間，要用釣線才勾得出來。他大概也是這樣放進去的。\n『燒出這些石頭的山還活著。我不敢先去，先去看不燒的。往北，帶厚衣服。』」',
+  xp:7000,coins:4000,unlock:'海圖第五角'},
+ {id:'s6',vol:1,spot:'berg',name:'遠航篇七　天上的顏色',open:{after:'s5'},
+  intro:'第五角幾乎是空白的，只在角落寫：「夜裡去。抬頭。」',
+  see:'冰在水底下的部分，比露出來的大得多。慢慢開。',
+  tasks:[{t:'see',id:'berg',n:1,txt:'一路往北，找到漂著冰山的海'},{t:'be',id:'berg',per:['night'],n:1,txt:'夜裡待在冰山之間，抬頭看天'}],
+  page:'海圖第六角\n「光在頭頂上流，冰在底下發藍。第六角凍在一塊浮冰裡，我等它自己化開。\n『看過最冷的，再去看最暖的。一直往南，有一圈海是綠的。』」',
+  xp:8000,coins:4500,unlock:'海圖第六角'},
+ {id:'s7',vol:1,spot:'atoll',name:'遠航篇八　圓形的海',open:{after:'s6'},
+  intro:'第六角畫了一個圓，圓裡面再畫一個更深的圓。旁邊寫：「別把船開到白的地方。」',
+  see:'水淺得看得見船的影子貼在沙上。',
+  tasks:[{t:'see',id:'atoll',n:1,txt:'往南，找到那一圈綠色的海'},{t:'chest',id:'atoll',n:1,txt:'在環礁附近打開一個寶箱'}],
+  page:'海圖第七角\n「沙洲白得刺眼，中間一個看不見底的藍洞。沉船的肋骨還在，船名磨掉了。\n『海龜每年都回來，牠們記得的路比海圖可靠。往西，兩邊的山會愈來愈高。』」',
+  xp:9000,coins:5000,unlock:'海圖第七角'},
+ {id:'s8',vol:1,spot:'fjord',name:'遠航篇九　喊一個名字',open:{after:'s7'},
+  intro:'第七角畫著兩排山，中間夾著一條細細的水。空白處寫了一個字，又塗掉了。',
+  see:'引擎聲被兩邊的山彈回來，好像有另一艘船跟著我。',
+  tasks:[{t:'see',id:'fjord',n:1,txt:'往西，開進兩座高山夾著的水道'},{t:'tour',id:'fjord',n:1,txt:'在瀑布底下看一圈（環景欣賞）'}],
+  page:'海圖第八角\n「九道瀑布一起落下來，說話要用喊的。他在這裡喊過一個名字，岩壁替他喊了三次。\n『剩最後一角。東邊那座山醒著，海底也醒著。聽到船底有聲音，就回頭。』」',
+  xp:10000,coins:6000,unlock:'海圖第八角'},
+ {id:'s9',vol:1,spot:'volcano',name:'遠航篇十　醒著的山',open:{after:'s8'},
+  intro:'第八角的東邊畫著一座冒煙的山。畫到海面就停了，筆尖在那裡戳破了紙。',
+  see:'煙比山還高。海水在船邊冒泡，是溫的。',
+  tasks:[{t:'see',id:'volcano',n:1,txt:'往東，找到那座還醒著的山'},{t:'anc',at:'volcano',n:1,txt:'在火山外海，親眼看到早就該消失的東西'}],
+  page:'海圖第九角\n「岩漿流進海裡，白煙底下有影子飛出來。\n最後一角是空的，只有一行字：\n『這裡我沒畫。那天晚上，有東西從船底下游過去，比船還長。說了也沒有人會信，所以我把筆收起來了。』」',
+  xp:12000,coins:8000,unlock:'空白的第九角'},
+ {id:'s10',vol:1,spot:'volcano',name:'遠航篇終　沒畫完的那一角',open:{after:'s9'},title:'畫完海圖的人',
+  intro:'九個角拼在一起，中間還缺一塊。老漁人把筆收起來的地方，換你去看清楚。',
+  tasks:[{t:'scene',id:'mosa',n:1,txt:'在火山外海拍下從船底游過的那個東西'},{t:'npc',who:'fu',need:0,n:1,txt:'把照片和海圖拿給福伯看'}],
+  page:'畫完的海圖\n「福伯把照片翻過來，又翻回去，看了很久。\n他說，三十年前那個晚上，老漁人鞋都沒脫就坐在他家門口。他一直以為是喝多了。\n我拿出筆，把那條影子畫在中間。畫得不準，但我到過。」',
+  xp:20000,coins:20000,unlock:'稱號「畫完海圖的人」'}
 ];
+/* 帶著故事去找人說話：第一句之後按「接著說」，說完才算 */
+const TALK={s0:{who:'fu',i:0,say:'chart'},s10:{who:'fu',i:1,say:'truth'}};   // 台詞在 village-lines.js，和配音同一份
 window.VoiceScript?.chapters(CH);
 const SPOT_IDS=['dock','lily','wood','deep','moon','reef','blue','ice'];
 S.story=S.story||null;
@@ -208,7 +276,8 @@ function bump(match){ let changed=false;
   for(const ch of active()){ const p=prog(ch); ch.tasks.forEach((t,i)=>{ if(p[i]>=t.n) return; const d=match(t); if(d>0){ p[i]=Math.min(t.n,p[i]+d); changed=true; if(p[i]>=t.n) c.toast('📜 任務完成：'+t.txt,'good',2400); } });
     if(p.every((v,i)=>v>=ch.tasks[i].n)) finish(ch); }
   if(changed){ c.persist(); dot(); } return changed; }
-function finish(ch){ if(isDone(ch.id)) return; st.done.push(ch.id); c.addXP(ch.xp); S.coins+=ch.coins; if(ch.title){ S.titles=S.titles||[]; if(S.titles.indexOf(ch.title)<0) S.titles.push(ch.title); } if(ch.baits){ S.baits=S.baits||{}; for(const k in ch.baits) S.baits[k]=(S.baits[k]||0)+ch.baits[k]; } c.setCoins(); if(c.syncHUD) c.syncHUD(); c.persist(); dot();
+function finish(ch){ if(isDone(ch.id)) return; st.done.push(ch.id); {const n=CH.find(x=>x.open&&x.open.after===ch.id&&!isDone(x.id));st.track=n?n.id:st.track===ch.id?null:st.track;}   /* 剛做完的那條線，下一章自動接著追 */
+  c.addXP(ch.xp); S.coins+=ch.coins; if(ch.title){ S.titles=S.titles||[]; if(S.titles.indexOf(ch.title)<0) S.titles.push(ch.title); } if(ch.baits){ S.baits=S.baits||{}; for(const k in ch.baits) S.baits[k]=(S.baits[k]||0)+ch.baits[k]; } c.setCoins(); if(c.syncHUD) c.syncHUD(); c.persist(); dot();
   if(ch.id==='c7'){ S.titles=S.titles||[]; if(S.titles.indexOf('守湖人')<0) S.titles.push('守湖人'); }
   setTimeout(()=>{ if(ch.id==='c7') showEnding(ch); else if(ch.reward==='mermaid'&&window.__mermaidReward) window.__mermaidReward(ch,()=>showPage(ch,true)); else showPage(ch,true); c.Snd&&c.Snd.fanfare&&c.Snd.fanfare(2); c.vib&&c.vib([40,40,120]); },1800); }
 /* 舊存檔補記主線（使用者 2026-11-03 同意）：舊版本是依等級直接開放釣點，沒有跑章節，
@@ -226,6 +295,20 @@ const onScene=id=>bump(t=>t.t==='scene'&&t.id===id?1:0), onBoss=id=>bump(t=>t.t=
 /* 主線正在追的魚：在指定地點（沒指定就任何地方）出現率 ×3；任務完成後恢復 */
 function needs(type){ return active().some(ch=>{ const p=prog(ch); return ch.tasks.some((t,i)=>t.t===type&&p[i]<t.n); }); }
 function boost(spId,zone){ for(const ch of active()){ const p=prog(ch); for(let i=0;i<ch.tasks.length;i++){ const t=ch.tasks[i]; if(t.t==='catch'&&t.sp===spId&&p[i]<t.n&&(!t.zone||t.zone===zone)) return 3; } } return 1; }
+/* ---------- 遠航篇：到了沒、看到了沒 ---------- */
+let far=0,sumT=0,sumAt=0;
+function voyageTick(){
+  const act=active().filter(ch=>ch.vol);if(!act.length||!c.G)return;const s=window.__WON?.near?.(),id=s&&s.dist<GUIDE_NEAR(s.w)&&window.__WON.ready(s)?s.w.id:null,G=c.G,h=((G.hour%24)+24)%24,per=h>=4.8&&h<8.5?'dawn':h<16.5&&h>=8.5?'day':h>=16.5&&h<19.8?'dusk':'night';
+  for(const ch of act)ch.tasks.forEach((t,i)=>{if(t.t==='see'&&t.id===id&&prog(ch)[i]<1&&ch.see)setTimeout(()=>c.toast('「'+ch.see+'」','',5600),1400);});
+  if(id)bump(t=>(t.t==='see'||t.t==='be'&&t.per.includes(per))&&t.id===id?1:0);
+  /* 火山外海：頭一回一定看得到。先是翼龍從煙裡飛出來；要拍滄龍的那一章，待上一陣子牠就會來 */
+  const v=s&&s.w.id==='volcano'&&s.dist<520,want=v&&(act.some(ch=>ch.id==='s9'&&prog(ch)[1]<1)?'ptero':act.some(ch=>ch.id==='s10'&&prog(ch)[0]<1)?'mosa':null);
+  if(!want){sumT=0;return;}sumT+=2;if(sumT>(want==='mosa'?34:16)&&performance.now()>sumAt&&!window.__ANC?.current){sumAt=performance.now()+9e4;sumT=0;window.__ANC?.summon(want);}void far;
+}
+const onTour=id=>bump(t=>t.t==='tour'&&t.id===id?1:0),onChest=id=>bump(t=>t.t==='chest'&&t.id===id?1:0),onAncient=id=>bump(t=>t.t==='anc'&&(!t.id||t.id===id)?1:0);
+function talkOf(who){for(const ch of active()){const T=TALK[ch.id];if(!T||T.who!==who)continue;const p=prog(ch);if(p[T.i]<1&&ch.tasks.every((t,i)=>i===T.i||p[i]>=t.n))return{lines:window.VillageLines.say[who][T.say],done:()=>bump(t=>t===ch.tasks[T.i]?1:0)};}return null;}
+/* 畫面上追的那一件：玩家指定的章節優先，不然照順序 */
+function next(){const A=active(),ch=A.find(x=>x.id===st.track)||A[0];if(!ch)return null;const p=prog(ch),i=ch.tasks.findIndex((t,k)=>p[k]<t.n);if(i<0)return null;const t=ch.tasks[i];return{ch:ch.id,task:t,txt:t.txt.replace(/（.*$/,''),have:p[i],n:t.n};}
 /* ===== 開場過場：電影黑邊＋旁白逐段淡入，背後是即時的湖面 ===== */
 const OPEN=['三年前的冬天，湖邊的老漁人走了。','他把碼頭留給了你——一座歪斜的木碼頭，和一間堆滿釣具的小屋。','整理小屋時，你在漁具箱底找到一本泡過水的手記。','大半頁都被撕走了，封面上只剩一行字：','「給下一個守著這片湖的人。」','湖面起霧了。你拿起他留下的釣竿，走上碼頭。'];
 const cin=document.createElement('div'); cin.id='cinBox'; cin.className='hidden'; document.body.appendChild(cin);
@@ -317,20 +400,21 @@ function endIntro(){
   cardAt=performance.now()+1200;
 }
 /* ===== 章節開場卡：新章節開放且玩家空閒時出現一次 ===== */
+const placeName=id=>SPOTN[id]||(window.__XPL?.data?.seen?.[id]?(WONDERS.find(w=>w.id===id)||{}).name:'海圖上的記號');
 const SPOTN={dock:'木碼頭',lily:'浮萍灣',wood:'倒木區',deep:'深水中央',moon:'月光灣',reef:'近海礁岩',blue:'遠洋深藍',ice:'冰湖'};
 function showCard(ch){ cinOn=true;window.AnglerVoice?.say('chapter-'+ch.id,'chapter',0,.54); const i=SPOT_IDS.indexOf(ch.spot), here=c.curSpot&&c.curSpot()===i, lk=lock(i), boat=(ch.open.kayak&&!S.kayak)?'獨木舟':(ch.open.yacht&&!S.yacht)?'漁船':null;
-  const act=here?'<button class="go" data-c="close" style="animation-delay:2.2s">開始</button>':(!lk&&!boat)?`<button class="go" data-c="go" data-v="${i}" style="animation-delay:2.2s">前往${SPOTN[ch.spot]}</button><br><button class="sk" style="position:static;margin-top:12px;opacity:.8" data-c="close">稍後再去</button>`:`<p class="tn" style="animation-delay:2s">${boat==='漁船'?'先到 🗺️ 釣點清單修復老漁人的漁船':boat?'先到 🗺️ 釣點清單購買'+boat:'尚未開放'}</p><button class="go" data-c="close" style="animation-delay:2.4s">知道了</button>`;
-  cin.innerHTML=`<div class="ct" style="animation-delay:.6s">${ch.side?'支線':ch.hidden?'隱藏章節':'新章節'}</div><h2 style="animation-delay:1s">${ch.name.replace(/^.*　/,'')}</h2><div class="ct" style="animation-delay:1.2s;letter-spacing:1px">${ch.name.split('　')[0]}・${SPOTN[ch.spot]}</div><p style="animation-delay:1.6s;font-size:15px">${ch.intro.split('\n')[0]}</p><div class="tn" style="animation-delay:2s">${ch.tasks.length} 個任務，詳情在 📜 手記</div>`+act;
+  const act=here&&!ch.vol?'<button class="go" data-c="close" style="animation-delay:2.2s">開始</button>':(!lk&&!boat)?`<button class="go" data-c="go" data-v="${ch.id}" style="animation-delay:2.2s">${ch.vol?(ch.id==='s0'?'去找福伯':'照著線索出發'):'前往'+SPOTN[ch.spot]}</button><br><button class="sk" style="position:static;margin-top:12px;opacity:.8" data-c="close">稍後再去</button>`:`<p class="tn" style="animation-delay:2s">${boat==='漁船'?'先到 🗺️ 釣點清單修復老漁人的漁船':boat?'先到 🗺️ 釣點清單購買'+boat:'尚未開放'}</p><button class="go" data-c="close" style="animation-delay:2.4s">知道了</button>`;
+  cin.innerHTML=`<div class="ct" style="animation-delay:.6s">${ch.vol?'遠航篇':ch.side?'支線':ch.hidden?'隱藏章節':'新章節'}</div><h2 style="animation-delay:1s">${ch.name.replace(/^.*　/,'')}</h2><div class="ct" style="animation-delay:1.2s;letter-spacing:1px">${ch.name.split('　')[0]}・${placeName(ch.spot)}</div><p style="animation-delay:1.6s;font-size:15px">${ch.intro.split('\n')[0]}</p><div class="tn" style="animation-delay:2s">${ch.tasks.length} 個任務，詳情在 📜 手記</div>`+act;
   cin.classList.remove('hidden'); document.body.classList.add('cine'); if(st.seen.indexOf(ch.id)<0){ st.seen.push(ch.id); c.persist(); } }
 cin.addEventListener('click',e=>{ const b=e.target.closest('[data-c]'); if(!b) return; const a=b.dataset.c;
-  if(a==='end') endIntro(); else { window.AnglerVoice?.stop('chapter'); cin.classList.add('hidden'); document.body.classList.remove('cine'); cinOn=false; if(c.pan) c.pan(false); cardAt=performance.now()+1500; if(a==='go') c.goSpot(+b.dataset.v); } });
+  if(a==='end') endIntro(); else { window.AnglerVoice?.stop('chapter'); cin.classList.add('hidden'); document.body.classList.remove('cine'); cinOn=false; if(c.pan) c.pan(false); cardAt=performance.now()+1500; if(a==='go'){ st.track=b.dataset.v; const ch=byId(b.dataset.v); if(window.__GUIDE) window.__GUIDE.story(ch.id,Math.max(0,ch.tasks.findIndex((t,k)=>prog(ch)[k]<t.n))); else c.goSpot(SPOT_IDS.indexOf(ch.spot)); } } });
 let cardAt=performance.now()+3000;   // 用真實時間計時，不受每幀時間差上限影響
 function tryCard(){ if(!playing||cinOn||c.practice?.())return;
   if(!st.intro){if(!c.idle||c.idle())showIntro();return;}
   const now=performance.now(); if(now<cardAt) return; cardAt=now+2000;
   if(!box.classList.contains('hidden')||!document.getElementById('endBox').classList.contains('hidden')) return;
   if(c.idle&&!c.idle()) return; const ch=active().find(x=>st.seen.indexOf(x.id)<0); if(ch) showCard(ch); }
-let moonClock=0; function tick(dt){ tryCard(); moonClock-=dt; if(moonClock>0) return; moonClock=2; if(S.moon&&S.moon.done) bump(t=>t.t==='moon'?1:0);bump(t=>t.t==='scene'&&t.id!=='lantern'&&(S.scenes?.[t.id]||0)>0?1:0); }
+let moonClock=0; function tick(dt){ tryCard(); moonClock-=dt; if(moonClock>0) return; moonClock=2; voyageTick(); if(S.moon&&S.moon.done) bump(t=>t.t==='moon'?1:0);bump(t=>t.t==='scene'&&t.id!=='lantern'&&(S.scenes?.[t.id]||0)>0?1:0); }
 const sb=document.getElementById('startBtn'); if(sb)sb.addEventListener('click',()=>{playing=true;cardAt=performance.now()+1800;},{once:true});
 /* 手記面板 */
 const btn=document.createElement('button'); btn.className='chip sm'; btn.id='storyBtn'; btn.setAttribute('aria-label','老漁人的手記'); btn.textContent='📜';
@@ -340,10 +424,11 @@ const box=document.createElement('div'); box.id='storyBox'; box.className='hidde
 const css=document.createElement('style'); css.textContent=`
 #storyBox{position:fixed;inset:0;z-index:9;background:rgba(4,8,7,.66);display:flex;align-items:flex-end;justify-content:center;padding:calc(env(safe-area-inset-top,0px) + 40px) 10px calc(env(safe-area-inset-bottom,0px) + 10px)}#storyBox.hidden{display:none}
 #storyBox .pn{width:100%;max-width:520px;max-height:100%;overflow:auto;background:linear-gradient(180deg,#2a2216,#1a150e);border:1px solid rgba(230,200,140,.35);border-radius:18px;padding:16px 16px 18px;color:#f1e6cc;box-shadow:0 10px 40px rgba(0,0,0,.5)}
-#storyBox h3{margin:0 0 4px;font-size:19px;color:#ffe3a3}#storyBox .x{float:right;background:none;border:0;color:#f1e6cc;font-size:22px}
+#storyBox h3{margin:0 0 4px;font-size:19px;color:#ffe3a3}#storyBox .x{float:right;width:44px;height:44px;margin:-9px -10px 0 0;background:none;border:0;color:#f1e6cc;font-size:22px}
 #storyBox .intro{white-space:pre-line;font-size:14px;line-height:1.7;color:#e6d8b8;margin:6px 0 10px}#storyBox .tk{display:flex;gap:8px;align-items:center;padding:8px 10px;margin:6px 0;border-radius:10px;background:rgba(255,255,255,.05);font-size:14px}
 #storyBox .tk.ok{color:#9ee6a0}#storyBox .tk b{margin-left:auto;font-variant-numeric:tabular-nums}#storyBox .sec{margin:14px 0 6px;font-size:13px;color:#d9c08a;font-weight:800}
-#storyBox .ch{padding:8px 10px;margin:5px 0;border-radius:10px;border:1px solid rgba(230,200,140,.18);font-size:14px;display:flex;justify-content:space-between;gap:8px}#storyBox .ch small{color:#bfae88}#storyBox .ch button{background:#ffd56a;color:#2a1a00;border:0;border-radius:8px;padding:3px 10px;font-weight:800}
+#storyBox .ch{padding:8px 10px;margin:5px 0;border-radius:10px;border:1px solid rgba(230,200,140,.18);font-size:14px;display:flex;justify-content:space-between;gap:8px}#storyBox .ch small{color:#bfae88}#storyBox .ch{align-items:center}#storyBox .ch button{min-height:40px;min-width:60px;background:#ffd56a;color:#2a1a00;border:0;border-radius:12px;padding:3px 12px;font-weight:800;flex:none}
+#storyBox .tk button{margin-left:8px;min-height:42px;min-width:62px;padding:4px 14px;border-radius:21px;border:0;background:#ffd56a;color:#2a1a00;font-weight:800;font-size:13.5px;white-space:nowrap;flex:none}#storyBox .sec{display:flex;align-items:center;justify-content:space-between;gap:10px}#storyBox .bx{flex:none;width:17px;height:17px;border-radius:50%;border:1.6px solid #c8a26099;box-sizing:border-box}#storyBox .ok .bx{border-color:#8fdc93;background:#8fdc93 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23172a18' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.500 4.800 4.700L19 7.500'/%3E%3C/svg%3E") center/13px no-repeat}#storyBox .pin{min-height:40px;padding:3px 14px;border-radius:20px;border:1px solid #c8a26066;background:transparent;color:#e8cf98;font-size:12.5px}#storyBox .pin.on{border-color:#ffd56a;color:#ffd56a}
 #storyBox .reels{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
 #storyBox .reels button{min-height:40px;padding:7px 12px;border-radius:10px;border:1px solid #c8a26066;text-align:left;font-size:14px;background:linear-gradient(135deg,#453523,#302414);color:#ffe2ad}
 #storyBox .reels button:active{background:#60452a}
@@ -358,8 +443,8 @@ function render(){ const act=active(); let h='<div class="pn"><button class="x" 
     h+='</div>';
   }
   if(!act.length&&isDone('e5')) h+='<div class="intro">所有章節和後日談都完成了。霜汐常常在月光灣的水道口等你。</div>'; else if(!act.length&&isDone('c7')) h+='<div class="intro">所有章節都完成了。月潮回到了湖裡，你成了守湖人。</div>';
-  for(const ch of act){ const p=prog(ch); h+=`<div class="sec">${ch.side?'支線':ch.hidden?'隱藏章節':'目前章節'}</div><h3 style="font-size:17px">${ch.name}</h3><div class="intro">${ch.intro}</div>`;
-    h+=ch.tasks.map((t,i)=>`<div class="tk${p[i]>=t.n?' ok':''}">${p[i]>=t.n?'✅':'▫️'} ${t.txt}<b>${Math.min(p[i],t.n)}/${t.n}</b></div>`).join('');
+  for(const ch of act){ const p=prog(ch); h+=`<div class="sec">${ch.vol?'遠航篇・海圖殘頁':ch.side?'支線':ch.hidden?'隱藏章節':'目前章節'}${act.length>1?`<button class="pin${next()?.ch===ch.id?' on':''}" data-s="track" data-v="${ch.id}">${next()?.ch===ch.id?'追蹤中':'改追這章'}</button>`:''}</div><h3 style="font-size:17px">${ch.name}</h3><div class="intro">${ch.intro}</div>`;
+    h+=ch.tasks.map((t,i)=>`<div class="tk${p[i]>=t.n?' ok':''}"><i class="bx"></i><span>${t.txt}</span><b>${Math.min(p[i],t.n)}/${t.n}</b>${p[i]>=t.n?'':`<button data-s="goto" data-v="${ch.id}:${i}">前往</button>`}</div>`).join('');
     h+=`<div class="rw">完成獎勵：經驗 ${ch.xp.toLocaleString()}、金幣 ${ch.coins.toLocaleString()}，開放 ${ch.unlock}</div>`; }
   const nxt=CH.filter(ch=>!isDone(ch.id)&&!avail(ch));
   if(nxt.length){ h+='<div class="sec">尚未開放</div>'+nxt.map(ch=>`<div class="ch"><span>🔒 ${ch.name}</span><small>需要：${why(ch).join('、')}</small></div>`).join(''); }
@@ -384,6 +469,8 @@ function showPage(ch,isNew){ window.SceneSound?.play('leaf'); box.innerHTML=`<di
 box.addEventListener('click',e=>{ const b=e.target.closest('[data-s]');
   if(b||e.target===box)window.AnglerVoice?.stop('page'); if(!b){ if(e.target===box) box.classList.add('hidden'); return; }
   const a=b.dataset.s;
+  if(a==='track'){st.track=b.dataset.v;c.persist();render();return;}
+  if(a==='goto'){const [id,i]=b.dataset.v.split(':');st.track=id;c.persist();box.classList.add('hidden');window.__GUIDE?.story(id,+i);return;}
   if(a==='back')window.SceneSound?.play('leaf');
   if(a==='close')window.SceneSound?.play('shut');
   if(['intro','tide','invite'].includes(a)){
@@ -400,5 +487,5 @@ btn.addEventListener('click',()=>{ window.SceneSound?.play('journal');window.Sce
 function dot(){ btn.classList.toggle('dotn',st.done.some(id=>st.read.indexOf(id)<0)||active().some(ch=>!st.prog[ch.id])); }
 dot();
 function freePage(t,h){ window.SceneSound?.play('leaf');box.innerHTML=`<div class="pn"><button class="x" data-s="close">✕</button><h3>📖 ${t}</h3><div class="page">${h}</div></div>`; box.classList.remove('hidden'); }
-return {progOf:id=>{ const ch=byId(id); return ch?prog(ch).slice():null; },isActive:id=>active().some(ch=>ch.id===id),page:freePage,intro:showIntro,needs,boost,onMeet,wants:id=>active().some(ch=>ch.tasks.some((t,i)=>t.t==='item'&&t.id===id&&prog(ch)[i]<t.n)),showEnding:()=>showEnding(byId('c7')),lock,onCatch,onPerfect,onItem,onScene,onBoss,tick,done:isDone};
+return {next,task:(id,i)=>byId(id)?.tasks[i],talkOf,onTour,onChest,onAncient,progOf:id=>{ const ch=byId(id); return ch?prog(ch).slice():null; },isActive:id=>active().some(ch=>ch.id===id),page:freePage,intro:showIntro,needs,boost,onMeet,wants:id=>active().some(ch=>ch.tasks.some((t,i)=>t.t==='item'&&t.id===id&&prog(ch)[i]<t.n)),showEnding:()=>showEnding(byId('c7')),lock,onCatch,onPerfect,onItem,onScene,onBoss,tick,done:isDone};
 }

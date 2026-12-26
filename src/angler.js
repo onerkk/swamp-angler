@@ -11,7 +11,7 @@ const T=THREE,G=c.G,V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 const clamp=(x,a,b)=>x<a?a:x>b?b:x,ease=(k,dt)=>1-Math.exp(-k*dt),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 const root=new T.Group();root.name='Angler';root.visible=false;W.scene.add(root);
 const B={},acts={},weight={idle:1,walk:0,run:0,sit:0,cheer:0};
-const skins=[];let mixer=null,ready=false,loading=false,failed=false,mesh=[],hands=null,legs=null,spine=[],clean=[];
+const lampDir=new T.Vector3(.3,.6,.5),skins=[];let mixer=null,ready=false,loading=false,failed=false,mesh=[],hands=null,legs=null,spine=[],clean=[];
 let visage=null,view=0,shown=false,yaw=null,twist=0,stance=-.3,lookAt=0,lookT=6,glance=0,back=0,fwd=0,pull=0,lean=0,last='',seat=0,stride=0;
 const was=V(),vel=V(),q=new T.Quaternion(),q2=new T.Quaternion(),m4=new T.Matrix4();
 const s=V(),e=V(),w=V(),t=V(),d=V(),n=V(),h=V(),a=V(),pole=V(),tmp=V(),tmp2=V(),right=V(),front=V(),UP=V(0,1,0);
@@ -30,7 +30,7 @@ function load(){
   new T.GLTFLoader().load('models/angler.glb',g=>{
     const o=g.scene;o.traverse(b=>{
       if(b.isBone)B[b.name.replace(/^Bip01[ _]?/,'').replace(/[ _]/g,'')]=b;
-      if(b.isMesh){mesh.push(b);b.castShadow=true;b.receiveShadow=true;b.frustumCulled=false;const m=b.material;m.envMapIntensity=.75;m.emissiveMap=m.map;m.emissive=new T.Color(0,0,0);skins.push(m);
+      if(b.isMesh){mesh.push(b);b.castShadow=true;b.receiveShadow=true;b.frustumCulled=false;const m=b.material;m.envMapIntensity=.75;m.emissiveMap=m.map;m.emissive=new T.Color(0,0,0);skins.push(m);if(typeof lampShade==='function')lampShade(m,lampDir);
         for(const k of['map','normalMap','roughnessMap'])if(m[k])m[k].anisotropy=4;
         if(m.metalnessMap){m.metalnessMap=null;m.metalness=0;}m.metalness=0;if(/hat/i.test(m.name))fitHat(b.geometry);}
     });
@@ -166,7 +166,7 @@ function pose(dt){
   /* 跟著眼睛站：腳在眼睛正下方。轉身超過 40 度才移動腳步，小角度只轉腰，像真人 */
   W.player.getWorldPosition(tmp);const eyeY=tmp.y,ground=c.foot(tmp.x,tmp.z,eyeY),stroll=c.stroll?c.stroll():null,face=stroll?stroll.face:W.player.rotation.y;arms+=((stroll?0:1)-arms)*ease(stroll?14:7,dt);
   vel.copy(tmp).sub(was).divideScalar(Math.max(dt,.004));was.copy(tmp);vel.y=0;const sp=vel.length()>9?0:vel.length();
-  stride+=((stroll?stroll.speed:sp)-stride)*ease(8,dt);
+  stride+=((stroll?stroll.speed||0:sp)-stride)*ease(8,dt);if(!Number.isFinite(stride))stride=0;
   if(yaw===null)yaw=face;if(stroll){yaw=face;twist=0;}let diff=wrap(face-yaw);
   if(stride>.25||Math.abs(diff)>.7||seat>.5)yaw+=diff*ease(stride>.25?9:4.5,dt);diff=wrap(face-yaw);twist+=(diff-twist)*ease(10,dt);
   const sit=c.seat?c.seat():null;seatK+=((sit?1:0)-seatK)*ease(sit&&!shown?99:9,dt);if(sit){const rel=wrap(face-sit.boat.rotation.y);yaw=sit.boat.rotation.y+rel*.30;twist=clamp(rel*.70,-.95,.95);}
@@ -182,7 +182,7 @@ function pose(dt){
   root.rotation.set(0,yaw+Math.PI,0);
   const goal={idle:1-walk,walk:walk*(1-run),run:walk*run,sit:0,cheer:0};
   for(const k in weight){weight[k]+=(goal[k]-weight[k])*ease(k==='walk'||k==='run'?9:3.5,dt);if(acts[k]){acts[k].enabled=weight[k]>.002;acts[k].setEffectiveWeight(weight[k]);}}
-  const warp=cadence(dt,stroll?stroll.speed:sp,run);
+  const warp=cadence(dt,stroll?stroll.speed||0:sp,run);
   /* 動作播放器遇到「和上一格一樣」的數值不會重寫骨頭；先把骨頭還原成它上次給的值，疊上去的轉角才不會一格一格累積 */
   for(const k of clean)k.b.quaternion.copy(k.q);mixer.update(dt);for(const k of clean)k.q.copy(k.b.quaternion);root.updateMatrixWorld(true);
   plant(dt,warp,ground,eyeY,!!stroll||stride>.3&&G.loc==='ice');
@@ -529,7 +529,8 @@ function update(dt){
   if(on){if(!crewOn){crewOn=true;root.visible=true;}crew(Math.min(dt,.1),sit);return;}
   if(crewOn){crewOn=false;root.visible=shown;yaw=null;}
   if(shade)shade.mesh.visible=false;
-  if(shown){pose(Math.min(dt,.1));if(!sit)ground();const g=c.glow&&c.glow(root.position.x,root.position.z);if(g||lampOn){lampOn=!!g;for(const m of skins)m.emissive.setRGB(g?g[0]:0,g?g[1]:0,g?g[2]:0);}}
+  if(shown){pose(Math.min(dt,.1));if(!sit)ground();const g=c.glow&&c.glow(root.position.x,root.position.z);if(g&&c.lamp)c.lamp(root.position.x,root.position.z,lampDir);
+    /* 說話時鏡頭移到兩個人中間：靠得太近，手臂會擋掉三分之一個畫面，先收起來 */ if(!sit)root.visible=!(c.stroll&&c.stroll()?.talk&&W.camera.getWorldPosition(tmp2).distanceTo(root.position)<2.3);if(g||lampOn){lampOn=!!g;for(const m of skins)m.emissive.setRGB(g?g[0]:0,g?g[1]:0,g?g[2]:0);}}
 }
 /* 這個釣點會從身後看、但人還沒載入：抵達畫面要等他。連續失敗就不再擋路，先用第一人稱進場 */
 const expected=()=>!ready&&!failed&&c.enabled()&&c.standing();

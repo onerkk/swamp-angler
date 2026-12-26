@@ -18,15 +18,15 @@ const people={},load=f=>new Promise((ok,no)=>new T.GLTFLoader().load(DIR+f+'.glb
 let started=false,dog=null,birds=[],clock=0,open=null,focusK=0;
 const q=new T.Quaternion(),qp=new T.Quaternion(),q2=new T.Quaternion(),v1=V(),v2=V();
 function spin(b,world){b.getWorldQuaternion(q2).premultiply(world);b.parent.getWorldQuaternion(qp).invert();b.quaternion.copy(qp.multiply(q2));b.updateMatrixWorld(true);}
-function dress(o,lights){o.traverse(m=>{if(!m.isMesh)return;m.castShadow=m.receiveShadow=true;m.geometry.computeBoundingSphere();m.geometry.boundingSphere.radius*=1.5;const mt=m.material=m.material.clone();mt.envMapIntensity=.7;mt.metalness=0;if(/opacity/.test(mt.name)||mt.transparent){mt.transparent=false;mt.alphaTest=.45;mt.side=T.DoubleSide;}mt.emissiveMap=mt.map;mt.emissive=new T.Color(0,0,0);lights.push(mt);});}
+function dress(o,lights){o.traverse(m=>{if(!m.isMesh)return;m.castShadow=m.receiveShadow=true;m.geometry.computeBoundingSphere();m.geometry.boundingSphere.radius*=1.5;const mt=m.material=m.material.clone();mt.envMapIntensity=.7;mt.metalness=0;if(/opacity/.test(mt.name)||mt.transparent){mt.transparent=false;mt.alphaTest=.45;mt.side=T.DoubleSide;}mt.emissiveMap=mt.map;mt.emissive=new T.Color(0,0,0);lampShade(mt,lights.dir||(lights.dir=new T.Vector3(.3,.6,.5)));lights.push(mt);});}
 const bonesOf=o=>{const B={};o.traverse(b=>{if(b.isBone)B[b.name.replace(/^(Bip01|beagle|chicken|duck)[ _]?/,'').replace(/[ _]/g,'')]=b;});return B;};
 function start(){
   if(started||!TOWN.ready())return;started=true;
   for(const [id,k] of Object.entries(CAST))load(id).then(g=>{
     const o=g.scene,root=new T.Group(),p={id,def:k,root,o,B:bonesOf(o),mats:[],acts:{},w:{},look:0,yaw:k.yaw};dress(o,p.mats);root.add(o);root.name='npc-'+id;
-    const y=k.at[1]||TOWN.floorAt(k.at[0],k.at[2])+.004-(k.drop||0);p.shade=TOWN.contact.reserve(3);p.floor=k.at[1]?()=>k.at[1]:TOWN.floorAt;root.updateMatrixWorld(true);p.face=createFace(T,p.B);root.position.set(k.at[0],y,k.at[2]);root.rotation.y=k.yaw;p.mixer=new T.AnimationMixer(o);
+    const y=k.at[1]||TOWN.floorAt(k.at[0],k.at[2])+.004-(k.drop||0);p.shade=TOWN.contact.reserve(3);p.floor=k.at[1]?()=>k.at[1]:TOWN.floorAt;root.updateMatrixWorld(true);p.face=createFace(T,p.B);if(p.B.Head)p.fwd=new T.Vector3(0,0,1).applyQuaternion(p.B.Head.getWorldQuaternion(q2).invert());root.position.set(k.at[0],y,k.at[2]);root.rotation.y=k.yaw;p.mixer=new T.AnimationMixer(o);
     for(const a of g.animations){const act=p.acts[a.name]=p.mixer.clipAction(a);p.w[a.name]=a.name===k.rest?1:0;act.play();act.time=Math.random()*a.duration;act.setEffectiveWeight(p.w[a.name]);}
-    p.clean=[p.B.Neck,p.B.Head].filter(Boolean).map(b=>({b,q:b.quaternion.clone()}));const l=TOWN.glowAt(k.at[0],k.at[2]);p.glow=[Math.max(.25,l[0]),Math.max(.15,l[1]),Math.max(.07,l[2])];people[id]=p;TOWN.root.add(root);TOWN.solid([k.at[0],k.at[2],.32]);
+    p.clean=[p.B.Neck,p.B.Head].filter(Boolean).map(b=>({b,q:b.quaternion.clone()}));const l=TOWN.glowAt(k.at[0],k.at[2]);p.glow=lampTone(Math.max(.25,l[0]),Math.max(.17,l[1]),Math.max(.10,l[2]));TOWN.lampAt(k.at[0],k.at[2],p.mats.dir);people[id]=p;TOWN.root.add(root);TOWN.solid([k.at[0],k.at[2],.32]);
   }).catch(e=>console.warn('村民',id,e.message||e));
   load('beagle').then(g=>{const o=g.scene,root=new T.Group();dog={root,o,B:bonesOf(o),shade:TOWN.contact.reserve(3),mats:[],x:.05,z:23.25,yaw:-1.9,v:0,ph:0,near:0};dress(o,dog.mats);root.add(o);root.name='npc-dog';TOWN.root.add(root);dog.rest=Object.values(dog.B).map(b=>({b,q:b.quaternion.clone()}));}).catch(()=>{});
   Promise.all([load('chicken'),load('duck')]).then(([a,b])=>{
@@ -45,6 +45,13 @@ function person(p,dt,near){
   {const on=talking||see!==0,speak=window.AnglerVoice?.mouth?.('v-'+p.id),typing=talking&&open.t<open.len?Math.max(0,.30+.30*Math.sin(clock*19)*Math.sin(clock*7.3+1)):0;
     p.face.step(dt,speak!=null?speak:typing,on?clamp(a-p.look*.9,-.42,.42):0,0,on);}
   if(Math.abs(p.look)>.01){p.root.updateMatrixWorld(true);if(p.B.Neck)spin(p.B.Neck,q.setFromAxisAngle(UP,p.look*.4));if(p.B.Head)spin(p.B.Head,q.setFromAxisAngle(UP,p.look*.5));}
+  /* 抬頭看著你說話：蹲著、低頭做事的人也會把臉抬起來。說話時看向鏡頭那一側，眼神才對得上 */
+  p.nod=(p.nod||0)+((see!==0||talking&&d<5.2?1:0)-(p.nod||0))*ease(4,dt);
+  if(p.nod>.01&&p.fwd&&p.B.Head){
+    p.root.updateMatrixWorld(true);p.B.Head.getWorldPosition(v1);W.camera.getWorldPosition(v2);const k=talking?.6:0,tx=me.x+(v2.x-me.x)*k,ty=me.y+(v2.y-me.y)*k,tz=me.z+(v2.z-me.z)*k,want2=Math.atan2(ty-v1.y-.06,Math.max(.4,Math.hypot(tx-v1.x,tz-v1.z)));
+    v2.copy(p.fwd).applyQuaternion(p.B.Head.getWorldQuaternion(q2)).normalize();const now=Math.asin(clamp(v2.y,-1,1)),up=clamp(want2-now,-.45,.95)*p.nod,l=Math.hypot(v2.x,v2.z)||1;v1.set(-v2.z/l,0,v2.x/l);
+    if(Math.abs(up)>.01){if(p.B.Neck)spin(p.B.Neck,q.setFromAxisAngle(v1,up*.45));spin(p.B.Head,q.setFromAxisAngle(v1,up*.50));}
+  }
   p.root.updateMatrixWorld(true);if(p.def.feet)for(const s of['L','R'])stepDown(p,s);TOWN.contact.person(p.shade,p.B,p.floor);
 }
 /* 坐著的人腳要踩到地：量出腳踝離地多高，彎膝蓋把腳放下去，腳掌放平 */
@@ -112,7 +119,7 @@ function onCatch(fd,o){
   if(!fd||fd.item||!fd.sp)return;let hit=null;for(const q of S.list){if(!q.on||q.paid||full(q))continue;const was=q.have;
     if(q.t==='catch'&&fd.sp.id===q.sp)q.have++;else if(q.t==='perfect'&&o.perfect)q.have++;else if(q.t==='weight')q.have=+(q.have+(fd.w||0)).toFixed(2);else if(q.t==='night'&&o.per==='night')q.have=1;else if(q.t==='dawn'&&o.per==='dawn')q.have=1;else if(q.t==='size'&&(fd.L||0)*100>=q.n)q.have=1;
     if(q.have!==was)hit=q;}
-  if(hit){c.persist();const k=CAST[hit.who].name;setTimeout(()=>c.toast(full(hit)?'📜 委託完成！回去找'+k+'領報酬':'📜 '+k+'的委託：'+goal(hit),'good',2600),1500);}
+  if(hit){c.persist();const k=CAST[hit.who].name;setTimeout(()=>{const E=window.__SENSE,m=full(hit)?'📜 委託完成！回去找'+k+'領報酬':'📜 '+k+'的委託：'+goal(hit);E?.tip?E.tip(m,'good',2600,['free'],120):c.toast(m,'good',2600);},1500);}
 }
 /* 追蹤哪一件：做完還沒交的優先，其次是進行中的；都沒有就提醒去認識村民 */
 function tracked(){const done=S.list.find(q=>q.on&&!q.paid&&full(q));if(done)return{who:done.who,q:done,ready:true};const on=S.list.find(q=>q.on&&!q.paid);if(on)return{who:on.who,q:on};if(!S.met.mei)return{who:'mei',hello:true};const fresh=Object.keys(CAST).find(k=>!S.met[k]);return fresh?{who:fresh,hello:true}:null;}
@@ -127,15 +134,18 @@ sayE.addEventListener('click',()=>{clearInterval(typing);sayE.textContent=sayE.g
 function buttons(list){rowE.textContent='';for(const [t,f,k] of list){const b=document.createElement('button');b.type='button';b.textContent=t;if(k)b.className=k;b.addEventListener('click',()=>{c.tick&&c.tick();f();});rowE.appendChild(b);}}
 function rows(list){listE.textContent='';listE.hidden=!list.length;for(const r of list){const b=document.createElement(r.act?'button':'div');if(r.act)b.type='button';b.className='tk-item'+(r.on?' on':'');const l=document.createElement('span'),s=document.createElement('small'),m=document.createElement('em');l.textContent=r.name;s.textContent=r.note||'';m.textContent=r.right||'';const w=document.createElement('div');w.append(l,s);b.append(w,m);if(r.act)b.addEventListener('click',()=>{c.tick&&c.tick();r.act();});listE.appendChild(b);}}
 const hearts=who=>{const r=S.rep[who]||0,n=Math.min(5,Math.floor(r/2));return '♥'.repeat(n)+'♡'.repeat(5-n);};
-function face(who){const p=people[who],k=CAST[who],x=p?p.root.position.x:k.at[0],z=p?p.root.position.z:k.at[2];TOWN.focus(x,z,p?p.root.position.y:undefined,who==='chao'?.95:who==='fu'?1.22:1.45,who==='man'?2.5:2.1);}
+function face(who){const p=people[who],k=CAST[who],x=p?p.root.position.x:k.at[0],z=p?p.root.position.z:k.at[2];const hy=p?.B.Head?p.B.Head.getWorldPosition(v1).y+.07:undefined,tall=innerHeight>innerWidth;TOWN.focus(x,z,p?p.root.position.y:undefined,who==='chao'?.95:who==='fu'?1.22:1.45,who==='man'?2.5:tall?1.85:2.1,undefined,hy);}
 function talk(who){
   const k=CAST[who];refresh();open={who,t:0,greet:false};box.hidden=false;document.body.classList.add('talking');nameE.textContent=k.name;roleE.textContent=k.role;heartE.textContent=hearts(who);face(who);
+  if(S.met[who]&&window.__STORY?.talkOf?.(who)){tell(who);return;}
   if(!S.met[who]){S.met[who]=1;open.greet=true;c.persist();say(L[who].hi[0]);rows([]);buttons([['接著說',()=>{open.greet=false;if(who==='mei'&&!S.gift.hello){S.gift.hello=1;save.coins+=300;save.baits=save.baits||{};save.baits.shrimp=(save.baits.shrimp||0)+5;c.setCoins();c.sync();c.persist();c.toast('湄姐的見面禮：🪙300、活蝦 ×5','good',2800);}say(L[who].hi[1]);menu(who);}]]);return;}
   say(chat(who));menu(who);
 }
+/* 手記裡的事：一句一句聽完才算 */
+function tell(who){const tale=window.__STORY?.talkOf?.(who);if(!tale)return menu(who);open.greet=true;rows([]);let i=0;const step=()=>{say(tale.lines[i]);i++;buttons(i<tale.lines.length?[['接著說',step,'main']]:[['我知道了',()=>{if(open)open.greet=false;tale.done();menu(who);},'main']]);};step();}
 function menu(who){
-  const qv=S.list.find(q=>q.who===who&&!q.paid),b=[];rows([]);heartE.textContent=hearts(who);
-  if(qv&&qv.on&&full(qv))b.push(['交付委託',()=>pay(qv),'main']);else if(qv&&!qv.on)b.push(['有事要幫忙嗎',()=>offer(qv),'main']);else if(qv)rows([{name:'委託進行中',note:goal(qv),right:'🪙'+qv.coin}]);
+  const qv=S.list.find(q=>q.who===who&&!q.paid),b=[];rows([]);if(window.__STORY?.talkOf?.(who))b.push(['問那件事',()=>tell(who),'main']);heartE.textContent=hearts(who);
+  if(qv&&qv.on&&full(qv))b.push(['交付委託',()=>pay(qv),'main']);else if(qv&&!qv.on)b.push(['有事要幫忙嗎',()=>offer(qv),'main']);else if(qv)rows([{name:'委託進行中，點一下帶你過去',note:goal(qv),right:'🪙'+qv.coin,act:()=>{close();window.__GUIDE?.folk(qv);}}]);
   if(who==='mei')b.push(['逛逛釣具舖',()=>{close();c.shop();}]);if(who==='man')b.push(['點一道菜',dishes]);if(who==='chao')b.push(['坐下烤火',rest]);if(who==='hai')b.push(['看看哪裡能去',()=>{close();c.map();}]);if(who==='fu')b.push(['請教釣法',tips]);
   b.push(['聊聊天',()=>say(chat(who))],['先走了',close]);buttons(b);
 }
@@ -160,7 +170,7 @@ function tips(){
 }
 function board(){
   refresh();open={who:null,t:0};box.hidden=false;document.body.classList.add('talking');nameE.textContent='漁村公告';roleE.textContent='今日委託每天更新';heartE.textContent='';TOWN.focus(3.35,12.4,TOWN.groundY(3.35,12.4),1.45,2.6,{x:2.57,z:10.56});say('完成過 '+S.done+' 件委託。點一張就帶你去找那個人。');
-  rows(S.list.map(q=>({name:CAST[q.who].name+'：'+goal(q),note:q.paid?'已完成':q.on?(full(q)?'可以回去交付了':'進行中'):'還沒接下',right:q.paid?'✓':'🪙'+q.coin,on:q.on&&!q.paid,act:q.paid?null:()=>{close();go(q.who);}})));
+  rows(S.list.map(q=>({name:CAST[q.who].name+'：'+goal(q),note:q.paid?'已完成':q.on?(full(q)?'可以回去交付了':'進行中'):'還沒接下',right:q.paid?'✓':'🪙'+q.coin,on:q.on&&!q.paid,act:q.paid?null:()=>{close();if(q.on&&!full(q)&&window.__GUIDE)window.__GUIDE.folk(q);else go(q.who);}})));
   buttons([['目標與成就',()=>{close();c.goals();}],['釣魚大賽',()=>{close();c.tour();}],['看完了',close]]);
 }
 function close(){if(!open)return;open=null;window.AnglerVoice?.stop('talk');clearInterval(typing);box.hidden=true;document.body.classList.remove('talking');TOWN.focus(null);}
@@ -168,24 +178,17 @@ function go(who){return TOWN.walkTo(CAST[who].spot,()=>{if(!open)talk(who);});}
 
 /* ---------- 追蹤提示：HUD 上的一張小牌，點了就沿石板路走過去 ---------- */
 const chip=document.createElement('button');chip.type='button';chip.id='quest';chip.className='chip sm';chip.hidden=true;chip.innerHTML='<svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l7 18-7-4-7 4z" fill="currentColor"/></svg><span></span><b></b>';
-const arrow=chip.querySelector('svg'),ct=chip.querySelector('span'),cd=chip.querySelector('b');($('top3')?.parentElement||document.body).appendChild(chip);
-chip.addEventListener('click',()=>{const k=tracked();if(!k)return;if(!TOWN.can()){c.toast('先收線，回到碼頭再去找'+CAST[k.who].name,'warn',1800);return;}if(k.q&&!k.ready){c.toast('📜 '+CAST[k.who].name+'的委託：'+goal(k.q),'',2400);return;}go(k.who);});
-let chipAt=0,chipKey='';
-function chipStep(dt){
-  if((chipAt-=dt)>0)return;chipAt=.2;const k=TOWN.ready()&&G.spot===0&&G.loc==='lake'&&/idle|wait/.test(G.state)&&!open?tracked():null;if(!k){if(!chip.hidden)chip.hidden=true;chipKey='';return;}
-  const p=CAST[k.who],a=TOWN.active()?TOWN.me:{x:0,z:0,cam:0},x=p.at[0]-a.x,z=p.at[2]-a.z,d=Math.hypot(x,z),text=k.hello?(S.met.mei?'去認識'+p.name:'漁村的'+p.name+'找你'):k.ready?'回報 '+p.name:p.name+'・'+goal(k.q),key=text+Math.round(d);
-  chip.hidden=false;if(key!==chipKey){chipKey=key;ct.textContent=text;cd.textContent=k.q&&!k.ready?'':Math.round(d)+' m';}arrow.style.display=k.q&&!k.ready?'none':'';arrow.style.transform='rotate('+(-wrap(Math.atan2(-x,-z)-W.player.rotation.y)*57.3).toFixed(0)+'deg)';
-}
-
+($('top3')?.parentElement||document.body).appendChild(chip);
+/* 內容與點擊由 src/guide.js 接手：不只村裡，任何地方、任何任務都追得到 */
 /* ---------- 每格 ---------- */
 function update(dt){
-  chipStep(dt);if(!TOWN.root.visible)return;start();clock+=dt;if(open)open.t+=dt;const n=TOWN.night(),cx=W.player.position.x,cz=W.player.position.z;
+  if(!TOWN.root.visible)return;start();clock+=dt;if(open)open.t+=dt;const n=TOWN.night(),cx=W.player.position.x,cz=W.player.position.z;
   for(const p of Object.values(people)){const d=Math.hypot(p.root.position.x-cx,p.root.position.z-cz);person(p,dt,d<26);for(const m of p.mats)m.emissive.setRGB(p.glow[0]*n*1.9,p.glow[1]*n*1.9,p.glow[2]*n*1.9);}
-  if(dog){dogStep(dog,dt);const g=TOWN.glowAt(dog.x,dog.z);for(const m of dog.mats)m.emissive.setRGB((g[0]+.1)*n*1.9,(g[1]+.06)*n*1.9,(g[2]+.03)*n*1.9);}
+  if(dog){dogStep(dog,dt);const g0=TOWN.glowAt(dog.x,dog.z),g=lampTone(g0[0]+.1,g0[1]+.06,g0[2]+.03);TOWN.lampAt(dog.x,dog.z,dog.mats.dir);for(const m of dog.mats)m.emissive.setRGB(g[0]*n*1.9,g[1]*n*1.9,g[2]*n*1.9);}
   for(const b of birds)birdStep(b,dt);
   if(open&&(!TOWN.active()||G.state!=='idle'))close();
 }
 refresh();
-return{update,talk,board,close,go,onCatch,isOpen:()=>!!open,tracked,state:S,cast:CAST,people};
+return{update,talk,board,close,go,onCatch,isOpen:()=>!!open,tracked,goal,goalDone:full,state:S,cast:CAST,people};
 }
 if(typeof module!=='undefined'&&module.exports)module.exports={createVillagers};

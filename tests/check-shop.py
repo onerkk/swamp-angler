@@ -22,7 +22,7 @@ common = run_path(str(ROOT / "tests/check-moon-boat.py"))
 CHAPTERS = "c1 c2 c3 c4 ice c5 lantern c6 c7 e1 e2 e3 e4 e5".split()
 SAVE = dict(lv=64, total=592, coins=311767, home=dict(page=1), spot=0, sound=False, hour=10.2,
             wxMode="clear", wxCur="clear", kayak=1, yacht=1, mer=dict(n=1), intro=1, gfx="high",
-            story=dict(ending=1, done=CHAPTERS, seen=CHAPTERS, read=CHAPTERS, backfill=1, intro=1))
+            story=dict(ending=1, done=CHAPTERS, seen=CHAPTERS+["s0"], read=CHAPTERS, backfill=1, intro=1))
 STORE = "https://tw.shp.ee/BcamsN2F"
 WEB = "https://shopee.tw/shop/1505773854"
 PROJECT = """([y,z]) => {

@@ -4,7 +4,7 @@
 
 | 模型 | 舊面數 | 新面數 | 新檔大小 | 具體改動 |
 | --- | ---: | ---: | ---: | --- |
-| [霜汐](../models/mermaid_v2.glb) | 40,000 | 50,456 | 460,080 bytes | 從腰部連續收窄，修去接近人腿的膝和小腿起伏。新增兩側腹鰭、雙葉長尾、珍珠色鰭條與合身鱗甲。 |
+| 霜汐（已換成 [mermaid6.glb](../models/mermaid6.glb)，做法見 tools/human/README.md） | 40,000 | 146,519 | 3,967,960 bytes | 2026-12-27 依使用者的設定圖整個重做：真人比例、動作捕捉、逐束長髮、逐片鱗。 |
 | [滄淵](../models/king_v2.glb) | 40,000 | 54,138 | 622,584 bytes | 修掉手腕連到尾部的破面，另刻厚胸甲、金邊與寶石。保留背側鬚髮、側甲，重新設計較寬的尾柄和金色短扇尾。 |
 | [神話海馬獸](../models/fish_seabeast.glb) | 12,000 | 21,387 | 731,772 bytes | 原先側視看似單尾，斜看會分成兩片平板。改成一個尾柄帶動一面彎曲的扇鰭，另加成對分叉角與觸鬚。修掉胸鰭連向背部的異常長三角面。 |
 
@@ -28,7 +28,7 @@
 
 ```sh
 mkdir -p /tmp/legend-base
-for id in king_v2 mermaid_v2 fish_seabeast
+for id in king_v2 fish_seabeast
 do
   git show "1167577a:models/$id.glb" > "/tmp/legend-base/$id.glb"
 done

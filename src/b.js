@@ -410,6 +410,9 @@ vec3 photoPost(vec3 c, vec3 d){
   }
   float hz = exp(-abs(d.y)*10.0);
   c = mix(c, vec3(g)*0.9 + uFogCol*0.15, clamp(hz*(uMist*0.35 + max(uFogDen - 0.006, 0.0)*35.0), 0.0, 0.8)*(1.0 - 0.6*uOvcK*step(0.0, d.y)));   // 有實拍雲層時，地平線霧氣不再把雲層蓋掉
+  // 下雨、起霧時，遠山一定比眼前的樹更淡：照片裡的山也要被同一份霧蓋過去（以前山還是黑的，樹反而先發白）
+  float wetAir = 1.0 - exp(-max(uFogDen - 0.0085, 0.0)*210.0);
+  if(wetAir > .01) c = mix(c, fogColor(d), wetAir*(1.0 - smoothstep(.22, .62, d.y)));
   return c;
 }
 vec3 envRay(vec3 P, vec3 dir, bool disks, bool lite){
@@ -1311,7 +1314,7 @@ function renderRefl(){
 
 const optics=createWaterOptics(U);
 const submerged=createSubmergedRenderer({renderer,scene,camera,U,WU});
-const godRays=createGodRays({renderer,camera,U,grab:()=>frameGrab.get()}), film=createFilm({renderer,U,grab:()=>{frameGrab.next();return frameGrab.get();}}), _grCol=new T.Color(), _grDir=new T.Vector3();
+const godRays=createGodRays({renderer,camera,U,grab:()=>frameGrab.get()}), lensRain=createLensRain({renderer}),film=createFilm({renderer,U,lens:lensRain,grab:()=>{frameGrab.next();return frameGrab.get();}}), _grCol=new T.Color(), _grDir=new T.Vector3();
 /* 光束的強度：白天看太陽高度（晨昏最明顯、正午很淡）、雲量；夜裡改用月光，弱很多。只在高畫質畫 */
 /* 畫面複製共用：時間抗鋸齒與光束都要先把畫好的畫面複製成貼圖。以前各複製一次（整張畫面兩次），現在同一幀只複製一次、兩邊共用 */
 const frameGrab=(()=>{ let tex=null,w=0,h=0,stamp=-1,no=0; const size=new T.Vector2(), zero=new T.Vector2(0,0);
@@ -1457,5 +1460,5 @@ function setWind(x,z,s){ const calm=seaMode?-.34:0; U.uWind.value.set(x,z,s+(cal
 const WT={d:new T.Vector3(.013,.018,.011),s:new T.Vector3(.030,.044,.026)};
 function setWaterTint(d,s){ WT.d.set(d[0],d[1],d[2]); WT.s.set(s[0],s[1],s[2]); }
 function tintTick(dt){ const k=Math.min(1,dt*.6); WU.uDeep.value.lerp(WT.d,k); WU.uScatter.value.lerp(WT.s,k); }
-return Object.assign(api,{ WU,ocean,warm:warmFrame,handLayer:VM,waterReady:()=>waterRelief,setShelter,setCover,sunLight,hemi,drawVisibility,storyStage, syncOutdoorCamera,godRays,raysOn,setEffects,prepareScene,updateEnvironment,resetGraphics,suspendEffects,invalidateEnvironment,interiorReflection,radiance,qualityTextures,setWaterDetail,optics,setShadows,submerged,setWaterTint, tintTick, setIce, setRefl, reflHide:o=>reflHide.push(o), setSea, isSea:()=>seaMode, setPhotoHook, setPhotoActive, setWind, setWeather, renderer, scene, camera, player, head, U, EYE_Y, shoreR, lakeRadius:shoreR0, setTime, update, addRipple, swell, resize, setPR, getPR:()=>pr, setHeldCatch:o=>{heldCatch=o;}, render, info });
+return Object.assign(api,{ WU,ocean,warm:warmFrame,handLayer:VM,waterReady:()=>waterRelief,setShelter,setCover,sunLight,hemi,drawVisibility,storyStage, syncOutdoorCamera,godRays,lensRain,raysOn,setEffects,prepareScene,updateEnvironment,resetGraphics,suspendEffects,invalidateEnvironment,interiorReflection,radiance,qualityTextures,setWaterDetail,optics,setShadows,submerged,setWaterTint, tintTick, setIce, setRefl, reflHide:o=>reflHide.push(o), setSea, isSea:()=>seaMode, setPhotoHook, setPhotoActive, setWind, setWeather, renderer, scene, camera, player, head, U, EYE_Y, shoreR, lakeRadius:shoreR0, setTime, update, addRipple, swell, resize, setPR, getPR:()=>pr, setHeldCatch:o=>{heldCatch=o;}, render, info });
 }

@@ -234,7 +234,7 @@ button.chip{color:var(--fg);font-family:inherit;cursor:pointer}
 .tab{flex:1;height:36px;border-radius:10px;border:1px solid var(--stroke);background:rgba(255,255,255,.06);color:var(--fg);font-family:inherit;font-size:14px;font-weight:700;cursor:pointer}
 .tab.on{background:var(--accent);color:#1d1606;border-color:transparent}
 .note{font-size:12px;color:var(--fg-dim);margin:4px 0}
-.sbtn{height:34px;padding:0 12px;border-radius:10px;border:1px solid var(--stroke);background:rgba(255,255,255,.08);color:var(--fg);font-family:inherit;font-size:13px;font-weight:800;cursor:pointer;white-space:nowrap}
+.sbtn{height:42px;padding:0 14px;border-radius:12px;border:1px solid var(--stroke);background:rgba(255,255,255,.08);color:var(--fg);font-family:inherit;font-size:13px;font-weight:800;cursor:pointer;white-space:nowrap}
 .sbtn.pri{background:var(--accent);color:#1d1606;border-color:transparent}
 .sbtn.danger{background:rgba(239,84,70,.18);color:var(--bad);border-color:rgba(239,84,70,.4)}
 .eqd{font-size:13px;font-weight:800;color:var(--good)}
@@ -252,7 +252,6 @@ button.chip{color:var(--fg);font-family:inherit;cursor:pointer}
 body.catching #top,body.catching #top2{opacity:0;pointer-events:none}
 #top,#top2{transition:opacity .25s}
 #vig{position:fixed;top:0;right:0;bottom:0;left:0;pointer-events:none;z-index:1;background:radial-gradient(ellipse 85% 75% at 50% 42%,rgba(0,0,0,0) 55%,rgba(0,0,0,.38) 100%)}
-#drops{position:fixed;top:0;right:0;bottom:0;left:0;width:100%;height:100%;pointer-events:none;z-index:2;opacity:0;visibility:hidden;transition:opacity .6s}
 /* 手機：蓋在 3D 畫面上的按鈕不做背景模糊。瀏覽器得把整個畫面多複製、多模糊好幾次，每一幀都要付出代價；玻璃感改由底色和邊框表現 */
 @media (pointer:coarse){.chip,.ib,#fight,#actBtn,#joy,#tour,#dragDock,#storyBtn,#mer #merTx,#homeUI .hb{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}}
 #flare{position:fixed;top:0;right:0;bottom:0;left:0;pointer-events:none;z-index:2;opacity:0;display:none}
@@ -362,12 +361,11 @@ body:has(#grillPick:not(.hidden)) #bCam,body:has(#furnPick:not(.hidden)) #bCam,b
 #homeView.hidden,#fishCard.hidden{display:none}
 #fishCard{position:fixed;left:16px;right:16px;bottom:calc(90px + env(safe-area-inset-bottom,0px));z-index:22;padding:14px 16px;border-radius:14px;background:rgba(14,22,26,.88);color:#fff;border:1px solid rgba(255,255,255,.12);box-shadow:0 6px 24px rgba(0,0,0,.4)}
 #fishCard b{font-size:19px;color:var(--rc,#e9c46a)}#fishCard small{opacity:.7;margin-left:6px}#fishCard .fg{display:grid;grid-template-columns:auto 1fr;gap:3px 14px;margin-top:8px;font-size:14px}#fishCard .fg span{opacity:.6}
-body.athome #drops,body.athome #flare,body.athome #act,body.athome #fight,body.athome #top2,body.athome #hotChip,body.athome #combo,body.athome #castTag,body.athome #fxBar,body.athome #bTour,body.athome #pop,body.athome #bGoal{display:none!important}
+body.athome #flare,body.athome #act,body.athome #fight,body.athome #top2,body.athome #hotChip,body.athome #combo,body.athome #castTag,body.athome #fxBar,body.athome #bTour,body.athome #pop,body.athome #bGoal{display:none!important}
 .btn.home{display:block;width:100%;margin-top:8px;padding:10px;font-size:15px;background:rgba(120,90,50,.55);border:1px solid rgba(255,220,160,.35)}.btn.home.dim{opacity:.45}.btn.home.hidden{display:none}
-#scare{position:fixed;inset:0;z-index:60;background:#000;display:none;align-items:center;justify-content:center;overflow:hidden;pointer-events:none}
-#scare.on{display:flex;animation:scareBg 1.4s steps(1) forwards}#scare img{width:160vw;max-width:none;animation:scareIn 1.4s cubic-bezier(.1,.9,.2,1) forwards;filter:contrast(1.25) brightness(.9)}
-@keyframes scareIn{0%{transform:scale(.55) translate(2%,6%);opacity:0}8%{opacity:1;transform:scale(.9) translate(-1%,-2%)}40%{transform:scale(1.18) translate(1%,1%)}60%{transform:scale(1.12) translate(-2%,0)}100%{transform:scale(1.3) translate(0,2%);opacity:0}}
-@keyframes scareBg{0%{opacity:1}85%{opacity:1}100%{opacity:0}}
+#scare{position:fixed;inset:0;z-index:60;display:none;pointer-events:none;background:radial-gradient(ellipse at 50% 46%,transparent 34%,#000c 78%,#000 100%)}
+#scare.on{display:block;animation:scareOut 1.75s linear forwards}#scare.blink{display:block;background:#000;animation:scareBlink .42s steps(1) forwards}
+@keyframes scareOut{0%,60%{background-color:#0000;opacity:1}66%{background-color:#000}86%{background-color:#000;opacity:1}100%{background-color:#000;opacity:0}}@keyframes scareBlink{0%{opacity:1}70%{opacity:1}100%{opacity:0}}
 #grillUI{position:fixed;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:22;background:rgba(20,14,10,.78);border:1px solid rgba(255,200,140,.3);border-radius:16px;padding:12px 14px;color:#f3e6d2}
 #grillUI.hidden,#grillPick.hidden{display:none}
 #furnPick.hidden{display:none}
@@ -691,6 +689,7 @@ body:is(.sheetOn,.tideDig,.catching,.furnOn) #fpsDisplay,body:has(:is(#storyBox,
 #top .ledger #titleC:empty{display:none}
 #top .ledger:has(#titleC:not(:empty)) .purse{grid-row:2;font-size:13px;line-height:16px}
 #menuBar{grid-area:menu;height:44px;overflow:visible;pointer-events:auto}
+#shX{width:44px;height:44px}
 #menuBar .ib{width:46px;height:42px;border:0;border-radius:0;background:none;color:var(--ink);backdrop-filter:none;-webkit-backdrop-filter:none}
 #menuBar .ib+.ib,#top2>*+*,#boatKeys>*+*,#boatTools>button:not([hidden])~button{box-shadow:inset 1px 0 var(--hair)}
 #menuBar .ib:first-child{border-radius:13px 0 0 13px}#menuBar .ib:last-child{border-radius:0 13px 13px 0}
@@ -830,8 +829,10 @@ body.strolling #dockPanel{display:none}
 @media (orientation:landscape) and (max-width:720px){body.toolsOpen #dockPanel{visibility:hidden}}
 @media(orientation:landscape) and (max-height:560px){body.talking #top{opacity:0;pointer-events:none}body.talking #top *{pointer-events:none!important}}
 body.talking :is(#act,#actSub,#joy,#hudDock,#hudNotes,#hudSide,#fpsDisplay){opacity:0!important;pointer-events:none!important;transition:opacity .2s}
-#quest{display:flex;align-items:center;gap:7px;height:38px;padding:0 13px 0 10px;border-radius:19px;border:1px solid var(--panel-edge);background:var(--panel);color:var(--ink);font-size:13px;font-weight:600;white-space:nowrap;box-shadow:0 6px 18px #0006;max-width:min(300px,calc(100vw - 24px))}
-#quest[hidden]{display:none}#quest svg{color:var(--brass);flex:none;transition:transform .2s}#quest span{overflow:hidden;text-overflow:ellipsis}#quest b{color:var(--brass);font-variant-numeric:tabular-nums}
+#quest{position:relative;display:flex;align-items:center;gap:7px;height:40px;padding:0 14px 0 11px;border-radius:20px;border:1px solid var(--panel-edge);background:var(--panel);color:var(--ink);font-size:13px;font-weight:600;white-space:nowrap;box-shadow:0 6px 18px #0006;max-width:min(300px,calc(100vw - 24px))}
+#quest[hidden]{display:none}
+#gdAsk{position:fixed;z-index:26;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 104px);transform:translateX(-50%);width:min(360px,calc(100vw - 32px));padding:14px 16px;border-radius:18px;border:1px solid var(--panel-edge);background:var(--panel);color:var(--ink);box-shadow:0 14px 40px #0009;backdrop-filter:blur(10px)}#gdAsk[hidden]{display:none}#gdAsk p{margin:0 0 12px;font-size:15px;line-height:1.6;text-wrap:pretty}#gdAsk div{display:flex;gap:10px}#gdAsk button{flex:1;min-height:44px;border-radius:22px;border:1px solid var(--panel-edge);background:transparent;color:var(--ink);font-size:15px;font-weight:700}#gdAsk button.main{background:var(--brass);color:#1c1405;border-color:transparent}
+#quest svg{color:var(--brass);flex:none;transition:transform .2s}#quest span{overflow:hidden;text-overflow:ellipsis}#quest b{color:var(--brass);font-variant-numeric:tabular-nums}
 #talk{position:fixed;z-index:30;left:max(12px,env(safe-area-inset-left,0px));right:max(12px,env(safe-area-inset-right,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 14px);max-width:560px;margin:auto;max-height:58vh;overflow:auto;padding:16px 16px 14px;border-radius:20px;color:var(--ink);background:linear-gradient(170deg,#16343af2,#0b1d23f7);border:1px solid var(--panel-edge);box-shadow:0 18px 50px #000a,inset 0 1px #ffffff1f;animation:tkUp .28s cubic-bezier(.2,.9,.3,1.1)}
 #talk[hidden]{display:none}@keyframes tkUp{from{transform:translateY(26px);opacity:0}}
 #talk .tk-head{display:grid;grid-template-columns:auto 1fr auto;align-items:baseline;column-gap:9px;padding-right:40px}#talk .tk-head b{font-size:19px;color:var(--brass);letter-spacing:.04em;white-space:nowrap}#talk .tk-head small{font-size:12px;opacity:.72;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#talk .tk-head i{font-style:normal;font-size:12px;color:#f0907c;letter-spacing:.1em}
@@ -847,7 +848,7 @@ body.talking :is(#act,#actSub,#joy,#hudDock,#hudNotes,#hudSide,#fpsDisplay){opac
 @media(max-width:400px){#menuBar .ib{width:42px}#top2>*{padding:0 7px}#baitI{display:none}#top .ledger{padding-right:9px;column-gap:6px}}
 @media(max-width:380px){#menuBar .ib{width:39px}#top .ledger{padding:0 7px 0 3px;column-gap:5px}.purse{gap:3px}.purse .coinIcon{width:12px;height:12px;flex:none}#depthChip svg{display:none}#top2 .conditions{gap:4px}}
 @media(orientation:portrait) and (max-height:600px){#boatTools>button{min-height:48px;gap:1px;padding-block:3px}#boatTools svg{width:21px;height:21px}#dragDock{height:42px}}
-@media(max-width:345px){#top2 #baitChip{letter-spacing:-.04em;padding:0 3px;font-size:11px}#menuBar .ib{width:38px}#top .purse{font-size:12px!important}#top2>*{font-size:12px;padding:0 5px;gap:3px}#top2 .conditions{font-size:11px;gap:3px}#depthChip svg{display:none}#top .ledger{padding:0 7px 0 4px;column-gap:5px}.lvr{width:32px;height:32px}.purse{gap:0}.purse .coinIcon{display:none}#top .ledger #titleC{max-width:66px}#top2 #tackleMenu,.camSlot{flex-basis:40px!important}.camSlot{width:40px}#boatDial{gap:6px;padding-right:9px}#boatDial #boatCourse{padding-left:7px}#boatDial b{font-size:15px}#boatDial svg{width:32px;height:32px}}
+@media(max-width:345px){#top .ledger #titleC{font-size:9.5px;letter-spacing:-.03em}#top2 #baitChip{letter-spacing:-.04em;padding:0 3px;font-size:11px}#menuBar .ib{width:38px}#top .purse{font-size:12px!important}#top2>*{font-size:12px;padding:0 5px;gap:3px}#top2 .conditions{font-size:11px;gap:3px}#depthChip svg{display:none}#top .ledger{padding:0 7px 0 4px;column-gap:5px}.lvr{width:32px;height:32px}.purse{gap:0}.purse .coinIcon{display:none}#top .ledger #titleC{max-width:66px}#top2 #tackleMenu,.camSlot{flex-basis:40px!important}.camSlot{width:40px}#boatDial{gap:6px;padding-right:9px}#boatDial #boatCourse{padding-left:7px}#boatDial b{font-size:15px}#boatDial svg{width:32px;height:32px}}
 /* 夠寬時（橫拿、平板）：玩家牌、釣況條、選單排成同一列；航行指引放在羅盤與選單中間 */
 @media(orientation:landscape),(min-width:600px){#voyageBar #wxNav{order:2}#boatKeys{order:3}}
 @media(min-width:720px){
@@ -882,7 +883,6 @@ window.__CDN={base:'https://cdn.jsdelivr.net/gh/onerkk/swamp-angler@main/',on:fa
 <body>
 <canvas id="c"></canvas>
 <div id="vig"></div>
-<canvas id="drops"></canvas>
 <div id="flare"><i class="fg"></i><i class="gh"></i><i class="gh g2"></i><i class="gh g3"></i></div>
 <!-- 畫面上緣：玩家牌、釣況條、選單、提示、儀表。全部自動排列，不寫死座標；要多一顆就放進對應的容器 -->
 <div id="hud">
@@ -932,7 +932,7 @@ window.__CDN={base:'https://cdn.jsdelivr.net/gh/onerkk/swamp-angler@main/',on:fa
   </div>
 </div>
 <button class="chip sm" id="bCam" aria-label="截圖目前畫面" title="截圖目前畫面" data-screenshot-ignore><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3zM16 13a4 4 0 11-8 0 4 4 0 018 0"/></svg></button>
-<div id="scare"><img data-src="ghost_face.jpg" alt="" decoding="async" fetchpriority="low"></div>
+<div id="scare"></div>
 <div id="grillUI" class="hidden"><div class="gt" id="gTitle">烤魚</div>
 <div class="gb"><span>靠火這面</span><div class="bar"><i id="gA"></i><b></b></div></div>
 <div class="gb"><span>另一面</span><div class="bar"><i id="gB"></i><b></b></div></div>

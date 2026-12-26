@@ -8,7 +8,7 @@
 'use strict';
 const BANK=typeof SOUND_BANK!=='undefined'?SOUND_BANK:require('./sound-bank.js');
 /* 沿用的錄音（不在剪輯表裡）：n＝版本數、f＝檔案位置 */
-const EXTRA={w_drop:{n:4},sfx_splash:{f:'sfx_splash.mp3'}};
+const EXTRA={w_drop:{n:4},sfx_splash:{f:'sfx_splash.mp3'},siren:{f:'sfx/scene/siren.mp3'}};
 const clamp=(x,a,b)=>x<a?a:x>b?b:x,own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 const SPEED=343,LOOP_MAX=11,HEAD_MAX=9,SHOT_MAX=9,BUDGET=44*1024*1024,PAD=.1;
 /* 距離 → 音量、空氣吸收後還剩多高的頻率。ref：這個聲音「正常大小」的距離（公尺） */

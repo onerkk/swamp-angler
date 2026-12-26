@@ -5,7 +5,7 @@ const vm=require('node:vm');
 const T=require('../vendor/three.min.js');
 const {staticGLB}=require('./native-glb.cjs');
 
-for(const id of ['mermaid','king']){
+for(const id of ['king']){
   test(id+' has two articulated hands in the rendered index buffer',async()=>{
     const root=await staticGLB(require.resolve('../models/'+id+'_v2.glb'));
     const window={THREE:{...T,TextureLoader:class {load(){return new T.Texture();}}},__G:{t:0}};

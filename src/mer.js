@@ -44,7 +44,7 @@ window.__MER=(()=>{ let T=null, FACE_RECT=null;   /* 3D 引擎（THREE）可能�
   // The portrait may not be ready when the GLB appears. Share one
   // readiness uniform across actors and hall materials, even after compile.
   const faceTexs={},faceFlags={};
-  function faceT(url='mer_face2.jpg'){
+  function faceT(url='king_face.jpg'){
     init();
     if(!faceTexs[url]){
       const flag=faceFlags[url]={value:0};
@@ -55,7 +55,7 @@ window.__MER=(()=>{ let T=null, FACE_RECT=null;   /* 3D 引擎（THREE）可能�
   }
   function faceMat(mat,W){
     mat.onBeforeCompile=sh=>{
-      Object.assign(sh.uniforms,{tFace:{value:faceT(W.face)},uFaceLoaded:faceFlags[W.face||'mer_face2.jpg'],uRect:{value:W.rect||FACE_RECT},uFW:W.a,uFW2:W.b,uFigure:{value:W.figure},uBack:{value:W.cz}});
+      Object.assign(sh.uniforms,{tFace:{value:faceT(W.face)},uFaceLoaded:faceFlags[W.face||'king_face.jpg'],uRect:{value:W.rect||FACE_RECT},uFW:W.a,uFW2:W.b,uFigure:{value:W.figure},uBack:{value:W.cz}});
       sh.vertexShader='attribute vec4 castDetail; varying vec4 vCast; uniform float uBack; uniform vec4 uFigure,uFW; varying vec2 vBodyUV;\n'+sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
         vCast=castDetail;vBodyUV=vec2((position.x-uFigure.z)*uFigure.w,(uFigure.x-position.y)*uFigure.y);
         // Mouth and chin follow the syllable envelope in bind space. Use
@@ -651,5 +651,5 @@ window.__MER=(()=>{ let T=null, FACE_RECT=null;   /* 3D 引擎（THREE）可能�
     source.material.customProgramCacheKey=ready.key;
     source.material.needsUpdate=true;
   }
-  return {rig,exhibit,faceReady:king=>faceFlags[king?KING.face:'mer_face2.jpg']?.value===1,king:(root,o)=>rig(root,Object.assign({},KING,o||{}))};
+  return {rig,exhibit,faceReady:king=>faceFlags[king?KING.face:'king_face.jpg']?.value===1,king:(root,o)=>rig(root,Object.assign({},KING,o||{}))};
 })();

@@ -33,10 +33,21 @@ scream_main.mp3 / scream_b.mp3 / wail.mp3 / gasp.mp3：OpenGameArt CC0（Screams
 - 背包、肩帶、睡墊：本專案自製（tools/angler/build.py）
 
 湖畔漁村（models/village/）
-- 村民與動物：Microsoft Rocketbox Avatar Library（Chef_Female_01、Female_Adult_04、Gardener_Male_01、Male_Adult_03、Male_Child_01、Dog_Beagle_01、Bird_Chicken_Brown_01、Bird_Duck_Male_01），MIT License，Copyright (c) Microsoft Corporation
+- 村民與動物：Microsoft Rocketbox Avatar Library（Business_Female_03、Sports_Female_02、Gardener_Male_01、Male_Adult_03、Male_Child_01、Dog_Beagle_01、Bird_Chicken_Brown_01、Bird_Duck_Male_01），MIT License，Copyright (c) Microsoft Corporation
 - 材質與小道具掃描：Poly Haven，CC0
 - 建築、石板路、燈光烘焙：本專案自製（tools/village）
 語音：voices/*.mp3 以 Qwen3-TTS 1.7B（Apache-2.0，Alibaba Qwen；GGUF 轉檔 Serveurperso，引擎 qwentts.cpp MIT）合成，聲線由文字描述設計，未模仿任何真人。製作方式見 voices/README.md。
+
+霜汐（models/mermaid6.glb）、湖裡的女鬼（models/ghost2.glb）
+- 臉：「Female Head Textured」，作者 Dessen，CC BY 4.0，sketchfab.com/3d-models/female-head-textured-e774147bf2224e6f83ec89f67ec2ecb6；本專案重塑臉型、重畫膚色與眼睛、加上說話與表情
+- 身體：MakeHuman 基礎網格與體型參數，CC0，makehumancommunity.org
+- 上半身動作：Microsoft Rocketbox Avatar Library 的動作捕捉，MIT License，Copyright (c) Microsoft Corporation
+- 魚尾、尾鰭、貝殼、珍珠、頭髮、洋裝、睫毛與全部貼圖烘焙：本專案自製（tools/human）
+- 她哼的歌（sfx/scene/siren.mp3）：原創旋律，程式在 tools/sound/song.py；人聲取樣 FluidR3_GM「voice_oohs」，MIT License，Copyright (c) 2000-2002, 2008 Frank Wen，github.com/gleitz/midi-js-soundfonts
+
+結局的林秋月與老漁人（models/story/）
+- Microsoft Rocketbox Avatar Library（Female_Child_01、Male_Adult_14 與動作捕捉），MIT License，Copyright (c) Microsoft Corporation；髮色、衣著由本專案重新上色（tools/village/people.py）
+- 帽子：Poly Haven「Fisherman's Hat」，CC0
 
 小屋的屋內（models/house/）
 - 房子、家具配置、貼圖重製、光照烘焙：本專案自製（tools/house）；窗外景色與相框裡的照片是遊戲自己的畫面

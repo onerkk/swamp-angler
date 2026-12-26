@@ -106,12 +106,18 @@ function onCatch(fd,o){
   for(const q of save.quests){ if(q.prog>=q.n) continue; let d=0;
     if(q.k==='count') d=1; else if(q.k==='rare') d=fd.sp.rar>=q.min?1:0; else if(q.k==='weight') d=fd.w;
     else if(q.k==='sp') d=fd.sp.id===q.id?1:0; else if(q.k==='per') d=o.per===q.per?1:0; else if(q.k==='perfect') d=o.perfect?1:0; else if(q.k==='ice') d=(window.__G&&window.__G.loc==='ice')?1:0;
-    if(d>0){ q.prog=Math.min(q.n,q.prog+d); if(q.prog>=q.n){ const t=q.txt; setTimeout(()=>toast('任務完成：'+t,'good',2200),2600); } } }
+    if(d>0){ q.prog=Math.min(q.n,q.prog+d); if(q.prog>=q.n){ const t=q.txt; setTimeout(()=>{const E=window.__SENSE;E?.tip?E.tip('任務完成：'+t,'good',2200,['free'],120):toast('任務完成：'+t,'good',2200);},2600); } } }
   ECO.drop(fd); persist(); syncHUD(); return xp;
 }
 function onRelease(){ for(const q of save.quests) if(q.k==='release'&&q.prog<q.n){ q.prog++; if(q.prog>=q.n) toast('任務完成：'+q.txt,'good',2200); } persist(); syncHUD(); }
 function claim(i){ const q=save.quests[i]; if(!q||q.prog<q.n) return; save.coins+=q.reward; addXP(q.xp); save.quests.splice(i,1); fillQuests(); setCoins(); Snd.coin(); toast(`領取 🪙 ${q.reward} 與 ${q.xp} 經驗`,'good'); }
 
+/* 任務頁把三種任務放在一起：手記正在追的、村民委託、每日任務 */
+function questMore(){
+  let h='';const n=window.__STORY?.next?.();if(n)h+=`<div class="row qrow"><div class="nm"><b>${n.txt}</b><small>老漁人的手記　${n.have}/${n.n}</small></div><div class="rt"><button class="sbtn pri" data-a="gost">前往</button></div></div>`;
+  (window.__FOLK?.state.list||[]).forEach((q,i)=>{if(!q.on||q.paid)return;const f=window.__FOLK,ok=f.goalDone(q);h+=`<div class="row qrow"><div class="nm"><b>${ok?'回報'+f.cast[q.who].name:f.goal(q)}</b><small>${f.cast[q.who].name}的委託，報酬 🪙 ${q.coin}</small></div><div class="rt"><button class="sbtn pri" data-a="gofk" data-v="${i}">${ok?'去交付':'前往'}</button></div></div>`;});
+  return h?h+'<div class="note" style="margin-top:10px">每日任務</div>':'';
+}
 const row=(name,sub,right,col)=>`<div class="row"${col?` style="--rc:${col}"`:''}>${col?'<span class="dot"></span>':''}<div class="nm"><b>${name}</b><small>${sub}</small></div><div class="rt">${right}</div></div>`;
 const atHomeNow=()=>document.body.classList.contains('athome');   /* 人在老漁人的小屋裡（不是在任何釣點） */
 function render(){
@@ -134,10 +140,10 @@ function render(){
     }
   } else if(cur==='quest'){
     shT.textContent='任務';
-    h+='<div class="note">完成後點領取，會立刻補上新任務</div>';
+    h+='<div class="note">按「前往」會自動帶你到釣得到的地方。完成後點領取，會立刻補上新任務</div>'+questMore();
     h+=save.quests.map((q,i)=>{ const done=q.prog>=q.n, pg=q.k==='weight'?`${q.prog.toFixed(1)}/${q.n}`:`${q.prog}/${q.n}`;
       return `<div class="row qrow"><div class="nm"><b>${q.txt}</b><small>${pg}，獎勵 🪙 ${q.reward} 與 ${q.xp} 經驗</small><span class="pbar"><i style="width:${Math.min(100,q.prog/q.n*100)}%"></i></span></div>`+
-        `<div class="rt">${done?`<button class="sbtn pri" data-a="claim" data-v="${i}">領取</button>`:''}</div></div>`; }).join('');
+        `<div class="rt">${done?`<button class="sbtn pri" data-a="claim" data-v="${i}">領取</button>`:`<button class="sbtn pri" data-a="goq" data-v="${i}">前往</button>`}</div></div>`; }).join('');
   } else if(cur==='log'){
     shT.textContent='漁獲圖鑑';
     const found=SPECIES.filter(s=>save.dex[s.id]).length;
@@ -224,6 +230,7 @@ function render(){
     h+='<div class="note">真實魚模型：Barramundi Fish © Microsoft 2017，CC0 授權（Khronos glTF Sample Assets）</div>';
     h+='<div class="note">動物與魚類 3D 模型（原創及外部素材，Sketchfab 來源依原 CC BY 4.0 或所列授權）<br>'+(window.__MDL?window.__MDL.credits():'')+'</div>';
     h+='<div class="note">木船「Wooden Boat」by donnichols（Sketchfab，CC BY 4.0）</div>';
+    h+='<div class="note">人物：臉「Female Head Textured」by Dessen（Sketchfab，CC BY 4.0，經修改）、身體 MakeHuman（CC0）、動作捕捉與村民 Microsoft Rocketbox（MIT）。<br><a href="CREDITS.txt" target="_blank" rel="noopener" style="color:#ffd98a;display:inline-block;padding:10px 0">素材來源與授權全文</a></div>';
     h+='<div class="note">泥灘消波塊「Tetrapod」by Akihiko Tarutani、擱淺小船「FishingBoat」by Godot2000、「Old Boat」by donnichols（Sketchfab，CC BY 4.0）</div>';
     h+='<div class="note">釣竿與捲線器模型：「Canna Da Pesca」by topfrank2013（Sketchfab，CC BY 4.0）</div>';
     h+='<div class="note">背景音樂：六首原創；樂器單音取自 Versilian Community Sample Library、FreePats Spanish Classical Guitar（CC0）</div>';
@@ -452,6 +459,9 @@ shB.addEventListener('click',e=>{
   else if(a==='bb'){ const bt=BAITS[+v]; if(save.coins<bt.price){ toast('金幣不夠','bad'); return; }
     save.coins-=bt.price; save.baits[bt.id]=(save.baits[bt.id]||0)+bt.pack; persist(); setCoins(); Snd.coin(); }
   else if(a==='ub'){ save.bait=BAITS[+v].id; persist(); toast('改用'+BAITS[+v].name); }
+  else if(a==='goq'){ close(); window.__GUIDE?.daily(+v); return; }
+  else if(a==='gost'){ close(); const n=window.__STORY?.next?.(); if(n) window.__GUIDE?.go(n.task,n.txt); return; }
+  else if(a==='gofk'){ close(); const q=window.__FOLK?.state.list[+v]; if(q) window.__FOLK.goalDone(q)?window.__FOLK.go(q.who):window.__GUIDE?.folk(q); return; }
   else if(a==='claim') claim(+v);
   else if(a==='homeP'){ cur='home'; render(); shB.scrollTop=0; return; }
   else if(a==='homeGo'){ close(); if(window.__goHome) window.__goHome(); return; }
@@ -488,5 +498,5 @@ shB.addEventListener('click',e=>{
   render(); syncHUD();
 });
 fillQuests(); applyRod(); syncHUD(); document.body.classList.toggle('immersive',!!save.imm);
-return { gear, useBait, onCatch, onRelease, syncHUD, addXP };
+return { gear, useBait, onCatch, onRelease, syncHUD, addXP, spotOK };
 }

@@ -224,17 +224,44 @@ function setLoc(l){ loc=l; G.loc=l; const sea=l==='sea', ice=l==='ice'; if(sea) 
 const ev={id:null,t:0,dur:0,shot:false,data:{}}; let evT=rand(20,40), lastRain=0, forced=null, lakeT=0;
 const banner=$('scene');
 /* 遠古巨獸（src/ancients.js）：借用這裡的鯨魚、水花與泡沫 */
-const AN=createAncients(W,c,{crash,blow,foam,streak,SPRAY,MIST,hullClear,cw,sync(){},banner(name){banner.innerHTML='✨ '+name+'<small>按 📷 拍下來</small>';banner.classList.remove('hidden','mini');clearTimeout(banner._t);banner._t=setTimeout(()=>banner.classList.add('mini'),4500);$('bCam').classList.add('pulse');},
+const AN=createAncients(W,c,{crash,blow,foam,streak,SPRAY,MIST,hullClear,cw,sync(){},banner(name){tell(name,4500);},
   whale:{real:()=>!!whale.userData.real,show(v,reset){whale.visible=v;whale.scale.setScalar(reset||!v?1:.64);},at(x,y,z,yaw,pitch,roll){whale.position.set(x,y,z);whale.rotation.set(pitch,yaw,roll);},pose(t,tail,arch){whaleRig?.pose({t,tail,tailF:1,tailX:true,tailBend:0,arch,breathe:0});}},
   prey:{show(v){const g=flyers[0]?.g;if(g){g.visible=v;g.scale.setScalar(v?2.1:1);}},at(x,y,z,yaw,pitch,roll){const g=flyers[0]?.g;if(g){g.position.set(x,y,z);g.rotation.set(pitch,yaw,roll);}}}});
 window.__ANC=AN;
 const swellAll=(x,z,t)=>W.swell(x,z,t)+AN.lift(x,z,t);   // 船身另外吃到落水推過來的那圈湧浪
 /* 海豚、鯨、鯊、飛魚需要開闊的水面：四周 45 公尺內有岩壁（海蝕洞、峰林水道、峽灣邊）就不出現 */
 function roomy(){const w=window.__WON;if(!w||!w.siteAt)return true;const b=base();for(let a=0;a<6.28;a+=.785)for(const r of[12,28,45]){const x=b.x+Math.cos(a)*r,z=b.z+Math.sin(a)*r;if(w.siteAt(x,z)&&w.room(x,z)<2.5)return false;}return true;}
-let roomAt=0;
+let roomAt=0,seeAt=0,lostT=0;
+/* 這一幕現在看得到嗎：在洞裡、村裡、屋裡、水下，或那個方向被山壁擋住就不發生 */
+const SEE=()=>window.__SENSE,sunAz=()=>{const s=W.U.uSunDisk.value;return Math.atan2(-s.x,-s.z);};
+function visible(id){
+  const E=SEE();if(!E)return true;if(E.away())return false;
+  if(id==='meteor')return E.sees(E.heading(),.30);
+  if(id==='golden')return E.sky()>.55&&E.clear(sunAz(),Math.max(.03,Math.asin(Math.max(0,W.U.uSunDisk.value.y))),160);
+  if(id==='rainbow')return E.sees(sunAz()+Math.PI,.26);
+  if(id==='flock')return E.sees(E.heading(),.28);
+  return E.sky()>.55;
+}
+/* 鏡頭該對著哪裡：{ok 在畫面裡, turn 不在的話往哪邊轉} */
+function aim(){
+  const E=SEE();if(!E||!ev.id)return{ok:true,turn:''};const id=ev.id;
+  if(id==='meteor'){const top=tv3.set(0,.62,.5).unproject(W.camera).sub(W.camera.getWorldPosition(cw)).normalize(),el=Math.asin(top.y);return el>.12&&E.sees(E.heading(),Math.min(el,.6))?{ok:true,turn:''}:{ok:false,turn:'上'};}
+  if(id==='golden'){let d=sunAz()-E.heading();d=Math.atan2(Math.sin(d),Math.cos(d));return Math.abs(d)<1.25?{ok:true,turn:''}:{ok:false,turn:d>0?'左':'右'};}
+  if(id==='rainbow'){let best=null;const a=sunAz()+Math.PI,el=Math.asin(W.U.uSunDisk.value.y);for(let k=-5;k<=5;k++){const w=k*.27,y=Math.cos(w)*.733-el;if(y<.03)continue;const f=E.frame(E.far(a+Math.sin(w)*.733/Math.max(.5,Math.cos(y)),y),0);if(f.ok)return f;if(k===0||!best)best=f;}return best||{ok:false,turn:'左'};}
+  let at=null;
+  if(id==='flock')at=tv3.copy(ev.data.o);
+  else if(id==='dolphin'){let n=0;tv3.set(0,0,0);for(const o of dolphins)if(o.on){tv3.add(o.g.position);n++;}at=n?tv3.multiplyScalar(1/n).setY(.6):null;}
+  else if(id==='whale')at=whale.visible?tv3.copy(whale.position):tv3.set(ev.data.p.x,2,ev.data.p.z);
+  else if(id==='shark')at=tv3.copy(sfin.position);
+  else if(id==='flyfish'){for(const f of flyers)if(f.g.visible){const r=E.frame(tv3.copy(f.g.position));if(r.ok)return r;at=tv3;}}
+  else if(ANCIENT[id])at=AN.focus(tv3);
+  return at?E.frame(at):{ok:true,turn:''};
+}
+let aimed={ok:true,turn:''};
 function canEv(id,day,wx){
   if(ANCIENT[id])return false;   // 遠古巨獸另外抽，機率低得多
   if(/^(dolphin|flyfish|whale|shark)$/.test(id)&&!roomy())return false;
+  if(!visible(id))return false;
   const sea=loc==='sea', p=c.period();
   if(id==='rainbow') return bowShows(W.U.uSunDisk.value.y)&&W.U.uSunVis.value>.2&&wx.c<.75&&(lastRain>0||wx.r>.04&&wx.r<.45);   // 要剛下過雨、太陽夠低、背後有陽光
   if(id==='flock') return (p==='day'||p==='dusk'||p==='dawn')&&wx.r<.3;
@@ -271,17 +298,26 @@ function startEv(id){ Object.assign(ev,{id,t:0,shot:false,data:{}}); const b=bas
   else if(id==='shark'){ ev.dur=22; ev.data={a:rand(0,6.28),r:rand(9,15)}; sfin.visible=true; }
   else if(id==='flyfish'){ ev.dur=8; flyers.forEach(f=>{ f.on=true; f.t=-rand(0,4); f.p=fwd(hd+rand(-.6,.6),new T.Vector3()).multiplyScalar(rand(8,20)).add(b); f.a=hd+rand(-1.5,1.5); }); }
   else if(ANCIENT[id]){ev.dur=AN.start(id);if(!ev.dur){ev.id=null;return;}}
-  banner.innerHTML='✨ '+SCENES[id==='mosa'?'whale':id]+'<small>按 📷 拍下來</small>'; banner.classList.remove('hidden','mini'); clearTimeout(banner._t); banner._t=setTimeout(()=>banner.classList.add('mini'),3500); $('bCam').classList.add('pulse'); }
+  tell(SCENES[id==='mosa'?'whale':id],3500);}
+let title='',said='';
+function tell(name,ms){title=name;said='';banner.classList.remove('mini');clearTimeout(banner._t);banner._t=setTimeout(()=>banner.classList.add('mini'),ms);hint();}
+/* 每 0.3 秒看一次：東西在畫面裡才亮相機、才說「按 📷」；不在就說往哪邊看。面板打開、正在說話時整條收起來 */
+function hint(){
+  if(!ev.id)return;const E=SEE(),off=!!E?.busy();aimed=aim();const t=ev.shot?'已收錄 ✓':aimed.ok?'按 📷 拍下來':aimed.turn==='上'?'抬頭看':aimed.turn==='下'?'往下看':'往'+aimed.turn+'邊看';
+  banner.classList.toggle('hidden',off);$('bCam').classList.toggle('pulse',!off&&aimed.ok&&!ev.shot);
+  if(title+t!==said){said=title+t;banner.innerHTML=(ev.shot?'📸 ':'✨ ')+title+'<small>'+t+'</small>';}
+}
 function endAll(){ ev.id=null; AN.end(); banner.classList.add('hidden'); $('bCam').classList.remove('pulse'); rainbow.update(0); flock.forEach(m=>m.visible=false); dolphins.forEach(o=>{ o.on=false; o.g.visible=false; });
   whale.visible=false; if(!chase) sfin.visible=false; flyers.forEach(f=>{ f.on=false; f.g.visible=false; }); mets.forEach(m=>m.m.visible=false); }
 function updEv(dt,t,wx,day){
   if(c.G&&c.G.state==='home'){ if(ev.id) endAll(); return; }   // 在小屋裡不會發生、也不會提示外面的事件
   W.camera.getWorldPosition(cw);const sprayLight=Math.max(.08,Math.min(1,W.info.light));SPRAY.mat.color.setRGB(.75*sprayLight,.86*sprayLight,sprayLight);MIST.mat.color.copy(SPRAY.mat.color);for(const f of foams)f.m.material.color.copy(SPRAY.mat.color); SPRAY.tick(dt,0); MIST.tick(dt,1.2); updFoam(dt); AN.tick(dt);
-  if(!ev.id){ evT-=dt; if(evT<=0){ evT=loc==='sea'?rand(30,60):rand(45,90); if(c.underwater()) return;
+  if(!ev.id){ evT-=dt; if(evT<=0){ evT=loc==='sea'?rand(30,60):rand(45,90); if(c.underwater()) return; if(SEE()&&(SEE().away()||SEE().busy())){evT=6;return;}   /* 正在說話、逛村子、開著面板：等一下再說 */
       { const a=AN.asked(day,wx)||AN.pick(day,wx); if(a){ startEv(a); if(ev.id) return; } }
       if(forced&&canEv(forced,day,wx)){ startEv(forced); forced=null; return; } forced=null;
       const ids=Object.keys(SCENES).filter(id=>canEv(id,day,wx)); if(ids.length) startEv(ids[Math.floor(Math.random()*ids.length)]); } return; }
   if((roomAt-=dt)<0){roomAt=.6;if(/^(dolphin|flyfish|whale|shark)$/.test(ev.id)&&!roomy()){endAll();return;}}   // 船開進洞裡或水道，海豚就留在外海
+  if((seeAt-=dt)<0){seeAt=.3;const E=SEE();if(E){const gone=E.away()||E.sky()<.45||/^(meteor|golden|rainbow)$/.test(ev.id)&&!E.busy()&&!visible(ev.id);lostT=gone?lostT+.3:0;if(lostT>1.1){lostT=0;endAll();return;}}hint();}
   ev.t+=dt; const k=ev.t/ev.dur, d=ev.data;
   if(ANCIENT[ev.id])AN.update(ev.t,dt);
   else if(ev.id==='rainbow'){ if(!rainbow.update(sstep(0,.12,k)*(1-sstep(.84,1,k))*(1-.8*wx.c))&&k>.02){endAll();return;} }
@@ -346,7 +382,7 @@ function updEv(dt,t,wx,day){
       whale.visible=seg>0&&seg<1; const bounds=whaleBounds||(whaleBounds=marineBodyBounds(T,whale)),water=W.swell(q.x,q.z,t);whale.position.set(q.x,water-bounds.max.y-.4+((bounds.max.y-bounds.min.y)*.22+.4)*up,q.z); whale.rotation.set(.08-.16*seg,d.dir,0); if(whale.visible&&Math.random()<dt*12) SPRAY.emit(q.x,water,q.z,6,1.5,1.2,3,1); }
     // 2. 海面下翻起白浪：要躍出水面了（鏡頭自動轉過去）
     const bp=at(8);
-    if(tt>13.5&&d.stage===2){ d.stage=3; whale.visible=false; if(window.__FACE) window.__FACE(new T.Vector3(bp.x,3,bp.z),{dur:6,pitch:.12}); foam(bp.x,bp.z,1,7,5); if(c.toast) c.toast('🐋 鯨魚要躍出水面了！','good',2200); }
+    if(tt>13.5&&d.stage===2){ d.stage=3; whale.visible=false; if(window.__FACE) window.__FACE(new T.Vector3(bp.x,3,bp.z),{dur:6,pitch:.12}); foam(bp.x,bp.z,1,7,5); if(c.toast&&!SEE()?.busy()) c.toast('🐋 鯨魚要躍出水面了！','good',2200); }
     if(tt>13.5&&tt<16) { if(Math.random()<dt*24) SPRAY.emit(bp.x,W.swell(bp.x,bp.z,t),bp.z,8,2,2.5,3,1); }
     // 3. 躍身擊浪：幾乎整隻衝出海面、在空中翻身、側身重重砸回海裡
     if(tt>16&&tt<20.2){ const q=(tt-16)/3.6, qq=Math.min(1,q), y=-9+4*12*qq*(1-qq)+ (q>1?-(q-1)*20:0), fw=6*qq;
@@ -407,26 +443,34 @@ function updEv(dt,t,wx,day){
 }
 /* ---------- 鯊魚搶魚（出海時） ---------- */
 let chase=null, stolenF=false;
-function onHook(fd,get){ chase=null; stolenF=false; if(loc==='sea'&&fd.sp.rar>=2&&Math.random()<.2*(1-.12*(window.__TAL?window.__TAL.rank('sea'):0))&&!(window.__ECO&&window.__ECO.fxOn('repel'))) chase={delay:rand(3,7),get,p:null}; }
-function updChase(dt){ if(!chase) return; if(chase.delay>0){ chase.delay-=dt; if(chase.delay<=0){ const f=chase.get(); chase.p=new T.Vector3(f.x+rand(-14,14),0,f.z+rand(-14,14)); sfin.visible=true; c.toast('⚠️ 鯊魚衝過來了！快收線！','bad',2400); c.vib([60,60,60]); } return; }
-  const f=chase.get(); tv.subVectors(f,chase.p); tv.y=0; const d=tv.length(); tv.normalize(); chase.p.addScaledVector(tv,Math.min(d,1.6*dt)); hullClear(chase.p,.6);
+function onHook(fd,get){ chase=null; stolenF=false; lure={fd,get,t:0,ok:threatWants(fd,{easy:!!window.__ASSIST?.active?.(),repel:!!(window.__ECO&&window.__ECO.fxOn('repel')),loc})}; }
+let lure=null;
+function updChase(dt){
+  /* 還沒引來：搏鬥拖過安全時間，才開始有機會被注意到 */
+  if(!chase){ if(!lure||!lure.ok||loc!=='sea'||G.state!=='fight') return; lure.t+=dt; if(Math.random()>=threatChance('sea',lure.t,dt,{big:lure.fd.w>12,rank:window.__TAL?window.__TAL.rank('sea'):0})) return;
+    const f=lure.get(),b=base(),a=Math.atan2(f.x-b.x,f.z-b.z)+rand(-.9,.9),d=THREAT.sea.from; lure.ok=false; chase={get:lure.get,t:0,p:new T.Vector3(f.x+Math.sin(a)*d,0,f.z+Math.cos(a)*d)};
+    const w=window.__WON; if(w?.siteAt?.(chase.p.x,chase.p.z)&&w.room(chase.p.x,chase.p.z)<2){ chase=null; return; }   // 那裡是岩壁就不來了
+    sfin.visible=true; c.toast('⚠️ 拖太久了，鯊魚被引過來了！快把魚拉上來','bad',3200); c.vib([60,60,60]); return; }
+  chase.t+=dt;
+  const f=chase.get(); tv.subVectors(f,chase.p); tv.y=0; const d=tv.length(); tv.normalize(); chase.p.addScaledVector(tv,Math.min(d,(d>9?THREAT.sea.speed:1.5)*dt)); hullClear(chase.p,.6);
   sfin.position.copy(chase.p);sfin.position.y=W.swell(sfin.position.x,sfin.position.z,G.t); sfin.rotation.set(0,Math.atan2(tv.x,tv.z)-Math.PI/2,.044*Math.sin(2*G.t));if(finRig)finRig.tempo=1.35; if(Math.random()<dt*4) AT.ring(chase.p.x,chase.p.z,.4);
   if(!chase.q&&d<9){ chase.q=true; const back=tv.clone(); if(window.__KK) window.__KK.offerDodge(()=>{ if(chase) chase.p.addScaledVector(back,-12); if(G.f) G.f.d=Math.max(2.8,G.f.d-3); }); }
   if(d<1.2){ chase=null; sfin.visible=false; if(window.__KK) window.__KK.snatch(f.clone(),()=>{ stolenF=true; }); else stolenF=true; } }
-function endChase(){ chase=null; if(ev.id!=='shark') sfin.visible=false; }
+function endChase(){ chase=null; lure=null; if(ev.id!=='shark') sfin.visible=false; }
 
 /* ---------- 拍照收集 ---------- */
 const photoReceipts=new WeakSet();
-function photoTarget(scope){return{scene:scope,event:(scope==='sea'||scope==='lake')&&ev.id?{id:ev.id,state:ev.data}:null,ghost:window.__GHOST?.photoTarget?.()||false};}
+function photoTarget(scope){return{scene:scope,event:(scope==='sea'||scope==='lake')&&ev.id?{id:ev.id,state:ev.data,aim:aim()}:null,ghost:window.__GHOST?.photoTarget?.()||false};}
 function recordPhoto(scene,target=photoTarget(scene)){
  if(scene!=='sea'&&scene!=='lake')return null;
  if(window.__GHOST?.onPhoto?.(target.ghost))c.toast('……照片裡好像多了什麼','warn',2400);
  const shot=target.event;if(!shot||!SCENES[shot.id])return null;
+ if(shot.aim&&!shot.aim.ok){const w=shot.aim.turn;c.toast('這張沒拍到'+SCENES[shot.id]+(w==='上'?'，抬頭再拍一次':w==='下'?'，往下看再拍一次':w?'，往'+w+'邊轉再拍一次':''),'warn',2600);return{message:'這張沒拍到'+SCENES[shot.id]};}
  const sv=c.save;sv.scenes=sv.scenes||{};
  if(photoReceipts.has(shot.state)){if(window.__STORY)window.__STORY.onScene(shot.id);return{message:'已收錄：'+SCENES[shot.id]};}
  photoReceipts.add(shot.state);const first=!sv.scenes[shot.id];sv.scenes[shot.id]=(sv.scenes[shot.id]||0)+1;
  const rw=first?1000:200;sv.coins+=rw;c.persist();c.setCoins();
- if(ev.data===shot.state&&ev.id===shot.id){ev.shot=true;$('bCam').classList.remove('pulse');banner.innerHTML='📸 '+SCENES[shot.id]+'<small>已收錄 ✓</small>';}
+ if(ev.data===shot.state&&ev.id===shot.id){ev.shot=true;hint();}
  if(window.__STORY)window.__STORY.onScene(shot.id);
  c.Snd.coin();c.toast((first?'📸 新美景收錄：':'📸 美景照片：')+SCENES[shot.id]+'　🪙'+rw,'good',2400);
  return{message:'已收錄：'+SCENES[shot.id]+'　🪙'+rw};
@@ -469,5 +513,5 @@ function update(dt,t){
     WAKE.update(dt,t,rowing?W.skiffWake:null);
   }
 }
-return {event:()=>ev.id,crew:skipper.pose,reefReady:()=>!atReef()||reefAsk===2,gulls:()=>ev.id==='flock'?flock.filter(m=>m.visible):[],yacht,recordPhoto,photoTarget,hullClear,hullOut,hullDims:()=>({HX,HZ0,HZ1}),setLoc,update,onHook,endChase,stolen:()=>{ const v=stolenF; stolenF=false; return v; },loc:()=>loc};
+return {hunting:()=>chase?Math.hypot(chase.get().x-chase.p.x,chase.get().z-chase.p.z):-1,event:()=>ev.id,crew:skipper.pose,reefReady:()=>!atReef()||reefAsk===2,gulls:()=>ev.id==='flock'?flock.filter(m=>m.visible):[],yacht,recordPhoto,photoTarget,hullClear,hullOut,hullDims:()=>({HX,HZ0,HZ1}),setLoc,update,onHook,endChase,stolen:()=>{ const v=stolenF; stolenF=false; return v; },loc:()=>loc};
 }

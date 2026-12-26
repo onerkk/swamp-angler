@@ -40,7 +40,7 @@ def check(browser, url):
     # not take focus away from the joystick while the page is under test.
     chapters = ["c1", "c2", "c3", "c4", "ice", "c5", "c6", "c7"]
     save = dict(spot=3, lv=64, total=592, coins=306271, kayak=1, yacht=1,
-                hour=13, gfx="low", story=dict(intro=1, backfill=1, done=chapters, seen=chapters+["lantern", "e1"]))
+                hour=13, gfx="low", story=dict(intro=1, backfill=1, done=chapters, seen=chapters+["lantern", "e1", "s0"]))
     save['view3'] = False   # 這裡驗證的是「自己的眼睛」視角；甲板上的第三人稱由 check-angler.py 驗證
     page.add_init_script("localStorage.setItem('swampAngler.v1'," + json.dumps(json.dumps(save)) + ")")
     page.add_init_script("""

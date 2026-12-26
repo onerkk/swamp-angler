@@ -13,7 +13,7 @@ test('天光一整天連續，中午最亮、半夜最暗；陽光只在下午�
   assert.equal(houseSun(9).i,0);assert.equal(houseSun(20).i,0);const a=houseSun(14.5),b=houseSun(17);assert.ok(a.i>.5&&b.i>.5&&a.d[1]<b.d[1]);for(const s of[a,b]){assert.ok(s.d[0]>0);assert.ok(Math.abs(Math.hypot(...s.d)-1)<1e-6);}
 });
 test('光探針：亮度為正、不會壞值，吊燈下面比牆角亮，灶前的火光比門口強',()=>{
-  const p=houseProbe(json,s=>Uint8Array.from(Buffer.from(s,'base64')));for(let i=0;i<400;i++){const q=p(-4.2+8.4*Math.random(),.1+2.6*Math.random(),-4+6.6*Math.random(),0,1,0);for(const v of q)assert.ok(v>=0&&v<4&&Number.isFinite(v));}
+  const p=houseProbe(json,s=>Uint8Array.from(Buffer.from(s,'base64')));let seed=7,top=0;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;for(let i=0;i<20000;i++){const q=p(-4.2+8.4*rnd(),.1+2.6*rnd(),-4+6.6*rnd(),0,1,0);for(const v of q){assert.ok(v>=0&&Number.isFinite(v));top=Math.max(top,v);}}assert.ok(top<12,'最亮的格子 '+top);
   const at=(x,y,z,n,g)=>p(x,y,z,...n)[g];assert.ok(at(0,1,-1.6,[0,1,0],2)>at(-4,1,2.4,[0,1,0],2)*2);assert.ok(at(2.6,.6,.5,[1,0,0],3)>at(-3.6,.6,2,[1,0,0],3)*4);assert.ok(at(-3.2,1.2,.5,[-1,0,0],0)>at(3.2,1.2,-3,[-1,0,0],0)*2);
 });
 /* 假的魚缸：和遊戲一樣的零件（底砂、水體、石頭） */

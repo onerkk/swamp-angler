@@ -13,7 +13,7 @@ function runtime(){
   }};
   const window={THREE,__G:{t:0}};
   const ctx=vm.createContext({window,THREE,performance:{now:()=>window.__G.t*1000}});
-  for(const file of ['mer','human']){
+  for(const file of ['mer']){
     const src=fs.readFileSync(require.resolve('../src/'+file+'.js'),'utf8');
     vm.runInContext(src,ctx,{filename:file+'.js'});
   }
@@ -115,7 +115,7 @@ function run(asset,name,hz){
   return frames;
 }
 
-for(const id of ['mermaid_v2','king_v2','old_v2','girl_v2','lin_v1']){
+for(const id of ['king_v2']){
   test(id+' skin, speech pauses and motion through speed changes at 30 and 120 Hz',async()=>{
     const root=await staticGLB(require.resolve('../models/'+id+'.glb'));
     const name=id.split('_')[0];

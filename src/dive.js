@@ -159,6 +159,14 @@ function openChest(){
   const lk=box.g.getObjectByName('treasure_chest_lock');tv.set(0,0,1);if(lk){lk.getWorldPosition(tv);tv.x-=box.x;tv.z-=box.z;}tv.y=0;if(tv.lengthSq()<1e-4)tv.set(pos.x-box.x,0,pos.z-box.z);tv.normalize();const w=.95+k.k*.45;
   box.view={x:box.x+tv.x*w,y:Math.min(-.32,box.y+.86),z:box.z+tv.z*w};
 }
+/* ---------- 深水裡的影子（leviathan.js） ---------- */
+let shake=0;const lv=typeof createLeviathan==='function'?createLeviathan(T,{save,anc:()=>window.__ANC}):null;
+function leviTick(dt){
+  if(!lv)return;shake=Math.max(0,shake-dt*1.6);const see=R.see();
+  lv.update({dt,t,scene:R.scene,soak:R.soak,cam:pos,yaw,vel,fish,see,floor:(x,z)=>R.open?-15:R.bottomY(x,z),clear:(p,r)=>R.physics.resolve(p,r),free:!rise&&!(box&&box.t>=0&&box.t<6)&&cardT<=0,
+    frame:q=>{tv.copy(q).project(R.cam);return tv.z<1&&Math.abs(tv.x)<1.15&&Math.abs(tv.y)<1.15;},shake:k=>{shake=Math.max(shake,k);},dim:k=>R.dim(k),show,vib:a=>c.vib(a),
+    sound:(id,p,o)=>{ear(p,tq);window.Soundscape?.at(id,{x:tq.x,y:tq.y,z:tq.z},{ref:9,max:140,echo:.9,...o});}});
+}
 function chestTick(dt){
   if(!box)return;if(box.t<0)return;box.t+=dt;const e=clamp((box.t-.5)/1.3,0,1);if(box.lid)box.lid.rotation.x=box.lid0-1.75*(1-Math.pow(1-e,3));
   if(box.t>1.7&&!box.paid){box.paid=true;c.Snd.coin?.();c.vib(40);const g=box.gain,N={scale:'魚鱗',bone:'魚骨',pearl:'珍珠'};show(`<em>寶物</em><h4>${g.n}</h4><p>🪙 ${g.coins.toLocaleString()}・經驗 +${g.xp}${Object.entries(g.got).map(([k,n])=>'・'+N[k]+' ×'+n).join('')}</p><small>這片水域今天的寶箱找到了，明天會有新的。</small>`,5.5);}
@@ -246,19 +254,19 @@ function start(){
 function enter(){
   wait.classList.remove('on');
   R=c.UW.roam();on=true;t=0;rise=0;still=0;hold=0;locked=null;ping=-1;cool=0;moved=0;cardT=0;tipKey='';act='';lampOn=false;$('dvLamp').classList.remove('on');marks.length=0;log={sp:[],coins:0,chest:'',pings:0,wave:[],new0:S.tip};
-  const s=R.sun;yaw=yawT=Math.atan2(-s.x,-s.z)+.35;pitch=pitchT=-.02;pos.set(0,-.30,0);vel.set(0,-.75,0);R.cam.rotation.order='YXZ';want=cast().map(sp=>({sp,done:false}));for(const w of want)window.__MDL?.want?.(w.sp.id);asked=0;
+  const s=R.sun;yaw=yawT=Math.atan2(-s.x,-s.z)+.35;pitch=pitchT=-.02;pos.set(0,-.30,0);vel.set(0,-.75,0);R.cam.rotation.order='YXZ';want=cast().map(sp=>({sp,done:false}));shake=0;lv?.arm({open:R.open,deep:R.deep>=2.7&&!R.ice&&!window.__WON?.active?.()});for(const w of want)window.__MDL?.want?.(w.sp.id);asked=0;
   document.body.classList.add('diving');ui.hidden=false;card.classList.remove('on');moveCam(0);c.fade(false);busy=false;SP()?.shot('dip',{flat:1,dry:1,gain:.7,vary:0});SP()?.shot('plunge',{flat:1,gain:.22});c.vib([18,40,18]);uiTick(true);
 }
 function end(now){
   if(!on||leaving||busy&&!now)return;busy=leaving=true;if(!now)SP()?.shot('dip',{flat:1,dry:1,gain:.5,rate:1.15});rise=now?0:.001;setTimeout(()=>c.fade(true),now?0:520);
   setTimeout(()=>{leave();c.fade(false);busy=false;const m=[];if(log.sp.length)m.push('拍到'+log.sp.join('、'));if(log.chest)m.push('找到'+log.chest);if(m.length)c.toast(`${m.join('，')}${log.coins?'　🪙 +'+log.coins.toLocaleString():''}`,'good',3600);},now?170:760);
 }
-function leave(){on=leaving=false;for(const a of fish)dropFish(a);fish.length=0;want=[];if(box){const g=box.g;R.scene.remove(g);box=null;}marks.length=0;jend();lp=null;inp.b=0;for(const k in key)key[k]=false;R.cam.rotation.order='XYZ';R.cam.up.set(0,1,0);c.UW.end();R=null;ui.hidden=true;document.body.classList.remove('diving');if(G.state==='dive')G.state='idle';}
+function leave(){on=leaving=false;lv?.leave();R?.dim?.(1);for(const a of fish)dropFish(a);fish.length=0;want=[];if(box){const g=box.g;R.scene.remove(g);box=null;}marks.length=0;jend();lp=null;inp.b=0;for(const k in key)key[k]=false;R.cam.rotation.order='XYZ';R.cam.up.set(0,1,0);c.UW.end();R=null;ui.hidden=true;document.body.classList.remove('diving');if(G.state==='dive')G.state='idle';}
 
 /* ---------- 每幀 ---------- */
 function moveCam(dt){
   const k=1-Math.exp(-dt*9),y0=yaw;yaw+=(yawT-yaw)*k;pitch+=(pitchT-pitch)*k;const rate=dt>0?(yaw-y0)/dt:0;roll+=(clamp(rate*.05-inp.x*.05,-.16,.16)-roll)*Math.min(1,dt*3);
-  R.cam.position.copy(pos);R.cam.position.y+=Math.sin(t*1.1)*.012;R.cam.rotation.set(pitch+Math.sin(t*.83)*.006,yaw,roll+Math.sin(t*.61)*.008);R.cam.updateMatrixWorld(true);R.cam.matrixWorldInverse.copy(R.cam.matrixWorld).invert();R.cam.getWorldDirection(fwd);
+  R.cam.position.copy(pos);R.cam.position.y+=Math.sin(t*1.1)*.012;R.cam.rotation.set(pitch+Math.sin(t*.83)*.006+shake*.010*Math.sin(t*31),yaw+shake*.008*Math.sin(t*27+1),roll+Math.sin(t*.61)*.008+shake*.016*Math.sin(t*23+2));R.cam.updateMatrixWorld(true);R.cam.matrixWorldInverse.copy(R.cam.matrixWorld).invert();R.cam.getWorldDirection(fwd);
 }
 function update(dt){
   if(!on||!R)return;dt=Math.min(dt,.08);t+=dt;
@@ -278,7 +286,7 @@ function update(dt){
   if(film){const v=box.view,j=1-Math.exp(-dt*2.6);const f=R.physics.move(pos,{x:pos.x+(v.x-pos.x)*j,y:pos.y+(v.y-pos.y)*j,z:pos.z+(v.z-pos.z)*j},.2).pos;pos.set(f.x,f.y,f.z);vel.set(0,0,0);const dx=box.x-pos.x,dz=box.z-pos.z,h=Math.hypot(dx,dz);let g=Math.atan2(-dx,-dz)-yawT;while(g>Math.PI)g-=6.28318;while(g<-Math.PI)g+=6.28318;yawT+=g*j*1.4;pitchT+=(Math.atan2(box.y+.16-pos.y,Math.max(h,.2))-pitchT)*j*1.4;}
   else if(box){const dx=pos.x-box.x,dz=pos.z-box.z,d=Math.hypot(dx,dz),m=.72;if(d<m&&pos.y<box.y+.5){pos.x=box.x+dx/Math.max(d,.01)*m;pos.z=box.z+dz/Math.max(d,.01)*m;}}
   still=vel.length()<.22&&t>2?still+dt:0;moveCam(dt);R.lamp(lampOn?3.6:1.25);
-  if((asked-=dt)<=0){asked=.5;addFish();layChest();}swim(dt);chestTick(dt);if(t>1.2&&!rise)aimAt(dt);sonarTick(dt);hum();
+  if((asked-=dt)<=0){asked=.5;addFish();layChest();}swim(dt);chestTick(dt);if(t>1.2&&!rise&&!lv?.active&&!(box&&box.t>=0&&box.t<7.2))aimAt(dt);else if(locked){locked=null;hold=0;}sonarTick(dt);hum();leviTick(dt);
   for(let i=marks.length-1;i>=0;i--)if((marks[i].life-=dt)<=0)marks.splice(i,1);
   const B=R.bubbles;B[0].set(pos.x+fwd.x*.7+.18,pos.y-.55,pos.z+fwd.z*.7,t<2.4?1-t/2.4:0);if(box)B[1].set(box.x,box.y-.05,box.z,box.t<0?.42:box.t<3?1:0);else B[1].w=0;B[3].set(pos.x+fwd.x*.6-.2,pos.y-.5,pos.z+fwd.z*.6,t<1.8?1-t/1.8:rise>0?1:0);
   if(cardT>0&&(cardT-=dt)<=0)card.classList.remove('on');drawRing();drawLock();uiT-=dt;if(uiT<=0)uiTick();
@@ -290,7 +298,8 @@ function uiTick(){
   const a=near()?'open':'ping';if(a!==act){act=a;actB.innerHTML=(a==='open'?IC.open:IC.ping)+`<span>${a==='open'?'打開':'聲納'}</span>`;actB.classList.toggle('gold',a==='open');}actB.classList.toggle('wait',act==='ping'&&cool>.1);
   /* 一次只教一件事，做到了才換下一句 */
   if(S.tip===0&&moved>2.2)S.tip=1;if(S.tip===1&&log.pings)S.tip=2;if(S.tip===2&&log.sp.length){S.tip=3;c.persist();}
-  if(near())setTip('box','箱子卡在水底，按「打開」');
+  if(lv?.active)setTip('levi',lv.state().t<4.5?'魚全都不見了……':'');
+  else if(near())setTip('box','箱子卡在水底，按「打開」');
   else if(far>.55)setTip('far','纜線到底了，往回開');
   else if(S.tip===0)setTip('t0','左邊搖桿前進，拖曳畫面轉方向');
   else if(S.tip===1)setTip('t1','按「聲納」，聽聽看回音從哪一邊來');
@@ -309,6 +318,6 @@ function hud(dt){   // 岸上的按鈕
   const tr=diveTrace(save,place()),sp=tr&&P.SPECIES.find(q=>q.id===tr.id),s=sp?`${sp.name}在附近・還有 ${tr.left} 竿`:'';if(chipTx.textContent!==s)chipTx.textContent=s;if(chip.hidden!==!s)chip.hidden=!s;
 }
 return{start,end,chestSpot,update(dt){hud(dt);update(dt);},active:()=>on||busy&&G.state==='dive',data:S,
-  state:()=>({on,t,pos:pos.toArray(),yaw,fish:fish.map(a=>({id:a.sp.id,L:a.L,mode:a.mode,x:a.x,y:a.y,z:a.z,shot:a.shot,d:Math.hypot(a.x-pos.x,a.y-pos.y,a.z-pos.z)})),want:want.map(w=>w.sp.id),box:box&&{x:box.x,y:box.y,z:box.z,t:box.t},pitch,v:vel.length(),marks:marks.length,act,tip:tipKey})};
+  levi:lv,state:()=>({on,t,pos:pos.toArray(),yaw,levi:lv?.state(),fish:fish.map(a=>({id:a.sp.id,L:a.L,mode:a.mode,x:a.x,y:a.y,z:a.z,shot:a.shot,d:Math.hypot(a.x-pos.x,a.y-pos.y,a.z-pos.z)})),want:want.map(w=>w.sp.id),box:box&&{x:box.x,y:box.y,z:box.z,t:box.t},pitch,v:vel.length(),marks:marks.length,act,tip:tipKey})};
 }
 if(typeof module!=='undefined'&&module.exports)module.exports={diveSteer,diveTrace,DIVE_TRACE,DIVE_SKIP};

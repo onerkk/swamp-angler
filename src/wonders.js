@@ -66,10 +66,10 @@ function noiseTex(){const N=256,d=new Uint8Array(N*N*4),r=new Uint8Array(N*N);le
   const t=new T.DataTexture(d,N,N,T.RGBAFormat);t.wrapS=t.wrapT=T.RepeatWrapping;t.magFilter=t.minFilter=T.LinearFilter;t.needsUpdate=true;return t;}
 /* ---------- 共用著色器片段 ---------- */
 const X={ // 全部岩石共用的即時參數
-  uHaze:{value:hazeRT.texture},uHazeK:{value:.00125},uT:U.uTime,uSun:U.uSunDir,uSunK:U.uSunVis,uNight:U.uNight,uLight:U.uLightK,uRainK:U.uRain,
+  uHaze:{value:hazeRT.texture},uHazeK:{value:.00125},uEyeOut:{value:1},uT:U.uTime,uSun:U.uSunDir,uSunK:U.uSunVis,uNight:U.uNight,uLight:U.uLightK,uRainK:U.uRain,
   uLamp:WU.uLamp,uTideGlow:{value:new T.Vector3()},uDet:U.uDetail,uSnow:{value:0},uWorm:{value:0},uEmber:{value:1},uNz:{value:noiseTex()},uCau:WU.uLakeBed,uFill:U.uFill};   // uFill＝晨昏時整片亮著的天空給背光處的補光
 const HAZE=`
-uniform sampler2D uHaze;uniform float uHazeK;
+uniform sampler2D uHaze;uniform float uHazeK,uEyeOut;   // uEyeOut：鏡頭在洞外 1、在洞裡 0。人在外面看洞口，中間隔的是外面的霧，洞口也要跟著變淡
 vec3 wHaze(vec3 col,vec3 wp){vec3 d=wp-cameraPosition;float L=length(d);vec3 q=texture2D(uHaze,vec2(atan(d.x,-d.z)*.15915494+.5,.5)).rgb;
   // 近處清楚、五百公尺外只剩淡淡的輪廓：海上本來就看不清幾公里外的島。以前每一處秘境都清清楚楚擠在同一個海平面上，像模型沙盤
   float h=L*uHazeK*1.54*exp(-max(0.,wp.y)*.0021),f=1.-exp(-pow(h,2.2));
@@ -302,7 +302,7 @@ function rockMaterial(kind,wonder,far=false,sheet=''){
       ${kind==='basalt'?'emi+=alb*vec3(.16,.40,.42)*uLight*smoothstep(.42,.04,irr)*(.42+3.6*irr)*smoothstep(26.,1.,vWP.y)*(.62-.38*wn.y);   // 陽光照進洞口的海水，再從水面往上映的藍綠光':''}
       reflectedLight.directDiffuse+=emi;`)
     .replace('#include <tonemapping_fragment>',`#include <tonemapping_fragment>
-if(toneMappingExposure>=0.)gl_FragColor.rgb=mix(gl_FragColor.rgb,wHaze(gl_FragColor.rgb,vWP),${kind==='clad'?'mix(1.,smoothstep(.05,.55,irr),uInside)':inst||kind==='cave'||kind==='grotto'?'smoothstep(.05,.55,irr)':'1.'});`)
+if(toneMappingExposure>=0.)gl_FragColor.rgb=mix(gl_FragColor.rgb,wHaze(gl_FragColor.rgb,vWP),${kind==='clad'?'mix(1.,mix(smoothstep(.05,.55,irr),1.,uEyeOut),uInside)':inst||kind==='cave'||kind==='grotto'?'mix(smoothstep(.05,.55,irr),1.,uEyeOut)':'1.'});`)
     .replace('#include <encodings_fragment>','#include <encodings_fragment>\nif(toneMappingExposure<0.)gl_FragColor*=wFar(vWP);');
   };
   m.customProgramCacheKey=()=>'wonder-'+kind+(gl2?2:1);
@@ -635,7 +635,7 @@ function update(dt,t){
   if(active?.w.glow)WU.uIsleGlow.value.set(...active.w.glow).multiplyScalar(active.w.id==='grotto'?.12+.95*clamp(U.uLightK.value*(.35+.65*U.uSunVis.value),0,1):.16+.8*U.uNight.value);
   // 避風與洞內平靜
   const sky=openSky(bx,bz),near=active?sstep(140,0,bd):0,sh=active?Math.max((active.w.calm||.12)*near,sstep(.7,.2,sky)):0;W.setShelter(sh);
-  const eyeSky=openSky(eye.x,eye.z);shade+=(Math.min(1,.5*(sky+eyeSky)/.82)-shade)*Math.min(1,dt*1.7);adapt+=((1+1.25*(1-sstep(0,.5,shade)))-adapt)*Math.min(1,dt*.8);
+  const eyeSky=openSky(eye.x,eye.z);X.uEyeOut.value=sstep(.25,.85,eyeSky);shade+=(Math.min(1,.5*(sky+eyeSky)/.82)-shade)*Math.min(1,dt*1.7);adapt+=((1+1.25*(1-sstep(0,.5,shade)))-adapt)*Math.min(1,dt*.8);
   if(sky>.97&&shade>.97)shade=1;
   W.caveDark=1-sstep(.30,.86,shade);
   const boat=G.loc==='sea'||SPOTS[G.spot]?.kayak;const lz=(bz-byId.cave.w.at[1]),grotto=!sea&&byId.cave.nearOn&&shade<.4&&lz<-80&&lz>-124;   // 螢火蟲洞段：把船燈關掉，眼睛適應後洞頂才亮起來

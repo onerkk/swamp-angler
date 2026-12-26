@@ -83,7 +83,7 @@ def check(browser, url):
     page.route("https://**/*", lambda request: request.abort())
     chapters = ["c1", "c2", "c3", "c4", "ice", "c5", "c6", "c7"]
     save = dict(spot=4, lv=64, total=592, coins=306271, kayak=1, hour=22.5,
-                story=dict(intro=1, ending=1, backfill=1, done=chapters, seen=chapters+["lantern", "e1"]))
+                story=dict(intro=1, ending=1, backfill=1, done=chapters, seen=chapters+["lantern", "e1", "s0"]))
     page.add_init_script("localStorage.setItem('swampAngler.v1'," + json.dumps(json.dumps(save)) + ")")
     page.add_init_script("""
       window.__slowCalls=[];  // Avoid wrapping the named frame callback in timing-probe.js.

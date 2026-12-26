@@ -35,15 +35,3 @@ test('a missing file is not requested again and an installer error does not inst
  try{installSceneRecovery({GLTFLoader:Loader},{setTimeout(){n+=10;}});new Loader().load('models/yacht.glb',()=>{n++;throw Error('boom');},undefined,e=>bad.push(e.message));}finally{console.error=err;}
  assert.equal(n,1);assert.deepEqual(bad,['boom']);
 });
-test('rescue swimmer preserves the source triangle order, UVs, normals, and embedded colour map',async()=>{
- function image(file){
-   const b=fs.readFileSync(file),size=b.readUInt32LE(12),json=JSON.parse(b.subarray(20,20+size));
-   const v=json.bufferViews[json.images[0].bufferView],offset=28+size+(v.byteOffset||0);
-   return b.subarray(offset,offset+v.byteLength);
- }
- const src=require.resolve('../models/mermaid_v2.glb'),out=require.resolve('../models/moon_rescue.glb');
- assert.ok(image(src).equals(image(out)));
- const [a,b]=await Promise.all([src,out].map(async path=>(await staticGLB(path)).getObjectByProperty('isMesh',true).geometry));
- for(const key of ['uv','position','normal'])assert.deepEqual(a.attributes[key].array,b.attributes[key].array);
- assert.deepEqual(a.index.array,Uint32Array.from(b.index.array));
-});

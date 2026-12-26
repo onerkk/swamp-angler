@@ -329,7 +329,7 @@ function patchGator(){ if(gPatched||(gH&&!gH.loaded)) return; let hit=false;
     };
     m.customProgramCacheKey=()=>'gatorswim'; m.needsUpdate=true; });
   if(hit){gPatched=true;W.optics.add(gator);W.submerged.add(gator,{solid:true});} }
-let gs={mode:'off'}, gTimer=rand(40,90), gRip=0, chaseDelay=-1, chaseGet=null, stolenF=false;
+let bait=null, gs={mode:'off'}, gTimer=rand(40,90), gRip=0, chaseDelay=-1, chaseGet=null, stolenF=false;
 const gS=new T.Vector3(), gE=new T.Vector3(), gP=new T.Vector3();
 function placeGator(p,yaw,dt){
   if(!gYawInit||!gator.visible){gYaw=yaw;gYawInit=true;}
@@ -347,15 +347,16 @@ function spawnPass(){ const s=sp(), bx=s.pos[0], bz=s.pos[1], sg=Math.random()<.
   gE.copy(fwd(s.head+.75*sg,tv)).multiplyScalar(rand(24,32)).add(tv2.set(bx,0,bz)); inShore(gE,bx,bz,4);
   gs={mode:'pass',t:0,dur:gS.distanceTo(gE)/.55}; gP.copy(gS); if(gS.distanceTo(tv2.set(bx,0,bz))<26) Snd.gator(gS); }
 /* ===== 鱷魚鬧場：直接衝向玩家；獨木舟可以撞開，碼頭上連拍水面嚇走 ===== */
-const tapB=document.createElement('button'); tapB.id='gatorTap'; tapB.className='hidden'; tapB.textContent='🪵 拍水'; document.body.appendChild(tapB);
-const tcss=document.createElement('style'); tcss.textContent='@media(orientation:landscape){#gatorTap{bottom:calc(env(safe-area-inset-bottom,0px) + 112px)!important}}#gatorTap{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 268px);transform:translateX(-50%);z-index:7;padding:14px 26px;border-radius:999px;border:2px solid #ffb4a0;background:#c0392b;color:#fff;font-size:18px;font-weight:900;box-shadow:0 0 24px rgba(255,80,60,.7);animation:gtp .5s ease-in-out infinite alternate}#gatorTap.hidden{display:none}@keyframes gtp{to{transform:translateX(-50%) scale(1.08)}}';
+const tapB=document.createElement('button'); tapB.id='gatorTap'; tapB.className='hidden'; tapB.innerHTML='<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.2 12.4 5.6 9.7a1.15 1.15 0 0 1 2-1.15l1.5 2.5M9.1 11 7 5.6a1.15 1.15 0 0 1 2.15-.8l2 5.1M11.2 9.9l-.7-5.2a1.15 1.15 0 0 1 2.3-.3l.9 5.4M13.7 9.8l.5-3.7a1.15 1.15 0 0 1 2.3.3l-.5 5.9c-.2 2-1.6 3.3-3.6 3.3H11c-1.3 0-2.5-.7-3.2-1.8"/><path d="M3 19.2c1.5 0 1.5-1 3-1s1.5 1 3 1 1.5-1 3-1 1.5 1 3 1 1.5-1 3-1 1.5 1 3 1"/><path d="M4.2 14.6 2.8 13.4M19.4 14.6l1.5-1.2"/></svg><span>拍水</span>'; document.body.appendChild(tapB);
+const tcss=document.createElement('style'); tcss.textContent='@media(orientation:landscape){#gatorTap{bottom:calc(env(safe-area-inset-bottom,0px) + 112px)!important}}#gatorTap{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 268px);transform:translateX(-50%);z-index:7;display:flex;align-items:center;gap:10px;min-height:54px;padding:0 26px 0 20px;border-radius:999px;border:1px solid rgba(255,196,170,.75);background:linear-gradient(180deg,#d2553f,#a8301f 62%,#8c2417);color:#fff6ee;font-family:inherit;font-size:18px;font-weight:800;line-height:1;letter-spacing:.06em;white-space:nowrap;text-shadow:0 1px 2px rgba(60,8,0,.6);box-shadow:inset 0 1px 0 rgba(255,232,216,.45),inset 0 -6px 12px rgba(70,8,0,.35),0 6px 18px rgba(0,0,0,.45),0 0 22px rgba(232,86,54,.45);animation:gtp .5s ease-in-out infinite alternate}#gatorTap:active{filter:brightness(1.2)}#gatorTap.hidden{display:none}@keyframes gtp{to{transform:translateX(-50%) scale(1.06)}}@media(prefers-reduced-motion:reduce){#gatorTap{animation:none}}';
 document.head.appendChild(tcss);
 let taps=0; tapB.addEventListener('pointerdown',e=>{ e.preventDefault(); if(gs.mode!=='raid') return; taps++; Snd.splash&&Snd.splash(.6); const b=ctx.base(); P.splash(b.x+Math.sin(ctx.head())*-1.2,0,b.z-Math.cos(ctx.head())*1.2,6,.4); vib(15); if(taps>=6) gatorFlee('scare'); });
-function raidOk(){ const s=sp(); return !(ctx.loc&&ctx.loc()!=='lake')&&ctx.state&&['idle','wait'].indexOf(ctx.state())>=0&&!s.yacht; }
+const shoreCalm=()=>{const E=window.__SENSE;return !E||!E.away()&&!E.busy()&&E.sky()>.5;};   // 逛村子、進洞裡、說話時鱷魚不會來
+function raidOk(){ const s=sp(); return shoreCalm()&&!(ctx.loc&&ctx.loc()!=='lake')&&ctx.state&&['idle','wait'].indexOf(ctx.state())>=0&&!s.yacht; }
 function spawnRaid(dist){ const b=ctx.base(), s=sp(), side=Math.random()<.5?1:-1, a=ctx.head()+side*rand(.25,.7), D=dist||16;
   gP.set(b.x-Math.sin(a)*D,0,b.z-Math.cos(a)*D); inShore(gP,b.x,b.z,4); gs={mode:'raid',t:0,d:16}; taps=0;
   Snd.gator(gP); vib([80,60,80,60,120]); W.addRipple(gP.x,gP.z,1.2);
-  if(!save.gatorTip){ save.gatorTip=1; setTimeout(()=>toast(s.kayak?'🛶 划船撞開牠！':'🪵 快拍水嚇走牠！','warn',2600),900); }   // 只在第一次遇到時提示一次   // 不用文字宣告，只靠叫聲、震動、水紋讓玩家自己察覺
+  if(!save.gatorTip){ save.gatorTip=1; setTimeout(()=>toast(s.kayak?'划船撞開牠！':'快拍水嚇走牠！','warn',2600),900); }   // 只在第一次遇到時提示一次   // 不用文字宣告，只靠叫聲、震動、水紋讓玩家自己察覺
   if(!s.kayak) tapB.classList.remove('hidden'); }
 function gatorFlee(why){ const b=ctx.base(); tapB.classList.add('hidden'); gs={mode:'flee',t:0,dir:tv3.subVectors(gP,b).setY(0).normalize().clone(),why};
   P.splash(gP.x,0,gP.z,why==='ram'?40:22,why==='ram'?1.4:.9); W.addRipple(gP.x,gP.z,why==='ram'?1.4:.9); vib(why==='ram'?[150,40,200]:[60,40,90]);
@@ -365,7 +366,8 @@ function updateGator(dt){
   if(gator.visible){ patchGator(); const fast=gs.mode==='chase'||gs.mode==='raid'||gs.mode==='flee', slow=gs.mode==='sink'||gs.mode==='off';
     const tf=fast?7.5:slow?1.2:3.2, ta=fast?1:slow?.15:.5; GU.uGA.value+=(ta-GU.uGA.value)*Math.min(1,dt*2.5); GU.uGT.value+=dt*tf; }
   if((W.isSea&&W.isSea())||(ctx.loc&&ctx.loc()==='ice')){ gator.visible=false; if(gs.mode==='raid') tapB.classList.add('hidden'); return; }   // 海上、冰湖沒有鱷魚
-  if(gs.mode==='off'){ if(chaseDelay<0){ gTimer-=dt; if(gTimer<=0){ if(raidOk()&&Math.random()<.35) spawnRaid(); else spawnPass(); gTimer=rand(55,140); } } }
+  if(gs.mode==='off'){ if(chaseDelay<0){ gTimer-=dt; if(gTimer<=0){ if(!shoreCalm())gTimer=12; else{ if(raidOk()&&Math.random()<.35) spawnRaid(); else spawnPass(); gTimer=rand(55,140); } } } }
+  else if(gs.mode==='raid'&&window.__SENSE?.away()){ tapB.classList.add('hidden'); gs={mode:'sink',t:0}; }
   else if(gs.mode==='raid'){ gs.t+=dt; const b=ctx.base(); tv.subVectors(b,gP); tv.y=0; const d=tv.length(); tv.normalize(); gs.d=d;
     const spd=d<4?2.6:1.2+.04*gs.t; gP.addScaledVector(tv,Math.min(d,spd*dt)); placeGator(gP,Math.atan2(tv.x,tv.z),dt);   // 最後 4 米撲上來
     const k=ctx.kayak?ctx.kayak():null;
@@ -376,15 +378,16 @@ function updateGator(dt){
     if(gs.t>2.4){ gator.rotation.z=0; gs={mode:'sink',t:0}; } }
   else if(gs.mode==='pass'){ gs.t+=dt; const s=gs.t/gs.dur; gP.copy(gS).lerp(gE,Math.min(1,s)); placeGator(gP,Math.atan2(gE.x-gS.x,gE.z-gS.z),dt); if(s>=1) gs={mode:'sink',t:0}; }
   else if(gs.mode==='chase'){ const tg=chaseGet(); tv.subVectors(tg,gP); tv.y=0; const d=tv.length(); tv.normalize();
-    gP.addScaledVector(tv,Math.min(d,1.15*dt)); placeGator(gP,Math.atan2(tv.x,tv.z),dt); gs.d=d;
+    gP.addScaledVector(tv,Math.min(d,THREAT.lake.speed*dt)); placeGator(gP,Math.atan2(tv.x,tv.z),dt); gs.d=d;
     if(d<1.1){ stolenF=true; gs={mode:'sink',t:0}; vib([100,50,150]); } }
   else if(gs.mode==='leave'){ gs.t+=dt; gP.addScaledVector(gs.dir,dt); placeGator(gP,Math.atan2(gs.dir.x,gs.dir.z),dt); if(gs.t>3) gs={mode:'sink',t:0}; }
   else if(gs.mode==='sink'){ gs.t+=dt; gator.rotation.x+=dt*.18;gator.position.y-=dt*.85; if(gs.t>1.6){ gator.visible=false; gs={mode:'off'}; } }
   if(gator.visible&&gs.mode!=='sink'){ const fast=gs.mode==='chase'||gs.mode==='raid'||gs.mode==='flee'; gRip-=dt; if(gRip<=0){ W.addRipple(gator.position.x+1.1*Math.sin(gYaw),gator.position.z+1.1*Math.cos(gYaw),fast?.31:.15); gRip=fast?.45:1.7; } }
-  if(chaseDelay>0){ chaseDelay-=dt; if(chaseDelay<=0){ chaseDelay=-1; const fp=chaseGet(), s=sp();
+  /* 鱷魚也一樣：搏鬥拖過安全時間才會被引來，從遠處游過來 */
+  if(bait&&bait.ok&&gs.mode==='off'&&ctx.state&&ctx.state()==='fight'){ bait.t+=dt; if(Math.random()<threatChance('lake',bait.t,dt,{big:bait.fd.w>10})){ bait.ok=false; const fp=chaseGet(), s=sp();
       tv.set(fp.x-s.pos[0],0,fp.z-s.pos[1]).normalize(); const side=Math.random()<.5?1:-1;
-      gP.set(fp.x+tv.x*12+tv.z*side*5,0,fp.z+tv.z*12-tv.x*side*5); inShore(gP,fp.x,fp.z,3);
-      gs={mode:'chase',d:99}; toast('⚠️ 鱷魚盯上你的魚了！快收線！','bad',2400); Snd.gator(gP); vib([60,60,60]); } }
+      const far=THREAT.lake.from; gP.set(fp.x+tv.x*far*.8+tv.z*side*far*.6,0,fp.z+tv.z*far*.8-tv.x*side*far*.6); inShore(gP,fp.x,fp.z,3);
+      gs={mode:'chase',d:99}; toast('⚠️ 拖太久了，鱷魚被引過來了！快收線','bad',3000); Snd.gator(gP); vib([60,60,60]); } }
 }
 
 /* ---------- 老鷹 ---------- */
@@ -404,8 +407,8 @@ const eagleRig=window.__MDL?.attach(eagle,'eagle',{len:.95,target:'+z'});
 let ea={mode:'off'}, eTimer=rand(45,100);
 const eC=new T.Vector3(), eP=new T.Vector3(), eV=new T.Vector3(), e0=new T.Vector3(), e1=new T.Vector3(), eT=new T.Vector3();
 function updateEagle(dt,t){
-  const s=sp(), base=tv2.set(s.pos[0],0,s.pos[1]);
-  if(ea.mode==='off'){ eTimer-=dt; if(eTimer<=0){ eTimer=rand(70,160); if(W.info.day>.5&&cur.r<.5){
+  const s=sp(), pb=ctx.base?ctx.base():null, base=pb&&!W.townPose?tv2.set(pb.x,0,pb.z):tv2.set(s.pos[0],0,s.pos[1]);
+  if(ea.mode==='off'){ eTimer-=dt; if(eTimer<=0){ eTimer=rand(70,160); const E=window.__SENSE,off=W.isSea&&W.isSea()&&!(window.__WON?.near?.()?.dist<220); if(W.info.day>.5&&cur.r<.5&&skyK>.7&&!off&&!(E&&E.busy())){
       eC.copy(fwd(s.head+rand(-.5,.5),tv)).multiplyScalar(rand(35,55)).add(base); ea={mode:'circle',t:0,life:rand(12,20),R:rand(22,32),ang:rand(0,6.283),dive:Math.random()<.65,yell:false}; } } return; }
   const prev=tv.copy(eP); ea.t+=dt; let flap=0;
   if(ea.mode==='circle'){ ea.ang+=dt*.28; eP.set(eC.x+Math.cos(ea.ang)*ea.R,26+Math.sin(ea.t*.5)*2,eC.z+Math.sin(ea.ang)*ea.R); flap=Math.sin(ea.t*.35)>.55?1:0;
@@ -480,17 +483,21 @@ function updateWeather(dt){
   const tg=WXT[wxType], k=Math.min(1,dt*.07);   // 轉變過程約半分鐘，雲慢慢積起來、雨慢慢變大
   cur.c+=(tg.c-cur.c)*k; cur.r+=(tg.r-cur.r)*k; cur.f+=(tg.f-cur.f)*k;
   // 天空、雨、霧真的變化過半時才提示，不會提示「轉晴」時還在下大雨
-  if(wxPend){ const d=Math.abs(tg.c-cur.c)+Math.abs(tg.r-cur.r)+Math.abs(tg.f-cur.f); if(wxPend.n!==wxType) wxPend=null; else if(d<wxPend.d0*.45){ toast('天氣轉為'+wxName(wxType)+' '+wxEmo(wxType)); wxPend=null; } }
+  if(wxPend){ const d=Math.abs(tg.c-cur.c)+Math.abs(tg.r-cur.r)+Math.abs(tg.f-cur.f); if(wxPend.n!==wxType) wxPend=null; else if(d<wxPend.d0*.45){ const m='天氣轉為'+wxName(wxType)+' '+wxEmo(wxType),E=window.__SENSE; if(!E)toast(m);else if(!E.busy()&&E.sky()>.5&&!E.away())toast(m);   /* 在洞裡、屋裡、水下、說話時不報天氣 */ wxPend=null; } }
   wt+=dt; cur.w+=(tg.w-cur.w)*k; windAng+=dt*.012*Math.sin(wt*.05);
   windNow=localWindSpeed(cur.w*(1+tg.g*(Math.sin(wt*.37)*.35+Math.sin(wt*1.13+1.7)*.25+Math.sin(wt*2.9+.4)*.12)),W.isSea());
   W.setWind(Math.cos(windAng),Math.sin(windAng),clamp(windNow/12,0,1));   // 海上沒有遮蔽，風比湖上大
-  (window.__wxOverride?W.setWeather(window.__wxOverride.c,window.__wxOverride.r,window.__wxOverride.f):W.setWeather(cur.c,cur.r,cur.f)); Snd.rain(onIce()?0:(window.__wxOverride?.r??cur.r)*(window.Soundscape?.rain() ? 0 : window.SceneSound?.rain() ? .24 : 1));
+  (window.__wxOverride?W.setWeather(window.__wxOverride.c,window.__wxOverride.r,window.__wxOverride.f):W.setWeather(cur.c,cur.r,cur.f)); Snd.rain(onIce()?0:(window.__wxOverride?.r??cur.r)*(.22+.78*skyK)*(window.Soundscape?.rain() ? 0 : window.SceneSound?.rain() ? .24 : 1));
   if(wxType==='storm'&&cur.r>.7){ thT-=dt; if(thT<=0){ thT=rand(25,60); flash=1; const lag=rand(300,2400); setTimeout(()=>Snd.thunder(lag/1000),lag); } }
-  if(flash>0){ W.renderer.toneMappingExposure*=1+flash*(Math.random()<.5?2.2:1.2); flash=Math.max(0,flash-dt*4); }
+  if(flash>0){ W.renderer.toneMappingExposure*=1+flash*(Math.random()<.5?2.2:1.2)*(.12+.88*underSky(dt));   /* 洞裡看不到閃電，只有洞口微微一亮 */ flash=Math.max(0,flash-dt*4); }
   displayWeather(dt);
 }
+/* 頭頂有沒有遮蔽：1 露天、0 在洞裡。雨絲、鏡頭上的水珠、閃電、水面雨點都看這個值 */
+let skyK=1;
+function underSky(dt=0){const E=window.__SENSE,v=E?E.sky():1,t=Math.max(0,Math.min(1,(v-.25)/.35));skyK+=(t*t*(3-2*t)-skyK)*Math.min(1,dt*2.2);return skyK;}
 function updateRain(dt){
-  const count=Math.round(Math.min(NR,window.__effectBudget?.rainLines??NR)*Math.min(1,.18+1.05*cur.r));rgeo.setDrawRange(0,count*2);if(!count||cur.r<.02||(window.__G&&window.__G.loc==='ice')){ rainL.visible=false; return; }
+  underSky(dt);W.skyK=skyK;
+  const count=Math.round(Math.min(NR,window.__effectBudget?.rainLines??NR)*Math.min(1,.18+1.05*cur.r)*skyK);rgeo.setDrawRange(0,count*2);if(!count||cur.r<.02||skyK<.04||(window.__G&&window.__G.loc==='ice')){ rainL.visible=false; return; }
   rainL.visible=true; W.camera.getWorldPosition(cw);
   // Keep falling drops in world space as the vessel moves. Tail and velocity share the same vector.
   const dx=cw.x-rainL.position.x,dy=cw.y-rainL.position.y,dz=cw.z-rainL.position.z;
@@ -586,9 +593,10 @@ return {
   waitK:()=>1-.2*cur.r,
   wind:()=>({x:Math.cos(windAng),z:Math.sin(windAng),s:clamp(windNow/12,0,1),speed:windNow}),
   wx:()=>({c:cur.c,r:cur.r,f:cur.f,w:windNow,type:wxType}),
-  onHook(fd,get){ chaseGet=get; stolenF=false; chaseDelay=(fd.sp.rar>=1&&Math.random()<.22&&!(W.isSea&&W.isSea())&&!(window.__ECO&&window.__ECO.fxOn('repel')))?rand(3,7):-1; },
-  endChase(){ chaseDelay=-1; if(gs.mode==='chase'){ const s=sp(); gs={mode:'leave',t:0,dir:new T.Vector3(gP.x-s.pos[0],0,gP.z-s.pos[1]).normalize()}; } },
+  onHook(fd,get){ chaseGet=get; stolenF=false; chaseDelay=-1; bait={fd,t:0,ok:threatWants(fd,{easy:!!window.__ASSIST?.active?.(),repel:!!(window.__ECO&&window.__ECO.fxOn('repel')),loc:W.isSea&&W.isSea()?'sea':ctx.loc?ctx.loc():'lake'})&&shoreCalm()}; },
+  endChase(){ chaseDelay=-1; bait=null; if(gs.mode==='chase'){ const s=sp(); gs={mode:'leave',t:0,dir:new T.Vector3(gP.x-s.pos[0],0,gP.z-s.pos[1]).normalize()}; } },
   stolen(){ const v=stolenF; stolenF=false; return v; },
+  gator:()=>gs.mode,
   chaseTxt:()=>gs.mode==='chase'?`，鱷魚距離 ${Math.max(0,gs.d-1.1).toFixed(1)} m`:''
 };
 }

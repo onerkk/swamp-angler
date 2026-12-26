@@ -10,7 +10,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 ROOT=Path(__file__).resolve().parents[1]
 CH=["c1","c2","c3","c4","ice","c5","c6","c7"]
-SAVE=dict(lv=64,total=592,coins=311767,spot=1,sound=False,hour=11,wxMode="clear",wxCur="clear",kayak=1,yacht=1,mer=dict(n=1),intro=1,gfx="high",lookTip=1,story=dict(ending=1,done=CH,seen=CH+["lantern","e1"],read=CH,backfill=1,intro=1))
+SAVE=dict(lv=64,total=592,coins=311767,spot=1,sound=False,hour=11,wxMode="clear",wxCur="clear",kayak=1,yacht=1,mer=dict(n=1),intro=1,gfx="high",lookTip=1,story=dict(ending=1,done=CH,seen=CH+["lantern","e1","s0"],read=CH,backfill=1,intro=1))
 LIMIT=r"""(()=>{const C=WebGL2RenderingContext.prototype,link=C.linkProgram,gp=C.getParameter,pp=C.getProgramParameter;window.__gpuBad=[];window.__gpuN=0;window.__gpuMax=0;
 C.getParameter=function(k){const v=gp.call(this,k);if(k===this.MAX_TEXTURE_IMAGE_UNITS||k===this.MAX_VERTEX_TEXTURE_IMAGE_UNITS)return Math.min(v,16);if(k===this.MAX_VARYING_VECTORS)return Math.min(v,15);return v;};
 C.linkProgram=function(p){link.call(this,p);window.__gpuN++;if(!pp.call(this,p,this.LINK_STATUS)){window.__gpuBad.push('連結失敗 '+this.getProgramInfoLog(p));return;}const T=[this.SAMPLER_2D,this.SAMPLER_CUBE,this.SAMPLER_3D,this.SAMPLER_2D_SHADOW,this.SAMPLER_2D_ARRAY],names=[];let n=0;for(let i=0;i<pp.call(this,p,this.ACTIVE_UNIFORMS);i++){const u=this.getActiveUniform(p,i);if(T.includes(u.type)){n+=u.size;names.push(u.name);}}window.__gpuMax=Math.max(window.__gpuMax,n);if(n>16)window.__gpuBad.push(n+' 張貼圖：'+names.join(' '));};

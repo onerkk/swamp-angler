@@ -80,19 +80,19 @@ function medalBadge(fd){ const m=medalLv(fd), el=$('cMedal'); el.textContent=MED
 /* ---------- 魚群熱點 ---------- */
 const hot={on:false,x:0,z:0,t:0}; let hotT=rand(45,90), hotFx=0, hotRip=0;
 const hotEl=$('hotChip');
-function spawnHot(){ if(window.__ENDON&&window.__ENDON()) return false; const b=c.G.base, a=G.head+rand(-.5,.5), d=rand(14,30);
-  const x=b.x-Math.sin(a)*d, z=b.z-Math.cos(a)*d; if(Math.hypot(x,z)>W.shoreR(Math.atan2(x,-z))-5) return false;
+function spawnHot(ask){ if(window.__ENDON&&window.__ENDON()) return false; if(!ask&&window.__SENSE&&!window.__SENSE.fishing()) return false;   /* 走路、開船、聊天、逛村子時不出現 */ const b=c.G.base, a=G.head+rand(-.5,.5), d=rand(14,30);
+  const x=b.x-Math.sin(a)*d, z=b.z-Math.cos(a)*d; const wn=window.__WON,site=wn?.siteAt?.(x,z);if(site?wn.room(x,z)<4||wn.openSky(b.x,b.z)<.3:!W.isSea()&&Math.hypot(x,z)>W.shoreR(Math.atan2(x,-z))-5) return false;   /* 要落在水裡，不能在岩壁或岸上 */
   Object.assign(hot,{on:true,x,z,t:55}); c.toast('🐟 魚群出現了！快拋過去','good',2000); c.vib(30); return true; }
 const inHot=p=>hot.on&&Math.hypot(p.x-hot.x,p.z-hot.z)<5;
 function updHot(dt){
-  if(!hot.on){ hotT-=dt; if(hotT<=0){ hotT=rand(70,150); spawnHot(); } hotEl.classList.add('hidden'); return; }
-  hot.t-=dt; if(hot.t<=0){ hot.on=false; c.toast('魚群散去了','',1400); return; }
+  if(!hot.on){ hotT-=dt; if(hotT<=0){ hotT=spawnHot()?rand(70,150):rand(12,24); } hotEl.classList.add('hidden'); return; }
+  hot.t-=dt; const far=Math.hypot(hot.x-G.base.x,hot.z-G.base.z)>70,E=window.__SENSE;if(hot.t<=0||far){ hot.on=false; hotEl.classList.add('hidden'); if(!far)E?E.tip('魚群散去了','',1400,['quiet','water']):c.toast('魚群散去了','',1400); return; }
   hotFx-=dt; if(hotFx<=0){ hotFx=rand(.15,.4); AT.ring(hot.x+rand(-3,3),hot.z+rand(-3,3),rand(.25,.5)); if(Math.random()<.35) P.splash(hot.x+rand(-2.5,2.5),0,hot.z+rand(-2.5,2.5),rand(3,8),.45); }
   hotRip-=dt; if(hotRip<=0){ hotRip=2.2; W.addRipple(hot.x+rand(-2,2),hot.z+rand(-2,2),.3); }
   const b=G.base, dx=hot.x-b.x, dz=hot.z-b.z, d=Math.hypot(dx,dz), fwd=G.head+G.yaw;
   let rel=Math.atan2(-dx,-dz)-fwd; while(rel>Math.PI) rel-=6.283; while(rel<-Math.PI) rel+=6.283;
   const arrow=Math.abs(rel)<.2?'⬆':rel>0?(rel>1.2?'⬅':'↖'):(rel<-1.2?'➡':'↗');
-  hotEl.innerHTML='🐟 魚群 '+arrow+' '+Math.round(d)+' m <small>'+Math.ceil(hot.t)+' 秒</small>'; hotEl.classList.remove('hidden'); }
+  hotEl.innerHTML='🐟 魚群 '+arrow+' '+Math.round(d)+' m <small>'+Math.ceil(hot.t)+' 秒</small>'; hotEl.classList.toggle('hidden',!!E&&(E.away()||E.busy()||G.voyaging)); }
 
 /* ---------- 寶物與雜物 ---------- */
 const itemSrc={}; const gl=T.GLTFLoader?new T.GLTFLoader():null;

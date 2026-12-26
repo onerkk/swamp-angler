@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CHAPTERS = ["c1", "c2", "c3", "c4", "ice", "c5", "c6", "c7"]
 SAVE = dict(lv=64, total=592, coins=311767, spot=4, sound=False, hour=23.65,
             wxMode="clear", wxCur="clear", kayak=1, yacht=1, mer=dict(n=1), intro=1, gfx="high",
-            story=dict(ending=1, done=CHAPTERS, seen=CHAPTERS+["lantern", "e1"], read=CHAPTERS, backfill=1, intro=1))
+            story=dict(ending=1, done=CHAPTERS, seen=CHAPTERS+["lantern", "e1", "s0"], read=CHAPTERS, backfill=1, intro=1))
 CLOCK = """(()=>{
   window.__slowCalls=[];
   let seed=7932491,last=0;

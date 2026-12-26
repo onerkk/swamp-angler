@@ -94,14 +94,19 @@ nav.addEventListener('click',()=>{c.Snd.click?.();openAtlas('map');});
 /* 自動巡航：先規劃整條航線（src/route.js）再出發，繞過島和礁石；碰搖桿就交還給玩家 */
 let chartMap=null,chartAsk=0,course=null;const bumps=[];
 function loadChart(){if(chartMap||chartAsk)return;chartAsk=1;(window.__NET?window.__NET.json('models/wonders/chart.json'):fetch('models/wonders/chart.json').then(r=>r.json())).then(d=>{chartMap=decodeChart(d);course=null;},()=>{chartAsk=0;});}
+/* 湖裡的倒木、樹枝、露出水面的石頭：和船身碰撞用同一批外框，航線才不會往樹枝裡開（以前獨木舟會卡在浮萍灣旁的倒木上） */
+let solid=null,solidN=-1;
+function solids(){const B=W.fishingPhysics?.boxes||[];if(solid&&solidN===B.length)return solid;solidN=B.length;return solid=B.filter(b=>!b.frame&&b.min&&!/睡蓮葉|船體|^岸$/.test(b.label||'')&&b.max.y>-.25&&b.min.y<1.2&&b.max.x-b.min.x<40).map(b=>[b.min.x,b.min.z,b.max.x,b.max.z]);}
 function clearWater(x,z){
   let r=WON.siteAt(x,z)?WON.room(x,z):chartMap&&G.loc==='sea'?chartMap.clear(x,z):30;
   if(c.water)r=Math.min(r,c.water(x,z));
+  if(G.loc!=='sea'&&r>0)for(const b of solids()){const dx=Math.max(b[0]-x,0,x-b[2]),dz=Math.max(b[1]-z,0,z-b[3]);if(dx<r+.5&&dz<r+.5)r=Math.min(r,Math.hypot(dx,dz)-.45);}
   for(const q of bumps)r=Math.min(r,Math.hypot(x-q.x,z-q.z)-q.r);                 // 剛剛撞過的地方
   return r;
 }
+const nearWater=(x,z)=>clearWater(x,z)+.95;   // 獨木舟窄、慢，枝條旁邊半公尺也過得去，不必像遊艇那樣老遠就煞車
 function plan(w){
-  const p=world(w),r=planRoute({x:G.base.x,z:G.base.z},{x:p[0],z:p[1]},clearWater,{cell:G.loc==='sea'?4:2,margin:G.loc==='sea'?280:70,need:G.loc==='sea'?2.6:1.5});
+  const p=world(w),r=planRoute({x:G.base.x,z:G.base.z},{x:p[0],z:p[1]},clearWater,{cell:G.loc==='sea'?4:2,margin:G.loc==='sea'?280:70,need:G.loc==='sea'?2.6:1.5})||(G.loc!=='sea'?planRoute({x:G.base.x,z:G.base.z},{x:p[0],z:p[1]},clearWater,{cell:1.4,margin:40,need:.8}):null);   // 倒木中間只剩一條獨木舟寬的縫，用細一點的格子再找一次
   return course=r?Object.assign(r,{id:w.id,full:!!chartMap,map:!!WON.byId[w.id].map,x:G.base.x,z:G.base.z,still:0,tries:course?.id===w.id?course.tries:0}):null;
 }
 function autopilot(KY,dt){
@@ -111,11 +116,12 @@ function autopilot(KY,dt){
   const site=WON.byId[w.id];if(site&&!WON.ready(site)&&site.dist<230)return{thr:0,turn:0};
   if(G.loc==='sea')loadChart();
   if(!course||course.id!==w.id||course.full!==!!chartMap||course.map!==!!site.map||course.off>26){if(!plan(w)){G.autoSail=null;c.toast('找不到能通過的航線，請先手動開到開闊的海面','warn',3200);return{thr:0,turn:0};}}
-  const v=G.boatV||0,o=steerRoute(course,G.base,G.head,v,clearWater);
+  const v=G.boatV||0,o=steerRoute(course,G.base,G.head,v,G.loc==='sea'?clearWater:nearWater);
   // 四秒沒前進：把這個位置記成障礙，倒退一點重新找路
-  course.still+=dt;if(Math.hypot(G.base.x-course.x,G.base.z-course.z)>3){course.x=G.base.x;course.z=G.base.z;course.still=0;}
+  course.still+=dt;if(Math.hypot(G.base.x-course.x,G.base.z-course.z)>(G.loc==='sea'?3:.8)){course.x=G.base.x;course.z=G.base.z;course.still=0;}
   if(course.back>0){course.back-=dt;return{thr:-.6,turn:0};}
-  if(course.still>4){const n=(course.tries||0)+1;bumps.push({x:G.base.x-Math.sin(G.head)*4.5,z:G.base.z-Math.cos(G.head)*4.5,r:3});if(bumps.length>8)bumps.shift();plan(w);if(!course||n>6){G.autoSail=course=null;bumps.length=0;c.toast('這裡太窄，請手動開一段再繼續','warn',3000);return{thr:0,turn:0};}course.tries=n;course.back=1.6;}
+  if(course.still>4){   // 獨木舟起步四秒只走得了三公尺，用快艇的標準會被當成卡住
+   const n=(course.tries||0)+1;bumps.push({x:G.base.x-Math.sin(G.head)*4.5,z:G.base.z-Math.cos(G.head)*4.5,r:3});if(bumps.length>8)bumps.shift();plan(w);if(!course||n>6){G.autoSail=course=null;bumps.length=0;c.toast('這裡太窄，請手動開一段再繼續','warn',3000);return{thr:0,turn:0};}course.tries=n;course.back=1.6;}
   return o;
 }
 
@@ -154,7 +160,7 @@ function startTour(s){
     WON.view=tv;cam.parent.updateWorldMatrix(true,false);cam.position.copy(tv);cam.parent.worldToLocal(cam.position);m.lookAt(tv,tv2,new T.Vector3(0,1,0));q.setFromRotationMatrix(m);const pq=cam.parent.getWorldQuaternion(new T.Quaternion()).invert();cam.quaternion.copy(pq.multiply(q));cam.updateWorldMatrix(true,false);
     if(k>=1)endTour();});
 }
-function endTour(){if(!tour)return;const id=tour.s.w.id,helm=tour.helm;if(tour.t>8){w0.tour[id]=(w0.tour[id]||0)+1;persist();}tour=null;WON.view=null;document.body.classList.remove('wxTouring');tourBtn.hidden=true;c.pan(false);W.camera.position.set(0,0,0);if(helm)c.startVoyage();}
+function endTour(){if(!tour)return;const id=tour.s.w.id,helm=tour.helm;if(tour.t>8){w0.tour[id]=(w0.tour[id]||0)+1;persist();window.__STORY?.onTour?.(id);}tour=null;WON.view=null;document.body.classList.remove('wxTouring');tourBtn.hidden=true;c.pan(false);W.camera.position.set(0,0,0);if(helm)c.startVoyage();}
 tourBtn.addEventListener('click',endTour);
 
 /* ---------- 寶箱 ---------- */
@@ -214,7 +220,7 @@ function reveal(g,q){
     +`<div class="g"><i>🪙 ${g.coins.toLocaleString()}</i><i>經驗 +${g.xp}</i>${Object.entries(g.mat).map(([k,n])=>`<i>${N[k]} ×${n}</i>`).join('')}</div>${g.full?'<p style="color:#f2c65a">九件密寶全部集齊！獲得 🪙 30,000</p>':''}<div class="g"><button class="wxb p" data-k="ok">收下</button></div>`;
   loot.hidden=false;requestAnimationFrame(()=>loot.classList.add('on'));if(r)c.Snd.fanfare?.();lootT=1;
 }
-function endShow(){if(!show)return;const s=show;show=null;lootT=0;loot.classList.remove('on');setTimeout(()=>{if(!show)loot.hidden=true;},600);if(s.item)S.remove(s.item);drop(s.q);c.pan(false);W.camera.position.set(0,0,0);quiet();if(s.helm)c.startVoyage();}
+function endShow(){if(!show)return;const s=show;window.__STORY?.onChest?.(s.q.w);show=null;lootT=0;loot.classList.remove('on');setTimeout(()=>{if(!show)loot.hidden=true;},600);if(s.item)S.remove(s.item);drop(s.q);c.pan(false);W.camera.position.set(0,0,0);quiet();if(s.helm)c.startVoyage();}
 loot.addEventListener('click',e=>{if(e.target.closest('[data-k]'))endShow();});
 let near=null;
 act.addEventListener('click',()=>{if(near)openChest(near);});
@@ -286,6 +292,8 @@ function update(dt,t){
     if(d<nd){nd=d;near=q;}}
   const can=live&&near&&near.body&&Math.abs(G.boatV||0)<3.5;act.hidden=!can;if(can){const l='打開'+TIER[near.tier].n;if(act.textContent!==l)act.textContent=l;}
 }
-return{update,autopilot,openAtlas,closeAtlas,met,treasureNear,startTour,discover,chests,data:w0,busy:()=>!!(tour||show||!atlas.hidden),touring:()=>!!tour,openChest,endShow,endTour,
+/* 自動尋路用：開到某處秘境（已經上船才會動） */
+function sail(id){target=id;c.startVoyage();G.autoSail=id;}
+return{update,autopilot,sail,course:()=>course,openAtlas,closeAtlas,met,treasureNear,startTour,discover,chests,data:w0,busy:()=>!!(tour||show||!atlas.hidden),touring:()=>!!tour,openChest,endShow,endTour,
   stats:()=>({seen:Object.keys(w0.seen).length,relic:Object.keys(w0.relic).length,chest:w0.chest,gold:w0.gold||0,tour:Object.keys(w0.tour).length,km:w0.dist/1000,met:w0.met})};
 }

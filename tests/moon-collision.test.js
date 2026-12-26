@@ -2,7 +2,7 @@ const assert=require('node:assert/strict');
 const stub=require('./wonder-stub.cjs');
 const test=require('node:test');
 const fs=require('node:fs'),vm=require('node:vm');
-const T=require('../vendor/three.min.js'),{staticGLB}=require('./native-glb.cjs');
+const T=require('../vendor/three.min.js'),{staticGLB}=require('./native-glb.cjs'),{actorGLB}=require('./actor-glb.cjs');
 const Physics=require('../src/physics.js');
 const {moveBoatHull,stepBoatMotion}=require('../src/boat-motion.js');
 global.THREE=T;
@@ -181,43 +181,19 @@ test('the paddle clears rock 5 while turning and rock 4 while drifting',async()=
   }
 });
 
-test('the animated mermaid can turn at her pivot without sweeping through the rocks',async()=>{
-  const {reef,pivot,load}=lake();await load();
-  const root=await staticGLB(require.resolve('../models/mermaid_v2.glb'));
-  const b=new T.Box3().setFromObject(root);
-  root.scale.setScalar(1.9/(b.max.y-b.min.y));b.setFromObject(root);
-  const center=b.getCenter(new T.Vector3());
-  root.position.set(-center.x,-.92-b.min.y,-center.z);root.updateMatrixWorld(true);
-  const window={THREE:{...T,TextureLoader:class{load(){return new T.Texture();}}},__G:{t:0}};
-  vm.runInNewContext(read('mer'),{window});
-  const ctl=window.__MER.rig(root),mesh=ctl.mesh,v=new T.Vector3();
-  const indices=new Set(mesh.geometry.index.array);
-  let radius=0,clearance=Infinity;
-  ctl.swim(.6);ctl.wave();ctl.head(.3,.12);
-  for(let frame=0;frame<24;frame++){
-    ctl.advance(.1);root.updateMatrixWorld(true);
-    for(const i of indices){
-      mesh.boneTransform(i,v).applyMatrix4(mesh.matrixWorld);
-      radius=Math.max(radius,Math.hypot(v.x,v.z));
-    }
-  }
-  // Project every triangle onto the water plane. This also checks sloping
-  // faces whose edges clear the tail but whose interiors might not.
-  const tri=new T.Triangle();
-  reef.traverse(m=>{
-    if(!m.isMesh)return;
-    const pos=m.geometry.attributes.position,idx=m.geometry.index.array;
-    for(let i=0;i<idx.length;i+=3){
-      tri.a.fromBufferAttribute(pos,idx[i]);
-      tri.b.fromBufferAttribute(pos,idx[i+1]);
-      tri.c.fromBufferAttribute(pos,idx[i+2]);
-      for(const pt of [tri.a,tri.b,tri.c])pt.applyMatrix4(m.matrixWorld).setY(0);
-      if(tri.getArea()<1e-7)continue;   // edge-on after projection, covered by its neighbours
-      tri.closestPointToPoint(pivot,v);
-      clearance=Math.min(clearance,v.distanceTo(pivot));
-    }
-  });
-  assert(radius>.37&&clearance>radius+.05,'insufficient space for a full turn');
+test('霜汐坐在平石前緣：魚尾貼著岩面、沒有埋進石頭，尾鰭垂到水邊',async()=>{
+  const {W,reef,pivot,load}=lake();await load();W.scene.updateMatrixWorld(true);
+  const m=p.match(/ctl\.pose\('sit'\); ctl\.group\.position\.y=([\d.]+); mer3=new T\.Group\(\); mer3\.position\.set\(([-.\d]+),0,([-.\d]+)\); mer3\.rotation\.y=([\d.]+)/);
+  assert(m,'找不到座位');const [y,x,z,ry]=m.slice(1).map(Number);
+  const window={__G:{t:0}},THREE={...T};window.THREE=THREE;const ctx=vm.createContext({window,THREE,console,performance:{now:()=>0}});
+  vm.runInContext(['mer','actor','siren'].map(read).join('\n')+';window.api={createSiren}',ctx);
+  const ctl=window.api.createSiren(THREE,await actorGLB(require.resolve('../models/mermaid6.glb')),{}),npc=new T.Group(),seat=new T.Group();
+  npc.position.copy(pivot);seat.position.set(x,0,z);seat.rotation.y=ry;ctl.group.position.y=y;seat.add(ctl.group);npc.add(seat);npc.updateMatrixWorld(true);ctl.state.next=1e9;ctl.pose('sit');ctl.settle();
+  reef.traverse(o=>{if(o.isMesh)o.material.side=T.DoubleSide;});
+  const ray=new T.Raycaster(),q=new T.Vector3(),top=(X,Z)=>{ray.set(new T.Vector3(X,9,Z),new T.Vector3(0,-1,0));const h=ray.intersectObject(reef,true)[0];return h?h.point.y:-9;};
+  for(let i=0;i<90;i++){ctl.advance(1/30);if(i<30||i%10)continue;
+    ['t0','t1','t2','t3','t4','t5','t6','t7','t8','t9'].forEach((n,k)=>{ctl.bones[n].getWorldPosition(q);const h=q.y-top(q.x,q.z);assert(h>.055,n+' 埋進石頭 '+h.toFixed(3));if(k>0&&k<5)assert(h<.16,n+' 浮在石頭上 '+h.toFixed(3));});
+    ctl.bones.fc.getWorldPosition(q);assert(q.y<.2&&q.y>-.25,'尾鰭要垂到水邊 '+q.y);}
 });
 
 test('lake spawns stay open and a straight row from Moon Bay reaches the conversation',()=>{

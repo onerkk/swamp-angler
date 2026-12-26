@@ -18,7 +18,7 @@ threading.Thread(target=server.serve_forever,daemon=True).start()
 atexit.register(server.server_close)
 shots=sys.argv[1:] or ['dock','reeds','bank','reverse','turn','left']
 seed=dict(lv=64,total=592,coins=306271,spot=0,sound=False,hour=10.25,wxMode='clear',wxCur='clear',kayak=1,yacht=1,intro=1,gfx='high',
-          story=dict(done=['c1','c2','c3'],seen=['c1','c2','c3'],read=['c1','c2','c3'],backfill=1,intro=1))
+          story=dict(done=['c1','c2','c3'],seen=['c1','c2','c3','s0'],read=['c1','c2','c3'],backfill=1,intro=1))
 boat=shots==["boat"]
 if boat: seed.update(spot=1,hour=23.25)
 setup="""(()=>{

@@ -164,7 +164,7 @@ def movie(page, case, tap, started):
 
 def check(page, base, case):
     fresh = case in ('intro', 'delayed', 'missing', 'disabled', 'muted')
-    story = dict(done=CHAPTERS, seen=CHAPTERS, read=CHAPTERS, backfill=1)
+    story = dict(done=CHAPTERS, seen=CHAPTERS+["s0"], read=CHAPTERS, backfill=1)
     if not fresh:
         story['intro'] = 1
     if case == 'ghost':

@@ -29,7 +29,7 @@ shadows = '--shadows' in sys.argv
 save = dict(lv=64, total=592, coins=306271, spot=3 if '--deep' in sys.argv else 1,
             sound=False, hour=11.5 if shadows else 23.25,
             wxMode='clear', wxCur='clear', kayak=1, yacht=1, intro=1, gfx='high',
-            story=dict(done=['c1', 'c2', 'c3'], seen=['c1', 'c2', 'c3'],
+            story=dict(done=['c1', 'c2', 'c3'], seen=['c1', 'c2', 'c3', 's0'],
                        read=['c1', 'c2', 'c3'], backfill=1, intro=1))
 setup = """(()=>{
   window.__slowCalls=[]; // keep the game RAF callback name for controlled stepping

@@ -301,15 +301,6 @@ const wormU={uW:{value:0}},worm=(()=>{const C2=new T.CatmullRomCurve3([V3(-.010,
     s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nvarying float vT;').replace('#include <color_fragment>','#include <color_fragment>\ndiffuseColor.rgb=mix(vec3(.40,.105,.075),vec3(.56,.23,.17),.5+.5*sin(vT*330.));diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.30,.20),exp(-pow((vT-.30)*15.,2.))*.75);diffuseColor.rgb*=.75+.5*vT;');};m.customProgramCacheKey=()=>'worm';
   return new T.Mesh(g,soak(m));})();worm.castShadow=true;rig.add(worm);
 
-// 美人魚：用角色設定圖的正面／背面去背圖，在水中永遠面向鏡頭，尾巴與頭髮有擺動
-const merTL=new T.TextureLoader(), merUni={uSwim:{value:0},uAmp:{value:0}}; let merG=null;
-function merSprite(){ if(merG) return merG; const g=new T.Group();
-  const mk=(file,ry)=>{ const t=merTL.load(file); t.encoding=T.sRGBEncoding; t.anisotropy=4;
-    const m=new T.MeshStandardMaterial({map:t,alphaTest:.4,roughness:.55,metalness:.1,emissive:new T.Color(0x0a2a3a),emissiveIntensity:.35});
-    m.onBeforeCompile=s=>{ s.uniforms.uSwim=merUni.uSwim; s.vertexShader='uniform float uSwim;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nfloat ty_ = clamp(0.48 - uv.y, 0.0, 1.0);\ntransformed.x += sin(uSwim*2.2 - uv.y*7.0)*ty_*ty_*0.16;\nfloat hy_ = smoothstep(0.55, 0.95, uv.y)*abs(position.x)*4.0;\ntransformed.x += sin(uSwim*1.3 + uv.y*5.0)*hy_*0.012;'); };
-    const me=new T.Mesh(new T.PlaneGeometry(.497,1,10,48),m);   /* 新設定圖的寬高比（張開雙手） */ me.rotation.y=ry; me.frustumCulled=false; g.add(me); };
-  mk('mer_front2.png',0); mk('mer_back2.png',Math.PI); g.userData.mer=true; merG=g; return g; }
-
 
 /* ---------- 換地點 ---------- */
 function dress(id){
@@ -332,7 +323,7 @@ function reflectWater(){
 }
 
 /* ---------- 魚 ---------- */
-let roam=null,lampK=1;   // roam：水下探索（鏡頭由 dive.js 開），這時沒有釣組、沒有正在靠近的魚
+let roam=null,lampK=1,dimK=1;   // roam：水下探索（鏡頭由 dive.js 開），這時沒有釣組、沒有正在靠近的魚
 let on=false,fish=null,uni=null,fd=null,prog=0,biteT=-1,camA=0,yaw=0,tt=0,cameraReady=false;
 const S=new T.Vector3(),C=new T.Vector3(),dirv=new T.Vector3(),perp=new T.Vector3(),pos=new T.Vector3(),prev=new T.Vector3(),focus=new T.Vector3(),aim=new T.Vector3(),look=new T.Vector3();
 const focus0=new T.Vector3();let camA0=0;const shoal=[];let shoalRetry=0;   // 背景的魚用自己的動作參數，不影響靠近餌的那一條
@@ -347,12 +338,13 @@ function shoalTick(dt){
   for(const a of shoal){a.angle+=dt*a.speed;const x=Math.cos(a.angle)*a.radius,z=Math.sin(a.angle)*a.radius,target=look.set(x,Math.max(bottomY(x,z),-3)+.65+.25*Math.sin(tt*.45+a.phase),z),safe=a.last?physics.move(a.last,target,.08).pos:physics.resolve(target,.08);
     a.group.position.set(safe.x,safe.y,safe.z);a.last=a.group.position.clone();a.group.rotation.set(0,-a.angle-Math.PI/2,Math.sin(tt*.6+a.phase)*.035);a.uni.uSwim.value+=dt*(4+a.speed*15);a.uni.uAmp.value=.035;}
 }
-/* 美人魚：有 3D 模型就用有骨架的真模型（水下趴平游泳），沒有才用平面圖。其他魚也一樣，模型晚到就在水裡直接換上（update） */
+/* 模型晚到就在水裡直接換上（update）。霜汐在水下趴平游泳 */
 let real=false,swapT=0;
 const modelReady=()=>!!(window.__MDL&&window.__MDL.fishReady(fd.sp.id));
 function makeFish(){
   const old=fish;real=modelReady();
-  if(fd.sp.special==='mermaid'&&!real){fish=merSprite();uni=merUni;each(fish,m=>soak(m));}
+  if(fd.sp.special==='mermaid'&&!real){fish=new T.Group();uni={uSwim:{value:0},uAmp:{value:0}};}   // 模型還沒下載好：先不出現，不要用一張平面圖代替
+ 
   else{let src=null;try{if(real)src=window.__MDL.fish(fd.sp);}catch(e){}
     if(src){uni=src.uni;fish=src.group;each(fish,m=>soak(m));}else{real=false;src=P.getFish(fd.sp);uni=src.uni;fish=src.group.clone();each(fish,soakClone);}}
   fish.traverse(o=>{o.frustumCulled=false;if(o.isMesh)o.castShadow=true;});fish.visible=true;fish.scale.setScalar(fd.L);scene.add(fish);
@@ -367,21 +359,21 @@ function start(fdIn){
   camA=Math.atan2(perp.z,perp.x)+rand(-.35,.35);{const q=X.uwSun.value,s=Math.cos(camA)*q.x+Math.sin(camA)*q.z;if(s>.12){camA+=Math.PI;}}   // 鏡頭朝著太陽那一側：魚的輪廓有光，光柱也在畫面裡
   prog=0;biteT=-1;worm.visible=true;pos.copy(S);prev.copy(S);yaw=Math.atan2(-dirv.z,dirv.x);tt=0;cameraReady=false;on=true;exWas=0;camA0=camA;if(icePair)icePair.rotation.y=-camA0;focus0.copy(C);SU.uwDrop.value.set(0,0,W.U.uTime.value,.35);populateShoal();
 }
-function end(){if(roam){roam=null;rig.visible=true;lampK=1;X.uwPing.value.w=0;fit();}on=false;clearShoal();if(fish){scene.remove(fish);fish=null;}}
+function end(){if(roam){roam=null;dimK=1;rig.visible=true;lampK=1;X.uwPing.value.w=0;fit();}on=false;clearShoal();if(fish){scene.remove(fish);fish=null;}}
 const lc=new T.Vector3();
 function light(){
   X.uwExt.value.set(...E.ext).multiplyScalar(roam&&E.ext[1]>.12?.70:1);                      // 探索時混濁的淡水看得遠一點，不然魚都躲在霧裡
   const day=clamp(W.info.day,0,1),L=clamp(W.info.light,0,1.2),night=1-day,sd=night>.5?W.U.uMoonDir.value:W.U.uSunDir.value,h=Math.max(sd.y,.12),l=Math.hypot(sd.x,sd.z)||1e-4,si=Math.min(1,l/Math.hypot(l,h))/1.333;
   X.uwSun.value.set(sd.x/l*si,Math.sqrt(1-si*si),sd.z/l*si);                                    // 陽光折射進水裡：再低的太陽，水裡看也在四十八度以內
   const clear=1-.8*clamp(W.U.uCloud.value,0,1),strong=Math.max(night*.30*(.3+.7*W.U.uMoonK.value),clear*(.25+.75*sstep(0,.45,sd.y)))*(E.ice?.16:1),amb=Math.max(.24,L*(1-.42*night))*(E.dim||1);
-  X.uwK.value.set(W.U.uTime.value,strong,E.deep,amb);const k=W.U.uLightCol.value,m=Math.max(k.x,k.y,k.z,1e-3);lc.set(k.x/m,k.y/m,k.z/m);
+  X.uwK.value.set(W.U.uTime.value,strong*dimK,E.deep,amb*(.45+.55*dimK));const k=W.U.uLightCol.value,m=Math.max(k.x,k.y,k.z,1e-3);lc.set(k.x/m,k.y/m,k.z/m);
   X.uwScat.value.set(...E.scat).multiply(look.set(.72+.28*lc.x,.72+.28*lc.y,.72+.28*lc.z)).multiply(night>.5?aim.set(.55,.80,1.15):aim.set(1,1,1));
-  sun.color.setRGB(lc.x,lc.y,lc.z);sun.intensity=amb*(.5+2.6*strong);sun.target.position.set(focus.x,-2,focus.z);sun.position.copy(sun.target.position).addScaledVector(X.uwSun.value,7);
+  sun.color.setRGB(lc.x,lc.y,lc.z);sun.intensity=amb*(.5+2.6*strong)*dimK;sun.target.position.set(focus.x,-2,focus.z);sun.position.copy(sun.target.position).addScaledVector(X.uwSun.value,7);
   const s=X.uwScat.value,q=Math.max(s.x,s.y,s.z);hemi.color.setRGB(.38+.62*s.x/q,.38+.62*s.y/q,.38+.62*s.z/q);hemi.groundColor.setRGB(.20,.19,.15).lerp(hemi.color,.25);hemi.intensity=amb*1.15;if(iceMat)iceMat.emissive.setRGB(.05,.13,.17).multiplyScalar(Math.max(.04,amb*amb));{const n=1-sstep(.05,.5,day);lamp.intensity=(.55-n*.08+(E.dim?.45*(1-.5*n):0))*lampK;lamp.color.setRGB(1,.93-.06*n,.86-.18*n);}
 }
 function roamStart(){
   end();dress(wantPlace());roam=true;rig.visible=false;tt=0;exWas=0;on=true;fit();focus.set(0,-1.2,0);light();if(icePair)icePair.rotation.y=0;SU.uwDrop.value.set(0,0,W.U.uTime.value,1);for(const b of BU.uSrc.value)b.set(0,-1,0,0);
-  return{cam,scene,soak,each,physics,bottomY,deep:E.deep,open:!E.bed,ice:!!E.ice,place,sun:X.uwSun.value,bubbles:BU.uSrc.value,ping:X.uwPing.value,lamp(v){lampK=v;}};
+  return{cam,scene,soak,each,physics,bottomY,deep:E.deep,open:!E.bed,ice:!!E.ice,place,sun:X.uwSun.value,bubbles:BU.uSrc.value,ping:X.uwPing.value,lamp(v){lampK=v;},dim(v){dimK=v;},see:()=>Math.min(34,2.1/Math.max(.02,Math.min(X.uwExt.value.x,X.uwExt.value.y,X.uwExt.value.z)))};
 }
 function roamTick(dt){
   tt+=dt;light();dress(place);physics.refresh();cam.updateMatrixWorld(true);cam.getWorldDirection(look);focus.copy(cam.position).addScaledVector(look,1.8);UWeed.uLook.value.set(look.x,look.y,look.z,.5);

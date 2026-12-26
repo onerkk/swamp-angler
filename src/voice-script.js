@@ -148,7 +148,7 @@
       const line=(ch.id==='e4'||ch.id==='e5'||ch.id==='lantern')?intro.match(/「([^」]+)」/)?.[1]:null;
       add('chapter-'+ch.id,line?'mermaid':'narrator',0,intro,line);
       const page=ch.page.slice(ch.page.indexOf('\n')+1);
-      const voice=ch.id==='c7'?'narrator':ch.id==='e1'?'mermaid':ch.id.startsWith('e')?'player':'old';
+      const voice=ch.id==='c7'?'narrator':ch.id==='e1'?'mermaid':/^[es]/.test(ch.id)?'player':'old';
       const quote=ch.id==='e1'?page.match(/『([^』]+)——霜汐』/)?.[1]:null;
       add('page-'+ch.id,voice,0,page,quote);
     }

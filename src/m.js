@@ -3,7 +3,7 @@ const REAL_DIR='models/';
 // 魚：[檔名, 模型裡頭朝哪個軸, 選項]
 const RFISH={bluegill:['bluegill','+x'],crappie:['crappie','+x'],lmbass:['lmbass','+z'],smbass:['smbass','+z'],channel:['channel','+z'],flathead:['flathead','+z'],
   gar:['gar','+z'],barra:['barra','+x'],golden:['fish_golden','+x',{gold:1}],ghost:['fish_ghost','+x',{ghost:1}],grouper:['grouper','+x'],tuna:['tuna','+z'],marlin:['marlin','-z'],
-  ribbon:['ribbon','+z',{one:1}],seaking:['king_v2','up',{king:1}],mermaid:['mermaid_v2','up',{mer:1}],trout:['trout','+z'],pike:['pike','+z'],reba:['fish_reba','+z'],bowfin:['fish_bowfin','+x'],perch:['fish_mandarin','+x'],amber:['fish_amber','-x'],mahi:['fish_mahi','+z'],sail:['fish_sail','+z'],moonkoi:['fish_moonkoi','+x',{moon:1}],shark:['tigershark','+z'],gwhite:['gwhite','+z'],
+  ribbon:['ribbon','+z',{one:1}],seaking:['king_v2','up',{king:1}],mermaid:['mermaid6','up',{mer:1}],trout:['trout','+z'],pike:['pike','+z'],reba:['fish_reba','+z'],bowfin:['fish_bowfin','+x'],perch:['fish_mandarin','+x'],amber:['fish_amber','-x'],mahi:['fish_mahi','+z'],sail:['fish_sail','+z'],moonkoi:['fish_moonkoi','+x',{moon:1}],shark:['tigershark','+z'],gwhite:['gwhite','+z'],
   crucian:['fish_crucian','-x'],tilapia:['fish_tilapia','+z'],snakehead:['fish_snakehead','+x'],peacock:['fish_peacock','+z'],
   clarias:['fish_clarias','+x'],spgar:['fish_spgar','-x'],carp:['fish_carp','-x'],silvercarp:['fish_silvercarp','+z'],grasscarp:['fish_grasscarp','+z'],blackcarp:['fish_blackcarp','+x'],arapaima:['fish_arapaima','+z'],
   char:['fish_char','+x'],burbot:['fish_burbot','+x'],porgy:['fish_porgy','-x'],parrot:['fish_parrot','+x'],redbream:['fish_redbream','-x'],emperor:['fish_emperor','+x'],cobia:['fish_cobia','+z'],hardclam:['fish_hardclam','+z'],gomphina:['fish_gomphina','+z'],tellin:['fish_tellin','+z'],razor:['fish_razor','+z'],ghostcrab:['fish_ghostcrab','+z'],fiddler:['fish_fiddler','+z'],mudskip:['fish_mudskip','+z'],ragworm:['fish_ragworm','+z'],hermit:['fish_hermit','+z'],barracuda:['fish_barracuda','+z'],grouper2:['fish_grouper2','+x'],bigeye:['fish_bigeye','+z'],stingray:['fish_stingray','+z'],amberjack:['fish_amberjack','+z'],knifejaw:['fish_knifejaw','+z'],halibut:['fish_halibut','+z'],sunfish:['fish_sunfish','+z'],wrasse:['fish_wrasse','+z'],skipjack:['fish_skipjack','-x'],sawara:['fish_sawara','+x'],yellowfin:['fish_yellowfin','-x'],
@@ -11,10 +11,10 @@ const RFISH={bluegill:['bluegill','+x'],crappie:['crappie','+x'],lmbass:['lmbass
   clownfish:['fish_clownfish','+z'],bluetang:['fish_bluetang','+z'],blenny:['fish_blenny','-x'],angelfish:['fish_angelfish','-x'],copperband:['fish_copperband','+z'],threadfin:['fish_threadfin','+x'],seabeast:['fish_seabeast','+z'],seahorse:['fish_seahorse','up',{upYaw:Math.PI}],lobster:['crust_lobster','-x'],prawn:['crust_prawn','-x'],wahoo:['fish_wahoo','+x'],
   scat:['fish_scat','+z'],tarpon:['fish_tarpon','-x'],maori:['fish_maori','+x'],puffer:['fish_puffer','+x'],rabbit:['fish_rabbit','+z']};
 const RHEAD={gwhite:'+z',tigershark:'+z',dolphin:'+z',whale:'+z',gator:'+x',eagle:'+z',gull:'-x',yacht:'-z',flyfish:'-x'};
-const RSETS={lake:['mermaid_v2','fish_bowfin','fish_reba','fish_mandarin','bluegill','crappie','lmbass','smbass','channel','flathead','gar','barra','fish_golden','gator','eagle'],
+const RSETS={lake:['fish_bowfin','fish_reba','fish_mandarin','bluegill','crappie','lmbass','smbass','channel','flathead','gar','barra','fish_golden','gator','eagle'],
   ice:['trout','pike','bluegill','crappie'],
   tide:['fish_hardclam','fish_gomphina','fish_tellin','fish_razor','fish_ghostcrab','fish_fiddler','fish_mudskip','fish_ragworm','fish_hermit'],
-  sea:['mermaid_v2','crust_lobster','fish_wahoo','fish_maori','fish_puffer','fish_amber','fish_barracuda','fish_grouper2','fish_bigeye','fish_stingray','fish_amberjack','fish_knifejaw','fish_halibut','fish_sunfish','fish_mahi','fish_sail','yacht','gwhite','dolphin','whale','gull','grouper','tuna','marlin','ribbon','tigershark','flyfish','king_v2']};
+  sea:['crust_lobster','fish_wahoo','fish_maori','fish_puffer','fish_amber','fish_barracuda','fish_grouper2','fish_bigeye','fish_stingray','fish_amberjack','fish_knifejaw','fish_halibut','fish_sunfish','fish_mahi','fish_sail','yacht','gwhite','dolphin','whale','gull','grouper','tuna','marlin','ribbon','tigershark','flyfish','king_v2']};
 const RCREDIT=[['北極紅點鮭、江鱈、石斑、龍膽石斑、青魚、絲鰺、海雞母、河豚、飛扁、土魠、塘蝨、線鱧、鱖魚、白鮭、鸚哥魚、青嘴龍占、藍鰓太陽魚、黑斑刺蓋太陽魚','物種曲面、鰭條與色素貼圖','濕地垂釣'],
   ['黃金錦鯉、月神鯉、月光幽靈魚、龍蝦與泰國蝦','獨立建模','濕地垂釣'],
   ['霜汐、滄淵與神話海馬獸','角色造型、尾部及骨架調整','濕地垂釣'],
@@ -29,7 +29,7 @@ const RCREDIT=[['北極紅點鮭、江鱈、石斑、龍膽石斑、青魚、絲
 // Original geometry, species-specific pigment and tangent-space skin relief.
 const LOFT_FISH=new Set('char burbot grouper grouper2 blackcarp threadfin maori puffer wahoo sawara clarias snakehead perch whitefish parrot emperor bluegill crappie'.split(' '));
 const GLOW=[];
-const BAKED=new Set(['fish_clownfish','fish_bluetang','fish_copperband','fish_seabeast','fish_mekong','fish_yperch','fish_laketrout','fish_taimen','fish_swordfish','fish_cobia','fish_wrasse','fish_tilapia','fish_peacock','fish_reba','fish_mahi','mermaid_v2','seaking','king_v2']);   // 依設定圖烘焙貼圖的模型
+const BAKED=new Set(['fish_clownfish','fish_bluetang','fish_copperband','fish_seabeast','fish_mekong','fish_yperch','fish_laketrout','fish_taimen','fish_swordfish','fish_cobia','fish_wrasse','fish_tilapia','fish_peacock','fish_reba','fish_mahi','seaking','king_v2']);   // 依設定圖烘焙貼圖的模型
 function createModels(W){
 'use strict';
 const T=THREE, loader=new T.GLTFLoader(), files={}, waiters={}, mixers=[];
@@ -46,6 +46,7 @@ function load(f){
   if(files[f]?.g||files[f]?.loading||Date.now()<(files[f]?.retryAt||0))return;
   const old=files[f],e=files[f]={g:null,loading:true};
   const ok=g=>{e.g=g;e.loading=false;warmTextures(g,f);(waiters[f]||[]).forEach(fn=>{try{fn(g);}catch(err){console.warn('real',f,err);}});delete waiters[f];};
+  if(f==='mermaid6'&&window.__SIREN){window.__SIREN.load(g=>{if(g)ok(g);else{e.loading=false;e.tries=(old?.tries||0)+1;e.retryAt=Date.now()+5000;if(waiters[f]?.length&&e.tries<8)setTimeout(()=>load(f),5200*e.tries);}});return;}   // 霜汐和月光灣、劇情共用同一份模型
   // 有人在等的模型不能只試一次：以前船的模型失敗後沒有人再要一次，整場都是備用的方塊船
   loader.load(REAL_DIR+f+'.glb',ok,undefined,()=>{e.loading=false;e.tries=(old?.tries||0)+1;e.retryAt=Date.now()+5000;if(waiters[f]?.length&&e.tries<8)setTimeout(()=>load(f),5200*e.tries);});
 }
@@ -54,7 +55,7 @@ function onReady(f,fn){ if(ready(f)) fn(files[f].g); else (waiters[f]=waiters[f]
 function preload(set){
   for(const key of RSETS[set]||[]){
     if(!W.entryWork||set==='tide'||!['lake','sea','ice'].includes(set)||
-       window.__G?.state!=='intro'||key==='yacht'||key==='bluegill'||key==='mermaid_v2'){
+       window.__G?.state!=='intro'||key==='yacht'||key==='bluegill'){
       load(key);
     }else{
       W.entryWork.add(()=>{if(window.__G?.loc===set)load(key);},'fish');
@@ -430,6 +431,8 @@ function trimRayBridge(geo){
 }
 const fishUnavailable=id=>!RFISH[id]||!!files[RFISH[id][0]]?.retryAt;
 function fish(sp,staticExhibit=false){ const c=RFISH[sp.id]; if(!c) return null; const g=ready(c[0]); if(!g) return null; const opt=c[2]||{};
+  if(opt.mer&&typeof createSiren==='function'){ const uni={uSwim:{value:0},uAmp:{value:0}},grp=new T.Group(),ctl=createSiren(T,g,{uni,horiz:()=>!staticExhibit&&!!window.__UWON&&!(window.__G&&window.__G.merShow),water:()=>window.__UWON?1e3:0});
+    ctl.group.scale.setScalar(1/SIREN_L); grp.add(ctl.group); if(staticExhibit){ grp.remove(ctl.group); grp.add(ctl.freeze(.9)); }else{ grp.userData.merCtl=ctl; cloneSafe(grp); } return {group:grp,uni,sp,real:true}; }   // 霜汐：全長 SIREN_L 公尺，這裡縮成 1，外面再依尺寸放大
   const sc=g.scene; sc.updateMatrixWorld(true); let ms=[]; sc.traverse(o=>{ if(o.isMesh) ms.push(o); });
   if(!ms.length) return null;
   ms.sort((a,b)=>b.geometry.attributes.position.count-a.geometry.attributes.position.count); if(opt.one) ms=[ms[0]];
@@ -508,17 +511,16 @@ function fish(sp,staticExhibit=false){ const c=RFISH[sp.id]; if(!c) return null;
       if(staticExhibit){
         if(n.userData.fishScales)scaleFinish(n);
         else if(CUTWHITE.has(sp.id)){n.side=T.DoubleSide;n.onBeforeCompile=cutWhite;n.customProgramCacheKey=()=>'static-cutwhite';}
-      }else bendify(n,uni,opt.king||opt.mer?.15:1);
+      }else bendify(n,uni,opt.king?.15:1);
       return n; };
     const mesh=new T.Mesh(geo,Array.isArray(mat)?mat.map(conv):conv(mat)); mesh.frustumCulled=staticExhibit; grp.add(mesh); }
   if(staticExhibit&&/^(lobster|prawn)$/.test(sp.id)&&typeof staticCrust==='function')staticCrust(T,grp,sp.id);
-  if(staticExhibit&&(opt.mer||opt.king)&&typeof window!=='undefined')window.__MER?.exhibit?.(grp,!!opt.king);
+  if(staticExhibit&&opt.king&&typeof window!=='undefined')window.__MER?.exhibit?.(grp,!!opt.king);
   if(!staticExhibit)try{ if(opt.king&&window.__MER){ const ctl=window.__MER.king(grp,{uni,horiz:()=>!!window.__UWON}); grp.userData.merCtl=ctl; }   /* 滄淵：完整骨架與表情 */
-    else if(opt.mer&&window.__MER){ const ctl=window.__MER.rig(grp,{uni,horiz:()=>!!window.__UWON&&!(window.__G&&window.__G.merShow)}); grp.userData.merCtl=ctl; }   // 美人魚：完整骨架＋表情（眨眼、說話、微笑、揮手、尾巴波浪、頭髮）
     else if(sp.id==='seahorse'){ rigFish(grp,uni,1,'horse',sp.id); }
     else if(c[1]==='up'){ if(typeof autoRig==='function'){ grp.children.forEach(m=>{ if(m.isMesh) (Array.isArray(m.material)?m.material:[m.material]).forEach(mm=>{ mm.onBeforeCompile=()=>{}; }); });
         const rg=autoRig(grp,'tail'); trackRig({grp,uni,up:rg,idle:0}); } }
-    else { grp.userData.cutWhite=CUTWHITE.has(sp.id); grp.userData.bigClaw=sp.id==='fiddler'; rigFish(grp,uni,opt.king||opt.mer?.15:1,SWIMK[sp.id]||(FLAT.has(sp.id)?'flat':'fish'),sp.id); } cloneSafe(grp); }catch(e){ console.warn('fish rig',sp.id,e); }
+    else { grp.userData.cutWhite=CUTWHITE.has(sp.id); grp.userData.bigClaw=sp.id==='fiddler'; rigFish(grp,uni,opt.king?.15:1,SWIMK[sp.id]||(FLAT.has(sp.id)?'flat':'fish'),sp.id); } cloneSafe(grp); }catch(e){ console.warn('fish rig',sp.id,e); }
   if(W.qualityTextures)W.qualityTextures(grp);return {group:grp,uni,sp,real:true}; }
 
 function measure(root){ root.updateMatrixWorld(true); const b=new T.Box3(), v=new T.Vector3();

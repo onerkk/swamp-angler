@@ -37,7 +37,7 @@ def lines():
         if t[-1] not in '。！？…':t+='。'
         out.append(dict(id=r['id'],role=role,text=t,limit=lim,kind=r['kind']))
     return out
-SAY={'牠':'它','妳':'你'}
+SAY={'牠':'它','妳':'你','擡':'抬'}
 def count(t):return len(re.findall(r'[\u4e00-\u9fff]',t))+2*len(re.findall(r'\d+',t))
 
 def edges(x):
@@ -89,6 +89,7 @@ class Server:
         s.p=None
     def say(s,voice,text,seed,temp):
         s.up();return post(s.URL+'/v1/audio/speech',dict(input=text,voice=voice,language='Chinese',response_format='wav',seed=seed,temperature=temp,max_new_tokens=int(count(text)*7+50)))
+MALE={'old','king','player','player_x','hai','fu'};FEMALE={'narrator','mermaid','mei','man','girl'}
 def score(m,row,base):
     """越小越好；None＝沒有聲音。語速、音高偏離角色太多、塞不進鏡頭都扣分"""
     if not m:return 99
@@ -97,6 +98,9 @@ def score(m,row,base):
     if m['cps']<slow:c+=(slow-m['cps'])*4
     if base:c+=max(0,abs(np.log2(max(m['f0'],50)/base))-.32)*6
     if row['limit']:c+=max(0,m['tight']/row['limit']-1.0)*12
+    if row['role'] in MALE and m['f0']>150:c+=6      # 男聲唱成女聲就是錯，不是「差一點」（福伯第一版就是這樣漏掉的）
+    if row['role'] in FEMALE and m['f0']<160:c+=6
+    if row['role']=='chao' and not 120<m['f0']<235:c+=4   # 十四歲、正在變聲的男生：再高就像小女孩
     if m['voiced']<.3:c+=1
     if m['dur']-m['tight']>2.5:c+=.6
     return c

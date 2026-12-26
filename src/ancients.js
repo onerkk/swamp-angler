@@ -32,18 +32,21 @@ function skin(m,o){
 const LOOK={mosa:n=>/skin/.test(n)?{rough:.38,bump:.05,lift:1.55,env:.95}:/head/.test(n)?{rough:.40,bump:.012,lift:1.5,env:.95}:{rough:.26,bump:.004,env:.9},plesio:()=>({rough:.34,bump:.03,lift:1.7,env:.95}),ptero:()=>({rough:.72,bump:.02,env:.6,lift:1.25,side:T.DoubleSide,thin:true}),ichthyo:()=>({rough:.32,bump:.02,lift:1.35,env:.9})};
 function load(id){
   const m=M[id]||(M[id]={st:0,at:0});if(m.st===2)return true;if(m.st===1||G.t<m.at||!T.GLTFLoader)return false;m.st=1;
-  new T.GLTFLoader().load('models/creatures/'+FILE[id]+'.glb',g=>{m.scene=g.scene;m.scene.traverse(o=>{if(o.isMesh){o.frustumCulled=false;for(const q of Array.isArray(o.material)?o.material:[o.material])skin(q,LOOK[id](q.name));}});m.st=2;window.__warm?.();},undefined,()=>{m.st=0;m.at=G.t+45;});return false;
+  new T.GLTFLoader().load('models/creatures/'+FILE[id]+'.glb',g=>{m.scene=g.scene;m.scene.traverse(o=>{if(o.isMesh){o.frustumCulled=false;for(const q of Array.isArray(o.material)?o.material:[o.material])skin(q,LOOK[id](q.name));}});m.q0=new Map();m.scene.traverse(b=>{if(b.isBone)m.q0.set(b.name,b.quaternion.clone());});m.st=2;window.__warm?.();},undefined,()=>{m.st=0;m.at=G.t+45;});return false;
 }
 const rigs={};
 /* 一隻有骨架的動物：root 是世界座標；turn(骨頭,抬頭,側滾,左右) 都相對於靜止姿勢 */
-function beast(id,k=0){
-  const key=id+k;if(rigs[key])return rigs[key];const src=M[id].scene,o=k?cloneRigged(src):src,root=new T.Group(),B={};root.rotation.order='YXZ';root.name='Ancient-'+id;root.visible=false;root.add(o);S.add(root);o.updateMatrixWorld(true);
-  o.traverse(b=>{if(b.isBone)B[b.name]={b,q:b.quaternion.clone()};});
+function bones(root,o){
+  const B={};o.traverse(b=>{if(b.isBone)B[b.name]={b,q:b.quaternion.clone()};});
   const turn=(n,x=0,y=0,z=0)=>{const e=B[n];if(e)e.b.quaternion.copy(e.q).multiply(q1.setFromEuler(e1.set(x,y,z,'ZXY')));};
   const at=(n,out,dx=0,dy=0,dz=0)=>{const e=B[n];return e?e.b.localToWorld(out.set(dx,dy,dz)):out.copy(root.position);};
   /* 左右看：繞著世界的垂直軸轉，分攤到幾節上。脖子豎著的時候若繞骨頭自己的軸轉，頭會倒向一邊 */
   const Y=new T.Vector3(0,1,0),qa=new T.Quaternion(),qb=new T.Quaternion(),qc=new T.Quaternion(),face=(list,yaw)=>{const f=B[list[0][0]];if(!f)return;root.updateMatrixWorld(true);f.b.parent.getWorldQuaternion(qa);for(const [n,k]of list){const e=B[n].b;qc.setFromAxisAngle(Y,yaw*k).multiply(qa).premultiply(qb.copy(qa).conjugate());e.quaternion.premultiply(qc);qa.multiply(e.quaternion);}};
-  W.optics?.add(root);W.submerged?.add(root,{solid:true});return rigs[key]={root,B,turn,at,face};
+  return{root,B,turn,at,face};
+}
+function beast(id,k=0){
+  const key=id+k;if(rigs[key])return rigs[key];const src=M[id].scene,o=k?cloneRigged(src):src,root=new T.Group();root.rotation.order='YXZ';root.name='Ancient-'+id;root.visible=false;root.add(o);S.add(root);o.updateMatrixWorld(true);
+  const r=bones(root,o);W.optics?.add(root);W.submerged?.add(root,{solid:true});return rigs[key]=r;
 }
 /* 複製帶骨架的模型：骨頭要另外接一套，不然五隻翼龍會一起拍翅膀 */
 function cloneRigged(src){
@@ -65,6 +68,7 @@ const deep=()=>{const b=G.base,w=window.__WON?.siteAt?.(b.x,b.z);return!(SPOTS[G
 function lakeSpot(){const a=rand(-.30,.30),d=rand(38,50);return{x:G.base.x-Math.sin(a)*d,z:G.base.z-Math.cos(a)*d,a,d};}
 const busy=()=>!['idle','wait','cast','charge'].includes(G.state)||['cine','ending','talking','diving','athome','merDialogue','catching'].some(k=>document.body.classList.contains(k))||!!window.__XPL?.busy?.();
 function can(id,day,wx){
+  const E=window.__SENSE;if(E&&(E.away()||E.sky()<.55))return false;                            // 洞裡、村裡、水下看不到
   if(!G.loc&&G.loc!=='lake')return false;const sea=G.loc==='sea',p=c.period();
   if(id==='mosa')return sea&&wx.r<.7&&day>.12&&deep();                                            // 太暗看不清楚就浪費了
   if(id==='plesio')return sea?(p!=='day'||U.uMist.value>.3||wx.r>.15):G.loc==='lake'&&!SPOTS[G.spot]?.kayak&&Math.hypot(G.base.x,G.base.z)<30&&(p==='dawn'||p==='dusk'||U.uMist.value>.35);
@@ -193,6 +197,29 @@ function ichthyo(t,dt,T_){
     if(down){H.SPRAY.emit(p.x+hx,wy,p.z+hz,34,1.5,3,.45,1.1,.8,hx*2.6,hz*2.6);H.streak(p.x+hx,p.z+hz,D.v,3.6,1.6,3.2);W.addRipple(p.x+hx,p.z+hz,.6);if(near<2500&&!heard++)c.Snd.splash(.7,p);}});
   if(!D.told&&t>9){D.told=1;seen('ichthyo','魚龍群！眼睛大得像盤子，長相像海豚，牠們卻是爬蟲。','');}
 }
+/* ---------- 水下探索時的那一隻 ---------- */
+/* 自己一份模型與材質（泡進水裡），動作和水面上同一套。step(dt,{v 速度, turn 轉彎, jaw 張嘴, look 看著誰}) */
+function aquatic(id,scene,soak){
+  if(!load(id))return null;const n=id==='ichthyo'?(window.__effectTier==='low'?3:5):1,out=[],src=M[id].scene;src.updateMatrixWorld(true);
+  for(let i=0;i<n;i++){const root=new T.Group();root.rotation.order='YXZ';root.name='Deep-'+id;let r,bend=null;
+    if(id==='ichthyo'){bend={value:new T.Vector4(i*1.9,.20,0,0)};src.traverse(o=>{if(!o.isMesh)return;const m=o.material.clone();skin(m,{...LOOK.ichthyo(),bend});m.color.multiplyScalar(.72);m.envMapIntensity=.4;const q=new T.Mesh(o.geometry,soak(m));q.applyMatrix4(o.matrixWorld);root.add(q);});r={root};}
+    else{const o=cloneRigged(src);o.traverse(q=>{const r0=q.isBone&&M[id].q0?.get(q.name);if(r0)q.quaternion.copy(r0);/* 水面上那隻可能正擺著別的姿勢，先回到靜止 */if(q.isMesh){const L=Array.isArray(q.material)?q.material:[q.material],K=L.map(m=>{const k=m.clone();skin(k,LOOK[id](m.name));k.color.multiplyScalar(.62);k.envMapIntensity=.35;return soak(k);});q.material=Array.isArray(q.material)?K:K[0];}});root.add(o);o.updateMatrixWorld(true);r=bones(root,o);}
+    root.traverse(q=>{q.frustumCulled=false;if(q.isMesh)q.castShadow=q.receiveShadow=true;});scene.add(root);out.push(Object.assign(r,{bend,ph:i*1.7,look:0,yaw:0}));}
+  function step(b,dt,s){
+    b.ph+=dt*(id==='plesio'?.75+s.v*.55:id==='mosa'?1.3+s.v*.46:3.5+s.v*1.05);const p=b.ph,T_=G.t;
+    if(id==='ichthyo'){b.bend.value.x=p;b.bend.value.y=.15+.03*s.v*.3;return;}
+    if(id==='mosa'){const a=.75+.06*s.v;TAIL.forEach((n,i)=>b.turn(n,0,0,a*(.05+.028*i)*Math.sin(p-i*.60)-s.turn*(.03+.012*i)));b.turn('fore',0,0,-.035*a*Math.sin(p+.5)+s.turn*.06);b.turn('neck',.02*Math.sin(T_*.6),0,.05*a*Math.sin(p+.9)+s.turn*.10);b.turn('jaw',-.02-.46*s.jaw);b.turn('skull',.12*s.jaw,0,s.turn*.08);
+      for(const [n,k,h]of[['fl1',1,0],['fr1',-1,0],['rl1',1,1.1],['rr1',-1,1.1]])b.turn(n,0,k*(.24+.09*Math.sin(p*.5-h)+s.turn*.25*k),-k*.10);return;}
+    /* 蛇頸龍：前後鰭輪流拍，像在水裡飛；脖子放平往前伸，微微晃 */
+    const st=Math.sin(p),sr=Math.sin(p-1.4);b.turn('fore',.03);NECK.forEach(([n],i)=>b.turn(n,.02+.016*Math.sin(T_*.9-i*.45),0,.030*Math.sin(T_*.7-i*.5)+s.turn*.05));b.turn('skull',-.04,0,0);b.turn('jaw',-.03-.10*s.jaw);
+    b.turn('fl1',0,-.50*st,.16*Math.cos(p));b.turn('fr1',0,.50*st,-.16*Math.cos(p));b.turn('fl2',0,-.24*sr);b.turn('fr2',0,.24*sr);b.turn('rl1',0,-.40*sr,.10*sr);b.turn('rr1',0,.40*sr,-.10*sr);b.turn('rl2',0,-.18*Math.sin(p-2.1));b.turn('rr2',0,.18*Math.sin(p-2.1));['t1','t2','t3','t4'].forEach((n,i)=>b.turn(n,0,0,.06*Math.sin(p*.6-i*.5)));
+    b.root.updateMatrixWorld(true);if(s.look){b.at('n6',v1);let w=Math.atan2(s.look.x-v1.x,s.look.z-v1.z)-b.root.rotation.y;w=clamp(Math.atan2(Math.sin(w),Math.cos(w)),-1.7,1.7);b.look+=((Math.abs(w)<2?1:0)-b.look)*Math.min(1,dt*.8);b.yaw+=(w-b.yaw)*Math.min(1,dt*1.3);}else b.look+=(0-b.look)*Math.min(1,dt*.8);
+    b.face([['n2',.08],['n3',.12],['n4',.14],['n5',.16],['n6',.17],['n7',.16],['n8',.09],['skull',.08]],b.yaw*b.look);
+  }
+  return{id,list:out,step,remove(){for(const b of out){scene.remove(b.root);b.root.traverse(q=>{if(q.isMesh)for(const m of Array.isArray(q.material)?q.material:[q.material])m.dispose();q.skeleton?.dispose?.();});}out.length=0;}};
+}
+/* 記一筆：第一次遇見這一種才有賞金和劇情 */
+function note(id){const m=memory(),first=!m.n[id];m.n[id]=(m.n[id]||0)+1;m.miss=0;cool=Math.max(cool,G.t+420);if(first){c.save.coins+=1500;c.setCoins();}c.persist();window.__STORY?.onAncient?.(id,first);window.__META?.sync?.();return first;}
 /* ---------- 共用 ---------- */
 const RUN={mosa,plesio,ptero,ichthyo};
 function update(t,dt){if(!cur)return;H.sync();RUN[cur](t,dt,G.t);}
@@ -203,6 +230,8 @@ function tick(dt){ // 事件結束後水霧還要散完
 function end(){if(!cur)return;const id=cur;cur=null;for(const k in rigs)rigs[k].root.visible=false;podM?.forEach(o=>o.g.visible=false);if(blood)blood.visible=false;if(id==='mosa')H.whale.show(false,true);H.prey.show(false);D=null;}
 /* 落水的湧浪推到船邊：船的浮力計算直接加上這一圈 */
 function lift(x,z,t){return ring?ringWave(Math.hypot(x-ring.x,z-ring.z),t-ring.t):0;}
-return{pick,asked,summon,start,update,tick,end,lift,load,can,busy,seenAll:()=>memory().n,get current(){return cur;},data:()=>D};
+/* 鏡頭該對著誰：現在看得到的那一隻，還沒出水就對著牠要出來的地方 */
+function focus(o){if(!cur)return null;let n=0;o.set(0,0,0);for(const k in rigs){const r=rigs[k].root;if(!r.visible)continue;o.add(r.position);n++;}if(!n&&podM)for(const q of podM)if(q.g.visible&&q.h>-1.2){o.add(q.g.position);n++;}if(n)return o.multiplyScalar(1/n);return D&&D.x!==undefined?o.set(D.x,3,D.z):D?.p?o.copy(D.p):null;}
+return{focus,pick,asked,summon,start,update,tick,end,lift,load,can,busy,aquatic,note,seenAll:()=>memory().n,get current(){return cur;},data:()=>D};
 }
 if(typeof module!=='undefined'&&module.exports)module.exports={ANCIENT,ancientChance,breachPath,ringWave,createAncients};

@@ -50,7 +50,7 @@ test('Sea dragon has branched brow tines and a single folded caudal fan',async()
   assert.ok(horns.every(n=>n>80),'Horn roots or tines missing');
 });
 
-for(const id of ['mermaid','king']){
+for(const id of ['king']){
   test(id+' has independent left and right fin control, with a torso-locked cuirass',async()=>{
     const {root}=await load(id+'_v2');
     const window={THREE:{...T,TextureLoader:class{load(){return new T.Texture();}}},__G:{t:0}};
@@ -96,7 +96,7 @@ for(const id of ['mermaid','king']){
   });
 }
 
-for(const [id,file] of [['seaking','king_v2'],['mermaid','mermaid_v2']]){
+for(const [id,file] of [['seaking','king_v2']]){
   test(id+' exhibit retains posed fingers and no runtime skeleton or hidden hand vertices',async()=>{
     const {root}=await load(file);
     const map=new T.Texture();
@@ -146,20 +146,19 @@ test('Portrait uniforms retain GLB pigment until the correct face texture arrive
     load(name,ok,_,failed){callbacks[name]={ok,failed};return new T.Texture();}
   }},__G:{t:0}};
   vm.runInNewContext(fs.readFileSync(require.resolve('../src/mer.js'),'utf8'),{window});
-  const {root}=await load('mermaid_v2');
-  const ctl=window.__MER.rig(root);
+  const {root}=await load('king_v2');
+  const ctl=window.__MER.king(root);
   const shader={uniforms:{},vertexShader:T.ShaderLib.standard.vertexShader,
     fragmentShader:T.ShaderLib.standard.fragmentShader};
   ctl.mesh.material.onBeforeCompile(shader);
   assert.match(shader.fragmentShader,/if\(uFaceLoaded>.5&&/);
   const flag=shader.uniforms.uFaceLoaded;
   assert.equal(flag.value,0);
-  callbacks['mer_face2.jpg'].failed();
+  callbacks['king_face.jpg'].failed();
   assert.equal(flag.value,0);
-  callbacks['mer_face2.jpg'].ok();
+  callbacks['king_face.jpg'].ok();
   assert.equal(flag.value,1);
-  assert.equal(window.__MER.faceReady(false),true);
-  assert.equal(window.__MER.faceReady(true),false);
+  assert.equal(window.__MER.faceReady(true),true);
 });
 
 test('Upright mounts use measured height, face the aisle and stand on support pins',()=>{
