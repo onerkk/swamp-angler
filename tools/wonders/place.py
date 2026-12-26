@@ -154,7 +154,7 @@ def main(only=()):
             d['spel']=pack(A,np.stack([S,Rt,K.astype(float),I,Gl],1));print(n,'鐘乳石',len(P),'石筍',m2)
         if n=='fjord':d['falls']=falls();print('瀑布',[len(f['p']) for f in d['falls']])
         if n=='volcano':
-            z=np.load(RAW+'volcano.npz');X,Z,sd=z['X'],z['Z'],z['sd'];lm=np.empty(X.size,np.float32);Q=np.stack([X.ravel()*.985,0*X.ravel(),Z.ravel()*.985],1).astype(np.float32);L.lava_eval(fp(np.ascontiguousarray(Q)),X.size,fp(lm));k=(lm.reshape(X.shape)>.5)&(np.abs(sd)<1.2);d['mouths']=[[round(float(a),1),.4,round(float(b),1)] for a,b in zip(X[k],Z[k])][::3]
+            z=np.load(RAW+'volcano.npz');X,Z,sd=z['X'],z['Z'],z['sd'];lm=np.empty(X.size,np.float32);Q=np.stack([X.ravel()*.985,0*X.ravel(),Z.ravel()*.985],1).astype(np.float32);L.lava_eval(fp(np.ascontiguousarray(Q)),X.size,fp(lm));k=(lm.reshape(X.shape)>.5)&(np.abs(sd)<1.2);d['mouths']=[[round(float(a),1),.4,round(float(b),1)] for a,b in zip(X[k],Z[k])][::3];d['lava']=json.load(open(RAW+'volcano_falls.json'))   # 入海的熔岩瀑布（volcano.py）
         if os.path.exists(RAW+n+'_pvs.json'):d['pvs']=json.load(open(RAW+n+'_pvs.json'))
         print(n,'樹',m,'平台',len(L_),'漂浮',len(D_));json.dump(d,open(OUT+n+'.json','w'),separators=(',',':'))
     if only:return

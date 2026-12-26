@@ -143,17 +143,47 @@ static F ice(F x,F y,F z){F d=1e3f;
   F nt=(y-.35f)/.7f;e+=1.5f*expf(-nt*nt);d=smin(d,e,.6f);}
  return d;}
 
-/* ---- 7 火山 ---- */
-F lava_mask(F x,F z){F r=sqrtf(x*x+z*z),a=atan2f(z,x);static const F A[3]={1.15f,2.35f,-.5f};F m=0;
- for(int i=0;i<3;i++){F aa=A[i]+.30f*ns(r*.018f,i*5.f,0)+.13f*ns(r*.05f,i*5.f,3);F da=a-aa;if(da>3.14159f)da-=6.28318f;if(da<-3.14159f)da+=6.28318f;F w=mx(3.4f,1.8f+r*.028f)*(.85f+.5f*ns(r*.06f,i,9));F q=fabsf(da)*r/w;m=mx(m,ss(1.15f,.55f,q)*ss(14,24,r)*(i==2?ss(150,125,r):1));}
- return mx(m,ss(15.5f,12.5f,r));}
-static F volc(F x,F y,F z){F r=sqrtf(x*x+z*z),a=atan2f(z,x);F co=178+22*ns(cosf(a)*1.6f,sinf(a)*1.6f,2)+9*ns(cosf(a)*5,sinf(a)*5,7);
- F s=cl(1-(r-22)/(co-22),-.6f,1.4f);F H=s>0?148*powf(s,1.55f)+8.5f*ss(0,.05f,s):s*60;
- F gul=rg(cosf(a)*3.6f+r*.004f,sinf(a)*3.6f,r*.006f,3);H-=(1-gul)*9*ss(24,70,r)*ss(co,co-60,r)*1.1f;
- F cr=ss(24,15,r);H=mixf(H,112+ns(x*.1f,0,z*.1f),cr);H+=ss(34,24,r)*ss(17,23,r)*(8.f*ns(cosf(a)*1.25f+4.f,sinf(a)*1.25f,1)+1.5f*ns(cosf(a)*4.f,sinf(a)*4.f,6));
- F m=lava_mask(x,z);H-=2.6f*m*ss(20,30,r);H+=1.7f*fbk(x*.05f,0,z*.05f,4)*ss(20,36,r)*2;
- F d=(y-H)*.55f;d-=1.3f*rg(x*.09f,y*.09f,z*.09f,3)*(1-m)*ss(18,30,r);d+=.55f*fbk(x*.22f,y*.22f,z*.22f,3)*(1-m)+.5f*fabsf(ns(x*.1f,y*.1f,z*.1f));
- F nt=(y-.6f)/1.1f;d+=1.1f*expf(-nt*nt)*ss(co-14,co,r);return mn(d,y+14);}
+/* ---- 7 火山 ---- 對照夏威夷基拉韋厄海岸：一層層疊上去的繩狀熔岩、海邊十公尺上下的碎屑崖、內陸的火山渣錐 */
+static const F VA[3]={1.15f,2.35f,-.5f};
+INL F vang(F r,int i){return VA[i]+.30f*ns(r*.018f,i*5.f,0)+.13f*ns(r*.05f,i*5.f,3);}
+INL F wrap(F d){return d>3.14159f?d-6.28318f:d<-3.14159f?d+6.28318f:d;}
+/* 熔岩河：0 沒有、1 河心。b 是到最近那條河心的距離（以河寬為單位），做堤岸用 */
+static F river(F r,F a,F*b){F m=0;*b=9;for(int i=0;i<3;i++){F w=(1.7f+r*.017f)*(.85f+.5f*ns(r*.06f,i,9)),q=fabsf(wrap(a-vang(r,i)))*r/w;*b=mn(*b,q+(i==2?6*ss(96,120,r):0));m=mx(m,ss(1.15f,.60f,q)*ss(14,24,r)*(i==2?ss(118,96,r):1));}return m;}
+F lava_mask(F x,F z){F r=sqrtf(x*x+z*z),a=atan2f(z,x),b;return mx(river(r,a,&b),ss(15.5f,12.5f,r));}
+static F vcoast(F a){F c=cosf(a),s=sinf(a);return 178+22*ns(c*1.6f,s*1.6f,2)+9*ns(c*5,s*5,7);}
+/* 出海口：熔岩一層層披下來，崖緣是圓的 */
+INL F vmouth(F r,F a){F k=0;for(int i=0;i<2;i++){F d=fabsf(wrap(a-vang(178,i)))*r;k=mx(k,ss(24,9,d));}return k;}
+void volc_coast(const F*p,int n,F*o){for(int i=0;i<n;i++)o[i]=vcoast(atan2f(p[i*3+2],p[i*3]));}
+void volc_mouths(F*o){for(int i=0;i<2;i++)o[i]=vang(178,i);}
+static F volcH(F x,F z,F r,F a,F s,F k){F c=cosf(a),n=sinf(a),t=cl(s/150,0,1);
+ F H=9.f+7.5f*ns(c*1.7f,n*1.7f,11)+3.f*ns(c*4.6f,n*4.6f,2)-1.4f*k+25*powf(t,1.15f)+82*powf(cl(1-(r-21)/122,0,1),1.17f);H=mx(H,4.2f+.04f*s);
+ /* 山腰的寄生火山渣丘：不讓整座山左右對稱 */
+ static const F PC[3][4]={{104,31,34,17},{-92,-62,27,12},{-58,96,22,8}};for(int i=0;i<3;i++){F dx=x-PC[i][0],dz=z-PC[i][1],d=sqrtf(dx*dx+dz*dz)+2.4f*ns(x*.06f,i,z*.06f);H+=PC[i][3]*powf(cl(1-d/PC[i][2],0,1),.95f)-PC[i][3]*.42f*ss(PC[i][2]*.30f,0,d);}
+ F gul=rg(c*2.9f+.5f*ns(r*.03f,2,0),n*2.9f,r*.006f,3);H-=(1-gul)*3.0f*ss(26,60,r)*ss(150,96,r);
+ /* 一道道流下來又凝固的熔岩：邊緣厚，頂面起伏；愈靠海愈寬 */
+ for(int i=0;i<5;i++){F q=ns(c*(4.2f+i*2.2f)+i*7.3f+.55f*ns(r*.035f,i,1),n*(4.2f+i*2.2f)+.4f*ns(r*.05f,i,4),r*(.010f+.004f*i)+i*9.1f);H+=(1.75f-.24f*i)*(ss(.02f,.085f,q)-.35f)*ss(30,58,r);}
+ F b,m=river(r,a,&b);H+=-1.9f*m*ss(20,30,r)+1.15f*expf(-((b-1.55f)/.42f)*((b-1.55f)/.42f))*ss(26,40,r);
+ F cr=ss(24.5f,16,r);H=mixf(H,92+.8f*ns(x*.1f,0,z*.1f),cr);H+=ss(36,25,r)*ss(17,23,r)*(5.f*ns(c*1.25f+4.f,n*1.25f,1)+1.3f*ns(c*4.f,n*4.f,6));
+ return H+1.5f*fbk(x*.055f,0,z*.055f,3)*ss(20,36,r)+.75f*rg(x*.13f+2*ns(x*.03f,0,z*.03f),3,z*.13f,3)*ss(150,30,s);}
+static F volc(F x,F y,F z){F r=sqrtf(x*x+z*z);if(r<1e-3f)r=1e-3f;F a=atan2f(z,x),c=x/r,n=z/r,co=vcoast(a),s=co-r;if(s<-30)return mn(-s-22,y+14);
+ F k=vmouth(r,a),H=volcH(x,z,r,a,s,k),top=(y-H)*mixf(.86f,.66f,ss(120,60,r));if(s>34)return mn(top,y+14)-.22f*fbk(x*.3f,y*.3f,z*.3f,2);
+ /* 海崖：垂直的岩壁，硬的熔岩層凸出來、鬆的渣層凹進去；一段一段崩落成凹灣和突出的岩柱 */
+ F q=y*.34f+1.7f*ns(c*5,n*5,y*.05f)+.55f*ns(x*.09f,y*.12f,z*.09f)+.22f*ns(x*.4f,y*.2f,z*.4f);int L=(int)floorf(q);F f=q-L,hard=ss(0,.07f,f)*ss(1,.45f,f)*(.10f+1.05f*h1(L,7,3)*ss(-.30f,.35f,ns(x*.035f+L*3.7f,2,z*.035f)));
+ F bay=8.f*ss(.02f,.40f,ns(c*8.5f+3,n*8.5f,5))+3.8f*rg(c*12,n*12,y*.02f,3),rib=1.7f*fabsf(ns(x*.17f,y*.025f,z*.17f))+.8f*ss(.16f,0,wor(x*.16f,y*.10f,z*.16f));
+ F chunk=1.15f*(fabsf(ns(x*.19f,y*.30f,z*.19f))+.5f*fabsf(ns(x*.43f+5,y*.62f,z*.43f))),w=-s+(bay+rib+chunk-3.4f)*(1-.72f*k)-hard*(1-.65f*k)+.75f*fbk(x*.5f,y*.6f,z*.5f,4)+k*(2.8f*ss(2,11,y)-1.4f)-.13f*(y-4)*(1-k);
+ F d=smax(w*.86f,top,mixf(1.3f,6.5f,k));
+ { /* 熔岩管的洞口：黑色的圓洞，有的還在流 */
+  static const F TB[7][3]={{-2.62f,4.4f,2.3f},{-1.12f,3.6f,1.9f},{.36f,5.2f,2.6f},{1.83f,3.2f,1.7f},{2.86f,4.8f,2.2f},{-1.78f,5.6f,1.6f},{.72f,2.9f,1.5f}};
+  for(int i=0;i<7;i++){F t=wrap(a-TB[i][0])*r;if(fabsf(t)>7||s>15)continue;F e=sqrtf(t*t+(y-TB[i][1])*(y-TB[i][1])*1.35f)-TB[i][2]-.35f*ns(x*.5f,y*.5f,z*.5f);d=smax(d,-smax(e,s-13,1.5f),.6f);}}
+ { /* 海拱：崖頂伸出去的熔岩橋，底下被浪掏空 */
+  F t=wrap(a+2.02f)*r;if(fabsf(t)<22){F o=-s,wd=5.2f+1.1f*ns(o*.2f,y*.12f,3)+.05f*(12-y),sl=smax(smax(fabsf(t)-wd,o-17.5f-1.2f*ns(t*.2f,y*.2f,1),1.4f),y-H+.6f*fabsf(ns(x*.2f,0,z*.2f))+.035f*o*o*.35f,1.6f);sl-=hard*.6f-.3f;
+   F u=(o-6.2f)/4.9f,v=(y+1)/8.8f,hole=(powf(powf(fabsf(u),2.3f)+powf(fabsf(v),2.3f),1/2.3f)-1)*4.6f+.5f*ns(x*.3f,y*.3f,z*.3f);d=smax(smin(d,sl,1.4f),-hole,1.f);}}
+ { /* 崖腳的落石堆：大塊大塊的，浪打得到 */
+  F tl=ss(-.05f,.30f,ns(c*9.5f,n*9.5f,17))*(1-k);if(tl>.01f&&s<8){F B=1e3f;const F g=2.7f;int X=(int)floorf(x/g),Z=(int)floorf(z/g);for(int i=-1;i<2;i++)for(int j=-1;j<2;j++){int p=X+i,o=Z+j;F bx=(p+.2f+.6f*h1(p,o,5))*g,bz=(o+.2f+.6f*h1(o,p,6))*g,rr=.55f+1.15f*h1(p,o,8);F br=sqrtf(bx*bx+bz*bz),bs=vcoast(atan2f(bz,bx))-br,by=-1.5f+2.3f*ss(-8,1,bs)*tl;if(bs<-9||h1(p,o,11)>.35f+.6f*tl)continue;
+    F e=ell(x-bx,y-by,z-bz,rr*(1+.35f*h1(p,o,2)),rr*(.62f+.3f*h1(p,o,3)),rr);e=mx(e,((x-bx)*(h1(p,o,21)-.5f)+(y-by)*.8f+(z-bz)*(h1(p,o,22)-.5f))*.95f-rr*.52f);B=smin(B,e,.25f);}
+   d=smin(d,B+.10f*fbk(x*1.1f,y*1.1f,z*1.1f,2),.3f);}}
+ F nt=(y-.5f)/.9f;d+=.8f*expf(-nt*nt)*(1-.6f*k);                       /* 浪蝕的凹槽 */
+ return mn(d,y+14);}
 
 /* ---- 8 洞穴裝飾（單件） ---- 懸掛件 y=0 為洞頂、往下長；石筍 y=0 為地面、往上長 */
 static F drip(F x,F y,F z,F r0,F L,F sd){/* 往 -y 長 */F t=cl(-y/L,0,1);x+=.10f*r0*ns(y*1.3f,sd,0);z+=.10f*r0*ns(y*1.3f,sd,7);F a=atan2f(z,x);

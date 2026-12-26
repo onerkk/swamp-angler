@@ -138,8 +138,8 @@ test('被困在封閉水域時老實說找不到路，不會亂開',()=>{
   const r=planRoute({x:-200,z:0},{x:200,z:0},(x,z)=>Math.hypot(x,z)-70,{});assert.ok(r.points.every(p=>Math.hypot(p.x,p.z)>72));assert.ok(r.length>430&&r.length<560,'繞島距離 '+r.length);
 });
 const glbJson=f=>{const b=fs.readFileSync(path.join(root,f));return JSON.parse(b.toString('utf8',20,20+b.readUInt32LE(12)));};
-test('真岩壁：七個秘境的近景都帶兩層岩面座標，貼圖與著色器對得上',()=>{
-  for(const id of['arch','grotto','karst','cave','fjord','volcano','berg']){const j=glbJson('models/wonders/'+id+'_near.glb'),m=j.meshes.filter(q=>/^(lime|bed|joint)$/.test(q.name));assert.ok(m.length,id+' 沒有掃描岩壁');
+test('真岩壁：六個秘境的近景都帶兩層岩面座標，貼圖與著色器對得上',()=>{
+  for(const id of['arch','grotto','karst','cave','fjord','berg']){const j=glbJson('models/wonders/'+id+'_near.glb'),m=j.meshes.filter(q=>/^(lime|bed|joint)$/.test(q.name));assert.ok(m.length,id+' 沒有掃描岩壁');
     for(const q of m){const a=q.primitives[0].attributes;assert.ok('TEXCOORD_1'in a&&'_SCAN'in a,id+' '+q.name+' 少了岩面座標，交界會出現硬邊');for(const k of['_d','_n'])assert.ok(has('models/wonders/tex/cliff_'+q.name+k+'.webp'));assert.match(cut(W,'const TONE={','function rockMaterial'),new RegExp('\\b'+id+':\\{[^}]*'+q.name+':\\['));}
     assert.ok(fs.statSync(path.join(root,'models/wonders/'+id+'_near.glb')).size<3.2e6,id+' 近景檔太大，慢網路等太久');}
 });
