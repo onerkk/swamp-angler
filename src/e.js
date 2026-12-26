@@ -193,7 +193,7 @@ function render(){
        <small id="voiceHelp" aria-live="polite"></small>
     </section>`;
     h+='<div class="note">切換時段</div><div class="tabs">'+PRESETS.map((p,i)=>`<button class="tab" data-a="time" data-v="${i}">${p[1]}</button>`).join('')+'</div>';
-    { const gq=save.gfx||'auto'; h+='<div class="note">畫質</div><div class="tabs">'+[['auto','自動'],['high','高'],['mid','中'],['low','低']].map(([k,n])=>`<button class="tab${gq===k?' on':''}" data-a="gfx" data-v="${k}">${n}</button>`).join('')+'</div><div class="note" style="font-size:12px">遊戲幀率上限 120 FPS，實際幀率取決於裝置與場景。所有畫質都保留全部特效（倒影、陰影、霧、光束、雨、水下光影）。高：特效全開、最高解析度。中、低：同樣的特效改用較省的版本（較低解析度、較少雨滴與水花、倒影與陰影較低頻率更新），換取流暢。自動（建議）：依實際幀率在這些等級之間調整，只改解析度與數量，不會造成切換卡頓。手機自動模式也限制貼圖記憶體；高畫質貼圖於下次開啟時載入。</div>'+`<div id="gfxLive" class="note" style="font-size:12px">${window.__gfxStatus?graphicsStatusText(window.__gfxStatus):'畫質初始化中'}</div>`; }
+    { const gq=save.gfx||'auto'; h+='<div class="note">畫質</div><div class="tabs">'+[['auto','自動'],['high','高'],['mid','中'],['low','低']].map(([k,n])=>`<button class="tab${gq===k?' on':''}" data-a="gfx" data-v="${k}">${n}</button>`).join('')+'</div><div class="note" style="font-size:12px">遊戲幀率上限 120 FPS，實際幀率取決於裝置與場景。所有畫質都保留全部特效（倒影、陰影、霧、光束、雨、水下光影）。高：特效全開，解析度在 78～100% 之間自動微調來維持順暢（下面可以鎖定最高）。中、低：同樣的特效改用較省的版本（較低解析度、較少雨滴與水花、倒影與陰影較低頻率更新），換取流暢。自動（建議）：依實際幀率在這些等級之間調整，只改解析度與數量，不會造成切換卡頓。手機自動模式也限制貼圖記憶體；高畫質貼圖於下次開啟時載入。</div>'+`<div id="gfxLive" class="note" style="font-size:12px">${window.__gfxStatus?graphicsStatusText(window.__gfxStatus):'畫質初始化中'}</div>`; }
     { const n=window.__DIAG?window.__DIAG.count():0; h+=`<div class="note">問題回報（本次執行記錄 ${n} 筆錯誤）</div><div class="tabs"><button class="tab" data-a="diag" data-v="copy">📋 複製診斷摘要</button><button class="tab" data-a="diag" data-v="download">下載完整報告</button><button class="tab" data-a="diag" data-v="clear">清除記錄</button></div><div class="note" style="font-size:12px">摘要少於 1,000 字，適合貼訊息；完整報告包含前次中斷操作、貼圖尺寸、繪圖負載與錯誤堆疊。沒有 JS 錯誤不代表沒有系統中斷。</div>`; }
     h+='<div class="note">畫面方向（直向、橫向都能玩；自動＝跟著手機轉）</div><div class="tabs">'+[['auto','自動'],['port','直向'],['land','橫向']].map(m=>`<button class="tab${(save.orient||'auto')===m[0]?' on':''}" data-a="orient" data-v="${m[0]}">${m[1]}</button>`).join('')+'</div>';
     h+='<div class="note">天氣</div><div class="tabs">'+[['auto','自動'],['clear','晴'],['breezy','有風'],['cloudy','陰'],['drizzle','毛毛雨'],['rain','雨'],['storm','雷雨'],['fog','霧']].map(w=>`<button class="tab${(save.wxMode||'auto')===w[0]?' on':''}" data-a="wx" data-v="${w[0]}">${w[1]}</button>`).join('')+'</div>';
@@ -201,6 +201,7 @@ function render(){
     h+='<div class="note">魚訊放大視窗（自動：休閒、標準開，硬派、專家關）</div><div class="tabs">'+[['auto','自動'],['on','開'],['off','關']].map(m=>`<button class="tab${(save.mag||'auto')===m[0]?' on':''}" data-a="mag" data-v="${m[0]}">${m[1]}</button>`).join('')+'</div>';
     const tg=(k,name,sub,onv)=>row(name,sub,`<button class="sbtn${onv?' pri':''}" data-a="tg" data-v="${k}">${onv?'開':'關'}</button>`);
     h+=tg('taa','抗鋸齒（TAA）','鏡頭靜止時把細枝、蘆葦、釣線的鋸齒和閃爍磨平（只在高畫質）',save.taa!==false);
+    if((save.gfx||'auto')==='high')h+=tg('pinres','鎖定最高解析度','畫面最銳利；場景複雜時幀率會比較低',save.pinres===true);
     h+=tg('film','電影調色','亮部暈光、局部對比與晨昏夜的色調；關掉可以省一點電',save.film!==false);
     h+=tg('rays','光束','晨昏時陽光從天空與枯樹縫隙透出的光柱、小屋窗戶光（只在高畫質）',save.rays!==false);
     h+=tg('fps','顯示 FPS','左下角顯示實際遊戲幀率與最長幀耗時，每半秒更新',save.fps!==false);
@@ -477,7 +478,7 @@ shB.addEventListener('click',e=>{
   else if(a==='tide'){ close(); if(window.__goTide) window.__goTide(); return; }
   else if(a==='home'){ close(); if(window.__goHome) window.__goHome(); return; }
   else if(a==='time'){ setHour(PRESETS[+v][0]); toast(PRESETS[+v][1]); }
-  else if(a==='tg'){ if(v==='sound'){ Snd.set(!Snd.isOn()); save.sound=Snd.isOn(); } else if(v==='hrtf'){ save.hrtf=save.hrtf===false; window.SpatialSound?.headphones(save.hrtf); } else if(v==='imm'){ save.imm=!save.imm; document.body.classList.toggle('immersive',save.imm); } else if(v==='scare'){ save.noScare=!save.noScare; } else if(v==='fps'){save.fps=save.fps===false;if(window.__setFPSVisible)window.__setFPSVisible(save.fps);} else save[v]=!(save[v]!==false); persist(); }
+  else if(a==='tg'){ if(v==='sound'){ Snd.set(!Snd.isOn()); save.sound=Snd.isOn(); } else if(v==='hrtf'){ save.hrtf=save.hrtf===false; window.SpatialSound?.headphones(save.hrtf); } else if(v==='imm'){ save.imm=!save.imm; document.body.classList.toggle('immersive',save.imm); } else if(v==='scare'){ save.noScare=!save.noScare; } else if(v==='pinres'){ save.pinres=!save.pinres;window.__pinRes?.(save.pinres); } else if(v==='fps'){save.fps=save.fps===false;if(window.__setFPSVisible)window.__setFPSVisible(save.fps);} else save[v]=!(save[v]!==false); persist(); }
   else if(a==='diff'){ save.diff=v; persist(); toast('釣魚難度：'+DIFF[v].n); }
   else if(a==='shop'){ if(window.__SHOP) window.__SHOP(); return; }
   else if(a==='cloud'){ if(v==='in') window.__CLOUD.login(); else if(v==='rescue') window.__CLOUD.rescue(); else if(v==='sync') window.__CLOUD.syncNow(); else if(v==='comp') window.__CLOUD.compensate(); else if(v==='copy') window.__CLOUD.copyMain(); else window.__CLOUD.logout(); }

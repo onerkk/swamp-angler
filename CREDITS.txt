@@ -46,3 +46,10 @@ scream_main.mp3 / scream_b.mp3 / wail.mp3 / gasp.mp3：OpenGameArt CC0（Screams
 
 背景音樂（music/bgm/）
 - 六首原創曲，製作程式在 tools/music；樂器單音：Versilian Community Sample Library（Versilian Studios，CC0）、Spanish Classical Guitar（FreePats project，CC0）
+
+
+文字圖示（fonts/icons.woff2）
+- 由 Noto Emoji（Google，SIL Open Font License 1.1，授權全文 fonts/icons-OFL.txt）取子集
+
+海面與彩虹
+- src/ocean.js、src/rainbow.js 自製；浪高、水色與泡沫以美國地質調查局、海洋暨大氣總署的公有領域照片對照校正

@@ -200,10 +200,7 @@ const flyers=[]; for(let i=0;i<7;i++){ const g=new T.Group(); const b=new T.Mesh
 }
 
 /* ---------- 彩虹、鳥群、流星 ---------- */
-const rbMat=new T.ShaderMaterial({uniforms:{uA:{value:0}},transparent:true,depthWrite:false,blending:T.AdditiveBlending,
-  vertexShader:'varying vec2 vP; void main(){ vP=position.xy; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-  fragmentShader:'uniform float uA; varying vec2 vP; vec3 sp(float t){ return clamp(vec3(abs(t*6.0-3.0)-1.0, 2.0-abs(t*6.0-2.0), 2.0-abs(t*6.0-4.0)),0.0,1.0); } void main(){ float r=length(vP); float t=clamp((r-700.0)/60.0,0.0,1.0); float e=smoothstep(0.0,0.15,t)*(1.0-smoothstep(0.85,1.0,t)); gl_FragColor=vec4(sp(1.0-t)*e*uA, e*uA); }'});
-const rainbow=new T.Mesh(new T.RingGeometry(700,760,160,1,0,Math.PI),rbMat); rainbow.visible=false; rainbow.frustumCulled=false; rainbow.renderOrder=4; S.add(rainbow);
+const rainbow=createRainbow(T,W);
 const birdMat=new T.MeshStandardMaterial({color:0x35322d,roughness:.9,side:T.DoubleSide});
 const birdG=new T.BufferGeometry(); birdG.setAttribute('position',new T.Float32BufferAttribute([0,0,0,-.5,.08,-.15,-.05,0,-.05, 0,0,0,.5,.08,-.15,.05,0,-.05],3));
 const flock=[]; for(let i=0;i<18;i++){ const m=new T.Mesh(birdG,birdMat); m.visible=false; m.scale.setScalar(1.6); S.add(m); flock.push(m); }
@@ -228,7 +225,7 @@ let roomAt=0;
 function canEv(id,day,wx){
   if(/^(dolphin|flyfish|whale|shark)$/.test(id)&&!roomy())return false;
   const sea=loc==='sea', p=c.period();
-  if(id==='rainbow') return day>.5&&wx.c<.75&&(lastRain>0||Math.random()<.2);
+  if(id==='rainbow') return bowShows(W.U.uSunDisk.value.y)&&W.U.uSunVis.value>.2&&wx.c<.75&&(lastRain>0||wx.r>.04&&wx.r<.45);   // 要剛下過雨、太陽夠低、背後有陽光
   if(id==='flock') return (p==='day'||p==='dusk'||p==='dawn')&&wx.r<.3;
   if(id==='meteor') return p==='night'&&wx.c<.4;
   if(id==='golden') return (p==='dusk'||p==='dawn')&&wx.c<.5;
@@ -241,7 +238,7 @@ function startEv(id){ Object.assign(ev,{id,t:0,shot:false,data:{}}); const b=bas
   // cross the original field of view without turning with the camera.
   const view=W.camera.getWorldDirection(tv);
   const hd=Math.hypot(view.x,view.z)>.01?Math.atan2(-view.x,-view.z):G.head;
-  if(id==='rainbow'){ ev.dur=55; rainbow.visible=true; }
+  if(id==='rainbow'){ ev.dur=75; }
   else if(id==='flock'){ ev.dur=28; const side=Math.random()<.5?1:-1, d=rand(80,140);
     ev.data={o:fwd(hd,new T.Vector3()).multiplyScalar(d).add(b).add(new T.Vector3(Math.cos(hd)*side*120,rand(28,45),-Math.sin(hd)*side*120)),v:new T.Vector3(-Math.cos(hd)*side*9,0,Math.sin(hd)*side*9)};
     flock.forEach((m,i)=>{
@@ -263,7 +260,7 @@ function startEv(id){ Object.assign(ev,{id,t:0,shot:false,data:{}}); const b=bas
   else if(id==='shark'){ ev.dur=22; ev.data={a:rand(0,6.28),r:rand(9,15)}; sfin.visible=true; }
   else if(id==='flyfish'){ ev.dur=8; flyers.forEach(f=>{ f.on=true; f.t=-rand(0,4); f.p=fwd(hd+rand(-.6,.6),new T.Vector3()).multiplyScalar(rand(8,20)).add(b); f.a=hd+rand(-1.5,1.5); }); }
   banner.innerHTML='✨ '+SCENES[id]+'<small>按 📷 拍下來</small>'; banner.classList.remove('hidden','mini'); clearTimeout(banner._t); banner._t=setTimeout(()=>banner.classList.add('mini'),3500); $('bCam').classList.add('pulse'); }
-function endAll(){ ev.id=null; banner.classList.add('hidden'); $('bCam').classList.remove('pulse'); rainbow.visible=false; flock.forEach(m=>m.visible=false); dolphins.forEach(o=>{ o.on=false; o.g.visible=false; });
+function endAll(){ ev.id=null; banner.classList.add('hidden'); $('bCam').classList.remove('pulse'); rainbow.update(0); flock.forEach(m=>m.visible=false); dolphins.forEach(o=>{ o.on=false; o.g.visible=false; });
   whale.visible=false; if(!chase) sfin.visible=false; flyers.forEach(f=>{ f.on=false; f.g.visible=false; }); mets.forEach(m=>m.m.visible=false); }
 function updEv(dt,t,wx,day){
   if(c.G&&c.G.state==='home'){ if(ev.id) endAll(); return; }   // 在小屋裡不會發生、也不會提示外面的事件
@@ -273,7 +270,7 @@ function updEv(dt,t,wx,day){
       const ids=Object.keys(SCENES).filter(id=>canEv(id,day,wx)); if(ids.length) startEv(ids[Math.floor(Math.random()*ids.length)]); } return; }
   if((roomAt-=dt)<0){roomAt=.6;if(/^(dolphin|flyfish|whale|shark)$/.test(ev.id)&&!roomy()){endAll();return;}}   // 船開進洞裡或水道，海豚就留在外海
   ev.t+=dt; const k=ev.t/ev.dur, d=ev.data;
-  if(ev.id==='rainbow'){ const sd=W.U.uSunDisk.value; tv.copy(sd).multiplyScalar(-800).add(cw); rainbow.position.copy(tv); rainbow.lookAt(cw); rbMat.uniforms.uA.value=.32*sstep(0,.15,k)*(1-sstep(.8,1,k))*(1-wx.c); }
+  if(ev.id==='rainbow'){ if(!rainbow.update(sstep(0,.12,k)*(1-sstep(.84,1,k))*(1-.8*wx.c))&&k>.02){endAll();return;} }
   else if(ev.id==='flock'){
     d.o.addScaledVector(d.v,dt);
     flock.forEach((m,i)=>{

@@ -2,7 +2,7 @@
 # 組裝 index.html，並替這次部署蓋上同一個版本號：網頁內 APP_VER、version.json、sw.js 的快取版本
 set -e
 cd "$(dirname "$0")"
-JS="catch-records.js conditions.js timing-probe.js walkfeel.js variants.js asset-net.js arrival.js route.js resource-budget.js lod.js batching.js rocks.js draw-visibility.js crust.js effect-budget.js aquarium-display.js aquarium.js assist.js home-interactions.js tank-garden.js oldhouse.js home-runtime.js screenshot.js frame-timing.js graphics.js presentation.js physics.js landing.js shop.js water.js optics.js submerged.js godrays.js film.js taa.js wake.js surface-life.js finishes.js material-lighting.js marine.js yacht-layout.js boat-angler.js face.js angler.js meadow.js contact.js village.js village-lines.js villagers.js boat-camera.js boat-motion.js radiance.js gpu-timer.js b.js mer.js human.js c.js e.js f.js grove.js palms.js corals.js underwater.js dive.js wonders.js shores.js explore.js sealife.js g.js lakeshore.js h.js i.js j.js k.js l.js m.js stars.js n.js o.js p.js q.js r.js s.js t.js u.js score.js bgm.js story-stage.js v.js mermaid-reward.js mergift.js poster.js hall.js w.js x.js y.js z.js voice-script.js catch-voice.js voice.js fish-foley.js sound-bank.js spatial-sound.js soundscape.js scene-sound.js tut.js sch.js tide.js d.js"
+JS="catch-records.js conditions.js timing-probe.js walkfeel.js variants.js asset-net.js arrival.js route.js resource-budget.js lod.js batching.js rocks.js draw-visibility.js crust.js effect-budget.js aquarium-display.js aquarium.js assist.js home-interactions.js tank-garden.js oldhouse.js home-runtime.js screenshot.js frame-timing.js graphics.js presentation.js physics.js landing.js shop.js water.js ocean.js rainbow.js optics.js submerged.js godrays.js film.js taa.js wake.js surface-life.js finishes.js material-lighting.js marine.js yacht-layout.js boat-angler.js face.js angler.js meadow.js contact.js village.js village-lines.js villagers.js boat-camera.js boat-motion.js radiance.js gpu-timer.js b.js mer.js human.js c.js e.js f.js grove.js palms.js corals.js underwater.js dive.js wonders.js shores.js explore.js sealife.js g.js lakeshore.js h.js i.js j.js k.js l.js m.js stars.js n.js o.js p.js q.js r.js s.js t.js u.js score.js bgm.js story-stage.js v.js mermaid-reward.js mergift.js poster.js hall.js w.js x.js y.js z.js voice-script.js catch-voice.js voice.js fish-foley.js sound-bank.js spatial-sound.js soundscape.js scene-sound.js tut.js sch.js tide.js d.js"
 bundle=$(mktemp)
 trap 'rm -f "$bundle"' EXIT
 cat $JS > "$bundle"
@@ -68,6 +68,7 @@ with open('app_main.js','w') as f:
     mark="/*ASSET_MIRROR*/''"; assert bundle.count(mark)==1
     bundle=bundle.replace(mark,json.dumps('https://cdn.jsdelivr.net/gh/onerkk/swamp-angler@'+ref+'/' if ref else ''))
     open('.mirror','w').write(json.loads(re.search(r'mirror=("[^"]*")',bundle).group(1)) if re.search(r'mirror=("[^"]*")',bundle) else '')
+    bundle=bundle.replace('\ufe0f','')   # 去掉「要彩色表情」的標記，介面圖示一律用 fonts/icons.woff2
     f.write(bundle.replace(marker,json.dumps(stamps,sort_keys=True,separators=(',',':'))))
 if not unchanged:
     with open('assets.json','w') as f: json.dump(out,f,separators=(',',':'))
@@ -88,6 +89,7 @@ mirror=open('.mirror').read();os.remove('.mirror')
 for mark,value in (('/*ENGINE_FILES*/[]',json.dumps(files,separators=(',',':'))),("/*ENGINE_MIRROR*/''",json.dumps('' if dirty else mirror))):
     assert page.count(mark)==1,mark
     page=page.replace(mark,value)
+page=page.replace('\ufe0f','')
 open('index.html','w',encoding='utf-8').write(page)
 PY
 )

@@ -98,7 +98,8 @@ function updHot(dt){
 const itemSrc={}; const gl=T.GLTFLoader?new T.GLTFLoader():null;
 // 寶物模型不在開場載入（約 20MB）：開始遊戲 40 秒後在背景一個一個慢慢下載
 const itemQ=[]; let itemK=0; if(gl) setTimeout(function nx(){ const it=ITEMS[itemK++]; if(!it) return; itemQ.push(it); loadItemModel(it); setTimeout(nx,2500); },40000);
-function loadItemModel(it){ if(!gl||it._ld) return; it._ld=1; gl.load(it.file,g=>{ const s=g.scene, box=new T.Box3().setFromObject(s), sz=box.getSize(new T.Vector3()), ctr=box.getCenter(new T.Vector3());
+function loadItemModel(it){ if(!gl||it._ld) return; it._ld=1; gl.load(it.file,g=>{ const s=g.scene; if(it.id==='boot'){const L=[];s.traverse(o=>{if(o.isMesh)L.push(o)});for(const o of L.slice(1))o.parent.remove(o);}   // 檔案裡有四隻，撿到的是一隻
+  const box=new T.Box3().setFromObject(s), sz=box.getSize(new T.Vector3()), ctr=box.getCenter(new T.Vector3());
   const k=1/Math.max(sz.x,sz.y,sz.z), wrap=new T.Group(); s.position.sub(ctr).multiplyScalar(k); s.scale.multiplyScalar(k); wrap.add(s); itemSrc[it.id]=wrap; },undefined,()=>{}); }
 function rollItem(){ let tot=0; for(const it of ITEMS) tot+=it.p; let r=Math.random()*tot; for(const it of ITEMS){ r-=it.p; if(r<=0) return it; } return ITEMS[0]; }
 function itemFish(it){ const g=new T.Group(); const src=itemSrc[it.id];
@@ -108,8 +109,8 @@ function itemFish(it){ const g=new T.Group(); const src=itemSrc[it.id];
   g.traverse(o=>{ o.frustumCulled=false; }); return {group:g,uni:{uSwim:{value:0},uAmp:{value:0}},sp:ITEM_SP}; }
 function itemCard(fd,show){ const it=fd.item, R=c.RAR[it.rare];
   $('catch').style.setProperty('--rc',it.rare>=2?R.col:'#9aa4ac');
-  $('cLv').textContent='—'; $('cName').textContent=it.name; $('cRar').textContent=it.rare>=2?'寶物 TREASURE':'雜物 JUNK'; $('cSci').textContent='';
-  $('cLen').textContent='—'; $('cW').textContent=fd.w.toFixed(1)+' kg'; $('cVal').textContent='🪙 '+fd.value.toLocaleString(); $('cDesc').textContent=it.desc;
+  $('tag').classList.add('thing');$('cLv').textContent={boot:'👢',tyre:'🛞',jug:'🏺',compass:'🧭',watch:'⌚',chest:'🧳',hairpin:'🌸'}[it.id]||'📦'; $('cName').textContent=it.name; $('cRar').textContent=it.rare>=2?'寶物 TREASURE':'雜物 JUNK'; $('cSci').textContent='';
+  $('cLen').previousElementSibling.textContent='稀有度';$('cLen').textContent=['常見','少見','稀有','傳說'][it.rare]||'常見'; $('cW').textContent=fd.w.toFixed(1)+' kg'; $('cVal').textContent='🪙 '+fd.value.toLocaleString(); $('cDesc').textContent=it.desc;
   $('cXp').textContent=''; $('cNew').classList.add('hidden'); $('cMedal').classList.add('hidden');
   $('bSell').textContent='收下'; $('bSell').classList.remove('hidden'); $('bRel').classList.add('hidden');
   const tag=$('tag'); tag.style.animation='none'; void tag.offsetWidth; tag.style.animation='';

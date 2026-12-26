@@ -67,12 +67,14 @@ function noiseTex(){const N=256,d=new Uint8Array(N*N*4),r=new Uint8Array(N*N);le
 /* ---------- 共用著色器片段 ---------- */
 const X={ // 全部岩石共用的即時參數
   uHaze:{value:hazeRT.texture},uHazeK:{value:.00125},uT:U.uTime,uSun:U.uSunDir,uSunK:U.uSunVis,uNight:U.uNight,uLight:U.uLightK,uRainK:U.uRain,
-  uLamp:WU.uLamp,uTideGlow:{value:new T.Vector3()},uDet:U.uDetail,uSnow:{value:0},uWorm:{value:0},uEmber:{value:1},uNz:{value:noiseTex()},uCau:WU.uLakeBed};
+  uLamp:WU.uLamp,uTideGlow:{value:new T.Vector3()},uDet:U.uDetail,uSnow:{value:0},uWorm:{value:0},uEmber:{value:1},uNz:{value:noiseTex()},uCau:WU.uLakeBed,uFill:U.uFill};   // uFill＝晨昏時整片亮著的天空給背光處的補光
 const HAZE=`
 uniform sampler2D uHaze;uniform float uHazeK;
 vec3 wHaze(vec3 col,vec3 wp){vec3 d=wp-cameraPosition;float L=length(d);vec3 q=texture2D(uHaze,vec2(atan(d.x,-d.z)*.15915494+.5,.5)).rgb;
-  float h=L*uHazeK*exp(-max(0.,wp.y)*.0035),f=1.-exp(-h*sqrt(h+.02)*1.25);   // 近處空氣是清的，幾百公尺外才漸漸蒙上一層；以前近的岩壁底部也泛灰
-return mix(col,q*q,clamp(f,0.,.97));}`;
+  // 近處清楚、五百公尺外只剩淡淡的輪廓：海上本來就看不清幾公里外的島。以前每一處秘境都清清楚楚擠在同一個海平面上，像模型沙盤
+  float h=L*uHazeK*1.54*exp(-max(0.,wp.y)*.0021),f=1.-exp(-pow(h,2.2));
+return mix(col,q*q,clamp(f,0.,.985));}
+float wFar(vec3 wp){return 1.-clamp(1.-exp(-pow(length(wp-cameraPosition)*uHazeK*1.54*exp(-max(0.,wp.y)*.0021),2.2)),0.,1.);}`;   // 倒影裡的遠山也要跟著淡掉
 const NOISE=`
 float h31(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
 uniform sampler2D uNz,uCau;
@@ -292,7 +294,8 @@ function rockMaterial(kind,wonder,far=false,sheet=''){
       ${kind==='basalt'?'emi+=alb*vec3(.16,.40,.42)*uLight*smoothstep(.42,.04,irr)*(.42+3.6*irr)*smoothstep(26.,1.,vWP.y)*(.62-.38*wn.y);   // 陽光照進洞口的海水，再從水面往上映的藍綠光':''}
       reflectedLight.directDiffuse+=emi;`)
     .replace('#include <tonemapping_fragment>',`#include <tonemapping_fragment>
-if(toneMappingExposure>=0.)gl_FragColor.rgb=mix(gl_FragColor.rgb,wHaze(gl_FragColor.rgb,vWP),${kind==='clad'?'mix(1.,smoothstep(.05,.55,irr),uInside)':inst||kind==='cave'||kind==='grotto'?'smoothstep(.05,.55,irr)':'1.'});`);
+if(toneMappingExposure>=0.)gl_FragColor.rgb=mix(gl_FragColor.rgb,wHaze(gl_FragColor.rgb,vWP),${kind==='clad'?'mix(1.,smoothstep(.05,.55,irr),uInside)':inst||kind==='cave'||kind==='grotto'?'smoothstep(.05,.55,irr)':'1.'});`)
+    .replace('#include <encodings_fragment>','#include <encodings_fragment>\nif(toneMappingExposure<0.)gl_FragColor*=wFar(vWP);');
   };
   m.customProgramCacheKey=()=>'wonder-'+kind+(gl2?2:1);
   return mats[key]=m;
@@ -306,9 +309,11 @@ function dressGeometry(g){ // GLTFLoader 的欄位改名，避免 three 內建�
 /* 可見集合：離線算好每個位置看得到哪些 16 公尺區塊，洞裡轉個彎就不畫被擋住的岩壁與鐘乳石 */
 const cellOf=(V,x,z)=>clamp(Math.floor((x-V.x)/V.w),0,V.nx-1)+V.nx*clamp(Math.floor((z-V.z)/V.w),0,V.nz-1);
 function visibleSet(s,x,z){const V=s.data?.pvs;if(!V)return;if(!V.a){const q=atob(V.b);V.a=new Uint8Array(q.length);for(let i=0;i<q.length;i++)V.a[i]=q.charCodeAt(i);}
-  const i=Math.floor((x-V.x)/V.s),j=Math.floor((z-V.z)/V.s),key=i+','+j+','+(s.near.children.length);if(V.key===key)return;V.key=key;const on=new Uint8Array(V.nx*V.nz+1);let any=0;
+  const i=Math.floor((x-V.x)/V.s),j=Math.floor((z-V.z)/V.s),far=s.dist>55,side=s.out&&z>s.out.front?0:1,key=i+','+j+','+(s.near.children.length)+far+side;if(V.key===key)return;V.key=key;const on=new Uint8Array(V.nx*V.nz+1);let any=0;
   for(let b=-1;b<2;b++)for(let a=-1;a<2;a++){const X=i+a,Z=j+b;if(X<0||Z<0||X>=V.ax||Z>=V.az)continue;const o=(Z*V.ax+X)*V.n;if(!(V.a[o]&1))continue;any=1;for(let k=0;k<V.nx*V.nz;k++)if(V.a[o+((k+1)>>3)]>>((k+1)&7)&1)on[k]=1;}
-  const mark=m=>{if(m.userData.cell!==undefined)m.visible=!any||!!on[m.userData.cell];};for(const m of s.near.children){if(m.isGroup)m.children.forEach(mark);else mark(m);}}
+  const mark=m=>{if(m.userData.cell!==undefined)m.visible=any?!!on[m.userData.cell]:!(far&&(m.userData.spel||s.out));};   // 站在洞外很遠：洞裡的鐘乳石不必畫，岩壁換成合成好的外皮
+  if(s.out)s.out.forEach((g,k)=>{g.visible=far&&!any&&k===side;});
+  for(const m of s.near.children){if(m.isGroup)m.children.forEach(mark);else mark(m);}}
 /* 近景切成小塊：只換索引、共用頂點，轉頭時看不到的岩壁不畫 */
 function chunks(g,mat,cells,V){
   g.computeBoundingBox();const b=g.boundingBox,p=g.attributes.position,ix=g.index.array,sx=(b.max.x-b.min.x)/cells,sz=(b.max.z-b.min.z)/cells,bins=new Map();
@@ -322,6 +327,14 @@ function chunks(g,mat,cells,V){
   return grp;
 }
 
+/* 從外面遠遠看：三百多塊岩壁合成三塊，只留看得到的三角形（tools/wonders/outside.py 算好的位元表；第 0 組從湖這一側看，第 1 組任何方向） */
+function outerShell(s,parts,d){
+  s.out=[0,1].map(k=>{const grp=new T.Group();grp.visible=false;for(const [n,geo,mat]of parts){if(!d[n])continue;const q=atob(d[n][k]),ix=geo.index.array,nt=ix.length/3;let c=0;for(let i=0;i<nt;i++)if(q.charCodeAt(i>>3)>>(i&7)&1)c++;
+      const out=geo.attributes.position.count>65535?new Uint32Array(c*3):new Uint16Array(c*3);for(let i=0,o=0;i<nt;i++)if(q.charCodeAt(i>>3)>>(i&7)&1){out[o++]=ix[i*3];out[o++]=ix[i*3+1];out[o++]=ix[i*3+2];}
+      const g=new T.BufferGeometry();for(const a in geo.attributes)g.setAttribute(a,geo.attributes[a]);g.setIndex(new T.BufferAttribute(out,1));geo.boundingSphere||geo.computeBoundingSphere();g.boundingBox=geo.boundingBox;g.boundingSphere=geo.boundingSphere;
+      const m=new T.Mesh(g,mat);m.receiveShadow=true;m.castShadow=false;m.renderOrder=-3;m.name='outside-'+n;grp.add(m);}
+    s.near.add(grp);return grp;});s.out.front=d.front;
+}
 /* ---------- 樹：由實物掃描的樹拍成貼圖，兩片交叉、受光有體積感 ---------- */
 let treeMat=null;
 function treeMaterial(){
@@ -376,7 +389,7 @@ function hangSpel(site,data){loadSpel(geo=>{
     const V=site.data?.pvs,z=V?cellOf(V,a[i*8],a[i*8+2]):Math.floor((a[i*8+2]+400)/19);(kinds[k+':'+z]||=[]).push(i);}
   for(const key in kinds){const k=key.split(':')[0],src=geo[k];if(!src)continue;const L=kinds[key],g=src.clone();const I=new Float32Array(L.length*4),m=new T.InstancedMesh(g,mat,L.length),bb=new T.Box3();
     L.forEach((i,j)=>{const s=a[i*8+3];tm.compose(tv.set(a[i*8],a[i*8+1],a[i*8+2]),tq.setFromAxisAngle(tv2.set(0,1,0),a[i*8+4]),new T.Vector3(s,s*(.88+.3*((i*.618)%1)),s));m.setMatrixAt(j,tm);I.set([a[i*8+6],a[i*8+7],(i*.7548)%1,0],j*4);bb.expandByPoint(tv.set(a[i*8]-2,a[i*8+1]-5*s,a[i*8+2]-2));bb.expandByPoint(tv.set(a[i*8]+2,a[i*8+1]+2*s,a[i*8+2]+2));});
-    g.setAttribute('aInst',new T.InstancedBufferAttribute(I,4));g.boundingBox=bb;g.boundingSphere=bb.getBoundingSphere(new T.Sphere());m.receiveShadow=true;m.renderOrder=-3;if(site.data?.pvs)m.userData.cell=+key.split(':')[1];
+    g.setAttribute('aInst',new T.InstancedBufferAttribute(I,4));g.boundingBox=bb;g.boundingSphere=bb.getBoundingSphere(new T.Sphere());m.frustumCulled=true;m.receiveShadow=true;m.renderOrder=-3;if(site.data?.pvs)m.userData.cell=+key.split(':')[1];
     // 遠的一段換成簡化模型（共用實例資料）
     const lo=geo['1'+k]&&geo['1'+k].clone();if(lo){lo.setAttribute('aInst',g.attributes.aInst);lo.boundingBox=bb;lo.boundingSphere=g.boundingSphere;}m.userData.spel={hi:g,lo,c:bb.getCenter(new T.Vector3()),r:bb.getSize(new T.Vector3()).length()/2};site.near.add(m);(site.spel||=[]).push(m);}
 });}
@@ -502,6 +515,7 @@ function loadNear(s){if(s.st.near)return;s.st.near=1;const fail=()=>{s.st.near=s
   getJSON(PATH+s.w.id+'.json').then(d=>{const first=!s.data;s.data=d;if(first)dressUp(d);
     gltf(s.w.id+'_near.glb',g=>{let geo=null;const real=[];g.scene.traverse(m=>{if(!m.isMesh)return;const q=dressGeometry(m.geometry),k=(m.name+' '+m.parent.name).match(/\b(lime|bed|joint)\b/)?.[1];if(k)real.push([k,q]);else geo=q;});
       if(!geo)return;if(s.treeA&&geo.attributes.aCol)canopyShade(geo,s.treeA);s.near.add(chunks(geo,rockMaterial(s.w.kind,s.w),s.w.id==='cave'?7:5,d.pvs));for(const [k,q]of real)s.near.add(chunks(q,rockMaterial('clad',s.w,false,k),s.w.id==='cave'?7:5,d.pvs));s.real=real.map(r=>rockMaterial('clad',s.w,false,r[0]));
+      if(s.w.id==='cave')getJSON(PATH+'cave_out.json').then(o=>outerShell(s,[['near',geo,rockMaterial(s.w.kind,s.w)],...real.map(([k,q])=>[k,q,rockMaterial('clad',s.w,false,k)])],o)).catch(e=>console.warn('溶洞外皮',e.stack||e));
       if(s.w.id==='cave'){s.fx.add(glowworms(s,geo));s.fx.add(lightShaft(28,-151,25,5.0));s.fx.add(lightShaft(-15,-45,16,1.7));}
       s.st.nearReady=1;},fail);
   }).catch(fail);}
@@ -585,16 +599,17 @@ const visTier=()=>window.__gfxStatus?.level??7;
 function update(dt,t){
   const sea=W.isSea(),ice=G.loc==='ice',on=!ice&&G.state!=='home';
   W.camera.getWorldPosition(eye);const fly=api.view,bx=fly?fly.x:G.base.x,bz=fly?fly.z:G.base.z;drawHaze(t);
-  X.uHazeK.value=.00062+U.uFogDen.value*(sea?.040:.16)+Math.max(0,U.uMist.value-.5)*.0010+U.uRain.value*.0016;
+  X.uHazeK.value=(sea?.00104:.00062)+U.uFogDen.value*(sea?.040:.16)+Math.max(0,U.uMist.value-.5)*.0010+U.uRain.value*.0016;
   slowT-=dt;const scan=slowT<=0;if(scan)slowT=.35;
   W.camera.getWorldDirection(gd3);const camYaw=Math.atan2(-gd3.x,-gd3.z),pitch=Math.abs(gd3.y),camHalf=pitch>.72?3:Math.atan(Math.tan(W.camera.fov*Math.PI/360)*W.camera.aspect)/Math.max(.35,1-pitch*1.1);
   let best=null,bd=1e9;
   if(scan)sites.sort((a,b)=>a.dist-b.dist);   // 近的先下載
   for(const s of sites){
     const here=on&&(s.w.loc==='sea')===sea;s.root.visible=!!(here&&(s.st.farReady&&dressed(s,true)||s.st.nearReady&&dressed(s)));if(!here)continue;
+    if(sea&&s.dist>1150&&s.dist<1e8)s.root.visible=false;   // 已經完全融進海霧，不必再畫
     const dx=Math.max(0,Math.abs(bx-s.cx)-s.half*.72),dz=Math.max(0,Math.abs(bz-s.cz)-s.half*.72);s.dist=Math.hypot(dx,dz);if(s.dist<bd){bd=s.dist;best=s;}
     if(scan&&t>s.retry){loadFar(s);if(s.dist<430||s.w.id==='volcano')loadMap(s);if(s.dist<300||G.autoSail===s.w.id)loadNear(s);}
-    const wantNear=s.st.nearReady&&dressed(s)&&s.dist<(s.nearOn?250:215)*(tier()==='low'?.75:1);s.nearOn=wantNear;
+    const at=s.w.nearAt||215,wantNear=s.st.nearReady&&dressed(s)&&s.dist<(s.nearOn?at*1.16:at)*(tier()==='low'?.75:1);s.nearOn=wantNear;
     s.near.visible=wantNear;s.far.visible=!!s.st.farReady&&!wantNear;s.fx.visible=!!s.data&&s.dist<520;
     if(s.trees)s.grove.update(ge.set(s.dir*(eye.x-s.w.at[0]),eye.y,s.dir*(eye.z-s.w.at[1])),camYaw+(s.dir<0?Math.PI:0),camHalf,(tier()==='low'?.4:tier()==='mid'?.72:1)*(s.dist>260?.6:1),s.dist<900,(s.w.kind==='cave'||s.w.kind==='grotto')&&s.dist<30&&shade<.7?46:1e9);   // 進了洞，只剩洞口與天窗邊的樹看得到
     if(s.nearOn&&s.data?.pvs)visibleSet(s,s.dir*(eye.x-s.w.at[0]),s.dir*(eye.z-s.w.at[1]));

@@ -40,7 +40,7 @@
 if(typeof fetch==='function'&&typeof AbortController==='function'){
   const controller=new AbortController();
   const manual=new URL(location.href).searchParams.has('bootRetry');
-  const request=fetch('app_main.js?v=20261226134401',{
+  const request=fetch('app_main.js?v=20261226154308',{
     signal:controller.signal,mode:'same-origin',cache:manual?'reload':'force-cache',priority:'high'
   });
   request.catch(()=>{});
@@ -51,7 +51,7 @@ if(typeof fetch==='function'&&typeof AbortController==='function'){
 /* 3D 引擎（六十萬位元組的程式）：依內容指紋存在手機，更新遊戲版本時不必重抓；第一次從鏡像抓，
    2.5 秒沒有回應就同時向本站要，誰先到用誰。每一份都核對指紋，對不上就不用。 */
 window.__engine=(()=>{
-  const files=[["vendor/three.min.js","dc43b1a25df6212e"],["vendor/GLTFLoader.js","004fb02161be4093"],["vendor/DRACOLoader.js","682abe1be3e4e3b0"],["vendor/SkeletonUtils.js","cc2e2e1a3183ab55"],["vendor/RGBELoader.js","f6ba8cf5df528f1f"]],mirror=/\.github\.io$/.test(location.hostname)?"https://cdn.jsdelivr.net/gh/onerkk/swamp-angler@3271b524cb0bd40fa0abdd3fdc9ddf56c91c351f/":'',NAME='swamp-angler-engine';
+  const files=[["vendor/three.min.js","dc43b1a25df6212e"],["vendor/GLTFLoader.js","004fb02161be4093"],["vendor/DRACOLoader.js","682abe1be3e4e3b0"],["vendor/SkeletonUtils.js","cc2e2e1a3183ab55"],["vendor/RGBELoader.js","f6ba8cf5df528f1f"]],mirror=/\.github\.io$/.test(location.hostname)?"":'',NAME='swamp-angler-engine';
   const hex=async text=>{try{const d=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));return [...new Uint8Array(d)].map(b=>b.toString(16).padStart(2,'0')).join('').slice(0,16);}catch(_){return '';}};
   const get=async(url,sum)=>{const r=await fetch(url,{credentials:'omit'});if(!r.ok)throw new Error('HTTP '+r.status);const text=await r.text(),got=await hex(text);if(got&&got!==sum)throw new Error('內容不符');return text;};
   const run=(text,name)=>{const el=document.createElement('script');el.dataset.src=new URL(name,location.href).href;el.textContent=text+'\n//# sourceURL='+name;document.head.appendChild(el);el.remove();};
@@ -100,7 +100,9 @@ window.FIREBASE_CFG={apiKey:"AIzaSyD2ODyGgWFcnyNUzc-I0C3mynlu45vfNC8",authDomain
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--glass:rgba(10,16,13,.55);--bg:#0b1210}}
 :root[data-theme="dark"]{--glass:rgba(10,16,13,.55);--bg:#0b1210}
 *,*::before,*::after{box-sizing:border-box}
-html,body{height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--fg);font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;touch-action:none;overscroll-behavior:none}
+/* 圖示字型：介面裡的小圖示統一用同一套單色線條（Noto Emoji，OFL），顏色跟著文字，不再是各家手機長得不一樣的彩色表情符號 */
+@font-face{font-family:"SwampIcons";src:url(fonts/icons.woff2) format("woff2");font-display:block;unicode-range:U+231A-231B,U+23E9-23FA,U+2600-2604,U+2607-263F,U+2641,U+2643-2664,U+2666-2712,U+2714-2716,U+2718-27BF,U+2B00-2B55,U+1F000-1FAFF}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--fg);font-family:"SwampIcons","Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;touch-action:none;overscroll-behavior:none}
 html{scroll-padding-top:env(safe-area-inset-top,0px)}
 #c{position:fixed;top:0;right:0;bottom:0;left:0;width:100%;height:100%;display:block}
 .hidden{display:none!important}
@@ -140,6 +142,7 @@ body{--act-size:104px;--act-base:calc(env(safe-area-inset-bottom,0px) + 24px);--
 #catch{position:fixed;top:0;right:0;bottom:0;left:0;z-index:7;display:flex;flex-direction:column;justify-content:space-between;pointer-events:none;padding:calc(env(safe-area-inset-top,0px) + 66px) 14px calc(env(safe-area-inset-bottom,0px) + 16px)}
 #catchPanel{display:contents}
 #catchView{display:none}
+.tg.thing .lv{padding:8px 15px}.tg.thing .lv small{display:none}.tg.thing .lv b{font-size:27px;line-height:1}
 #tag{align-self:center;display:flex;transform:skewX(-12deg);filter:drop-shadow(0 6px 14px rgba(0,0,0,.5));animation:tagIn .5s cubic-bezier(.2,1.4,.4,1) both}
 .tg .lv{background:#f4f1ea;color:#16191b;padding:6px 13px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1}
 .tg .lv>*{transform:skewX(12deg)}
@@ -1014,7 +1017,7 @@ window.__CDN={base:'https://cdn.jsdelivr.net/gh/onerkk/swamp-angler@main/',on:fa
   <button id="startBtn" disabled>正在載入遊戲…</button>
   <script>
 // 錯誤直接顯示在載入畫面上（手機看不到主控台）：有問題時截圖就能看出原因
-window.__ERRS=[]; window.addEventListener('error',e=>{ try{ const m=(e.message||'')+' @'+((e.filename||'').split('/').pop())+':'+(e.lineno||''); window.__ERRS.push(m); const t=document.getElementById('loadErr'); if(t){ t.style.display='block'; t.textContent='⚠️ 發生錯誤：'+window.__ERRS.slice(-3).join(' ｜ '); } }catch(x){} });
+window.__ERRS=[]; window.addEventListener('error',e=>{ try{ const m=(e.message||'')+' @'+((e.filename||'').split('/').pop())+':'+(e.lineno||''); window.__ERRS.push(m); const t=document.getElementById('loadErr'); if(t){ t.style.display='block'; t.textContent='⚠ 發生錯誤：'+window.__ERRS.slice(-3).join(' ｜ '); } }catch(x){} });
 window.addEventListener('unhandledrejection',e=>{ try{ const r=e.reason, m=(r&&(r.message||r.code))||String(r); window.__ERRS.push('promise: '+m); }catch(x){} });
 </script>
 <div id="entryMeta">
@@ -1034,7 +1037,7 @@ window.__entry=(()=>{
   const el=id=>document.getElementById(id);
   const cover=el('intro'),wait=el('entryWait'),bar=el('entryBar'),value=el('entryValue');
   const label=el('entryStage'),clock=el('entryClock'),note=el('loadNote'),button=el('startBtn');
-  const total=Number('2665521');
+  const total=Number('2708117');
   let since=0,timer,previous=-1,entering=false;
   function tick(){
     const seconds=Math.floor((performance.now()-since)/1000);
@@ -1089,7 +1092,7 @@ window.__entry=(()=>{
 /* The document and game script can come from separate cache generations.
    Fetch in parallel with the deferred engine, but start only one matching pair. */
 (async function loadGame(){
-  const version='20261226134401';
+  const version='20261226154308';
   const note=document.getElementById('loadNote'),button=document.getElementById('startBtn');
   const ui=window.__entry;
   const current=new URL(location.href);

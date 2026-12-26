@@ -61,7 +61,7 @@ const GROUND=new T.ShaderMaterial({extensions:{derivatives:true},
       if(cd<420.){float s1=n3(vec3(q.x*.33,q.y*.2,q.z*.85)),s2=n3(vec3(q.x*.33+.13,q.y*.2,q.z*.85));n=normalize(n+vec3((s1-s2)*.9,0.,(s1-.5)*.12)*hold);}}
     // 樹林遮光：樹越密、地面越暗；遠山用起伏本身的凹凸
     float shade=mix(1.,.42,vG.x*(1.-.6*uSnow));float dif=max(dot(n,uSun),0.)*shade;
-    vec3 sky=mix(uHz,uZe,.5+.42*n.y)*(.46+.54*n.y)*mix(1.,.62,vG.x*(1.-uSnow)),bounce=mix(vec3(.10,.10,.05),vec3(.42,.47,.55),uSnow)*(.5-.5*n.y)*uLight;
+    vec3 sky=(mix(uHz,uZe,.5+.42*n.y)+uFill)*(.46+.54*n.y)*mix(1.,.62,vG.x*(1.-uSnow)),bounce=mix(vec3(.10,.10,.05),vec3(.42,.47,.55),uSnow)*(.5-.5*n.y)*uLight;
     vec3 col=al*((sky+bounce)*vG.y*mix(1.,.45,uNight)+uLC*uSunK*dif*1.05);
     col+=al*vec3(.036,.055,.092)*uNight*(.45+.55*max(n.y,0.))*vG.y*mix(2.1-vG.x,2.3,uSnow);   // 夜裡的天光與雪地反光：看得出山形
     if(uSnow>0.&&cd<90.){vec3 H=normalize(normalize(cameraPosition-q)+uSun);float g=step(.988,h31(floor(q*52.)))*pow(max(dot(n,H),0.),6.);col+=uLC*uSunK*g*smoothstep(90.,20.,cd)*.9;}   // 雪晶閃光
@@ -71,7 +71,7 @@ const GROUND=new T.ShaderMaterial({extensions:{derivatives:true},
     if(toneMappingExposure>=0.)gl_FragColor.rgb=wHaze(gl_FragColor.rgb,vWP);
     #include <encodings_fragment>
    }`});
-GROUND.fragmentShader=GROUND.fragmentShader.replace('uniform float uSunK,uLight,uNight,uRainK,uSnow,uT;','uniform float uSunK,uLight,uNight,uRainK,uSnow,uT;uniform vec4 uLamp;');
+GROUND.fragmentShader=GROUND.fragmentShader.replace('uniform float uSunK,uLight,uNight,uRainK,uSnow,uT;','uniform float uSunK,uLight,uNight,uRainK,uSnow,uT;uniform vec4 uLamp;uniform vec3 uFill;');
 const RINGS=[-15,-7,-3,-1,.4,1.6,3,4.8,7,9.6,12.6,16,20,25,31,38,46,55,65,77,90,105,122,141,162,186,212,240,270,304,340,380,424,472,524,580,640,705,775,850,930,1015],NA=720,SEC=12;
 const sets={},jobs={};
 /* 對岸的蘆葦只有二三十個像素高：每叢取其中九片葉子，每片簡化成兩個三角形 */
@@ -125,7 +125,7 @@ function* build(kind){
     {const prev=W.reedMesh.material.onBeforeCompile;far.onBeforeCompile=(sh,r)=>{prev&&prev(sh,r);sh.uniforms.uHaze=X.uHaze;sh.uniforms.uHazeK=X.uHazeK;   // 對岸的蘆葦也要蒙上同一層空氣，不然水平線上會浮著一排黑刷子
       sh.vertexShader='varying vec3 vFar;\n'+sh.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\nvFar=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;');
       sh.fragmentShader='varying vec3 vFar;\n'+WON.HAZE+'\n'+sh.fragmentShader.replace('#include <encodings_fragment>','if(toneMappingExposure>=0.)gl_FragColor.rgb=wHaze(gl_FragColor.rgb,vFar);\n#include <encodings_fragment>');};far.customProgramCacheKey=()=>'far-reed';}
-    for(const k in bins){const L=bins[k],src=W.reedMesh,g=thinReeds(src.geometry);const m=new T.InstancedMesh(g,far,L.length),b=new T.Box3();L.forEach((p,i)=>{const e=new T.Vector3(p[0],p[1]-.05,p[2]);m.setMatrixAt(i,m4.compose(e,q4.setFromAxisAngle(up,p[4]),new T.Vector3(p[3]*.8,p[3]*1.35,p[3]*.8)));b.expandByPoint(e);});b.expandByScalar(3);g.boundingBox=b;g.boundingSphere=b.getBoundingSphere(new T.Sphere());m.name='ShoreReeds';m.renderOrder=-1.9;m.receiveShadow=false;root.add(m);}}
+    for(const k in bins){const L=bins[k],src=W.reedMesh,g=thinReeds(src.geometry);const m=new T.InstancedMesh(g,far,L.length),b=new T.Box3();L.forEach((p,i)=>{const e=new T.Vector3(p[0],p[1]-.05,p[2]);m.setMatrixAt(i,m4.compose(e,q4.setFromAxisAngle(up,p[4]),new T.Vector3(p[3]*.8,p[3]*1.35,p[3]*.8)));b.expandByPoint(e);});b.expandByScalar(3);g.boundingBox=b;g.boundingSphere=b.getBoundingSphere(new T.Sphere());m.name='ShoreReeds';m.frustumCulled=true;m.renderOrder=-1.9;m.receiveShadow=false;root.add(m);}}
   W.scene.add(root);root.updateMatrixWorld(true);return sets[kind]={root,site,trees,n};
 }
 const eye=new T.Vector3(),dir=new T.Vector3();

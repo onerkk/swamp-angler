@@ -640,6 +640,11 @@ void main(){
   float lakeRough=0.;
   if(uSea<.5){
     // 湖面的風紋：同一張波譜貼圖取三個尺度、三個方向。有的地方被風吹皺、有的地方平靜（ruff），像真的湖一樣一片一片
+    #ifdef SPECTRUM
+    // 每道波各走各的：風向轉動只改強弱，水面不會整片側滑
+    float rr,k=uWave*mix(.52,1.28,smoothstep(.12,.95,ruff))*(1.-.85*dw);vec2 e1=dFdx(p),e2=dFdy(p);
+    g+=rippleSlope(p,footprint,abs(e1.x*e2.y-e1.y*e2.x)/max(footprint,1e-5),k,rr);lakeRough=sqrt(rr)*.8;
+    #else
     vec2 cr=vec2(-wd.y,wd.x),q=vec2(dot(p,wd),dot(p,cr));
     float a=smoothstep(.45,1.8,footprint),b=smoothstep(.15,.75,footprint),c=smoothstep(.045,.26,footprint);
     vec2 s=waveSlope(q/6.9-vec2(uTime*.080,uTime*.006),.25)*.22*(1.-a)+waveSlope(q/2.3-vec2(uTime*.20,-uTime*.03),-.55)*.27*(1.-b);
@@ -647,6 +652,7 @@ void main(){
     float k=amp*(.55+.75*uWind.z);g+=(s.x*wd+s.y*cr)*k;
     // 太遠、解析不到的小波不丟掉：變成粗糙度，讓倒影散開、反光變寬
     lakeRough=k*(.065*a+.079*b+.068*c);
+    #endif
   }
   if(uDetail>.5){
   if(uRain > 0.01){
@@ -694,8 +700,13 @@ void main(){
     F*=1.-.3*uRain;
   }else F=(.02+.98*pow(1.-NdV,5.*exp(-2.69*lakeRough)))/(1.+22.7*pow(lakeRough,1.5))*(1.-.12*uRain);
   vec3 R = reflect(-V, N); R.y = abs(R.y)*.9+.015+seaRough*uSea*(.35+.9*smoothstep(20.,240.,dist))+lakeRough*.9; R = normalize(R);
+  #ifdef SPECTRUM
+  // 天空與遠山的倒影取自預先畫好的小圖（ocean.js），不再每個像素重算整片天空；少用七張貼圖，湖面與村子都輕很多
+  vec3 refl=skyMap(R,clamp(log2(max(lakeRough*300.,1.)),.4,6.));
+  #else
   envSoft=uSea>.5?mix(5.4,6.4,smoothstep(.05,.24,seaRough)):1.2+26.*lakeRough;
   vec3 refl = envRay(vW, R, false, true);
+  #endif
   envSoft=0.;
   refl*=openSky;
   refl = mix(refl, vec3(dot(refl, vec3(0.3, 0.59, 0.11))), 0.35*uRain*uSea);   // 雨打花的海面把天空反得糊而灰
@@ -966,7 +977,11 @@ void main(){
     float spark=smoothstep(.62,.9,noise2(p*13.+uTime*.6))*.5;
     col+=vec3(.03,.42,1.0)*(disturbed*(.35+1.1*bn)+spark*disturbed+smoothstep(.34,.6,bn)*.10)*uGlowTide*(1.-smoothstep(30.,170.,dist)); }
   float mist = uMist*mix(.4,.17,uDay*(1.-uRain)*smoothstep(.1,.5,uSunDir.y))*smoothstep(12.0, 90.0, dist);
+  #ifdef SPECTRUM
+  vec3 fogC=skyMap(normalize(vec3(-V.x,.030,-V.z)),5.2);
+  #else
   vec3 fogC = uPhoto > 0.5 ? photoHaze(vec3(-V.x, 0.015, -V.z)) : fogColor(-V);
+  #endif
   // The unresolved part scatters the horizon radiance, leaving the near
   // reflection and local ripple contrast intact.
   col = mix(col,fogC,unresolved*F*.34*mix(1.,openSky,isleK));
@@ -1033,7 +1048,7 @@ const player = new T.Group(); player.position.set(0, EYE_Y, 0); scene.add(player
 const head = new T.Group(); head.rotation.x = -0.16; player.add(head); head.add(camera);
 
 const V = () => new T.Vector3();
-const U = { uTime:{value:0}, uSunDir:{value:new T.Vector3(0,1,0)}, uLightCol:{value:V()}, uSunDisk:{value:new T.Vector3(0,1,0)},
+const U = { uFill:{value:new T.Vector3()},uTime:{value:0}, uSunDir:{value:new T.Vector3(0,1,0)}, uLightCol:{value:V()}, uSunDisk:{value:new T.Vector3(0,1,0)},
   uSunCol:{value:V()}, uMoonDir:{value:new T.Vector3(0,1,0)}, uMoonCol:{value:V()}, uZenith:{value:V()}, uHorizon:{value:V()},
   uGlow:{value:V()}, uFogCol:{value:V()}, uFogDen:{value:0.01}, uMist:{value:0.5}, uDay:{value:1}, uCloud:{value:0.45}, uCloudPlate:{value:null},uCloudReady:{value:0},uOvcA:{value:null}, uOvcB:{value:null}, uOvcK:{value:0}, uSunVis:{value:1}, uEye:{value:new T.Vector3(0,2.4,0)}, uRain:{value:0},uDetail:{value:1},uWaterLOD:{value:0},uBoat:{value:new T.Vector4(0,0,0,0)}, uWind:{value:new T.Vector3(1,0,.15)}, uCloudOff:{value:new T.Vector2()}, uCShadow:{value:0}, uBandA:{value:null}, uBandB:{value:null}, uHzA:{value:null}, uHzB:{value:null}, uFullA:{value:null}, uFullB:{value:null}, uCoveField:{value:null}, uCoveUV:{value:new T.Vector4()}, uPMix:{value:0}, uPhoto:{value:0}, uYaw:{value:.25}, uExpo:{value:1}, uSea:{value:0}, uSeaCol:{value:new T.Vector3(.012,.075,.13)}, uReef:{value:0}, uNight:{value:0}, uNightDeep:{value:.1}, uLakeRelief:{value:null}, uHasRelief:{value:0}, uPhotoDayDir:{value:V()}, uPhotoPhase:{value:V()}, uPanoOffset:{value:V()}, uMoonK:{value:0}, uBio:{value:0}, uMoonTide:{value:0},uReel:{value:new T.Vector4(0,0,0,0)},uReelSun:{value:V()},uReelMoon:{value:null},uStoryFlow:{value:new T.Vector4(0,0,0,0)}, uLightK:{value:1} };
 
@@ -1065,10 +1080,12 @@ function waveTexture(im){const N=512,d=waveData;if(im){const cv=document.createE
   for(let y=0;y<N;y++)for(let x=0;x<N;x++){const i=(y*N+x)*4,j=((N-1-y)*N+x)*4;d[i]=q[j];d[i+1]=q[j+1];d[i+2]=q[j+2];}}
   const t=new T.DataTexture(d,N,N,T.RGBAFormat);t.wrapS=t.wrapT=T.RepeatWrapping;t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());t.needsUpdate=true;return t;}
 WU.uWaveTex.value=waveTexture();
+/* 細浪與外海水面（ocean.js）：每格一張真的波譜，湖和海共用；外海另有自己的著色器 */
+const ocean=renderer.capabilities.isWebGL2?createOcean({T,renderer,U,WU,common:SH.common}):null;
 new T.ImageLoader().load('models/wonders/tex/water.webp',im=>{const old=WU.uWaveTex.value;WU.uWaveTex.value=waveTexture(im);old.dispose();waterRelief=true;});
 const NOISE2=/float noise2\(vec2 p\)\{[^}]*\}/;
 const waterFS=renderer.capabilities.isWebGL2?SH.common.replace(NOISE2,`uniform sampler2D uWaveTex;
-float noise2(vec2 p){vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return textureLod(uWaveTex,(i+f+.5)*.001953125,0.).a;}`)+SH.waterFS.replace(/uniform sampler2D uWaveTex;[^\n]*\n/,''):SH.common+SH.waterFS;
+float noise2(vec2 p){vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return textureLod(uWaveTex,(i+f+.5)*.001953125,0.).a;}`)+SH.waterFS.replace(/uniform sampler2D uWaveTex;[^\n]*\n/,'').replace('vec2 waveSlope(','#define SPECTRUM\n'+RIPPLE_GLSL+SKYMAP_GLSL+'\nvec2 waveSlope('):SH.common+SH.waterFS;
 const waterMat = new T.ShaderMaterial({uniforms:WU, vertexShader:SH.waterVS, fragmentShader:waterFS, extensions:{derivatives:true}, depthWrite:false});
 // The near grid owns everything inside 139 m. Leave a narrow overlap
 // for the exact radial test instead of rasterising two full water surfaces.
@@ -1195,6 +1212,7 @@ function setTime(hour, force){
     hemi.groundColor.setRGB(bounce*.90,bounce,bounce*.97);
     /* 黃昏前後：太陽低，照不到的地方靠整片亮著的天空補光。少了這一份，村子和樹蔭會黑成一片（實景裡陰影約是亮處的一半，不是五分之一） */
     const gold=sstep(15.2,16.9,h)*(1-sstep(18.0,19.1,h))+sstep(5.2,6.3,h)*(1-sstep(7.2,8.6,h))*.7;
+    {const f=gold*(1-.5*wx.rain);U.uFill?.value.set(.30*f,.235*f,.175*f);}   // 自己寫著色器的地面與樹用同一份補光
     hemi.color.r*=1+.22*gold;hemi.color.g*=1+.06*gold;hemi.groundColor.multiplyScalar(1+.9*gold);
     hemi.intensity=(.34+.48*o.light)*(1+wx.cloud*.28)*(1+1.05*gold)*(globalThis.window?.__effectBudget?.environment===false?1.65:1.0);
     info.light=o.light; } }
@@ -1226,6 +1244,7 @@ function update(dt, t){
   syncOutdoorCamera();
   { const w=U.uWind.value, k=(.002+.01*w.z)*dt; U.uCloudOff.value.x+=w.x*k; U.uCloudOff.value.y+=w.y*k; }
   WU.uRipCount.value=ripS.tick(dt,rip,U.uDetail.value>.5?12:4);
+  ocean?.update(dt,t,seaMode);
 }
 
 let pr = window.__resourcePolicy?.mobile?1:Math.min(window.devicePixelRatio || 1, 2), lw = 0, lh = 0;renderer.setPixelRatio(pr);
@@ -1349,7 +1368,7 @@ function warmFrame(){
   if(!renderer.beginBudget)return;renderer.beginBudget(6,24e6);renderer.asyncShaders=true;primeHidden=400;
   try{draw();}finally{renderer.asyncShaders=false;primeHidden=0;}
 }
-function draw(){prepareScene(scene);const updateWorld=scene.autoUpdate;const oldEnv=scene.environment;if(window.__effectBudget?.environment===false)scene.environment=null;const auto=renderer.shadowMap.autoUpdate,request=renderer.shadowMap.needsUpdate;
+function draw(){if(ocean)pickWater();prepareScene(scene);const updateWorld=scene.autoUpdate;const oldEnv=scene.environment;if(window.__effectBudget?.environment===false)scene.environment=null;const auto=renderer.shadowMap.autoUpdate,request=renderer.shadowMap.needsUpdate;
  try{
   /* Assign the rod before any pass. Otherwise the first reflection and main
      view compile and draw it as world scenery, then draw it again in hand. */
@@ -1416,18 +1435,21 @@ const passStats=window.__passStats={sub:{ms:0,calls:0,tris:0},refl:{ms:0,calls:0
 function pass(name,fn){const info=renderer.info,c0=info.render.calls,t0=info.render.triangles,n0=performance.now();fn();const st=passStats[name];st.ms=+(performance.now()-n0).toFixed(2);st.calls=info.render.calls-c0;st.tris=info.render.triangles-t0;}
 
 function suspendEffects(){if(typeof godRays!=='undefined')godRays.release();if(typeof film!=='undefined')film.release();if(typeof taa!=='undefined')taa.release();if(typeof frameGrab!=='undefined')frameGrab.release();releaseSceneGPU(scene);if(sunLight.shadow.map){sunLight.shadow.map.dispose();sunLight.shadow.map=null;}lastShadow=-Infinity;reflRT.setSize(4,4);WU.uReflOn.value=0;submerged.target.setSize(4,4);WU.uSubmergedOn.value=0;radiance.release();}
-function resetGraphics(){suspendEffects();if(envRT){envRT.dispose();envRT=null;scene.environment=null;}envJobs.reset();invalidateEnvironment();}
+function resetGraphics(){suspendEffects();ocean?.reset();if(envRT){envRT.dispose();envRT=null;scene.environment=null;}envJobs.reset();invalidateEnvironment();}
 function setIce(on){if(on)ripS.clear();water.visible=!on;seaGrid.visible=!on;}
 function setSea(on){
   if(on&&!reefBedTex){
     reefBedTex=bedTexture('models/home/coral_gravel_Diffuse.jpg',4);
   }
   WU.uLakeBed.value=on?reefBedTex:bedTex;
-  if(!!on!==!!seaMode)ripS.clear(); seaMode=on; U.uSea.value=on?1:0; seaGrid.visible=water.visible; if(on){ WU.uDeep.value.set(.006,.03,.06); WU.uScatter.value.set(.02,.10,.12); } else { WU.uDeep.value.set(.013,.018,.011); WU.uScatter.value.set(.030,.044,.026); } }
+  if(!!on!==!!seaMode)ripS.clear(); seaMode=on; U.uSea.value=on?1:0; seaGrid.visible=water.visible; if(on){ WU.uDeep.value.set(.006,.03,.06); WU.uScatter.value.set(.02,.10,.12); } else { WU.uDeep.value.set(.013,.018,.011); WU.uScatter.value.set(.030,.044,.026); }
+  if(ocean){pickWater();if(on)ocean.sky.update(U.uTime.value,true);} }
+/* 外海用自己的水面；劇情影片（uReel）的水面效果寫在原本那支著色器裡 */
+function pickWater(){const own=ocean&&seaMode&&!(U.uReel?.value.x>.5);water.material=own?ocean.far:waterMat;seaGrid.material=own?ocean.near:seaMat;}
 let photoHook=null;
 function invalidateEnvironment(){wxDirty=true;}
 function setPhotoHook(f){ photoHook=f;wxDirty=true; }
-function setPhotoActive(){ wxDirty=true;envHour=-99;U.uPhoto.value=1; skyMat.toneMapped=false; skyMat.needsUpdate=true; waterMat.toneMapped=false; waterMat.needsUpdate=true; seaMat.toneMapped=false; seaMat.needsUpdate=true; }
+function setPhotoActive(){ wxDirty=true;envHour=-99;U.uPhoto.value=1; skyMat.toneMapped=false; skyMat.needsUpdate=true; waterMat.toneMapped=false; waterMat.needsUpdate=true; seaMat.toneMapped=false; seaMat.needsUpdate=true; ocean?.photo(); }
 /* 風力同時決定浪高。避風處（峽灣、溶洞）把有效風力往下壓，海面、浮標與船身仍取樣同一組波。 */
 let shelter=0;function setShelter(k){shelter=k;}
 function setWind(x,z,s){ const calm=seaMode?-.34:0; U.uWind.value.set(x,z,s+(calm-s)*shelter); }
@@ -1435,5 +1457,5 @@ function setWind(x,z,s){ const calm=seaMode?-.34:0; U.uWind.value.set(x,z,s+(cal
 const WT={d:new T.Vector3(.013,.018,.011),s:new T.Vector3(.030,.044,.026)};
 function setWaterTint(d,s){ WT.d.set(d[0],d[1],d[2]); WT.s.set(s[0],s[1],s[2]); }
 function tintTick(dt){ const k=Math.min(1,dt*.6); WU.uDeep.value.lerp(WT.d,k); WU.uScatter.value.lerp(WT.s,k); }
-return Object.assign(api,{ WU,warm:warmFrame,handLayer:VM,waterReady:()=>waterRelief,setShelter,setCover,sunLight,hemi,drawVisibility,storyStage, syncOutdoorCamera,godRays,raysOn,setEffects,prepareScene,updateEnvironment,resetGraphics,suspendEffects,invalidateEnvironment,interiorReflection,radiance,qualityTextures,setWaterDetail,optics,setShadows,submerged,setWaterTint, tintTick, setIce, setRefl, reflHide:o=>reflHide.push(o), setSea, isSea:()=>seaMode, setPhotoHook, setPhotoActive, setWind, setWeather, renderer, scene, camera, player, head, U, EYE_Y, shoreR, lakeRadius:shoreR0, setTime, update, addRipple, swell, resize, setPR, getPR:()=>pr, setHeldCatch:o=>{heldCatch=o;}, render, info });
+return Object.assign(api,{ WU,ocean,warm:warmFrame,handLayer:VM,waterReady:()=>waterRelief,setShelter,setCover,sunLight,hemi,drawVisibility,storyStage, syncOutdoorCamera,godRays,raysOn,setEffects,prepareScene,updateEnvironment,resetGraphics,suspendEffects,invalidateEnvironment,interiorReflection,radiance,qualityTextures,setWaterDetail,optics,setShadows,submerged,setWaterTint, tintTick, setIce, setRefl, reflHide:o=>reflHide.push(o), setSea, isSea:()=>seaMode, setPhotoHook, setPhotoActive, setWind, setWeather, renderer, scene, camera, player, head, U, EYE_Y, shoreR, lakeRadius:shoreR0, setTime, update, addRipple, swell, resize, setPR, getPR:()=>pr, setHeldCatch:o=>{heldCatch=o;}, render, info });
 }

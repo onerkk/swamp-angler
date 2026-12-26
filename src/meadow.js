@@ -44,7 +44,7 @@ for(let cx=0;cx<NX;cx++)for(let cz=0;cz<NZ;cz++){
   list.forEach((L,t)=>{if(!L.length)return;for(let i=L.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[L[i],L[j]]=[L[j],L[i]];}
     const g=new T.BufferGeometry(),src=kinds[t];for(const a in src.attributes)g.setAttribute(a,src.attributes[a]);g.setIndex(src.index);const im=new T.InstancedMesh(g,mat,L.length),gl=new Float32Array(L.length*4),bb=new T.Box3(),v=new T.Vector3(),c=new T.Color();
     L.forEach(([x,z,s],i)=>{const y=groundY(x,z);q.position.set(x,y,z);q.rotation.set((rnd()-.5)*.25,rnd()*6.283,(rnd()-.5)*.25);q.scale.set(s,s*(.85+.3*rnd()),s);q.updateMatrix();im.setMatrixAt(i,q.matrix);gl.set(glow4(x,z),i*4);bb.expandByPoint(v.set(x,y,z));const hue=vn(x*.23+40,z*.23+11),sh=1-.45*shadeAt(x,z);im.setColorAt(i,c.setRGB((.86+.42*hue)*sh,(1.02-.10*hue)*sh,(.92-.22*hue)*sh));});
-    g.setAttribute('_glow',new T.InstancedBufferAttribute(gl,4));bb.expandByScalar(.5);g.boundingBox=bb;g.boundingSphere=bb.getBoundingSphere(new T.Sphere());im.name='meadow';im.receiveShadow=true;im.castShadow=false;im.matrixAutoUpdate=false;im.renderOrder=-1.7;root.add(im);cells.push({im,n:L.length,c:g.boundingSphere.center,t});});
+    g.setAttribute('_glow',new T.InstancedBufferAttribute(gl,4));bb.expandByScalar(.5);g.boundingBox=bb;g.boundingSphere=bb.getBoundingSphere(new T.Sphere());im.name='meadow';im.frustumCulled=true;   /* 實例網格預設不做視錐裁切，要自己打開：不然背後的草也一直在畫 */ im.receiveShadow=true;im.castShadow=false;im.matrixAutoUpdate=false;im.renderOrder=-1.7;root.add(im);cells.push({im,n:L.length,c:g.boundingSphere.center,t});});
 }
 /* 落葉與小枝：樹下最多，步道邊也有 */
 let leaves=null;

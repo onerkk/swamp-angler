@@ -100,7 +100,9 @@ window.FIREBASE_CFG={apiKey:"AIzaSyD2ODyGgWFcnyNUzc-I0C3mynlu45vfNC8",authDomain
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--glass:rgba(10,16,13,.55);--bg:#0b1210}}
 :root[data-theme="dark"]{--glass:rgba(10,16,13,.55);--bg:#0b1210}
 *,*::before,*::after{box-sizing:border-box}
-html,body{height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--fg);font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;touch-action:none;overscroll-behavior:none}
+/* 圖示字型：介面裡的小圖示統一用同一套單色線條（Noto Emoji，OFL），顏色跟著文字，不再是各家手機長得不一樣的彩色表情符號 */
+@font-face{font-family:"SwampIcons";src:url(fonts/icons.woff2) format("woff2");font-display:block;unicode-range:U+231A-231B,U+23E9-23FA,U+2600-2604,U+2607-263F,U+2641,U+2643-2664,U+2666-2712,U+2714-2716,U+2718-27BF,U+2B00-2B55,U+1F000-1FAFF}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--fg);font-family:"SwampIcons","Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;touch-action:none;overscroll-behavior:none}
 html{scroll-padding-top:env(safe-area-inset-top,0px)}
 #c{position:fixed;top:0;right:0;bottom:0;left:0;width:100%;height:100%;display:block}
 .hidden{display:none!important}
@@ -140,6 +142,7 @@ body{--act-size:104px;--act-base:calc(env(safe-area-inset-bottom,0px) + 24px);--
 #catch{position:fixed;top:0;right:0;bottom:0;left:0;z-index:7;display:flex;flex-direction:column;justify-content:space-between;pointer-events:none;padding:calc(env(safe-area-inset-top,0px) + 66px) 14px calc(env(safe-area-inset-bottom,0px) + 16px)}
 #catchPanel{display:contents}
 #catchView{display:none}
+.tg.thing .lv{padding:8px 15px}.tg.thing .lv small{display:none}.tg.thing .lv b{font-size:27px;line-height:1}
 #tag{align-self:center;display:flex;transform:skewX(-12deg);filter:drop-shadow(0 6px 14px rgba(0,0,0,.5));animation:tagIn .5s cubic-bezier(.2,1.4,.4,1) both}
 .tg .lv{background:#f4f1ea;color:#16191b;padding:6px 13px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1}
 .tg .lv>*{transform:skewX(12deg)}

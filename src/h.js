@@ -221,14 +221,14 @@ rainFilm(mudMat);
 /* 岸上的土：同一張泥土照片用兩種比例疊起來，看不出重複；太紅的地方拉回灰褐；長青苔和短草的地方換成草皮照片，邊緣跟著地面紋理參差 */
 {const prev=mudMat.onBeforeCompile,key=mudMat.customProgramCacheKey(),turf={value:rep(tl.load('models/wonders/tex/grass_d.jpg'),1,1,true)};
  mudMat.customProgramCacheKey=()=>key+'-soil';
- mudMat.onBeforeCompile=function(sh,r){prev.call(this,sh,r);sh.uniforms.uTurf=turf;
+ mudMat.onBeforeCompile=function(sh,r){prev.call(this,sh,r);sh.uniforms.uTurf=turf;sh.uniforms.uFill=W.U.uFill;
   sh.vertexShader='varying vec3 vSoil;\n'+sh.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\nvSoil=(modelMatrix*vec4(transformed,1.)).xyz;');
-  sh.fragmentShader='uniform sampler2D uTurf;varying vec3 vSoil;float sh2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float sn2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(sh2(i),sh2(i+vec2(1.,0.)),f.x),mix(sh2(i+vec2(0.,1.)),sh2(i+1.),f.x),f.y);}\n'+sh.fragmentShader.replace('#include <map_fragment>',`
+  sh.fragmentShader='uniform sampler2D uTurf;uniform vec3 uFill;varying vec3 vSoil;float sh2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float sn2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(sh2(i),sh2(i+vec2(1.,0.)),f.x),mix(sh2(i+vec2(0.,1.)),sh2(i+1.),f.x),f.y);}\n'+sh.fragmentShader.replace('#include <map_fragment>',`
    {vec3 a0=mapTexelToLinear(texture2D(map,vUv)).rgb,a1=mapTexelToLinear(texture2D(map,vUv.yx*.41+.37)).rgb,so=mix(a0,a1,.42);float n=sn2(vSoil.xz*.42+3.)*.62+sn2(vSoil.xz*1.35)*.38,l=dot(so,vec3(.3,.55,.15));
     so=mix(vec3(l),so,.52)*vec3(.98,.95,.88)*(.82+.40*sn2(vSoil.xz*.19+8.));
     vec3 tf=mapTexelToLinear(texture2D(uTurf,vSoil.xz*.52)).rgb*.62+mapTexelToLinear(texture2D(uTurf,vSoil.zx*.17+.4)).rgb*.38;
     float g=smoothstep(.34,.60,n+(l-.12)*.9)*smoothstep(.10,.42,vSoil.y);so=mix(so,tf*vec3(.60,.86,.42),g*.78);
-    diffuseColor.rgb*=so;}`);};}
+    diffuseColor.rgb*=so;}`).replace('#include <lights_fragment_end>','#include <lights_fragment_end>\nreflectedLight.indirectDiffuse+=diffuseColor.rgb*uFill*2.1;');};}
 // The bank is drawn before the lake. Only the submerged part can be hidden
 // by water. In particular, camera elevation no longer decides where land ends.
 const cove=lakeCove(T),groundY=cove.surface;

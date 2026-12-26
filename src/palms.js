@@ -54,7 +54,7 @@ function plant(root,list){
   const sets=[],m=material(),tm=new T.Matrix4(),q=new T.Quaternion(),up=new T.Vector3(0,1,0),v=new T.Vector3(),sc=new T.Vector3(),KINDS=4;
   for(let k=0;k<KINDS;k++){const L=list.filter((_,i)=>i%KINDS===k);if(!L.length)continue;
     const mats=L.map(p=>{const h=p[3]*1.28;return tm.clone().compose(v.set(p[0],p[1]-.18,p[2]),q.setFromAxisAngle(up,p[4]),sc.set(h,h,h));}),box=new T.Box3();for(const p of L)box.expandByPoint(v.set(p[0],p[1],p[2]));box.expandByScalar(11);
-    const make=lod=>{const g=geometry(k+1,lod);g.boundingBox=box;g.boundingSphere=box.getBoundingSphere(new T.Sphere());const im=new T.InstancedMesh(g,m,L.length);im.castShadow=!lod;im.receiveShadow=true;im.renderOrder=-3;im.name='Palm-'+k+(lod?'-far':'');im.count=0;root.add(im);return im;};
+    const make=lod=>{const g=geometry(k+1,lod);g.boundingBox=box;g.boundingSphere=box.getBoundingSphere(new T.Sphere());const im=new T.InstancedMesh(g,m,L.length);im.frustumCulled=true;im.castShadow=!lod;im.receiveShadow=true;im.renderOrder=-3;im.name='Palm-'+k+(lod?'-far':'');im.count=0;root.add(im);return im;};
     sets.push({L,mats,hi:make(0),lo:make(1)});}
   let last=null;
   const update=e=>{if(last&&Math.hypot(e.x-last.x,e.z-last.z)<3&&Math.abs(e.y-last.y)<4)return;last={x:e.x,y:e.y,z:e.z};

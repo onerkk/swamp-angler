@@ -58,7 +58,7 @@ function buildColony(){
   mat.customProgramCacheKey=()=>'penguin';
   colony=new T.InstancedMesh(models.penguin,mat,spots.length);const m4=new T.Matrix4(),q=new T.Quaternion(),up=new T.Vector3(0,1,0),sc=new T.Vector3();const bb=new T.Box3();
   spots.forEach((p,i)=>{m4.compose(tv.set(p[0],p[1]-.02,p[2]),q.setFromAxisAngle(up,p[3]),sc.setScalar(p[4]*1.12));colony.setMatrixAt(i,m4);bb.expandByPoint(tv);});bb.expandByScalar(1);
-  colony.geometry=models.penguin.clone();colony.geometry.boundingBox=bb;colony.geometry.boundingSphere=bb.getBoundingSphere(new T.Sphere());colony.castShadow=true;colony.receiveShadow=true;colony.renderOrder=-3;colony.name='Penguins';colony.userData.spots=spots;s.near.add(colony);
+  colony.geometry=models.penguin.clone();colony.geometry.boundingBox=bb;colony.geometry.boundingSphere=bb.getBoundingSphere(new T.Sphere());colony.frustumCulled=true;colony.castShadow=true;colony.receiveShadow=true;colony.renderOrder=-3;colony.name='Penguins';colony.userData.spots=spots;s.near.add(colony);
 }
 /* 崖壁海鳥：繞著岩峰滑翔的一小群，隨最近的秘境搬家 */
 function buildFlock(){if(flock.length||!window.__MDL)return;for(let i=0;i<9;i++){const g=new T.Group();g.visible=false;g.rotation.order='YXZ';S.add(g);const rig=window.__MDL.attach(g,'gull',{len:.46,target:'+z',speed:1.3+.3*Math.sin(i*5)});flock.push({g,rig,a:i*.7+Math.random(),r:14+i*3.1+Math.random()*6,h:9+Math.random()*16,w:(.16+Math.random()*.10)*(i%4===3?-1:1),p:Math.random()*6});}}

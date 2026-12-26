@@ -159,7 +159,7 @@ function createDrawVisibility(T) {
     const {segments,lakeAmplitude,seaAmplitude}=g.userData.polarGrid;
     const z=uniforms.uWind.value.z;
     const height=.03+Math.abs(uniforms.uSea.value>.5?
-      seaAmplitude*(.55+1.3*z+1.5*Math.max(0,z-.6)):lakeAmplitude*(.45+1.8*z));
+      seaAmplitude*(1.15+2.6*Math.max(0,z-.42)):lakeAmplitude*(.45+1.8*z));
     let changed=false;
     for(const block of e.blocks)for(const cell of block.cells){
       cell.b.min.y=-height;cell.b.max.y=height;

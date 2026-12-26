@@ -665,7 +665,7 @@ function land(){
     fishPos(G.landFrom,-.05);P.splash(G.landFrom.x,0,G.landFrom.z,40,1.3);W.addRipple(G.landFrom.x,G.landFrom.z,1);
   }
   if(!Snd.fish('near')) Snd.splash(1.2); vib([30,40,30]); const g=G.fish.group; g.visible=G.fd.sp.special!=='mermaid'; if(g.parent!==W.scene) W.scene.attach(g);
-  G.trophy=ANGLER.shown()&&G.fd.sp.special!=='mermaid'?{g,front:false,th:0,out:0,rect:null,side0:!!SPOTS[G.spot].yacht&&!G.fd.item&&G.fd.L>1.5}:null;
+  G.trophy=ANGLER.shown()&&G.fd.sp.special!=='mermaid'?{g,front:false,th:0,out:0,rect:null,side0:!!SPOTS[G.spot].yacht&&!G.fd.item&&G.fd.L>1.5,item:G.fd.item?.id}:null;
   g.position.copy(G.landFrom); te.set(0,G.f.az0+G.f.theta+Math.PI/2,0); g.quaternion.setFromEuler(te); G.landQ.copy(g.quaternion); P.shadow.material.opacity=0;
 }
 function showCard(){
@@ -693,6 +693,7 @@ function showCard(){
   FOLK.onCatch(fd,{perfect:!!(G.f&&G.f.perfect),per:period(G.hour)});
   { const xp=META.onCatch(fd,{perfect:!!(G.f&&G.f.perfect),per:period(G.hour)}), pm=window.__ECO?window.__ECO.priceMul(sp.id):1; $('cXp').textContent='+'+xp+' 經驗　'+(window.__ECO?window.__ECO.lastDrop():'')+(pm>1?'　🔥行情 ×'+pm:''); }
   ui.catch.style.setProperty('--rc',r.col);
+  $('tag').classList.remove('thing');$('cLen').previousElementSibling.textContent='長度';
   $('cLv').textContent=fd.lvl; $('cName').textContent=sp.name; $('cRar').textContent=r.name+' '+r.en+(fd.grade?'｜'+fd.grade:''); $('cSci').textContent=sp.sci;
   $('cLen').textContent=(fd.L*100).toFixed(1)+' cm'; $('cW').textContent=fd.w<1?Math.round(fd.w*1000)+' g':fd.w.toFixed(2)+' kg';
   $('cVal').textContent='🪙 '+fd.value.toLocaleString(); $('cDesc').textContent=sp.desc+' 拉扯型態：'+styOf(sp.id).n+'，難度 '+stars(fd)+'。';
@@ -1111,7 +1112,7 @@ const gfxAuto=createAdaptiveGraphics({cap:window.__gfxCap,initialLevel:window.__
 window.__applyGfx=q=>{gfxAuto.configure(q);if(window.__toastGfx)window.__toastGfx(q);};
 window.addEventListener('resize',()=>gfxAuto.refresh());document.addEventListener('visibilitychange',()=>gfxAuto.pause());
 if(W.qualityTextures)W.qualityTextures(W.scene);
-window.__applyGfx(save.gfx||'auto');
+window.__applyGfx(save.gfx||'auto');if(save.pinres)gfxAuto.lock(true);window.__pinRes=on=>gfxAuto.lock(on);
 const ICE=createIce(W,{loc:()=>G.loc,base:()=>G.base,head:()=>G.head,state:()=>G.state,tens:()=>G.f?G.f.T:0,held:()=>G.held,grind:()=>Snd.grind&&Snd.grind(),splash:(p,k)=>{ P.splash(p.x,.02,p.z,Math.round(4+10*k),.25+.35*k); if(k>.85) vib(15); },chips:p=>{ P.splash(p.x+(Math.random()-.5)*.3,.05,p.z+(Math.random()-.5)*.3,3,.25); if(Math.random()<.5) Snd.click(); vib(8); },done:p=>{ P.splash(p.x,.05,p.z,24,.6); W.addRipple(p.x,p.z,.3); Snd.plop(); vib([20,30,40]); toast('冰洞鑿開了！點擊放線','good',1800); }});
 function iceDrop(){ G.noBait=false; const bt=META.useBait(); G.baitUsed=bt&&bt.lure?Object.assign({},bt,{lure:null,wait:(bt.wait||1)*.85}):bt; LURE.bobberVis(true); G.to.copy(ICE.holePos());
   const dx=G.base.x-G.to.x,dz=G.base.z-G.to.z;

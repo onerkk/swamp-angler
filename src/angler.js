@@ -18,6 +18,13 @@ const s=V(),e=V(),w=V(),t=V(),d=V(),n=V(),h=V(),a=V(),pole=V(),tmp=V(),tmp2=V(),
 /* 哪些時候從身後看。起魚、展示漁獲另外由 c.trophy() 安排；鑿冰、潛水、劇情維持原本的第一人稱鏡頭 */
 const FROM_BEHIND=new Set(['idle','charge','cast','wait','bite','fight','retrieve','lure','lost']);
 
+/* 帽子：原本太小又太靠後，前額的頭髮從帽頂和帽簷中間穿出來，看起來像帽子斷成兩截。
+   量過頭骨與帽身各個方向的半徑，把帽身放大、往前移，整圈比頭大 4～10 毫米 */
+function fitHat(g){
+  const p=g.attributes.position;if(g.userData.fit)return;g.userData.fit=1;
+  for(let i=0;i<p.count;i++){const y=p.getY(i);p.setXYZ(i,.001+(p.getX(i)-.001)*1.21,1.72+(y-1.72)*1.06+.001,.012+(p.getZ(i)-.012)*1.175+.0265);}
+  p.needsUpdate=true;g.computeBoundingBox();g.computeBoundingSphere();
+}
 function load(){
   if(ready||loading)return;loading=true;
   new T.GLTFLoader().load('models/angler.glb',g=>{
@@ -25,7 +32,7 @@ function load(){
       if(b.isBone)B[b.name.replace(/^Bip01[ _]?/,'').replace(/[ _]/g,'')]=b;
       if(b.isMesh){mesh.push(b);b.castShadow=true;b.receiveShadow=true;b.frustumCulled=false;const m=b.material;m.envMapIntensity=.75;m.emissiveMap=m.map;m.emissive=new T.Color(0,0,0);skins.push(m);
         for(const k of['map','normalMap','roughnessMap'])if(m[k])m[k].anisotropy=4;
-        if(m.metalnessMap){m.metalnessMap=null;m.metalness=0;}m.metalness=0;}
+        if(m.metalnessMap){m.metalnessMap=null;m.metalness=0;}m.metalness=0;if(/hat/i.test(m.name))fitHat(b.geometry);}
     });
     root.add(o);mixer=new T.AnimationMixer(o);
     for(const k of Object.keys(weight)){const clip=g.animations.find(x=>x.name===k);if(!clip)continue;const act=acts[k]=mixer.clipAction(clip);act.play();act.setEffectiveWeight(weight[k]);}
@@ -363,15 +370,20 @@ function boatside(dt,tr,eyeY,up){
   if(B.Neck){turn(B.Neck,UP,az*.35*(1-H.look)+.25*H.look);turn(B.Neck,right,.10-.22*H.look);}if(B.Head){turn(B.Head,UP,az*.45*(1-H.look)+.20*H.look);turn(B.Head,right,.14-.30*H.look);}
   if(visage)visage.step(dt,window.AnglerVoice?.mouth?.('player')||0,az*.15*(1-H.look),-.12*H.look,true);
 }
+/* 寶物與雜物怎麼拿：真實尺寸（公尺）、拿的高度、手的位置。cup＝雙手併攏捧著、sides＝兩側抱著、under＝托著箱底、post＝一手抓靴筒一手托鞋底 */
+const HOLD_ITEM={boot:{size:.36,y:1.00,grip:'post'},tyre:{size:.60,y:.93,grip:'sides',half:.285,z:.03},jug:{size:.44,y:.95,grip:'sides',half:.145,z:.02},compass:{size:.20,y:1.17,grip:'cup',tilt:.30},
+  watch:{size:.125,y:1.21,grip:'cup',tilt:-.72,sink:.52},chest:{size:.50,y:.96,grip:'under',half:.17},hairpin:{size:.17,y:1.20,grip:'cup',tilt:-.42,sink:.30}};
+const itemBox=new T.Box3();
 const hold={},holdQ=new T.Quaternion(),footAt=[V(),V()],footQ=[new T.Quaternion(),new T.Quaternion()];
 function present(dt,tr){
-  const free=tr.free,sit=c.seat?c.seat():null,g=tr.g,L=g.scale.x||1;W.player.getWorldPosition(tmp);const eyeY=tmp.y;
+  const free=tr.free,sit=c.seat?c.seat():null,g=tr.g,thing=HOLD_ITEM[tr.item];if(thing&&g.scale.x!==thing.size)g.scale.setScalar(thing.size);const L=g.scale.x||1;W.player.getWorldPosition(tmp);const eyeY=tmp.y;
   if(tr.fit!==g.children[0]||tr.fitL!==L){
     // 換鏡頭的那一刻（或魚的模型剛換成精細版）：量這尾魚，決定怎麼拿
     const p=profile(g)||{x0:-.5,x1:.5,lo:()=>-.1,hi:()=>.1,bottom:-.1,top:.1,half:.05},len=(p.x1-p.x0)*L,tall=(p.top-p.bottom)*L;
-    Object.assign(hold,{p,len,tall,half:p.half*L,tiny:clamp((.38-len)/.20,0,1)});hold.floor=len>2.35||tall>.74;hold.sit=!!sit;hold.side=!!tr.side0;if(sit||hold.side)hold.floor=false;
+    Object.assign(hold,{p,len,tall,half:p.half*L,tiny:clamp((.38-len)/.20,0,1)});hold.thing=thing||null;if(thing){g.updateMatrixWorld(true);m4.copy(g.matrixWorld).invert();itemBox.makeEmpty();g.traverse(o=>{if(o.isMesh&&o.visible&&o.geometry){if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();const b=o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld).applyMatrix4(m4);itemBox.union(b);}});hold.lo=itemBox.min.y*L;hold.deep=Math.max(-itemBox.min.z,itemBox.max.z)*L;hold.tall=(itemBox.max.y-itemBox.min.y)*L;hold.half=Math.min(.12,hold.deep);hold.len=Math.max(.36,(itemBox.max.x-itemBox.min.x)*L);hold.tiny=thing.grip==='cup'?.85:.15;}
+    hold.floor=!thing&&(len>2.35||tall>.74);hold.sit=!!sit;hold.side=!!tr.side0&&!thing;if(sit||hold.side)hold.floor=false;
     // 放在地上的大魚：蹲多低看魚背多高，兩隻手都要按得到
-    {const m=(p.x0+p.x1)/2,k=-.03,y=Math.min(p.skin?p.skin(m-.36/L,k,true):.1,p.skin?p.skin(m+.36/L,k,true):.1);hold.cr=sit||hold.side?0:hold.floor?clamp((1.09-(y-p.bottom)*L)/.43,0,1):len<1.5?0:1;}hold.stand=hold.floor?1-hold.cr:0;
+    {const m=(p.x0+p.x1)/2,k=-.03,y=Math.min(p.skin?p.skin(m-.36/L,k,true):.1,p.skin?p.skin(m+.36/L,k,true):.1);hold.cr=sit||hold.side||thing?0:hold.floor?clamp((1.09-(y-p.bottom)*L)/.43,0,1):len<1.5?0:1;}hold.stand=hold.floor?1-hold.cr:0;
     if(!tr.fit){stance=lean=twist=glance=back=fwd=pull=0;planted=0;floorY=null;for(const l of legs)l.off=null;tr.age=0;tr.side=Math.sign(tmp2.copy(W.U.uSunDir.value).dot(tmp.set(-1,0,0).applyQuaternion(W.player.getWorldQuaternion(q))))||1;
       if(hold.side){const r=c.raft();tr.phi=wrap(r.yaw-W.player.rotation.y);tr.raft=r;}
       else if(!sit){W.player.getWorldPosition(tmp2);const at=V(tmp2.x,c.foot(tmp2.x,tmp2.z,tmp2.y),tmp2.z);let b=scout(tr,at,W.player.rotation.y,tr.side,len,hold.floor?0:.8);if(b.bad>1){const o=scout(tr,at,W.player.rotation.y,-tr.side,len,hold.floor?0:.8);if(o.bad<b.bad-.5){b=o;tr.side=-tr.side;}}tr.phi=b.phi;tr.bad=b.bad;tr.near=b.near;}
@@ -405,6 +417,11 @@ function present(dt,tr){
   a.copy(right).negate();if(!free){m4.makeBasis(a,UP,front);holdQ.setFromRotationMatrix(m4);
   g.quaternion.copy(holdQ).multiply(q2.setFromEuler(new T.Euler(H.floor?0:.10+th*.10,(H.floor?0:.05)+Math.sin(tr.age*.7)*(H.floor?0:.03)+th*(H.floor?.03:.16),(H.floor?0:.07)+th*(H.floor?.02:.10),'YXZ')));
   g.position.copy(tmp).addScaledVector(front,fz+(tr.out||0)*.30).addScaledVector(UP,fy+(tr.out||0)*(sit?.22:.05));g.position.addScaledVector(a,-(H.p.x0+H.p.x1)*.5*L);g.updateMatrixWorld(true);}
+  if(H.thing&&!free){   // 寶物：正面朝鏡頭，底部放在手掌上
+    const t0=H.thing,ty=(sit?t0.y-.42:t0.y)-.16*(1-up)+breath;
+    g.quaternion.copy(holdQ).multiply(q2.setFromEuler(new T.Euler((t0.tilt||0)+th*.08,Math.sin(tr.age*.6)*.10+th*.12,th*.05,'YXZ')));
+    g.position.copy(tmp).addScaledVector(front,.30+(t0.grip==='cup'?.03:Math.min(.16,H.deep*.8))+(t0.z||0)+(tr.out||0)*.3).addScaledVector(UP,ty-H.lo*(1-(t0.sink||0)));g.updateMatrixWorld(true);
+  }
   H.at=H.at||V();H.at.copy(tmp).addScaledVector(front,fz);H.at.y=floor;
   /* 兩隻手：左手托在鰓後，右手扶著尾柄。放在地上的大魚改成手掌按在背上 */
   if(H.of!==tr){H.of=tr;H.narrow=1;}
@@ -418,6 +435,12 @@ function present(dt,tr){
     const lay=()=>{let over=0;
       for(const hd of hands){
         const x=mid+(hd.side>0?-out[0]:out[1])/L,top=H.floor;hd.at=hd.at||V();hd.q=hd.q||new T.Quaternion();
+        if(H.thing){const t0=H.thing;gripAt.copy(g.position);
+          if(t0.grip==='cup'){gripAt.addScaledVector(right,hd.side*.040);gripAt.addScaledVector(front,-.015);gripAt.y+=H.lo*(1-(t0.sink||0))-.004-(hd.side<0?.012:0);along.copy(right).multiplyScalar(hd.side*.72).addScaledVector(front,.70);inward.copy(UP).addScaledVector(right,-hd.side*.34);}
+          else if(t0.grip==='under'){gripAt.addScaledVector(right,hd.side*t0.half);gripAt.y+=H.lo-.004;along.copy(right).multiplyScalar(hd.side);inward.copy(UP);}
+          else if(t0.grip==='post'){if(hd.side>0){gripAt.y+=H.tall*.20;gripAt.addScaledVector(front,-H.deep*.45).addScaledVector(right,.045);along.copy(UP);inward.copy(right).negate().addScaledVector(front,.4);}else{gripAt.y+=H.lo-.004;gripAt.addScaledVector(front,.02);along.copy(right).negate();inward.copy(UP);}}
+          else{gripAt.addScaledVector(right,hd.side*t0.half);gripAt.y+=H.tall*.06;along.copy(UP).addScaledVector(front,-.25);inward.copy(right).multiplyScalar(-hd.side);}
+          palmAt(hd,gripAt,along,inward,hd.at,hd.q);hd.up.getWorldPosition(s);over=Math.max(over,s.distanceTo(hd.at)-hd.arm*.985);continue;}
         if(hd.fit!==tr.fit||hd.fitL!==L){hd.fit=tr.fit;hd.fitL=L;hd.z=(H.p.thick?H.p.thick(x):.05)*(top?-.5:-.12);hd.y=H.p.skin?H.p.skin(x,hd.z,top):top?.1:-.1;}
         g.localToWorld(gripAt.set(x,hd.y,hd.z));gripAt.y-=.022*H.tiny;
         if(top){along.copy(right).multiplyScalar(-hd.side).addScaledVector(front,.35);inward.copy(UP).negate().addScaledVector(front,.25);}
@@ -435,7 +458,7 @@ function present(dt,tr){
     }
     if(over>.03&&H.narrow>.45){H.narrow*=.8;for(const hd of hands)hd.fit=null;}                                          // 還是搆不到：兩手靠近一點拿
   }
-  for(const hd of hands){hint.copy(UP).multiplyScalar(-.7).addScaledVector(right,hd.side*.85).addScaledVector(front,-.45);take(hd,H.floor?.22:.42-.34*H.tiny,dt,hint);}
+  for(const hd of hands){hint.copy(UP).multiplyScalar(-.7).addScaledVector(right,hd.side*.85).addScaledVector(front,-.45);take(hd,H.thing?(H.thing.grip==='cup'?.30:H.thing.grip==='post'&&hd.side>0?.95:H.thing.grip==='sides'?.34:.20):H.floor?.22:.42-.34*H.tiny,dt,hint);}
   /* 先低頭看魚，再抬頭看鏡頭；過幾秒又忍不住看一眼手上的魚 */
   const peek=tr.age<.75||(tr.age%6.4)>4.9;H.look=(H.look??1);H.look+=((peek?1:0)-H.look)*ease(4.5,dt);if(tr.age<=dt)H.look=1;
   const az=(tr.az||0),leaned=.30*cr+H.stand*.34+(free?H.bend:H.bend=bend);

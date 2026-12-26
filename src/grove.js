@@ -9,14 +9,14 @@ function createGrove(T,c){
 const {X,U,HAZE,tex,path,tier}=c;let geo=null,wait=[],asked=0;
 const mat=new T.ShaderMaterial({side:T.DoubleSide,extensions:{derivatives:true},
   uniforms:Object.assign({uLf:{value:tex('leaf_d.webp')},uLn:{value:tex('leaf_n.webp')},uBk:{value:tex('bark_d.jpg')},uLC:U.uLightCol,uHz:U.uHorizon,uZe:U.uZenith,uWindV:U.uWind,uSee:GROVE_SEE},X),
-  vertexShader:`attribute vec4 aQ;attribute vec4 aT;attribute vec2 aK;uniform float uT;uniform vec3 uWindV;varying vec2 vUv;varying vec3 vWP,vN;varying vec4 vQ;varying vec3 vK;varying float vI5;
-   void main(){vI5=step(4.5,aK.x);float s=aT.w,a=fract(sin(dot(aT.xz,vec2(12.9,78.2)))*43758.5)*6.283,cc=cos(a),sn=sin(a);mat2 M=mat2(cc,sn,-sn,cc);
+  vertexShader:`attribute vec4 aQ;attribute vec4 aT;attribute vec2 aK;uniform float uT;uniform vec3 uWindV;varying vec2 vUv;varying vec3 vWP,vN;varying vec4 vQ;varying vec3 vK,vLp;varying float vI5;
+   void main(){vLp=position*aT.w;vI5=step(4.5,aK.x);float s=aT.w,a=fract(sin(dot(aT.xz,vec2(12.9,78.2)))*43758.5)*6.283,cc=cos(a),sn=sin(a);mat2 M=mat2(cc,sn,-sn,cc);
     vec3 p=position*s;p.xz*=.86+.3*fract(a*3.7);
     float g=.22+uWindV.z,lean=position.y*position.y;p.x+=sin(uT*1.15+aT.x*.21+aT.z*.17)*lean*s*.022*g;p.z+=cos(uT*.93+aT.x*.19)*lean*s*.017*g;
     p+=aQ.b*aQ.g*vec3(sin(uT*3.1+aQ.a*40.+p.x*2.),sin(uT*3.9+aQ.a*61.)*.7,cos(uT*2.7+aQ.a*33.+p.z*2.))*.045*g;
     p.xz=M*p.xz;vec3 n=normal;n.xz=M*n.xz;vec4 w=modelMatrix*vec4(aT.xyz+p-vec3(0.,.06*s,0.),1.);
     vWP=w.xyz;vN=normalize(mat3(modelMatrix)*n);vUv=uv;vQ=aQ;vK=vec3(aK.y,fract(a*5.13),s);gl_Position=projectionMatrix*viewMatrix*w;}`,
-  fragmentShader:`uniform sampler2D uLf,uLn,uBk;uniform vec3 uLC,uHz,uZe,uSun;uniform float uSunK,uLight,uNight,uRainK,uSnow;uniform vec4 uLamp,uSee;varying vec2 vUv;varying vec3 vWP,vN;varying vec4 vQ;varying vec3 vK;varying float vI5;
+  fragmentShader:`uniform sampler2D uLf,uLn,uBk;uniform vec3 uLC,uHz,uZe,uSun;uniform float uSunK,uLight,uNight,uRainK,uSnow;uniform vec4 uLamp,uSee;uniform vec3 uFill;varying vec2 vUv;varying vec3 vWP,vN;varying vec4 vQ;varying vec3 vK,vLp;varying float vI5;
    ${HAZE}
    void main(){
     if(uSee.w>0.){vec3 a=vWP-cameraPosition,b=uSee.xyz-cameraPosition;float t=dot(a,b)/dot(b,b);if(t<.93){float r=mix(.34,.62,clamp(t,0.,1.)),d=min(length(a-b*max(t,0.)),max(0.,length(a)-.35));vec2 g=mod(gl_FragCoord.xy,4.);float h=fract(dot(floor(g),vec2(.4375,.3125))+.03);if(h<uSee.w*(1.-smoothstep(r*.45,r,d))*.94)discard;}}
@@ -25,12 +25,16 @@ const mat=new T.ShaderMaterial({side:T.DoubleSide,extensions:{derivatives:true},
       vec3 q0=dFdx(vWP),q1=dFdy(vWP);vec2 s0=dFdx(vUv),s1=dFdy(vUv);vec3 tx=normalize(q0*s1.y-q1*s0.y+1e-6),ty=normalize(q1*s0.x-q0*s1.x+1e-6);
       n=normalize(N+(tx*(q.x*2.-1.)+ty*(q.y*2.-1.))*mix(.85,.35,far));
       al=texture2D(uLf,vUv).rgb;al*=al;al*=mix(vec3(.62,.92,.52),vec3(.98,1.0,.50),vK.y*vK.y)*mix(.78,1.14,vQ.a)*1.06*mix(1.,.66,vI5);}
-    else{al=texture2D(uBk,vUv*vec2(vK.z)*.5).rgb;al*=al*vec3(.95,.90,.84);}
+    else{   // 樹皮：簡化過的枝幹網格有些面的貼圖座標跨過接縫，會被拉成一條條橫紋。改成依實際位置投影，紋理永遠順著樹幹往上長
+      vec3 d0=dFdx(vLp),d1=dFdy(vLp),w=abs(cross(d0,d1));w=pow(w/max(length(w),1e-12),vec3(3.));w/=w.x+w.y+w.z;
+      vec3 b0=texture2D(uBk,vLp.zy*vec2(1.05,.52)).rgb,b1=texture2D(uBk,vLp.xz*.9).rgb,b2=texture2D(uBk,vLp.xy*vec2(1.05,.52)+.37).rgb;al=b0*w.x+b1*w.y+b2*w.z;
+      float h=dot(al,vec3(.33)),kb=(1.-smoothstep(6.,34.,length(vWP-cameraPosition)))*.055;vec3 sx=dFdx(vWP),sy=dFdy(vWP),r1=cross(sy,N),r2=cross(N,sx);float dt=dot(sx,r1);vec3 gr=sign(dt)*(dFdx(h)*r1+dFdy(h)*r2);n=normalize(abs(dt)*N-kb*gr);
+      al*=al*mix(vec3(.95,.90,.84),vec3(.80,.88,.62),smoothstep(.35,.85,N.y*.5+.5)*.55);al*=mix(.62,1.,smoothstep(.0,.9,vLp.y));}
     if(uSnow>0.){float q=fract(sin(dot(floor(vWP*vec3(9.,5.,9.)),vec3(12.9,78.2,37.7)))*43758.5),sn=smoothstep(.22,.70,mix(n.y,.40+.35*N.y,far)+.40*(q-.5)*(1.-far*.6))*uSnow*(.35+.6*ao);al=mix(al*mix(1.,.62,uSnow),vec3(.76,.83,.92),sn);snowy=sn;}   // 積雪壓在枝葉朝上的一面
     // 樹冠自己的陰影：背光面與內部葉子較暗，向陽面亮；逆光時葉片透光
     float nl=dot(n,uSun),side=smoothstep(-.55,.50,dot(N,uSun)),lit=side*mix(.30,1.,ao);
     float dif=max(nl*.72+.28,0.)*lit,back=pow(max(0.,dot(-V,uSun)*.5+.5),4.)*leaf*(1.-snowy)*mix(.25,1.,ao)*smoothstep(-.9,.2,dot(N,uSun)+.4);
-    vec3 sky=mix(uHz,uZe,.5+.42*n.y)*mix(.42,1.,n.y*.5+.5),gnd=vec3(.16,.19,.08)*(.5-.5*n.y)*uLight;
+    vec3 sky=(mix(uHz,uZe,.5+.42*n.y)+uFill)*mix(.42,1.,n.y*.5+.5),gnd=vec3(.16,.19,.08)*(.5-.5*n.y)*uLight;
     float open=ao*mix(.45,1.,vK.x),wet=uRainK*.6;
     vec3 col=al*((sky*.98+gnd)*open*mix(1.,.45,uNight)+uLC*uSunK*(dif*1.02+back*vec3(.95,1.15,.32)*.85)*mix(.35,1.,vK.x));
     vec3 H=normalize(V+uSun);col+=uLC*uSunK*pow(max(dot(n,H),0.),mix(22.,60.,wet))*leaf*lit*(.055+.12*wet);
