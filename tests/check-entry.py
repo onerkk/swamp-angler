@@ -141,8 +141,10 @@ with common['Host'](('127.0.0.1', 0), partial(Handler, directory=str(ROOT))) as 
         page.wait_for_function("()=>{stepGame(1,true);return __G.state==='idle'&&__G.third;}",timeout=90000)
         assert page.evaluate('__G.saveRef.lv')==64
         page.wait_for_function("performance.getEntriesByType('resource').some(r=>r.name.includes('/lod/'))")
-        # 水下素材等到拋竿後的空檔才抓（UW.prepare），進場時不搶頻寬
-        assert not any('models/underwater/' in u for u in calls), calls
+        # 水下素材進場時不搶頻寬：進場要用的（天空、水面、釣竿、手、船、人物）全部要過之後，背景才預先下載（d.js 的 stockUp）
+        early=next((i for i,u in enumerate(calls) if 'models/underwater/' in u),len(calls))
+        need=[u for u in calls[early:] if any(k in u for k in ('env_day_','rod_real2','arms.glb','angler','tex/water'))]
+        assert not need, (need,calls[:early])
         assert calls.count('/app_main.js')==1
         print('PASS gzip progress',pct,'%, timer, 4 mobile sizes, engine, first draw, deferred meshes')
         page.goto(base+'/?again',wait_until='domcontentloaded')

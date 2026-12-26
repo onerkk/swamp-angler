@@ -1193,7 +1193,10 @@ function setTime(hour, force){
     sunLight.position.copy(o.dir).multiplyScalar(60);hemi.color.setRGB(.18+.35*U.uDay.value,.23+.35*U.uDay.value,.32+.35*U.uDay.value);// Preserve detail on the shadow side of bark, gloves and the reel on non-IBL profiles.
     const bounce=.06+o.light*.23;
     hemi.groundColor.setRGB(bounce*.90,bounce,bounce*.97);
-    hemi.intensity=(.34+.48*o.light)*(1+wx.cloud*.28)*(globalThis.window?.__effectBudget?.environment===false?1.65:1.0);
+    /* 黃昏前後：太陽低，照不到的地方靠整片亮著的天空補光。少了這一份，村子和樹蔭會黑成一片（實景裡陰影約是亮處的一半，不是五分之一） */
+    const gold=sstep(15.2,16.9,h)*(1-sstep(18.0,19.1,h))+sstep(5.2,6.3,h)*(1-sstep(7.2,8.6,h))*.7;
+    hemi.color.r*=1+.22*gold;hemi.color.g*=1+.06*gold;hemi.groundColor.multiplyScalar(1+.9*gold);
+    hemi.intensity=(.34+.48*o.light)*(1+wx.cloud*.28)*(1+1.05*gold)*(globalThis.window?.__effectBudget?.environment===false?1.65:1.0);
     info.light=o.light; } }
   let dh = Math.abs(h - envHour); if(dh > 12) dh = 24 - dh;
   if(force || envHour<0 || dh > 0.35 || wxDirty){ wxDirty = false; envHour = h; regenEnv(); }

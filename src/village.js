@@ -7,7 +7,7 @@ function createVillage(W,P,c){
 const T=THREE,G=c.G,DIR='models/village/',V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 const clamp=(x,a,b)=>x<a?a:x>b?b:x,ease=(k,dt)=>1-Math.exp(-k*dt),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)),lerp=(a,b,k)=>a+(b-a)*k;
 const root=new T.Group();root.name='Village';root.userData.lake=true;W.scene.add(root);
-const U={night:{value:0},time:{value:0},wind:{value:0}};
+const U={night:{value:0},time:{value:0},wind:{value:0}},contact=createContactShadows(T,root);
 let bake=null,ready=false,loading=false,solids=[],decks=[],spots=[],smoke=null,fire=null;
 const cove=W.coveGround?.cove,groundY=cove?cove.surface:()=>.8;
 
@@ -19,7 +19,7 @@ function tex(file,srgb,k){const t=tl.load(file);t.wrapS=t.wrapT=T.RepeatWrapping
 function lit(m,key,ao){
   const prev=m.onBeforeCompile;m.onBeforeCompile=function(sh,r){prev&&prev.call(this,sh,r);sh.uniforms.uTownNight=U.night;
     sh.vertexShader='attribute vec4 _glow;varying vec4 vGlow;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvGlow=_glow;');
-    sh.fragmentShader='uniform float uTownNight;varying vec4 vGlow;\n'+sh.fragmentShader.replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*vGlow.rgb*uTownNight*3.1;');
+    sh.fragmentShader='uniform float uTownNight;varying vec4 vGlow;\n'+sh.fragmentShader.replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*vGlow.rgb*uTownNight*'+(key==='vine'?'1.15':'3.1')+';');
     if(ao)sh.fragmentShader=sh.fragmentShader.replace('#include <aomap_fragment>','#include <aomap_fragment>\n{float a=vGlow.w;reflectedLight.indirectDiffuse*=a;reflectedLight.indirectSpecular*=a*a;reflectedLight.directDiffuse*=mix(1.,a,.22);}');};
   m.customProgramCacheKey=()=>'town-'+key+(ao?'-ao':'');return m;
 }
@@ -84,7 +84,7 @@ function bounded(im,list){
   g.boundingSphere=all.getBoundingSphere(new T.Sphere());g.boundingBox=all;im.geometry=g;im.frustumCulled=true;return im;
 }
 const PROPS=[ // 檔案, x, z, 轉向, 尺寸, 高度位移, 倒向
-  ['painted_wooden_bench',-6.05,23.1,2.2,1],['painted_wooden_bench',-1.95,14.2,1.5,1],['wooden_stool_02',-.95,20.0,.7,1],['wooden_stool_02',2.35,20.5,-.9,1],['wooden_stool_02',1.3,23.0,2.8,1],
+  ['painted_wooden_bench',-6.05,23.1,2.2,1],['painted_wooden_bench',-1.95,14.2,1.5,1],['wooden_stool_02',-.72,20.25,.7,1.7],['wooden_stool_02',2.25,20.55,-.9,1.7],['wooden_stool_02',1.45,22.75,2.8,1.7],
   ['hand_truck',-6.2,15.6,2.5,1],['ocean_buoy',-5.0,12.9,.3,.42,-.18,.12],['rubber_boots',3.25,31.45,3.1,1],['standing_chalkboard_01',5.65,17.25,-1.9,1],
   ['watering_can_metal_01',3.45,31.0,1.0,1],['wicker_basket_02',-8.15,12.0,.6,1],['wicker_basket_02',7.25,15.4,1.9,.9],['concrete_cat_statue',-6.35,17.05,1.9,1],
   ['planter_pot_clay',-6.75,21.75,0,1.25],['planter_pot_clay',4.7,31.45,0,1.4],['planter_pot_clay',-1.25,31.2,0,1.2],
@@ -105,6 +105,7 @@ function placeSet(dir,list){
     const o=g.scene;o.updateMatrixWorld(true);const box=new T.Box3().setFromObject(o);
     const at=items.map(([,x,z,ry,s,dy,tip])=>new T.Matrix4().compose(V(x,(dy>.3?groundY(x,z):floorAt(x,z))+(dy||0)-(tip?0:box.min.y*s),z),new T.Quaternion().setFromEuler(new T.Euler(tip||0,ry,0,'YXZ')),V(s,s,s)));
     o.traverse(m=>{if(!m.isMesh)return;const im=new T.InstancedMesh(m.geometry,m.material,at.length),all=at.map(q=>q.clone().multiply(m.matrixWorld));im.name='town-'+name;im.material.envMapIntensity=.7;im.castShadow=im.receiveShadow=true;all.forEach((q,i)=>im.setMatrixAt(i,q));root.add(bounded(im,all));warmProp(im,items);});
+    for(const [,x,z,ry,s,dy,tip] of items)if((dy||0)<.3&&!(tip>1)){const w=(box.max.x-box.min.x)*s,d=(box.max.z-box.min.z)*s;contact.fixed(x,floorAt(x,z),z,w*1.32+.06,d*1.32+.06,ry,Math.min(w,d)<.3?.58:.50);}
     for(const [,x,z,,s,dy] of items){if((dy||0)>.3||name==='stone_fire_pit'||name==='rubber_boots'||name==='watering_can_metal_01')continue;const r=Math.max(box.max.x-box.min.x,box.max.z-box.min.z)*.5*s;solids.push([x,z,Math.min(r*.82,1.15)]);}
   }).catch(e=>console.warn('漁村道具',name,e.message||e))));
 }
@@ -126,6 +127,8 @@ function load(){
     bake=j;bake.ao=bytes(j.ao);bake.glow=bytes(j.glow);solids=j.solids.concat([[-5.6,33.4,.3],[8.9,32.6,.3],[-4.2,28.9,.28],[-14.6,31.6,.4]],(W.coveTrees||[]).filter(q=>!q[4]&&hamletZone.at(q[0],q[2])<.5).map(q=>[q[0],q[2],.10+.030*q[3]]));decks=j.decks||[];spots=j.spots.concat([['nets',-5.45,11.95,1.9],['bench',-.85,14.45,1.35]]);mats=materials();
     g.scene.traverse(o=>{if(!o.isMesh)return;const k=o.name.replace('village_','')||o.material.name;o.material=mats[k]||mats[o.material.name]||mats.plain;o.name='town-'+k;o.receiveShadow=!/lamp|paper|glass|pane/.test(k);o.castShadow=!/lamp|glass|pane|slab|net|sign|mosaic|steel/.test(k);o.renderOrder=k==='pane'?2:0;});
     root.add(g.scene);dressGround();plants();makeSmoke(j.smoke||[]);makeFire();boat();menuBoard();makeHalo(j.lamps);ready=true;c.changed&&c.changed();
+    // 桌椅、瓦斯桶、電線桿腳邊的暗：位置就是碰撞用的那份清單
+    for(const q of j.solids)if(q.length>=4&&q[2]<.75&&q[3]<.75&&q[2]>.10&&q[3]>.10)contact.fixed(q[0],floorAt(q[0],q[1]),q[1],q[2]*2.7,q[3]*2.7,q[4]||0,.46);else if(q.length===3&&q[2]<.6)contact.fixed(q[0],floorAt(q[0],q[1]),q[1],q[2]*3.,q[2]*3.,0,.50);
     placeSet(DIR,PROPS);placeSet(DIR,OLD);flowers();mirror();
   }).catch(e=>{loading=false;console.warn('漁村載入失敗',e);setTimeout(load,20000);});
 }
@@ -307,7 +310,7 @@ function update(dt){
   if(fire){fire.visible=true;fire.scale.setScalar(.72+.28*n);}
 }
 function focus(x,z,y,h,r,from){if(x===null){me.talkAt=null;me.pitch=clamp(me.pitch,-.3,.3);return;}begin();me.auto=null;me.talkAt={x,z,y,h,r,from};}
-return{update,move,reset,walkTo,focus,solid:s=>solids.push(s),push:pushOut,near,clear,floorAt,load,spots:()=>spots,me,ready:()=>ready,can,bob:()=>bobY,
+return{contact,update,move,reset,walkTo,focus,solid:s=>solids.push(s),push:pushOut,near,clear,floorAt,load,spots:()=>spots,me,ready:()=>ready,can,bob:()=>bobY,
 door:()=>{const n=node('home'),q=NODE.plazaN;return[n[0]+(q[0]-n[0])*.12,n[1]+(q[1]-n[1])*.12,Math.atan2(-(q[0]-n[0]),-(q[1]-n[1]))];},can0:canStand,walking:()=>me.walking,active:()=>me.walking,stop,place,canFish,castEnd,edge,wet,turn(dx,dy){me.camT-=dx*.0058;me.pitch=clamp(me.pitch-dy*.0036,-.5,.5);me.held=.9;me.turnTo=null;},face(a){me.turnTo=a;},glowAt,night:()=>Math.max(0,shownNight),groundY,root};
 }
 if(typeof module!=='undefined'&&module.exports)module.exports={createVillage};

@@ -11,8 +11,8 @@ const CAST={
   mei:{name:'湄姐',role:'湖月釣具・老闆娘',spot:'shop',at:[-6.18,1.91,19.3],yaw:1.763,rest:'idle',turn:1},
   man:{name:'阿滿姨',role:'湖畔食堂・掌廚',spot:'food',at:[10.05,1.75,17.83],yaw:-1.798,rest:'work',turn:.5},
   hai:{name:'阿海',role:'補網人',spot:'nets',at:[-6.27,0,10.99],yaw:3.63,rest:'work',turn:1},
-  fu:{name:'福伯',role:'退休的老漁夫',spot:'bench',at:[-1.9,0,14.2],drop:.17,yaw:1.5,rest:'idle',turn:0},
-  chao:{name:'小潮',role:'村裡的孩子',spot:'fire',at:[-.72,0,22.75],yaw:.9,rest:'idle',turn:.6}
+  fu:{name:'福伯',role:'退休的老漁夫',spot:'bench',at:[-1.9,0,14.2],drop:.17,yaw:1.5,rest:'idle',turn:0,feet:1},
+  chao:{name:'小潮',role:'村裡的孩子',spot:'fire',at:[-.72,0,22.75],drop:.367,yaw:.9,rest:'idle',turn:.6}
 };
 const people={},load=f=>new Promise((ok,no)=>new T.GLTFLoader().load(DIR+f+'.glb',ok,undefined,no));
 let started=false,dog=null,birds=[],clock=0,open=null,focusK=0;
@@ -24,13 +24,13 @@ function start(){
   if(started||!TOWN.ready())return;started=true;
   for(const [id,k] of Object.entries(CAST))load(id).then(g=>{
     const o=g.scene,root=new T.Group(),p={id,def:k,root,o,B:bonesOf(o),mats:[],acts:{},w:{},look:0,yaw:k.yaw};dress(o,p.mats);root.add(o);root.name='npc-'+id;
-    const y=k.at[1]||TOWN.groundY(k.at[0],k.at[2])+.01-(k.drop||0);root.updateMatrixWorld(true);p.face=createFace(T,p.B);root.position.set(k.at[0],y,k.at[2]);root.rotation.y=k.yaw;p.mixer=new T.AnimationMixer(o);
+    const y=k.at[1]||TOWN.floorAt(k.at[0],k.at[2])+.004-(k.drop||0);p.shade=TOWN.contact.reserve(3);p.floor=k.at[1]?()=>k.at[1]:TOWN.floorAt;root.updateMatrixWorld(true);p.face=createFace(T,p.B);root.position.set(k.at[0],y,k.at[2]);root.rotation.y=k.yaw;p.mixer=new T.AnimationMixer(o);
     for(const a of g.animations){const act=p.acts[a.name]=p.mixer.clipAction(a);p.w[a.name]=a.name===k.rest?1:0;act.play();act.time=Math.random()*a.duration;act.setEffectiveWeight(p.w[a.name]);}
     p.clean=[p.B.Neck,p.B.Head].filter(Boolean).map(b=>({b,q:b.quaternion.clone()}));const l=TOWN.glowAt(k.at[0],k.at[2]);p.glow=[Math.max(.25,l[0]),Math.max(.15,l[1]),Math.max(.07,l[2])];people[id]=p;TOWN.root.add(root);TOWN.solid([k.at[0],k.at[2],.32]);
   }).catch(e=>console.warn('村民',id,e.message||e));
-  load('beagle').then(g=>{const o=g.scene,root=new T.Group();dog={root,o,B:bonesOf(o),mats:[],x:.05,z:23.25,yaw:-1.9,v:0,ph:0,near:0};dress(o,dog.mats);root.add(o);root.name='npc-dog';TOWN.root.add(root);dog.rest=Object.values(dog.B).map(b=>({b,q:b.quaternion.clone()}));}).catch(()=>{});
+  load('beagle').then(g=>{const o=g.scene,root=new T.Group();dog={root,o,B:bonesOf(o),shade:TOWN.contact.reserve(3),mats:[],x:.05,z:23.25,yaw:-1.9,v:0,ph:0,near:0};dress(o,dog.mats);root.add(o);root.name='npc-dog';TOWN.root.add(root);dog.rest=Object.values(dog.B).map(b=>({b,q:b.quaternion.clone()}));}).catch(()=>{});
   Promise.all([load('chicken'),load('duck')]).then(([a,b])=>{
-    for(const [g,x,z,kind] of [[a,7.4,30.6,'hen'],[a,8.3,31.5,'hen'],[b,-5.4,-2.2,'duck'],[b,-6.3,-3.1,'duck']]){const o=T.SkeletonUtils?T.SkeletonUtils.clone(g.scene):g.scene.clone(true),r=new T.Group(),k={root:r,o,B:bonesOf(o),mats:[],kind,x,z,hx:x,hz:z,yaw:Math.random()*6,v:0,t:Math.random()*3,ph:Math.random()*6,peck:0};dress(o,k.mats);r.add(o);TOWN.root.add(r);k.rest=Object.values(k.B).map(b=>({b,q:b.quaternion.clone()}));birds.push(k);}
+    for(const [g,x,z,kind] of [[a,7.4,30.6,'hen'],[a,8.3,31.5,'hen'],[b,-5.4,-2.2,'duck'],[b,-6.3,-3.1,'duck']]){const o=T.SkeletonUtils?T.SkeletonUtils.clone(g.scene):g.scene.clone(true),r=new T.Group(),k={root:r,o,B:bonesOf(o),shade:kind==='hen'?TOWN.contact.reserve(1):-1,mats:[],kind,x,z,hx:x,hz:z,yaw:Math.random()*6,v:0,t:Math.random()*3,ph:Math.random()*6,peck:0};dress(o,k.mats);r.add(o);TOWN.root.add(r);k.rest=Object.values(k.B).map(b=>({b,q:b.quaternion.clone()}));birds.push(k);}
   }).catch(()=>{});
 }
 const has=(p,n)=>p.acts[n]?n:p.def.rest;
@@ -45,6 +45,18 @@ function person(p,dt,near){
   {const on=talking||see!==0,speak=window.AnglerVoice?.mouth?.('v-'+p.id),typing=talking&&open.t<open.len?Math.max(0,.30+.30*Math.sin(clock*19)*Math.sin(clock*7.3+1)):0;
     p.face.step(dt,speak!=null?speak:typing,on?clamp(a-p.look*.9,-.42,.42):0,0,on);}
   if(Math.abs(p.look)>.01){p.root.updateMatrixWorld(true);if(p.B.Neck)spin(p.B.Neck,q.setFromAxisAngle(UP,p.look*.4));if(p.B.Head)spin(p.B.Head,q.setFromAxisAngle(UP,p.look*.5));}
+  p.root.updateMatrixWorld(true);if(p.def.feet)for(const s of['L','R'])stepDown(p,s);TOWN.contact.person(p.shade,p.B,p.floor);
+}
+/* 坐著的人腳要踩到地：量出腳踝離地多高，彎膝蓋把腳放下去，腳掌放平 */
+const hp=V(),kp=V(),ap=V(),tp=V(),ax=V(),d1=V(),d2=V(),fq=new T.Quaternion();
+function stepDown(p,s){
+  const up=p.B[s+'Thigh'],lo=p.B[s+'Calf'],end=p.B[s+'Foot'],toe=p.B[s+'Toe0'];if(!up||!lo||!end||!toe)return;up.getWorldPosition(hp);lo.getWorldPosition(kp);end.getWorldPosition(ap);
+  // 目標：膝蓋前面一點點、腳踝離地 .10
+  const fx=Math.sin(p.yaw),fz=Math.cos(p.yaw),a=hp.distanceTo(kp),b=kp.distanceTo(ap),k=(kp.x-hp.x)*fx+(kp.z-hp.z)*fz;tp.set(kp.x+fx*(.02-Math.max(0,k-.44)*.5),0,kp.z+fz*(.02-Math.max(0,k-.44)*.5));tp.y=p.floor(tp.x,tp.z)+.10;
+  d1.copy(tp).sub(hp);const D=Math.min(d1.length(),(a+b)*.995);d1.normalize();const c0=clamp((a*a+D*D-b*b)/(2*a*D),-1,1),h=Math.acos(c0);ax.set(fx,0,fz).cross(d1).normalize();            // 膝蓋朝前方彎
+  d2.copy(d1).applyAxisAngle(ax,-h);if(d2.x*fx+d2.z*fz<d1.x*fx+d1.z*fz)d2.copy(d1).applyAxisAngle(ax,h);
+  d1.copy(kp).sub(hp).normalize();spin(up,q.setFromUnitVectors(d1,d2));lo.getWorldPosition(kp);end.getWorldPosition(ap);d1.copy(ap).sub(kp).normalize();d2.copy(tp).sub(kp).normalize();spin(lo,q.setFromUnitVectors(d1,d2));
+  end.getWorldPosition(ap);toe.getWorldPosition(kp);d1.copy(kp).sub(ap);const n=d1.length();d1.normalize();d2.set(d1.x,0,d1.z).normalize().multiplyScalar(Math.sqrt(Math.max(.01,1-.0081/(n*n))));d2.y=-.09/n;d2.normalize();spin(end,q.setFromUnitVectors(d1,d2));
 }
 /* 狗：玩家在廣場附近走動就跟上來，停下就坐著搖尾巴 */
 function dogStep(k,dt){
@@ -58,6 +70,7 @@ function dogStep(k,dt){
   rot(B.LUpperArm,sw);rot(B.RUpperArm,-sw);rot(B.LThigh,-sw);rot(B.RThigh,sw);rot(B.LCalf,Math.max(0,Math.sin(k.ph+1.2))*.5*m);rot(B.RCalf,Math.max(0,-Math.sin(k.ph+1.2))*.5*m);
   const wag=Math.sin(clock*(on&&d<4?13:5))*(on&&d<4?.5:.2);for(const n of['Tail','Tail1','Tail2'])if(B[n])spin(B[n],q.setFromAxisAngle(UP,wag*.6));
   if(B.Head&&on&&d<5&&k.v<.3)spin(B.Head,q.setFromAxisAngle(side,-.22-.06*Math.sin(clock*1.7)));k.root.position.y+=Math.abs(Math.sin(k.ph))*.025*m;
+  const fy=TOWN.floorAt(k.x,k.z),sx=Math.sin(k.yaw),sz=Math.cos(k.yaw);if(k.shade>=0){TOWN.contact.put(k.shade,k.x+sx*.16,fy,k.z+sz*.16,.30,.24,k.yaw,.60);TOWN.contact.put(k.shade+1,k.x-sx*.20,fy,k.z-sz*.20,.30,.24,k.yaw,.60);TOWN.contact.put(k.shade+2,k.x,fy,k.z,.52,.92,k.yaw,.34);}
 }
 function birdStep(k,dt){
   if((k.t-=dt)<0){k.t=1.2+Math.random()*3.4;k.go=Math.random()<.55;k.turn=(Math.random()-.5)*2.2;k.pk=!k.go&&Math.random()<.8;}
@@ -67,6 +80,7 @@ function birdStep(k,dt){
   k.root.position.set(k.x,TOWN.groundY(k.x,k.z),k.z);k.root.rotation.y=k.yaw;for(const r of k.rest)r.b.quaternion.copy(r.q);k.root.updateMatrixWorld(true);k.ph+=k.v*dt*15;const side=v1.set(Math.cos(k.yaw),0,-Math.sin(k.yaw)),m=Math.min(1,k.v*2);
   if(k.B.LThigh)spin(k.B.LThigh,q.setFromAxisAngle(side,Math.sin(k.ph)*.5*m));if(k.B.RThigh)spin(k.B.RThigh,q.setFromAxisAngle(side,-Math.sin(k.ph)*.5*m));
   k.peck+=((k.pk?.5+.5*Math.sin(clock*9+k.ph):0)-k.peck)*ease(10,dt);if(k.B.Neck)spin(k.B.Neck,q.setFromAxisAngle(side,k.peck*1.15));
+  if(k.shade>=0)TOWN.contact.put(k.shade,k.x,TOWN.groundY(k.x,k.z),k.z,.26,.34,k.yaw,.52);
 }
 
 /* ---------- 委託 ---------- */

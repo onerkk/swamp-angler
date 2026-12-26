@@ -492,6 +492,9 @@ function show(on){
 let lampOn=false;
 let crewOn=false;
 let order=0;
+/* 腳下的接觸陰影：樹蔭、陰天、夜裡沒有太陽影子時，人才不會像浮在地上 */
+let shade=null;const eyeAt=V();
+function ground(){if(typeof createContactShadows!=='function')return;shade=shade||createContactShadows(T,W.scene,{max:3,far:30});W.player.getWorldPosition(eyeAt);root.updateMatrixWorld(true);shade.mesh.count=3;shade.mesh.visible=true;shade.person(0,B,(x,z)=>c.foot(x,z,eyeAt.y));}
 function update(dt){
   if(expected())load();
   if(!ready)return;
@@ -502,7 +505,8 @@ function update(dt){
   const sit=c.seat?c.seat():null,on=!!(sit&&sit.kind!=='rod'&&sit.pose?.on);
   if(on){if(!crewOn){crewOn=true;root.visible=true;}crew(Math.min(dt,.1),sit);return;}
   if(crewOn){crewOn=false;root.visible=shown;yaw=null;}
-  if(shown){pose(Math.min(dt,.1));const g=c.glow&&c.glow(root.position.x,root.position.z);if(g||lampOn){lampOn=!!g;for(const m of skins)m.emissive.setRGB(g?g[0]:0,g?g[1]:0,g?g[2]:0);}}
+  if(shade)shade.mesh.visible=false;
+  if(shown){pose(Math.min(dt,.1));if(!sit)ground();const g=c.glow&&c.glow(root.position.x,root.position.z);if(g||lampOn){lampOn=!!g;for(const m of skins)m.emissive.setRGB(g?g[0]:0,g?g[1]:0,g?g[2]:0);}}
 }
 /* 這個釣點會從身後看、但人還沒載入：抵達畫面要等他。連續失敗就不再擋路，先用第一人稱進場 */
 const expected=()=>!ready&&!failed&&c.enabled()&&c.standing();

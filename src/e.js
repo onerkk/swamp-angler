@@ -175,6 +175,12 @@ function render(){
     const audioOn=Snd.isOn(),volume=Number.isFinite(save.voiceVol)?Math.min(100,Math.max(0,save.voiceVol)):88;
     h+=row('音效','音樂、環境聲、語音總開關',`<button class="sbtn${audioOn?' pri':''}" data-a="tg" data-v="sound">${audioOn?'開':'關'}</button>`);
     h+=row('環繞聲','聽得出瀑布、海鷗、浪在前後左右哪一邊。戴耳機選「耳機」；用手機喇叭外放選「喇叭」，左右會更清楚',`<button class="sbtn pri" data-a="tg" data-v="hrtf">${save.hrtf!==false?'耳機':'喇叭'}</button>`);
+    const songVol=Number.isFinite(save.musicVol)?Math.min(100,Math.max(0,save.musicVol)):60;
+    h+=`<section id="musicPanel" aria-label="背景音樂">
+       <label class="vrow"><strong>背景音樂</strong><input id="musicOn" type="checkbox" role="switch" ${save.music!==false?'checked':''}></label>
+       <label class="vrow vlevel">音量<input type="range" id="musicVol" min="0" max="100" value="${songVol}"><output id="musicLevel" for="musicVol">${songVol}%</output></label>
+       <small id="musicNow" aria-live="polite"></small>
+    </section>`;
     h+=`<section id="voicePanel" aria-label="語音設定">
        <label class="vrow"><strong>劇情與角色語音</strong><input id="voiceOn" type="checkbox" role="switch" ${save.voice!==false?'checked':''}></label>
        <label class="vrow">收魚與放生短句<input id="voiceCatch" type="checkbox" role="switch" ${save.voiceCatch!==false?'checked':''}></label>
@@ -219,6 +225,7 @@ function render(){
     h+='<div class="note">木船「Wooden Boat」by donnichols（Sketchfab，CC BY 4.0）</div>';
     h+='<div class="note">泥灘消波塊「Tetrapod」by Akihiko Tarutani、擱淺小船「FishingBoat」by Godot2000、「Old Boat」by donnichols（Sketchfab，CC BY 4.0）</div>';
     h+='<div class="note">釣竿與捲線器模型：「Canna Da Pesca」by topfrank2013（Sketchfab，CC BY 4.0）</div>';
+    h+='<div class="note">背景音樂：六首原創；樂器單音取自 Versilian Community Sample Library、FreePats Spanish Classical Guitar（CC0）</div>';
     h+='<div class="note">實拍湖景、HDR 光照、碼頭與泥灘材質、枯木樹樁岩石蕨類模型、家具與道具、標本館木料：Poly Haven（CC0）</div>';
     h+=row('重置存檔','金幣、等級、裝備、圖鑑全部清除',`<button class="sbtn danger" data-a="reset">${resetArm?'再按一次確認':'重置'}</button>`);
   }
@@ -238,7 +245,7 @@ function render(){
       const btn=here?'<span class="eqd">目前位置</span>':lock?`<span class="lk">${why||(s.req?'需要美人魚的認可':'Lv '+s.lv+' 解鎖')}</span>`:need?`<span class="lk">${s.yacht?'需要遊艇':'需要獨木舟'}</span>`:`<button class="sbtn pri" data-a="go" data-v="${i}">${s.yacht?'出海':atHomeNow()?'出門':s.kayak?'划過去':'回碼頭'}</button>`;
       return row(lock?'🔒 '+(s.req?'？？？':s.name):(s.yacht?'🛥️ ':s.kayak?'🛶 ':s.loc==='ice'?'❄️ ':'🪵 ')+s.name,lock?(s.req?'只在月光下才看得見的地方':'跟著老漁人的手記前進，就會找到這裡'):s.sub,btn); }).join('');
   }
-  shB.innerHTML=h; if(cur==='set')refreshVoices();
+  shB.innerHTML=h; if(cur==='set'){refreshVoices();refreshMusic();}
   if(cur==='shop'&&shopTab==='skin')requestAnimationFrame(()=>ECO.preview());
   { const dsp=cur==='log'&&dexSel&&SPECIES.find(s=>s.id===dexSel); if(dsp) DEXV.show(dsp,$('dexCv'),known(dsp.id)); else { DEXV.stop(); if(cur==='log') DEXV.thumbs(SPECIES.map(s=>[s,known(s.id)])); } }
 }
@@ -392,6 +399,11 @@ function refreshVoices(){
     waiting?'等霜汐說完，就會開始試聽。':'說話時自動降低配樂與環境聲。';
 }
 if(window.AnglerVoice)window.AnglerVoice.refreshPreview=refreshVoices;
+/* 背景音樂：奏完一首會休息一陣子，讓蟲鳴與水聲回來 */
+function refreshMusic(){const el=$('musicNow');if(!el)return;$('musicLevel').textContent=$('musicVol').value+'%';$('musicVol').disabled=!Snd.isOn()||save.music===false;const now=window.BGM?.now();el.textContent=!Snd.isOn()?'請先打開上方的音效總開關。':save.music===false?'已關閉，只留環境聲。':now?'正在播放〈'+now+'〉':'六首原創小曲，跟著你在哪裡換；兩首之間會休息一下。';}
+window.BGM?.notify(refreshMusic);
+shB.addEventListener('input',e=>{if(e.target.id!=='musicVol')return;save.musicVol=+e.target.value;window.BGM?.refresh();refreshMusic();});
+shB.addEventListener('change',e=>{const el=e.target;if(el.id==='musicOn')save.music=el.checked;else if(el.id==='musicVol')save.musicVol=+el.value;else return;window.BGM?.refresh();refreshMusic();persist();});
 shB.addEventListener('input',e=>{
   if(e.target.id!=='voiceVol')return;
   save.voiceVol=+e.target.value;window.AnglerVoice?.update();refreshVoices();

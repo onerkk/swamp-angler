@@ -131,5 +131,5 @@ window.MoonScore=(()=>{
     if(!clip||clip.retryAt)request(name);
     else if(clip.buffer)start(clip.buffer);
   }
-  return {attach,sync,stop};
+  return {attach,sync,stop,playing:()=>!!scene};
 })();

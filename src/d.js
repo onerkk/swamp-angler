@@ -52,7 +52,7 @@ const Snd=(()=>{
     window.FishFoley?.attach(ctx,near||outdoor,()=>on);
     window.SceneSound?.attach(ctx,ambience,()=>on,near||outdoor);
     if(window.AnglerVoice)window.AnglerVoice.notice=text=>toast(text,'warn',2400);
-    window.MoonScore?.attach(ctx,scoreBus,()=>on); if(indoor) setTimeout(()=>{ if(indoor) musicStart(); },0);
+    window.MoonScore?.attach(ctx,scoreBus,()=>on);window.BGM?.attach(ctx,scoreBus,()=>on,save);
     // 真實錄音音效（OpenGameArt「Fisheefects」，CC0）：捲線器、水花；載入失敗就沿用合成音
     ['reel','splash'].forEach(k=>assetFetch('sfx_'+k+'.mp3').then(r=>r.arrayBuffer()).then(b=>ctx.decodeAudioData(b)).then(buf=>{ SMP[k]=buf; }).catch(()=>{}));
     /* 實錄音效（sfx/名稱_編號.mp3）：同一種聲音有幾個不同的錄音，每次隨機挑一個並微調音高，不會每次都一模一樣。還沒載到或沒有錄音的，退回合成聲 */
@@ -81,24 +81,7 @@ const Snd=(()=>{
     o.connect(g); g.connect(soundBus||out); o.start(t); o.stop(t+dur+.05); }
   document.addEventListener('visibilitychange',()=>{ if(!ctx) return; if(document.hidden) ctx.suspend(); else ctx.resume(); });
   function outdoors(fn){return(...args)=>{if(indoor)return;const previous=soundBus;soundBus=near||outdoor;try{return fn(...args);}finally{soundBus=previous;}};}
-  // 小屋裡的輕音樂：即時合成的木吉他／電鋼琴感分解和弦（Fmaj7 → Em7 → Dm7 → Cmaj7，每分鐘 70 拍），低音輕輕墊底、偶爾一個高音點綴，加一點房間殘響；進門淡入、出門淡出，跟著遊戲音效開關
-  let music=null;
-  function roomVerb(sec){ const n=Math.floor(ctx.sampleRate*sec), b=ctx.createBuffer(2,n,ctx.sampleRate); for(let c=0;c<2;c++){ const d=b.getChannelData(c); for(let i=0;i<n;i++) d[i]=(Math.random()*2-1)*Math.pow(1-i/n,3); } return b; }
-  function musicStart(){ if(!ctx||music||typeof setInterval!=='function') return; const bus=ctx.createGain(); bus.gain.value=0; bus.gain.setTargetAtTime(.5,ctx.currentTime,1.6);
-    const lp=ctx.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=2400; bus.connect(lp); lp.connect(out);
-    if(ctx.createConvolver&&ctx.createBuffer){ try{ const rv=ctx.createConvolver(); rv.buffer=roomVerb(2.4); const wet=ctx.createGain(); wet.gain.value=.32; lp.connect(rv); rv.connect(wet); wet.connect(out); }catch(_){} }
-    const beat=60/70, prog=[[53,57,60,64],[52,55,59,62],[50,53,57,60],[48,52,55,59]], pat=[0,2,1,3,2,1,3,2]; let next=ctx.currentTime+.4, step=0;
-    const note=(m,t,dur,g,type)=>{ const f=440*Math.pow(2,(m-69)/12), o=ctx.createOscillator(), o2=ctx.createOscillator(), h=ctx.createGain(), e=ctx.createGain(); o.type=type||'triangle'; o.frequency.value=f; o2.type='sine'; o2.frequency.value=f*2.003; h.gain.value=.16;
-      e.gain.setValueAtTime(.0001,t); e.gain.exponentialRampToValueAtTime(g,t+.015); e.gain.exponentialRampToValueAtTime(g*.3,t+.45); e.gain.exponentialRampToValueAtTime(.0001,t+dur);
-      o.connect(e); o2.connect(h); h.connect(e); e.connect(bus); o.start(t); o2.start(t); o.stop(t+dur+.05); o2.stop(t+dur+.05); };
-    const tick=()=>{ if(!music) return; while(next<ctx.currentTime+.7){ const ch=prog[Math.floor(step/8)%prog.length], s8=step%8;
-      if(s8===0) note(ch[0]-12,next,beat*4.2,.09,'sine');
-      if(Math.random()>.12) note(ch[pat[s8]]+12,next+(Math.random()-.5)*.02,beat*1.7,.04+Math.random()*.015);
-      if(s8===5&&Math.random()<.45) note(ch[3]+24,next+beat*.25,beat*2.2,.022);
-      next+=beat/2; step++; } };
-    music={bus,id:0}; music.id=setInterval(tick,120); tick(); }
-  function musicStop(){ if(!music) return; const m=music; music=null; clearInterval(m.id); try{ m.bus.gain.setTargetAtTime(0,ctx.currentTime,.5); }catch(_){} setTimeout(()=>{ try{ m.bus.disconnect(); }catch(_){} },3000); }
-  function setIndoor(on){indoor=!!on;window.SceneSound?.indoor?.(indoor);window.SpatialSound?.open(!indoor);if(outdoor)outdoor.gain.setTargetAtTime(indoor?0:1,ctx.currentTime,.12);if(indoor){reelLoop(0,1);musicStart();}else musicStop();}
+  function setIndoor(on){indoor=!!on;window.SceneSound?.indoor?.(indoor);window.SpatialSound?.open(!indoor);if(outdoor)outdoor.gain.setTargetAtTime(indoor?0:1,ctx.currentTime,.12);if(indoor)reelLoop(0,1);}
   /* 遊艇引擎聲（全程序合成，跟著船速即時變化）：
      · 柴油雙引擎的低頻隆隆聲：兩個鋸齒波（基音與五度）加一個低八度正弦，過低通濾波；再用一個低頻振盪調變音量，做出「咚咚咚」的運轉節奏
      · 轉速跟著油門與船速：怠速約 42 Hz、全速約 100 Hz，節奏也從慢到快，濾波隨轉速打開（聲音變亮、變吵）
@@ -121,7 +104,7 @@ const Snd=(()=>{
     if(onE){ if(eng.offT){ clearTimeout(eng.offT); eng.offT=null; } }
     else if(!eng.offT){ const e=eng; e.offT=setTimeout(()=>{ if(eng===e) eng=null; for(const n of [e.o1,e.o2,e.sub,e.lfo,e.ns]){ try{ n.stop(); }catch(_){} } try{ e.g.disconnect(); e.wg.disconnect(); }catch(_){} },2200); } }
   const fish=(event,k)=>!indoor&&window.FishFoley?.play(event,G,k);
-  return { init,fish,setIndoor,setBeach(active){window.SpatialSound?.open(!active&&!indoor);if(outdoor)outdoor.gain.setTargetAtTime(active?0:1,ctx.currentTime,.16);},engine, isOn:()=>on, set(v){ on=v; if(out)out.gain.value=v?.8:0; window.AnglerVoice?.update(); window.SceneSound?.sync?.(); if(!on)window.SpatialSound?.quiet(); if(on)window.FishFoley?.warm();else window.FishFoley?.stop(); },
+  return { init,fish,setIndoor,setBeach(active){window.SpatialSound?.open(!active&&!indoor);if(outdoor)outdoor.gain.setTargetAtTime(active?0:1,ctx.currentTime,.16);},engine, isOn:()=>on, set(v){ on=v; if(out)out.gain.value=v?.8:0; window.BGM?.refresh(); window.AnglerVoice?.update(); window.SceneSound?.sync?.(); if(!on)window.SpatialSound?.quiet(); if(on)window.FishFoley?.warm();else window.FishFoley?.stop(); },
     whoosh:outdoors(function(){ if(fish('cast'))return; nz(.4,'bandpass',2400,.9,.18,500); }),
     /* 世界座標上的一聲（鯨魚換氣、海鷗、滴水…）；錄音還沒到就回傳 false */
     world:(id,p,o)=>!indoor&&!!window.Soundscape?.at(id,p,o),
@@ -1057,12 +1040,13 @@ function tideDone(bag0,forced){ Snd.setBeach(false); const handled=bag0.filter(b
   const fin=keep=>{ let earn=0; save.cooler=save.cooler||[]; bag.forEach(b=>{ if(keep&&grill.includes(b.id)&&!b.broken&&save.cooler.length<5) save.cooler.push({id:b.id,L:b.L,w:+(b.L*b.L*b.L*600).toFixed(3),d:Date.now()}); else earn+=b.v; });
     save.coins+=earn; setCoins(); persist(); Snd.coin&&Snd.coin(); el.remove(); toast(earn?'賣了 🪙'+earn.toLocaleString():'放進保冷箱了，回小屋就能烤','good',2200); };
   el.querySelector('#tdSell').onclick=()=>fin(false); const k=el.querySelector('#tdKeep'); if(k) k.onclick=()=>fin(true); }
-const HOME3D=createLazyHomeScene(()=>createHomeScene(W,{openShop,save,home:()=>HOME,grillHeat:()=>HOME.grillHeat(),coin:()=>{ Snd.coin&&Snd.coin(); },toast:(...a)=>toastHome(...a),persist:()=>persist(),onGrilled,buy:(id,p)=>{ if(save.coins<p){ toast('金幣不夠','warn',1400); return false; } save.coins-=p; setCoins(); persist(); return true; },sizzle:k=>{ Snd.sizzle&&Snd.sizzle(k); },joy:()=>({thr:KY.thr,turn:KY.turn}),hour:()=>G.hour,data:()=>HOME.data(),species:id=>SPECIES.find(s=>s.id===id),getFish:sp=>P.getFish(sp),
+const OLDHOUSE=createOldHouse(W,{hour:()=>G.hour,rain:()=>{if(window.__rainTest!=null)return window.__rainTest;const w=WL.wx?WL.wx():{};return w.r||0;},report:(k,m)=>window.__DIAG?.add(k,m)});
+const HOME3D=createLazyHomeScene(()=>OLDHOUSE.wrap(createHomeScene(W,{openShop,save,home:()=>HOME,grillHeat:()=>HOME.grillHeat(),coin:()=>{ Snd.coin&&Snd.coin(); },toast:(...a)=>toastHome(...a),persist:()=>persist(),onGrilled,buy:(id,p)=>{ if(save.coins<p){ toast('金幣不夠','warn',1400); return false; } save.coins-=p; setCoins(); persist(); return true; },sizzle:k=>{ Snd.sizzle&&Snd.sizzle(k); },joy:()=>({thr:KY.thr,turn:KY.turn}),hour:()=>G.hour,data:()=>HOME.data(),species:id=>SPECIES.find(s=>s.id===id),getFish:sp=>P.getFish(sp),
   isReal:id=>!!(window.__MDL&&window.__MDL.fishReady(id)),want:id=>{ if(window.__MDL&&window.__MDL.want) window.__MDL.want(id); },
   crackle:()=>Snd.crackle(), onEnter:()=>homeEnter(), rain:()=>{ if(window.__rainTest!=null) return window.__rainTest; const wx=WL.wx?WL.wx():{}; return wx.r||0; },
   showFish:(rec,card)=>{ const sp=SPECIES.find(s=>s.id===rec.id)||{name:rec.id,rar:0}, r=RAR[sp.rar]; card.style.setProperty('--rc',r.col);
     card.innerHTML=`<b>${sp.name}</b><small>${r.name}${rec.g?'｜'+rec.g:''}</small><div class="fg"><span>長度</span><div>${(rec.L*100).toFixed(1)} 公分</div><span>重量</span><div>${rec.w<1?Math.round(rec.w*1000)+' 公克':rec.w.toFixed(2)+' 公斤'}</div><span>釣到地點</span><div>${rec.at||'—'}</div><span>釣到日期</span><div>${new Date(rec.d).toLocaleDateString('zh-TW')}</div></div>`;
-    card.classList.remove('hidden'); }}));
+    card.classList.remove('hidden'); }})));
 window.__HOME=createHome({save,persist:()=>persist(),toast:(...a)=>toastHome(...a),setCoins:()=>setCoins(),addXP:x=>META.addXP(x),syncHUD:()=>META.syncHUD(),hour:()=>G.hour,setHour:h=>{ G.hour=h; W.setTime(h,true); },fxChanged:()=>{ if(window.__ECO&&window.__ECO.render) window.__ECO.render(); }}); const HOME=window.__HOME;
 const META=createMeta({W,save,persist,toast,Snd,SPECIES,RAR,P,setCoins,vib,PRESETS,goSpot,curSpot:()=>G.spot,setHour:h=>{ G.hour=h; W.setTime(h,true); }});
 /* Warm only after the first visible frame. A fast cast may get here first. */
@@ -1935,6 +1919,9 @@ const graphicsRecovery=createGraphicsRecovery(W.renderer.domElement,{save:persis
 let homeWarmAt=0;
 /* 標本館：一公尺以上的標本照真實大小吊掛展示（從小屋進去） */
 const TROPHY_HALL=createTrophyHall(W);
+/* 背景音樂看現在在哪裡：屋內、標本館、村裡、湖上、海上、水下；劇情、山洞、雷雨時讓給環境聲 */
+window.BGM?.watch(()=>({hidden:document.hidden,story:END.on()||!!window.MoonScore?.playing?.()||!!window.SceneSound?.filming?.(),hall:TROPHY_HALL.active(),home:HOME3D.active()||G.state==='home',under:UW.active(),
+  cave:G.loc!=='ice'&&WON.openSky(G.base.x,G.base.z)<.45,loc:TIDE.active()?'sea':G.loc||'lake',town:!!W.townPose,hour:G.hour,storm:(window.__wxOverride?.r??WL.wx().r)>.85,fight:G.state==='fight'||G.state==='land'}));
 const FOLK=window.__FOLK=createVillagers(W,TOWN,{G,save,species:()=>SPECIES,persist:()=>persist(),toast:(...a)=>toast(...a),setCoins:()=>setCoins(),sync:()=>META.syncHUD(),addXP:x=>META.addXP(x),coin:()=>{Snd.coin&&Snd.coin();},tick:()=>{Snd.tick&&Snd.tick();},
   shop:()=>$('bShop').click(),map:()=>$('bMap').click(),goals:()=>$('bGoal').click(),tour:()=>$('bTour').click(),pass:passTime,period:()=>period(G.hour),bait:s=>{const b=TACKLE.bait(s).best;return b.icon+' '+b.name;}});
 if(ANGLER.expected())ANGLER.load();   // 封面期間就先把主角備好，進場時人已經站在碼頭上

@@ -1,0 +1,17 @@
+背景音樂（music/bgm/，執行時由 src/bgm.js 播放）
+
+六首原創曲，作曲、編曲、演奏都在 tunes.py；band.py 是樂手（取樣播放、撥弦、吹奏的呼吸與滑音、鼓點、房間殘響、混音）。
+樂器是實錄單音，都是 CC0：
+  github.com/sgossner/VCSL                         口琴、木笛、陶笛、馬林巴、鐵琴、拇指琴、豎琴、木箱鼓、沙鈴、邦哥、拍手
+  github.com/freepats/spanish-classical-guitar     尼龍弦吉他（也用來彈烏克麗麗與低音）
+
+  village  湖月新村      G 大調 108　口琴＋木吉他＋木箱鼓
+  home     阿公的客廳    F 大調  94　木笛＋木吉他，彈指，帶一點搖擺
+  hall     水底的窗      D 大調 102　馬林巴＋鐵琴＋拇指琴
+  lake     去釣魚        C 大調 104　烏克麗麗＋陶笛＋拍手
+  sea      大海大海      D 大調 118　馬林巴＋烏克麗麗＋邦哥，中段口琴
+  dusk     晚霞回航      G 大調  88　木吉他＋口琴＋陶笛
+
+重做：python3 tools/music/tunes.py <取樣資料夾> music/bgm [曲名…]
+取樣資料夾裡要有 vcsl/ 與 gtr/（上面兩個倉庫）。每首約 30 秒算完；整體響度 −19 LUFS，112 kbps。
+簧片與氣聲樂器開頭有 40–180 毫秒才出聲，band.py 的 prompt() 會切掉，旋律才會落在拍點上。

@@ -1,0 +1,23 @@
+守湖人家的屋內（models/house/，執行時由 src/oldhouse.js 使用）
+
+這棟屋子是六○、七○年代的台灣老家：磨石子地、上白下綠的漆牆、木窗鐵花、花磚紅磚灶、藍染門簾、榻榻米。
+幾何、貼圖與光照全部由這裡的程式產生。掃描小物來自 Poly Haven（CC0），清單見 CREDITS.txt。
+
+檔案
+  tex.py   貼圖：磨石子、花磚、石灰牆、牆裙漆、藤蓆、花布、印刷品（月曆、獎狀、灶君、門簾、山水）
+  lib.py   建模用的基本形（方塊、車削、管線、布面、書、茶具…）；UV 的 v 朝上（TextureLoader 慣例）
+  furn.py  會被升級系統換來換去的家具（沙發、羅漢椅、多寶格、茶几、木箱、檯燈…），沿用小屋舊模型的檔名對照
+  room.py  房子本身與固定擺設，加上光線追蹤烘焙（Embree）：
+           六組光分開存（天光、午後陽光的反彈、吊燈、灶火、魚缸、壁燈），畫面依時辰與開關燈混合
+           牆地頂用光照貼圖 lm_*.webp，擺設用頂點 _L0/_L1，可移動的家具用 house.json 裡的光探針
+  props.mjs / pack.mjs  掃描小物減面、壓縮成 glb
+
+重做
+  python3 tex.py   <Poly Haven 材質資料夾> <字型資料夾> <照片資料夾>
+  python3 furn.py  <減面後的小物> <原始小物> <輸出>
+  python3 room.py  <減面後的小物> <原始小物> <furn 輸出> ../../models/house [quick]
+  node pack.mjs room <house_raw.glb> ../../models/house/house.glb
+  room.py 全品質約 10 分鐘（2 核心），加 quick 約 1 分鐘（雜訊多，只用來看位置）
+
+零件命名：<類別>_<材質>。類別 shell＝牆地頂、set＝固定擺設、opt＝魚缸還小時後牆的椅子與山水、wide＝電視上方大幅山水（掛了魚拓木牌就收起來）、fan＝會轉的吊扇、cloth＝會飄的布
+窗外的四張景（view_*.webp）是遊戲裡湖月新村的實際畫面

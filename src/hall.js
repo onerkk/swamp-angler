@@ -130,7 +130,7 @@ function buildRoom(){
   for(const x of[-2.55,2.55])box(parts,strip,.035,.012,L-3,x,.007,mid);
   for(const s of[-1,1]){box(parts,dark,.06,.16,L,s*(HW-.03),.08,mid);const row=items.filter(t=>t.side===s);
     for(const it of row){const a=it.arch.a+.25,x=s*(HW-1.72);for(const y of[.62,.34])box(parts,steel,.035,.035,2*a,x,y,it.z);const n=Math.max(1,Math.round(2*a/1.5));for(let i=0;i<=n;i++){const z=it.z-a+2*a*i/n;box(parts,steel,.045,.64,.045,x,.32,z);box(parts,dark,.16,.02,.16,x,.01,z);}}}
-  spots(parts,dark,strip);batch(parts,roomG);floor(L,mid);title(z1);contacts();buildEnv();
+  spots(parts,dark,strip);batch(parts,roomG);floor(L,mid);title(z1);wallChart(z1);contacts();buildEnv();
 }
 /* 軌道聚光燈：每件標本兩盞，燈頭真的對著標本，光束淡淡的一層 */
 let beamMat=null;
@@ -148,6 +148,15 @@ function spots(parts,dark,strip){
     fragmentShader:'uniform float k;varying vec3 c,n,v;void main(){float e=abs(dot(normalize(n),normalize(v)));gl_FragColor=vec4(c*k*e*e*e*.62,1.);}'}));own(roomG,beamMat,p,c,null,idx,true).renderOrder=3;glowSets.push(beamMat.uniforms.k);
 }
 /* 館名 */
+/* 端牆的大海圖（tools/hall/chart.py）：海岸線就是遊戲真正的外海 */
+function wallChart(z){
+  const w=5.3,h=w*704/1792,y=2.16,tx=hallTex('chart');tx.anisotropy=8;const face=owned(new T.MeshBasicMaterial({map:tx,vertexColors:true})),g=new T.PlaneGeometry(w,h,24,10),p=g.attributes.position,c=[];
+  for(let i=0;i<p.count;i++){const k=.50+.50*Math.exp(-((p.getX(i)/w)**2)*2.2)*(.72+.42*(p.getY(i)/h+.5));c.push(k*1.02,k*.96,k*.86);}g.setAttribute('color',new T.Float32BufferAttribute(c,3));
+  const m=new T.Mesh(g,face);m.rotation.y=Math.PI;m.position.set(0,y,z-.055);roomG.add(m);
+  const wood=owned(new T.MeshStandardMaterial({color:0x2a1710,roughness:.42})),brass=owned(new T.MeshStandardMaterial({color:0xa9844a,roughness:.32,metalness:.85})),glow=owned(new T.MeshBasicMaterial({color:new T.Color(2.,1.75,1.35)})),put=(x,yy,sx,sy,sz,q,dz)=>{const b=new T.Mesh(new T.BoxGeometry(sx,sy,sz),q);b.position.set(x,yy,z-dz);roomG.add(b);};
+  for(const s of[-1,1]){put(s*(w/2+.055),y,.11,h+.22,.07,wood,.036);put(0,y+s*(h/2+.055),w,.11,.07,wood,.036);put(s*(w/2+.004),y,.010,h,.075,brass,.040);put(0,y+s*(h/2+.004),w,.010,.075,brass,.040);}
+  put(0,y+h/2+.30,1.9,.045,.07,brass,.30);put(0,y+h/2+.276,1.8,.006,.045,glow,.30);for(const s of[-1,1])put(s*.6,y+h/2+.30,.02,.02,.28,brass,.15);
+}
 function title(z){const t=hallTex('title'),m=owned(new T.MeshBasicMaterial({map:t,transparent:true,color:new T.Color(1.1,1.04,.90),depthWrite:false})),q=new T.Mesh(new T.PlaneGeometry(6.4,1.875),m);q.rotation.y=Math.PI;q.position.set(0,4.35,z-.03);roomG.add(q);}
 /* 磨石子地：底色、窗光映在地上的光暈都先算好，再疊上真的倒影（越斜看越清楚） */
 function floor(L,mid){
@@ -251,8 +260,8 @@ function contacts(){
   const mat=owned(new T.MeshBasicMaterial({map:shadow,color:0x000305,transparent:true,depthWrite:false})),patches=[];
   function pad(x,z,w,d){const p=new T.Mesh(new T.PlaneGeometry(w,d),mat);p.rotation.x=-Math.PI/2;p.position.set(x,.016,z);patches.push(p);}
   for(const it of items)pad(it.side*(HW-2.35),it.z,1.0,1.7);
-  for(const side of [-1,1]){pad(side*3.4,1,1.7,1.7);pad(side*1.6,3.4,1.4,1.2);pad(side*(HW-.74),2.2,1.35,1.35);pad(side*(HW-.45),4.5,1,2.9);}
-  pad(0,4.6,4,2.1);pad(0,3.2,1.65,1.65);pad(0,-len-1.1,2.4,1.9);
+  for(const side of [-1,1]){pad(side*3.4,1,1.7,1.7);pad(side*1.32,3.35,.95,.95);pad(side*(HW-.74),2.2,1.35,1.35);pad(side*(HW-.45),4.5,1,2.9);}
+  pad(0,4.6,4,2.1);pad(0,3.22,1.9,1.25);pad(1.62,4.75,.8,.8);pad(0,-len-1.1,2.4,1.9);
   batch(patches,roomG);
 }
 function safeUV(m){
@@ -269,22 +278,34 @@ function safeUV(m){
   };
   m.customProgramCacheKey=()=>key+'-centroid';
 }
+/* 休息區的館舍家具（tools/hall/lounge.py）：頂點顏色是漆色，alpha 是自己的遮蔽；展示櫃與標本茶几裡有燈，標本自己會亮一點 */
+let loungeSet=null;
+function loungeMats(){
+  if(loungeSet&&loungeSet.rev===revision)return loungeSet;const M={rev:revision},H=n=>texture('models/house/tex/'+n+'.webp',1,1,true),rose=H('rose'),hide=H('leather'),conch=texture('models/wonders/relic/lambis.webp',1,1,true);
+  const std=(key,lit,o,grey)=>{const m=owned(new T.MeshStandardMaterial(Object.assign({vertexColors:true,metalness:0,roughness:.6,envMapIntensity:.85,color:new T.Color(1.4,1.4,1.4)},o)));m.name='lounge-'+key;
+    m.onBeforeCompile=q=>{q.fragmentShader=q.fragmentShader.replace('#include <color_fragment>',(grey?'diffuseColor.rgb=vec3(dot(diffuseColor.rgb,vec3(.34)))*vec3('+grey+');\n':'')+'#include <color_fragment>\n#ifdef USE_COLOR_ALPHA\ndiffuseColor.rgb*=mix(.16,1.,vColor.a);diffuseColor.a=opacity;\n#endif').replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.93,.80)*'+lit.toFixed(2)+';');};
+    m.customProgramCacheKey=()=>'lounge-'+key+lit+(grey||'');return m;};
+  const clear=owned(new T.MeshStandardMaterial({color:0xcfe6e4,transparent:true,opacity:.10,roughness:.04,metalness:0,envMapIntensity:2.2,depthWrite:false,side:T.DoubleSide})),edge=owned(new T.MeshBasicMaterial({color:new T.Color(.22,.62,.58)})),strip=owned(new T.MeshBasicMaterial({color:new T.Color(2.1,1.85,1.45)}));
+  for(const [set,k] of[['room',0],['case',.62],['table',.05]])M[set]={rose:std('rose',0,{map:rose,roughness:.40}),leather:std('leather',0,{map:hide,roughness:.46},'.42,1.02,1.10'),steel:std('steel',k*.35,{roughness:.30,metalness:.88}),plain:std('plain',k,{roughness:.62}),paper:std('paper',k,{roughness:.95}),sand:std('sand',k,{roughness:1,color:new T.Color(.86,.80,.68)}),
+    coral:std('coral',k,{roughness:.86}),shell2:std('shell2',k,{roughness:.44}),shell:std('shell',k,{map:conch,roughness:.42}),fluid:std('fluid',k,{roughness:.1,transparent:true,opacity:.34,depthWrite:false}),glass:clear,edge,strip};
+  return loungeSet=M;
+}
 const tagList=[];
-function deco(name,x,y,z,ry,width,use){ if(!GL) return; const rev=revision;const go=g=>{ if(rev!==revision||!g)return; const o=g.scene.clone(true); if(use) o.userData.use=use; o.traverse(m=>{ if(m.isMesh){ m.userData.hallProp=true; m.frustumCulled=!m.isSkinnedMesh; if(m.material&&m.material.map) m.material.map.anisotropy=8; } });
+function deco(name,x,y,z,ry,width,use){ if(!GL) return; const rev=revision;const go=g=>{ if(rev!==revision||!g)return; const o=g.scene.clone(true); if(use) o.userData.use=use; if(/^lounge_/.test(name)){const Q=loungeMats()[name==='lounge_case'?'case':name==='lounge_table'?'table':'room'];o.traverse(m=>{if(m.isMesh){m.material=Q[m.name.replace(/[._]\d+$/,'')]||Q[m.material&&m.material.name]||Q.plain;if(/glass|fluid/.test(m.name))m.renderOrder=3;}});} o.traverse(m=>{ if(m.isMesh){ m.userData.hallProp=true; m.frustumCulled=!m.isSkinnedMesh; if(m.material&&m.material.map) m.material.map.anisotropy=8; } });
     o.rotation.y=ry||0; o.updateMatrixWorld(true); let b=new T.Box3().setFromObject(o), sz=b.getSize(new T.Vector3()); o.scale.setScalar(width/Math.max(.01,Math.max(sz.x,sz.z))); o.updateMatrixWorld(true); b.setFromObject(o);
     o.position.set(x-(b.min.x+b.max.x)/2,y-b.min.y,z-(b.min.z+b.max.z)/2); decoG.add(o);
     if(!use)groupProp(o);
     if(use&&TAGS[use]&&!(use==='light'&&name!=='vintage_oil_lamp')&&!(use==='seat'&&x>0)){ const t=tagSprite(TAGS[use]); t.position.set(x,y+(b.max.y-b.min.y)+.35,z); t.userData.ph=Math.random()*6; t.userData.use=use; t.userData.target=o; decoG.add(t); tagList.push(t); } };
-  if(mcache[name]) mcache[name].then(go); else { mcache[name]=new Promise(r=>GL.load('models/home/'+name+'.glb',r,undefined,()=>{delete mcache[name];r(null);})); mcache[name].then(go); } }
+  if(mcache[name]) mcache[name].then(go); else { mcache[name]=new Promise(r=>GL.load((/^lounge_/.test(name)?'models/hall/':'models/home/')+name+'.glb',r,undefined,()=>{delete mcache[name];r(null);})); mcache[name].then(go); } }
 /* 大廳的擺設：入口是沙發休息區、書櫃與兩座青銅像；玩家收藏的照片掛在入口兩側，有畫燈 */
 function plinth(x,z,r,h){const m=owned(new T.MeshStandardMaterial({color:0x0c1013,roughness:.4,metalness:.25})),o=new T.Mesh(new T.CylinderGeometry(r,r*1.06,h,40),m);o.position.set(x,h/2,z);roomG.add(o);}
 function furnish(){ while(decoG.children.length) decoG.remove(decoG.children[0]); tagList.length=0;
-  deco('sofa_02',0,0,4.6,Math.PI,2.2,'sofa'); deco('coffee_table_round_01',0,0,3.2,0,.9); deco('Ottoman_01',-1.6,0,3.4,.4,.7,'seat'); deco('Ottoman_01',1.6,0,3.4,-.4,.7,'seat');
-  deco('wooden_bookshelf_worn',-HW+.4,0,4.5,Math.PI/2,1.6,'shelf'); deco('wooden_bookshelf_worn',HW-.4,0,4.5,-Math.PI/2,1.6,'shelf');
+  deco('lounge_sofa',0,0,4.6,Math.PI,2.24,'sofa'); deco('lounge_table',0,0,3.22,0,1.24); deco('lounge_stool',-1.32,0,3.35,.4,.5,'seat'); deco('lounge_stool',1.32,0,3.35,-.4,.5,'seat');
+  deco('lounge_case',-HW+.29,0,4.5,Math.PI/2,1.65,'shelf'); deco('lounge_case',HW-.29,0,4.5,-Math.PI/2,1.65,'shelf');
   deco('potted_plant_01',-HW+.7,0,2.2,0,.7); deco('potted_plant_01',HW-.7,0,2.2,0,.7);
   plinth(0,-len-1.1,.86,.42);deco('treasure_chest',0,.42,-len-1.1,0,1.2,'chest');
   plinth(-3.4,1.0,.62,.86);deco('bronze_whale_statue',-3.4,.86,1.0,Math.PI/2,1.0);plinth(3.4,1.0,.62,.86);deco('bronze_shark_statue',3.4,.86,1.0,-Math.PI/2,.98);
-  deco('side_table_01',1.75,0,4.75,0,.55); deco('vintage_oil_lamp',1.75,.62,4.75,0,.22,'light');
+  deco('lounge_side',1.62,0,4.75,0,.49); deco('vintage_oil_lamp',1.62,.572,4.75,0,.20,'light');
   const S=window.__SAVE||{}, pics=(S.merGift||[]).map(f=>'media/mergift/'+f); const fallback=['env_dawn_full.jpg','env_day_full.jpg','env_night_full.jpg'];
   const frameM=owned(new T.MeshStandardMaterial({color:0x15100b,roughness:.4,metalness:.3})),glowM=owned(new T.MeshBasicMaterial({color:new T.Color(1.5,1.25,.9)}));
   for(let k=0;k<4;k++){const side=k%2?1:-1,z=2.9-Math.floor(k/2)*1.75,src=pics[k]||fallback[k%3],sq=!!pics[k],w=sq?1.05:1.5,h=sq?1.05:.78;
@@ -466,11 +487,8 @@ el.addEventListener('pointerdown',e=>{ if(!on) return; drag={x:e.clientX,y:e.cli
 el.addEventListener('pointermove',e=>{ if(!on||!drag) return; manual(); yawT=drag.yaw-(e.clientX-drag.x)*.006; pitchT=Math.max(-.6,Math.min(.9,drag.pitch-(e.clientY-drag.y)*.006)); e.stopImmediatePropagation(); },true);
 el.addEventListener('pointerup',e=>{ if(!on) return; if(drag&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<8) pick(e); drag=null; e.stopImmediatePropagation(); },true);
 el.addEventListener('click',e=>{ if(on) e.stopImmediatePropagation(); },true);
-const bgm=new Audio('end_piano.mp3'); bgm.loop=true; bgm.volume=0; let fadeT=null;
-function fadeTo(v,stop){ clearInterval(fadeT); fadeT=setInterval(()=>{ const d=v-bgm.volume; if(Math.abs(d)<.02){ bgm.volume=v; clearInterval(fadeT); if(stop) bgm.pause(); return; } bgm.volume=Math.max(0,Math.min(1,bgm.volume+Math.sign(d)*.02)); },60); }
-function music(on2){ const S=window.__SAVE||{}; if(on2&&S.sound!==false){ bgm.play().catch(()=>{}); fadeTo(.32); } else fadeTo(0,true); }
-function enter(){ on=true; music(true); lightsAll.length=0; [hemiL,ambL,key,fill].forEach(l=>{ l.userData.base=l.userData.base||l.intensity; lightsAll.push(l); }); seated=false; camY=camYT=1.65; manual();velX=velZ=0;layout(); document.body.classList.add('inHall'); camX=camXT=0; camZ=camZT=3; yaw=yawT=0; pitch=pitchT=.1; idx=0; focusTimer=setTimeout(()=>{if(on)focus(0);},1500); }
-function exit(){ manual();joy.id=null;joy.x=joy.y=0;knob.style.transform='';drag=null;on=false; music(false); document.body.classList.remove('inHall'); }
+function enter(){ on=true; lightsAll.length=0; [hemiL,ambL,key,fill].forEach(l=>{ l.userData.base=l.userData.base||l.intensity; lightsAll.push(l); }); seated=false; camY=camYT=1.65; manual();velX=velZ=0;layout(); document.body.classList.add('inHall'); camX=camXT=0; camZ=camZT=3; yaw=yawT=0; pitch=pitchT=.1; idx=0; focusTimer=setTimeout(()=>{if(on)focus(0);},1500); }
+function exit(){ manual();joy.id=null;joy.x=joy.y=0;knob.style.transform='';drag=null;on=false; document.body.classList.remove('inHall'); }
 function render(dt){ if(!on) return; const tt=performance.now()/1000; loadNext();
   if((joy.x||joy.y)&&seated){ seated=false; camYT=1.65; }   /* 推搖桿就站起來 */
   /* 移動有慣性、用真人步行速度（約 1.7 m/s）：搖桿是推多少走多快；按上一隻／下一隻是走過去（起步加速、快到時放慢），不再用滑的。

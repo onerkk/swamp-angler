@@ -37,3 +37,12 @@ scream_main.mp3 / scream_b.mp3 / wail.mp3 / gasp.mp3：OpenGameArt CC0（Screams
 - 材質與小道具掃描：Poly Haven，CC0
 - 建築、石板路、燈光烘焙：本專案自製（tools/village）
 語音：voices/*.mp3 以 Qwen3-TTS 1.7B（Apache-2.0，Alibaba Qwen；GGUF 轉檔 Serveurperso，引擎 qwentts.cpp MIT）合成，聲線由文字描述設計，未模仿任何真人。製作方式見 voices/README.md。
+
+小屋的屋內（models/house/）
+- 房子、家具配置、貼圖重製、光照烘焙：本專案自製（tools/house）；窗外景色與相框裡的照片是遊戲自己的畫面
+- 掃描小物：chinese_sofa, chinese_cabinet, chinese_commode, chinese_armchair, chinese_stool, chinese_tea_table, television_02, antique_ceramic_vase_01, plastic_thermos, wooden_bowl_02, food_pears_asian_01, jug_01, metal_jug, brass_pot_02, ceramic_pot, cassette_player, alarm_clock_01, wicker_basket_02, rubber_boots, wooden_broom, fishermans_hat, potted_plant_02, potted_plant_04, book_encyclopedia_set_01 — Poly Haven（CC0）
+- 材質：plastered_wall_04, painted_plaster_wall, peeling_painted_wall, rosewood_veneer1, dark_wood, teak_veneer, leather_red_02, tatami_mat_borderless, red_brick_03, interior_tiles — Poly Haven（CC0）
+- 魚缸裡的水草、活石、海葵：src/tank-garden.js 產生；珊瑚同「秘境海域」的史密森尼標本掃描
+
+背景音樂（music/bgm/）
+- 六首原創曲，製作程式在 tools/music；樂器單音：Versilian Community Sample Library（Versilian Studios，CC0）、Spanish Classical Guitar（FreePats project，CC0）

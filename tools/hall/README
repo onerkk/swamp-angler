@@ -8,3 +8,7 @@
 3. 館名：Noto Serif TC／Noto Sans TC（OFL），字型檔放同一個資料夾：NotoSerifTC.ttf、NotoSansTC.ttf（可變字重）。
 
 重做：python3 tools/hall/make.py <背景照片資料夾> <字型資料夾>
+
+4. 入口休息區的家具（lounge_*.glb）：tools/hall/lounge.py，全部自己建模；展示櫃裡的珊瑚與千手螺是遊戲已有的史密森尼掃描（CC0）。
+   先把 coral.glb、lambis.glb 解開 draco 放同一個資料夾，再跑 python3 tools/hall/lounge.py <輸出> <那個資料夾>，最後 node tools/house/pack.mjs furn <輸出> models/hall
+5. 端牆海圖（chart.webp）：python3 tools/hall/chart.py <字型資料夾>；海岸線、方位、距離都是遊戲裡真正的外海，改了秘境位置要重畫。
