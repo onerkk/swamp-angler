@@ -141,10 +141,10 @@ def mix(a):
         while lim and len(y)/SR>lim-.02 and gap>.2:gap-=.1;y,_=tighten(x,gap)
         wet=SPACE.get(r['role'])
         if wet:
-            z=room(y,*wet);y=z[:int((lim+.05)*SR)] if lim and len(z)/SR>lim+.05 and len(y)/SR<=lim else z
+            z=room(y,*wet);y=z[:max(len(y),int((lim-.08)*SR))] if lim and len(z)/SR>lim-.08 else z
         f=min(len(y),int(.012*SR));y[:f]*=np.linspace(0,1,f);f=min(len(y),int(.06*SR));y[-f:]*=np.linspace(1,0,f)
         w=tmp/(r['id']+'.wav');sf.write(w,y,SR);rate=1.0
-        if lim and len(y)/SR>lim+.04:rate=len(y)/SR/(lim+.02)
+        if lim and len(y)/SR>lim-.07:rate=len(y)/SR/(lim-.07)   # 播放器超過鏡頭時間就整句不播，要留一點餘裕
         fx=['highpass=f=65'];fx+=[TONE[r['role']]] if r['role'] in TONE else []
         fx+=['acompressor=threshold=-24dB:ratio=2.2:attack=8:release=140:makeup=1'];fx+=['atempo=%.4f'%rate] if rate>1 else []
         w2=tmp/(r['id']+'.2.wav');subprocess.run(['ffmpeg','-y','-v','error','-i',w,'-af',','.join(fx),'-ar',str(SR),w2],check=True)

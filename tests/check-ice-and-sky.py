@@ -34,7 +34,8 @@ if opts.output:
 chapters = ['c1','c2','c3','c4','c5']
 seed = dict(lv=64, total=592, coins=306271, spot=7, sound=False,
             hour=12 if opts.travel else 20.15, wxMode='clear', wxCur='clear',
-            kayak=1, yacht=1, intro=1, gfx='high',
+            kayak=1, yacht=1, intro=1, gfx='high', view3=False,   # 量的是自己眼睛看到的冰洞位置
+           
             story=dict(done=chapters, seen=chapters, read=chapters, backfill=1, intro=1))
 setup="""(()=>{
 window.__slowCalls=[];  // preserve the frame callback name for manual stepping

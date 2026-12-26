@@ -772,10 +772,6 @@ function fadeOutWhenReady(){ let n=3, stable=0, last=''; const t0=performance.no
 /* 現在不能離開的原因：照實際狀態說。以前不管在做什麼都說「先收線」，景色還在載入、手上拿著魚時根本沒有線可以收 */
 function busyNote(what){const s=G.state;return s==='travel'?'景色還在準備，到了再'+what:s==='catch'?'先決定手上這條魚的去留再'+what:s==='tide'?'先回到岸上再'+what:s==='ending'?'等這段演出結束再'+what:'先收線再'+what;}
 let homeDoor=false;
-/* 換場字卡：地點名稱和一句話。黑幕退掉後清空，沒有指定字卡的換場維持原本的快速黑幕 */
-const fadeCard=$('fadeCard');
-function fadeSay(name,note){fadeCard.innerHTML='<b></b><span></span><i></i>';fadeCard.children[0].textContent=name;fadeCard.children[1].textContent=note||'';}
-$('fade').addEventListener('transitionend',e=>{if(e.target.id==='fade'&&!e.target.classList.contains('on'))fadeCard.textContent='';});
 function goHome(){if(G.state==='home')return;homeDoor=TOWN.active()&&TOWN.near()==='home';if(TOWN.active())TOWN.reset();if(G.state!=='idle'){toast(busyNote('回家'),'warn');return;}if(!HOME.unlocked()){toast('完成主線第一章後才能整理小屋','warn');return;}persist();if(window.__DIAG)window.__DIAG.action('home','begin');G.state='travel';fadeSay('老漁人的小屋','推開門，爐火還溫著');fadeEl.classList.add('on');Snd.paddle();
  setTimeout(()=>{try{if(window.__DIAG)window.__DIAG.scene('home','loading');Snd.setIndoor?.(true);window.__GHOST?.stopAudio?.();if(W.suspendEffects)W.suspendEffects();if(typeof KY!=='undefined')KY.v=KY.w=KY.thr=KY.turn=0;const homeAt=performance.now();HOME3D.enter();window.__DIAG?.event('home-setup',Math.round(performance.now()-homeAt)+'ms');G.state='home';document.body.classList.add('athome');fadeOutWhenReady();toast('回到老漁人的小屋','good',1400);if(window.__DIAG)window.__DIAG.action('home','first-frame');}catch(err){recoverHome(err);}},650);}
 function leaveHome(then){ if(G.state!=='home') return; G.state='travel'; if(!then)fadeSay('湖邊','帶上門，外面有風'); fadeEl.classList.add('on');
@@ -1353,6 +1349,10 @@ function updateKayak(dt){
   const sync=()=>document.body.classList.toggle('sheetOn',PANELS.some(e=>!e.classList.contains('hidden')));
   const mo=new MutationObserver(sync); PANELS.forEach(e=>mo.observe(e,{attributes:true,attributeFilter:['class']})); sync(); }
 const fadeEl=$('fade'), uwTag=$('uwTag');
+/* 換場字卡：地點名稱和一句話。黑幕退掉後清空，沒有指定字卡的換場維持原本的快速黑幕 */
+const fadeCard=$('fadeCard');
+function fadeSay(name,note){fadeCard.innerHTML='<b></b><span></span><i></i>';fadeCard.children[0].textContent=name;fadeCard.children[1].textContent=note||'';}
+$('fade').addEventListener('transitionend',e=>{if(e.target.id==='fade'&&!e.target.classList.contains('on'))fadeCard.textContent='';});
 /* 抵達某個地點前，非有不可的東西：缺一樣就還不算到。黑幕會等它們，不再露出備用的方塊船或假天空（src/arrival.js） */
 function sceneMissing(){
   const need=[],sea=SEA.loc()==='sea';

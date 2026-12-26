@@ -823,6 +823,8 @@ body:is(.fighting,.underwater,.catching) :is(#top2,#top3) button,body:is(.fighti
 body.immersive #menuBar{background:none;border-color:transparent;box-shadow:none}body.immersive #menuBar .ib{box-shadow:none}
 /* 漁村：走動時收起釣具面板；和村民說話時只留對話 */
 body.strolling #dockPanel{display:none}
+/* 小螢幕橫向：展開「⋯」時兩排按鈕會碰到右側面板，先把面板收起來，關掉就回來 */
+@media (orientation:landscape) and (max-width:720px){body.toolsOpen #dockPanel{visibility:hidden}}
 @media(orientation:landscape) and (max-height:560px){body.talking #top{opacity:0;pointer-events:none}body.talking #top *{pointer-events:none!important}}
 body.talking :is(#act,#actSub,#joy,#hudDock,#hudNotes,#hudSide,#fpsDisplay){opacity:0!important;pointer-events:none!important;transition:opacity .2s}
 #quest{display:flex;align-items:center;gap:7px;height:38px;padding:0 13px 0 10px;border-radius:19px;border:1px solid var(--panel-edge);background:var(--panel);color:var(--ink);font-size:13px;font-weight:600;white-space:nowrap;box-shadow:0 6px 18px #0006;max-width:min(300px,calc(100vw - 24px))}
