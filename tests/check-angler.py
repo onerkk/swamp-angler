@@ -1,6 +1,6 @@
 """第三人稱主角檢查：站、走、蓄力、拋竿、等魚、搏魚、上岸，每一格都量「人是不是好好站著、手是不是真的在竿子上」。
 
-會擋下的問題：動作資料壞掉整個人翻倒、手離開竿子或搖柄、腳離地或陷進地板、鏡頭鑽進地底、
+會擋下的問題：動作資料壞掉整個人翻倒、手離開竿子、搖柄或船槳、腳離地或陷進地板、鏡頭鑽進地底、
 切回第一人稱時鏡頭或竿子沒有歸位。用法：CHROMIUM_PATH=... python3 tests/check-angler.py
 """
 import importlib.util
@@ -34,6 +34,11 @@ SETUP = r"""()=>{const T=THREE,W=__W,G=__G,V=()=>new T.Vector3();let body=null,B
   if(grip>.07)bad.push('沒握住竿子 '+grip.toFixed(3));if(!/charge|cast/.test(G.state)&&!G.lateCast&&crank>.09)bad.push('手不在搖柄 '+crank.toFixed(3));
   const c=at(W.camera);if(c.y<floor+.2)bad.push('鏡頭太低 '+(c.y-floor).toFixed(2));if(W.camera.position.length()<1.2)bad.push('鏡頭貼在身上');
   return bad;};
+ // 坐著：骨盆在坐墊上、腳在船裡、手在竿子或船槳上
+ window.__sit=row=>{if(!body)find();W.scene.updateMatrixWorld(true);const bad=[];if(!body.visible)return['人不見了'];let boat=null,near=4;W.scene.children.forEach(o=>{if(o.isGroup&&o.visible&&o.userData.real){const d=o.position.distanceTo(body.position);if(d<near){near=d;boat=o;}}});if(!boat)return['找不到船'];const L=boat.worldToLocal(at(B.Pelvis)),f=['L','R'].map(s=>boat.worldToLocal(at(B[s+'Foot'])));
+  if(Math.abs(L.x)>.12||L.y<.28||L.y>.55)bad.push('沒坐在坐墊上 '+L.toArray().map(v=>v.toFixed(2)));if(f.some(p=>Math.abs(p.x)>.4||p.y<-.2||p.y>.1))bad.push('腳不在船底 '+f.map(p=>p.y.toFixed(2)));if(at(B.Head).y-at(B.Pelvis).y<.42)bad.push('人倒了');
+  const palm=s=>at(B[s+'Hand']).lerp(at(B[s+'Finger2']),.8);if(row){const m=boat.getObjectByName('BoatAngler'),p=m&&m.skeleton.bones.find(b=>b.name==='Paddle');if(!p)return['沒有船槳'];for(const[s,x]of[['L',-.28],['R',.28]]){const d=palm(s).distanceTo(p.localToWorld(new T.Vector3(x,0,0)));if(d>.09)bad.push('手不在船槳上 '+d.toFixed(2));}}
+  else{const a=palm('L'),b=palm('R');if(Math.min(toRod(a),toRod(b))>.07)bad.push('沒握住竿子');if(Math.min(a.distanceTo(at(knob)),b.distanceTo(at(knob)))>.09)bad.push('手不在搖柄');}return bad;};
  window.__first=()=>{const bad=[];if(G.third)bad.push('主角還在');if(W.camera.position.length()>1e-4)bad.push('鏡頭沒回到眼睛 '+W.camera.position.length().toFixed(3));
   const rig=W.head.getObjectByName('RodCarry');if(rig.position.length()>1e-4||Math.abs(rig.rotation.y)>1e-4)bad.push('竿子沒歸位');return bad;};
  window.__run=(n,tag)=>{const seen={};for(let i=0;i<n;i++){step(1);for(const b of __look()){const k=b.replace(/ .*/,'');seen[k]=seen[k]||[tag+' 第'+i+'格 '+b+'（'+G.state+'）',0];seen[k][1]++;}}return Object.values(seen).map(v=>v[0]+' ×'+v[1]);};}"""
@@ -99,8 +104,8 @@ def main():
         # 遊艇：駕駛座（船外視角）來回，回到甲板釣位時主角要重新站好
         goto('atoll')
         page.evaluate("document.getElementById('boatStation').click();step(30)")
-        if page.evaluate('__G.third'):
-            fails.append('駕駛座不該顯示甲板上的主角')
+        if not page.evaluate("__W.scene.getObjectByName('Angler').visible"):
+            fails.append('駕駛座上沒有主角')
         if not page.evaluate('__G.boatExterior'):
             page.evaluate("document.getElementById('boatView').click();step(20)")
         page.evaluate("document.getElementById('boatStation').click();step(90)")
@@ -128,9 +133,27 @@ def main():
         fails.extend(got)
         page.evaluate("__SAVE.view3=true;step(60)")
         run(20, '再切回來')
+        # 獨木舟：坐在船上釣魚、划槳都是主角本人；關掉第三人稱要完整回到自己的眼睛
+        goto('wood')
+        for n, tag in ((60, '獨木舟坐著'),):
+            got = page.evaluate('([n,t])=>{const s=new Set();for(let i=0;i<n;i++){step(1);for(const b of __sit(false))s.add(t+b);}return [...s]}', [n, tag])
+            print(tag, got or 'OK', flush=True)
+            fails.extend(got)
+        page.evaluate(joy, [0, -50])
+        page.evaluate('step(50)')
+        got = page.evaluate("()=>{const s=new Set();for(let i=0;i<70;i++){step(1);for(const b of __sit(true))s.add('划槳'+b);}return [...s]}")
+        print('划槳', got or 'OK', flush=True)
+        fails.extend(got)
+        page.evaluate(joy, [None, 0])
+        page.evaluate("document.getElementById('boatView').click();step(30)")
+        got = page.evaluate('__first()')
+        print('划船時的第一人稱', got or 'OK', flush=True)
+        fails.extend(got)
+        page.evaluate("__SAVE.view3=false;1")
+        goto('dock', third=False)
         goto('wood', third=False)
         got = page.evaluate('__first()')
-        print('獨木舟維持第一人稱', got or 'OK', flush=True)
+        print('獨木舟第一人稱', got or 'OK', flush=True)
         fails.extend(got)
         browser.close()
     assert not fails, '\n'.join(fails)

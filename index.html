@@ -40,7 +40,7 @@
 if(typeof fetch==='function'&&typeof AbortController==='function'){
   const controller=new AbortController();
   const manual=new URL(location.href).searchParams.has('bootRetry');
-  const request=fetch('app_main.js?v=20261226015306',{
+  const request=fetch('app_main.js?v=20261226025721',{
     signal:controller.signal,mode:'same-origin',cache:manual?'reload':'force-cache',priority:'high'
   });
   request.catch(()=>{});
@@ -51,7 +51,7 @@ if(typeof fetch==='function'&&typeof AbortController==='function'){
 /* 3D 引擎（六十萬位元組的程式）：依內容指紋存在手機，更新遊戲版本時不必重抓；第一次從鏡像抓，
    2.5 秒沒有回應就同時向本站要，誰先到用誰。每一份都核對指紋，對不上就不用。 */
 window.__engine=(()=>{
-  const files=[["vendor/three.min.js","dc43b1a25df6212e"],["vendor/GLTFLoader.js","004fb02161be4093"],["vendor/DRACOLoader.js","682abe1be3e4e3b0"],["vendor/SkeletonUtils.js","cc2e2e1a3183ab55"],["vendor/RGBELoader.js","f6ba8cf5df528f1f"]],mirror=/\.github\.io$/.test(location.hostname)?"https://cdn.jsdelivr.net/gh/onerkk/swamp-angler@61951f5100659f46e7d940c4068dfd3c78432055/":'',NAME='swamp-angler-engine';
+  const files=[["vendor/three.min.js","dc43b1a25df6212e"],["vendor/GLTFLoader.js","004fb02161be4093"],["vendor/DRACOLoader.js","682abe1be3e4e3b0"],["vendor/SkeletonUtils.js","cc2e2e1a3183ab55"],["vendor/RGBELoader.js","f6ba8cf5df528f1f"]],mirror=/\.github\.io$/.test(location.hostname)?"":'',NAME='swamp-angler-engine';
   const hex=async text=>{try{const d=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));return [...new Uint8Array(d)].map(b=>b.toString(16).padStart(2,'0')).join('').slice(0,16);}catch(_){return '';}};
   const get=async(url,sum)=>{const r=await fetch(url,{credentials:'omit'});if(!r.ok)throw new Error('HTTP '+r.status);const text=await r.text(),got=await hex(text);if(got&&got!==sum)throw new Error('內容不符');return text;};
   const run=(text,name)=>{const el=document.createElement('script');el.dataset.src=new URL(name,location.href).href;el.textContent=text+'\n//# sourceURL='+name;document.head.appendChild(el);el.remove();};
@@ -206,6 +206,17 @@ button.chip{color:var(--fg);font-family:inherit;cursor:pointer}
 #uwTag{position:fixed;left:50%;top:calc(var(--hudY,150px) + 30px);transform:translateX(-50%) skewX(-12deg);display:flex;z-index:5;pointer-events:none;filter:drop-shadow(0 6px 14px rgba(0,0,0,.5))}
 #fade{position:fixed;top:0;right:0;bottom:0;left:0;background:#000;opacity:0;pointer-events:none;z-index:6;transition:opacity .16s}
 #fade.on{opacity:1}
+/* 換場字卡：場景還在準備時，不讓畫面全黑，寫出正要去哪裡 */
+#fade.on:has(#fadeCard:not(:empty)){z-index:140}
+#fadeCard{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;color:#eef6f4;opacity:0;background:radial-gradient(120% 70% at 50% 78%,#143a45 0,#071a22 46%,#02090d 100%)}
+#fadeCard:empty,#fade.wait #fadeCard{display:none}
+#fade.on #fadeCard{animation:fadeCard .6s .32s ease-out forwards}@keyframes fadeCard{to{opacity:1}}
+#fadeCard b{font:500 clamp(22px,6.4vw,30px)/1.4 "Noto Serif TC","Songti TC",serif;letter-spacing:.2em;padding-left:.2em;white-space:nowrap}
+#fadeCard span{margin-top:8px;font-size:14px;letter-spacing:.08em;opacity:.78;padding:0 24px;text-wrap:balance}
+#fadeCard i{position:relative;width:132px;height:44px;margin-top:26px}
+#fadeCard i::before,#fadeCard i::after{content:"";position:absolute;inset:0;border:1px solid rgba(190,232,224,.7);border-radius:50%;transform:scale(.08);opacity:0;animation:fadeRing 2.4s ease-out infinite}
+#fadeCard i::after{animation-delay:1.2s}@keyframes fadeRing{12%{opacity:.8}to{transform:scale(1);opacity:0}}
+@media(prefers-reduced-motion:reduce){#fadeCard i{display:none}#fade.on #fadeCard{animation-duration:.01s}}
 #fade.wait{z-index:140;pointer-events:auto;background:radial-gradient(120% 70% at 50% 78%,#143a45 0,#071a22 46%,#02090d 100%);display:grid;place-items:center}
 #arrival{width:min(300px,78vw);text-align:center;color:#eef6f4}
 #arrival[hidden]{display:none}
@@ -983,7 +994,7 @@ window.__CDN={base:'https://cdn.jsdelivr.net/gh/onerkk/swamp-angler@main/',on:fa
 </div>
 <div id="sheet" class="hidden"><div class="sheet"><div class="sh-hd"><b id="shT"></b><button class="ib" id="shX" aria-label="關閉">✕</button></div><div id="shB"></div></div></div>
 <div id="uwTag" class="tg hidden"><div class="lv"><small>LVL</small><b id="uLv">1</b></div><div class="nm"><b id="uName"></b><span id="uRar"></span></div></div>
-<div id="fade"></div>
+<div id="fade"><div id="fadeCard" aria-hidden="true"></div></div>
 <div id="intro" data-wait>
   <div id="launchInfo"></div>
   <div class="en">SWAMP ANGLER</div>
@@ -1021,7 +1032,7 @@ window.__entry=(()=>{
   const el=id=>document.getElementById(id);
   const cover=el('intro'),wait=el('entryWait'),bar=el('entryBar'),value=el('entryValue');
   const label=el('entryStage'),clock=el('entryClock'),note=el('loadNote'),button=el('startBtn');
-  const total=Number('2533584');
+  const total=Number('2543599');
   let since=0,timer,previous=-1,entering=false;
   function tick(){
     const seconds=Math.floor((performance.now()-since)/1000);
@@ -1076,7 +1087,7 @@ window.__entry=(()=>{
 /* The document and game script can come from separate cache generations.
    Fetch in parallel with the deferred engine, but start only one matching pair. */
 (async function loadGame(){
-  const version='20261226015306';
+  const version='20261226025721';
   const note=document.getElementById('loadNote'),button=document.getElementById('startBtn');
   const ui=window.__entry;
   const current=new URL(location.href);

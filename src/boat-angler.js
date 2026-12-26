@@ -359,7 +359,7 @@ function createBoatAngler(T){
       // Reach the low side just beyond the gunwale. The sweep reverses for
       // backing strokes. The opposite blade clears the water on recovery.
       shaft.position.set(-.286*wave*(1-.23*push*push)+.018*rest,.694-.042*wave*wave-.231*rest+.004*breath,
-        -.688+.11*rest);
+        -.688+.11*rest+(crew?.10:0));   // the real character has shorter arms than the old figure
       shaft.rotation.set(.22*wave-.41*rest,-.45*push-.045*rest,.611*wave+.022*rest,'YZX');
     }
     for(const arm of arms){

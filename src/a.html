@@ -206,6 +206,17 @@ button.chip{color:var(--fg);font-family:inherit;cursor:pointer}
 #uwTag{position:fixed;left:50%;top:calc(var(--hudY,150px) + 30px);transform:translateX(-50%) skewX(-12deg);display:flex;z-index:5;pointer-events:none;filter:drop-shadow(0 6px 14px rgba(0,0,0,.5))}
 #fade{position:fixed;top:0;right:0;bottom:0;left:0;background:#000;opacity:0;pointer-events:none;z-index:6;transition:opacity .16s}
 #fade.on{opacity:1}
+/* 換場字卡：場景還在準備時，不讓畫面全黑，寫出正要去哪裡 */
+#fade.on:has(#fadeCard:not(:empty)){z-index:140}
+#fadeCard{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;color:#eef6f4;opacity:0;background:radial-gradient(120% 70% at 50% 78%,#143a45 0,#071a22 46%,#02090d 100%)}
+#fadeCard:empty,#fade.wait #fadeCard{display:none}
+#fade.on #fadeCard{animation:fadeCard .6s .32s ease-out forwards}@keyframes fadeCard{to{opacity:1}}
+#fadeCard b{font:500 clamp(22px,6.4vw,30px)/1.4 "Noto Serif TC","Songti TC",serif;letter-spacing:.2em;padding-left:.2em;white-space:nowrap}
+#fadeCard span{margin-top:8px;font-size:14px;letter-spacing:.08em;opacity:.78;padding:0 24px;text-wrap:balance}
+#fadeCard i{position:relative;width:132px;height:44px;margin-top:26px}
+#fadeCard i::before,#fadeCard i::after{content:"";position:absolute;inset:0;border:1px solid rgba(190,232,224,.7);border-radius:50%;transform:scale(.08);opacity:0;animation:fadeRing 2.4s ease-out infinite}
+#fadeCard i::after{animation-delay:1.2s}@keyframes fadeRing{12%{opacity:.8}to{transform:scale(1);opacity:0}}
+@media(prefers-reduced-motion:reduce){#fadeCard i{display:none}#fade.on #fadeCard{animation-duration:.01s}}
 #fade.wait{z-index:140;pointer-events:auto;background:radial-gradient(120% 70% at 50% 78%,#143a45 0,#071a22 46%,#02090d 100%);display:grid;place-items:center}
 #arrival{width:min(300px,78vw);text-align:center;color:#eef6f4}
 #arrival[hidden]{display:none}
@@ -983,7 +994,7 @@ window.__CDN={base:'https://cdn.jsdelivr.net/gh/onerkk/swamp-angler@main/',on:fa
 </div>
 <div id="sheet" class="hidden"><div class="sheet"><div class="sh-hd"><b id="shT"></b><button class="ib" id="shX" aria-label="關閉">✕</button></div><div id="shB"></div></div></div>
 <div id="uwTag" class="tg hidden"><div class="lv"><small>LVL</small><b id="uLv">1</b></div><div class="nm"><b id="uName"></b><span id="uRar"></span></div></div>
-<div id="fade"></div>
+<div id="fade"><div id="fadeCard" aria-hidden="true"></div></div>
 <div id="intro" data-wait>
   <div id="launchInfo"></div>
   <div class="en">SWAMP ANGLER</div>

@@ -3,7 +3,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const create=require('../src/voice.js');
-const script=require('../src/voice-script.js'),fish=require('../src/catch-voice.js').lines;
+const script=require('../src/voice-script.js'),fish=require('../src/catch-voice.js').lines,folk=require('../src/village-lines.js');
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const gain=()=>({gain:{value:1,cancelScheduledValues(){},setTargetAtTime(value){this.value=value;}},
   connect(target){this.target=target;},disconnect(){this.target=null;}});
@@ -24,7 +24,7 @@ function rig(){
   return {player,ctx,document,world,music,settings,requests,sources,errors};
 }
 test('each voice has its own versioned, nonempty MP3 matching the deployment manifest',()=>{
-  const root=path.resolve(__dirname,'..'),manifest=require('../assets.json'),records=[...script.all,...fish];
+  const root=path.resolve(__dirname,'..'),manifest=require('../assets.json'),records=[...script.all,...fish,...folk.all];
   const files=records.map(x=>'voices/'+x.id+'.mp3').sort();
   assert.equal(files.length,new Set(files).size);
   assert.deepEqual(files,Object.keys(manifest).filter(k=>k.startsWith('voices/')&&k.endsWith('.mp3')).sort());
@@ -34,10 +34,21 @@ test('each voice has its own versioned, nonempty MP3 matching the deployment man
     assert.equal(crypto.createHash('md5').update(bytes).digest('hex').slice(0,12),manifest[f],f);
   }
 });
+test('every villager line has one voice, one speaker and exactly the words shown on screen',()=>{
+  const seen=new Set();
+  for(const x of folk.all){
+    assert.ok(/^v-(mei|man|hai|fu|chao)-/.test(x.id)&&x.id.startsWith(x.role+'-'),x.id);
+    assert.ok(!seen.has(x.text),x.text);seen.add(x.text);
+    assert.equal(folk.of(x.text).id,x.id);
+  }
+  // Every greeting, small talk, rain, night, request and thank-you is covered.
+  for(const who of['mei','man','hai','fu','chao'])for(const kind of['hi','talk','rain','night','ask','thx','ok'])assert.ok(folk.say[who][kind].length,who+' '+kind);
+  assert.equal(folk.of('不在台詞表裡的話'),null);
+});
 test('warm, start, mouth envelope, live gain, ducking and recovery use the same audio clock',async()=>{
   const {player:p,ctx,world,music,settings,requests,sources}=rig();
   p.warm(['mer-1','mer-1']);assert.ok(p.say('mer-1','mer',2,.2));
-  await tick();assert.equal(requests.length,1);assert.equal(requests[0].url,'voices/mer-1.mp3?v=cast4');
+  await tick();assert.equal(requests.length,1);assert.equal(requests[0].url,'voices/mer-1.mp3?v=cast5');
   requests[0].finish();await tick();
   const src=sources[0];assert.equal(src.startTime,5.2);assert.equal(p.mouth('mermaid'),0);
   assert.equal(p.mouth('king'),null);
