@@ -132,3 +132,10 @@ gasp.mp3：本專案自製（tools/ghost/breath.py 合成，未使用任何錄�
 - 船尾彩繪、船名板、燈籠、瓶底的字：霞鶩文楷 TC（LXGW WenKai TC），SIL Open Font License 1.1，Copyright (c) LXGW
 - 船、沉船、花瓶、燈籠、礁石、松針、霧、配樂：本專案自製
 - 船鐘、木船、瓷器、嬰兒的聲音：Freesound 上的 CC0 錄音，作者與編號列在 sfx/scene/README.md
+
+奇遇「困在冰裡的鯨」（models/odd/frost.glb、aina.glb、storm.glb；做法在 tools/odd/whale/README.md、tools/human/cast/README.md）
+- 座頭鯨、艾納的長相與衣服：由使用者提供的設定圖（以 AI 繪圖工具依本專案的提示詞產生）還原成立體，貼圖取自設定圖。艾納臉的底型：ICT-FaceKit，MIT License，Copyright (c) 2020 USC Institute for Creative Technologies
+- 艾納身體的粗形：TripoSG，MIT License，Copyright (c) VAST-AI-Research and contributors；骨架、手、站立與說話的動作：Microsoft Rocketbox Avatar Library，MIT License，Copyright (c) Microsoft Corporation
+- 臉部對位：MediaPipe Face Mesh，Apache License 2.0，Copyright (c) Google LLC
+- 會被船撞碎的海冰、馬燈、冰鋸、繩子、魚叉頭：本專案自製；雪地機車見上面「冬天」那一段
+- 配樂：本專案自製，樂器取樣 VSCO 2 Community Edition（Versilian Studios，CC0）
