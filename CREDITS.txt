@@ -1,0 +1,134 @@
+濕地垂釣 使用的外部素材（皆為 CC0 公眾領域授權，可自由使用與商用）
+- 360° 實拍湖景與 HDR 光照：lakeside_dawn / lakeside_sunrise / lakeside_night — Poly Haven (polyhaven.com)
+- 3D 掃描模型：dead_tree_trunk_02, tree_stump_01, tree_stump_02, rock_moss_set_01, fern_02, shrub_02, dry_branches_medium_01 — Poly Haven
+- 材質：weathered_planks（碼頭）, brown_mud_leaves_01（泥灘）— Poly Haven
+- 掃描魚模型：Barramundi Fish © Microsoft 2017 — Khronos glTF Sample Assets
+- 寶物與雜物模型：treasure_chest, rubber_boots, old_tyre, pocket_watch, seadogs_compass, metal_jug — Poly Haven（CC0）
+- 美人魚插畫：使用者提供
+- 海上天空：kloofendal_48d_partly_cloudy_puresky, kloppenheim_06_puresky, kloppenheim_02_puresky — Poly Haven（CC0）
+
+聲音：wail.mp3 來自 OpenGameArt（CC0：Screams of horror by AuraVoice、Female Scream 1 by Nocturnal_Vanguard）
+gasp.mp3：本專案自製（tools/ghost/breath.py 合成，未使用任何錄音）
+
+秘境海域（2026-12-24）
+- 地形、鐘乳石、棕櫚、海龜、鬼蝠魟、企鵝、海鷗：本專案自製（tools/wonders 以程式產生），不是下載的模型
+- 魚缸活石的表面：coral_fort_wall_03 — Poly Haven（CC0）
+- 岩石、沙、雪、草材質：marble_cliff_05, rock_08, dark_rock_02, dark_rock, rock_boulder_dry, aerial_grass_rock, coast_sand_01, snow_02, rock_face_04 — Poly Haven（CC0）
+- 秘境岩壁：由 coastal_cliff_02, rock_face_01, rock_face_02, namaqualand_cliff_02, mountainside 的實地掃描烘成岩面（冰山斷面與玄武岩柱面也取自這批） — Poly Haven（CC0）
+- 立體樹林：由 island_tree_01, island_tree_02, searsia_lucida, fir_sapling_medium 的掃描網格簡化並重新排列葉簇 — Poly Haven（CC0）
+- 樹木與物件：island_tree_01, island_tree_02, searsia_lucida, fir_sapling_medium, dutch_ship_large_02, lambis_shell, moon_rock_03 — Poly Haven（CC0）
+- 古代密寶（實物 3D 掃描）：Smithsonian Open Access（CC0）
+  跪姿有翼獸 F1916.345、青花仕女瓶 F1980.191、饕餮紋方彝 F1930.54、博山爐 F1947.15 — National Museum of Asian Art
+  幾何紋雙耳陶盃 1971-48-12 — Cooper Hewitt, Smithsonian Design Museum
+- 珊瑚（標本 3D 掃描，去掉展示台座後重新上色）：Smithsonian Open Access（CC0），National Museum of Natural History
+  Pocillopora damicornis USNM 46926、Acropora secale USNM 268、Acropora valenciennesi USNM 47056、Favia danai USNM 32、Agaricia lamarcki USNM 47581
+  （水下鏡頭的珊瑚特寫 coral_near.glb 取自同一批掃描，保留較細的網格）
+- 水下的水草與落葉：Foliage001、Foliage008、LeafSet009、LeafSet030 的掃描葉片重新排版 — ambientCG（CC0）；葉叢、水底、水面、光柱由 src/underwater.js 產生
+- 船艙木紋：dark_wood — Poly Haven（CC0）；椰子樹葉與樹皮貼圖、湖岸與雪山地形由 tools/wonders/palm.py 與 src/shores.js 產生
+- 聲音：Freesound（CC0），逐項列在 sfx/scene/README.md
+- 岩石：湖岸與月光灣的灰岩、堤腳碎石取自 rock_moss_set_02（Kless Gyzen）；礁岩與環礁的礁灰岩切自 coast_rocks_05、coast_land_rocks_02、coast_land_rocks_03（Rob Tuytel, Rico Cilliers），顏色依當地岩壁調整 — Poly Haven（CC0）
+
+第三人稱主角（models/angler.glb）
+- 人物模型、貼圖、動作捕捉：Microsoft Rocketbox Avatar Library「Male_Adult_05」，MIT License，Copyright (c) Microsoft Corporation. github.com/microsoft/Microsoft-Rocketbox
+- 帽子：Poly Haven「Fisherman's Hat」，CC0
+- 背包、肩帶、睡墊：本專案自製（tools/angler/build.py）
+
+湖畔漁村（models/village/）
+- 村民與動物：Microsoft Rocketbox Avatar Library（Business_Female_03、Sports_Female_02、Gardener_Male_01、Male_Adult_03、Male_Child_01、Male_Adult_09、Male_Adult_10、Security_Male_01、Dog_Beagle_01、Bird_Chicken_Brown_01、Bird_Duck_Male_01），MIT License，Copyright (c) Microsoft Corporation；工作服、巡守背心、圍裙由本專案重新上色（tools/village/people.py）
+- 村民的走路、坐下、做事、說話等五十多段動作（models/village/moves_m.bin、moves_f.bin）：同上資料庫的真人動作捕捉，由 tools/village/moves.py 整理
+- 材質與小道具掃描：Poly Haven，CC0
+- 建築、石板路、燈光烘焙：本專案自製（tools/village）
+語音：voices/*.mp3 以 Qwen3-TTS 1.7B（Apache-2.0，Alibaba Qwen；GGUF 轉檔 Serveurperso，引擎 qwentts.cpp MIT）合成，聲線由文字描述設計，未模仿任何真人。製作方式見 voices/README.md。
+
+霜汐（models/mermaid8.glb；做法在 tools/human/mer8/README.md）
+- 長相、頭髮、魚尾、首飾：由使用者提供的角色設定圖（以 AI 繪圖工具依本專案的提示詞產生）還原成立體，貼圖取自設定圖。臉的底型：ICT-FaceKit（ICT Face Model Light），MIT License，Copyright (c) 2020 USC Institute for Creative Technologies，github.com/ICT-VGL/ICT-FaceKit；不是任何真人的長相
+- 身體：MakeHuman 基礎網格，CC0，makehumancommunity.org
+- 上半身動作：Microsoft Rocketbox Avatar Library 的動作捕捉，MIT License，Copyright (c) Microsoft Corporation
+- 臉部對位：MediaPipe Face Mesh，Apache License 2.0，Copyright (c) Google LLC；設定圖放大：Real-ESRGAN，BSD 3-Clause License，Copyright (c) 2021, Xintao Wang
+- 魚尾、尾鰭、腰鰭、貝殼、珍珠與寶石首飾、頭髮、睫毛的網格與組裝：本專案自製（tools/human/mer8）
+- 她哼的歌（sfx/scene/siren.mp3）：原創旋律，程式在 tools/sound/song.py；人聲取樣 FluidR3_GM「voice_oohs」，MIT License，Copyright (c) 2000-2002, 2008 Frank Wen，github.com/gleitz/midi-js-soundfonts
+
+結局的林秋月與老漁人（models/story/）
+- Microsoft Rocketbox Avatar Library（Female_Child_01、Male_Adult_14 與動作捕捉），MIT License，Copyright (c) Microsoft Corporation；髮色、衣著由本專案重新上色（tools/village/people.py）
+- 帽子：Poly Haven「Fisherman's Hat」，CC0
+
+小屋的屋內（models/house/）
+- 房子、家具配置、貼圖重製、光照烘焙：本專案自製（tools/house）；窗外景色與相框裡的照片是遊戲自己的畫面
+- 掃描小物：chinese_sofa, chinese_cabinet, chinese_commode, chinese_armchair, chinese_stool, chinese_tea_table, television_02, antique_ceramic_vase_01, plastic_thermos, wooden_bowl_02, food_pears_asian_01, jug_01, metal_jug, brass_pot_02, ceramic_pot, cassette_player, alarm_clock_01, wicker_basket_02, rubber_boots, wooden_broom, fishermans_hat, potted_plant_02, potted_plant_04, book_encyclopedia_set_01 — Poly Haven（CC0）
+- 材質：plastered_wall_04, painted_plaster_wall, peeling_painted_wall, rosewood_veneer1, dark_wood, teak_veneer, leather_red_02, tatami_mat_borderless, red_brick_03, interior_tiles — Poly Haven（CC0）
+- 魚缸裡的水草、活石、海葵：src/tank-garden.js 產生；珊瑚同「秘境海域」的史密森尼標本掃描
+
+背景音樂（music/bgm/）
+- 六首原創曲，製作程式在 tools/music；樂器單音：Versilian Community Sample Library（Versilian Studios，CC0）、Spanish Classical Guitar（FreePats project，CC0）
+
+
+文字圖示（fonts/icons.woff2）
+- 由 Noto Emoji（Google，SIL Open Font License 1.1，授權全文 fonts/icons-OFL.txt）取子集
+
+海面與彩虹
+- src/ocean.js、src/rainbow.js 自製；浪高、水色與泡沫以美國地質調查局、海洋暨大氣總署的公有領域照片對照校正
+
+赤焰火山（models/wonders/tex/lava_*、scoria_*、lavafall.webp）
+- 由美國地質調查局夏威夷火山觀測站的公有領域照片重製：vhp_img4945（卡莫庫納熔岩入海口）、vhp_img4742（熔岩瀑布）
+- 地形、水氣（models/fx/puff.webp）：本專案自製（tools/wonders、tools/fx）
+
+遠古巨獸（models/creatures/；取自 Sketchfab 的部分皆為創用 CC 姓名標示 4.0，本專案拉直、減面、改骨架、重做貼圖，見 tools/creatures）
+- 滄龍、魚龍、蛇頸龍、翼龍：頭的形狀與皮膚、身體的花色由使用者提供的設定圖（以 AI 繪圖工具依本專案的提示詞產生）還原成立體，圖轉立體用 TripoSG（MIT License，Copyright (c) VAST-AI-Research and contributors）；做法 tools/creatures/photo/README.md。身體、四鰭、翅膀、骨架、牙齒與眼睛為本專案自製（tools/creatures/*.py）
+- 魚龍的比例與鰭的細齒參考離片齒魚龍類化石
+- 蛇頸龍的比例參考薄板龍類化石
+- 翼龍的比例參考古神翼龍類化石
+- 授權全文：https://creativecommons.org/licenses/by/4.0/
+
+大水花、翻白的海面與血色（models/fx/breach*、crash*）
+- 本專案自製：水珠模擬 tools/fx/bigsplash.c，畫在 src/whitewater.js 與 src/ocean.js；巨獸的低吼、咬合、嘶聲由 sfx/scene 裡既有的 CC0 錄音降速疊合（tools/sound/creatures.py）
+
+## 水（2026-12-27 重做）
+- 湖底：ganges_river_pebbles；礁盤底：coast_sand_03（真的珊瑚碎屑灘）— Poly Haven（CC0），由 tools/water/ 處理成泡過水的顏色與高度
+- 波譜、水底光網與淺水光學的作法參考 Clearwater（收錄於 github.com/scottstts/Threejs-Awesome-Graphics-Agent-Skills，MIT），改寫在 src/aqua.js、src/lakewater.js：
+  Copyright (c) Aurélien / Lumaris. MIT License.
+  Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+- 挖蛤的泥灘：aerial_beach_01、damp_beach_sand_02、shell_floor_01 — Poly Haven（CC0），由 tools/shore/flat.py 處理成沙紋、近看的砂粒與挖開的黑泥；水膜、挖洞、痕跡、拖籠、水桶、風機與小白鷺都是本專案自製（src/flat.js、traces.js、clamrake.js、shorelife.js）
+
+魚的模型（models/fish_*.glb；同種或近親的真魚標本掃描，皆為創用 CC 姓名標示 4.0；本專案拉直、減面、修補破洞與鰭膜、重畫體色與眼睛，見 tools/fish）
+- MTSUichthyology（Sketchfab）：藍鰓太陽魚 ←「Bluegill Sunfish - Lepomis macrochirus」sketchfab.com/3d-models/c65f0aa6802e4985b6f253afb634982f；黑斑刺蓋太陽魚 ←「Black Crappie - Pomoxis nigromaculatus」sketchfab.com/3d-models/8d2bcd4cdb5d427b960ca2ee7a7603b8；孔雀鱸 ←「Spotted Bass - Micropterus punctulatus」sketchfab.com/3d-models/c99ff26e04444e2c84432c67e0897398；石佛 ←「Hardhead Catfish - Ariopsis felis」sketchfab.com/3d-models/197e99d6790a46dfa499d06b69e03205；長吻蝴蝶魚 ←「Spotfin Butterflyfish - Chaetodon ocellatus」sketchfab.com/3d-models/2bed4a98f3d24732896a9c472a4cbe76；弓鰭魚 ←「Bowfin - Amia calva」sketchfab.com/3d-models/da176208a38a45a1a2fb4ab8e3230872；斑點雀鱔 ←「Spotted Gar - Lepisosteus oculatus」sketchfab.com/3d-models/a6ccc0aed8ac4c8d81e2af8abb3058c6；小口黑鱸 ←「Spotted Bass - Micropterus punctulatus」sketchfab.com/3d-models/c99ff26e04444e2c84432c67e0897398；波紋鉤鱗魨 ←「Orange Lined Triggerfish - Balistapus undulatus」sketchfab.com/3d-models/d7cd62560137419f8bad423af8b84373
+- DigitalLife3D（Sketchfab）：大口黑鱸 ←「Model 67A - Largemouth Bass」sketchfab.com/3d-models/e60c457636b640629747c19feac4906c；大西洋鱘 ←「Model 66A - Atlantic Sturgeon」sketchfab.com/3d-models/ffeabdae926d4cf798cd82da55ebd222
+- Lunchbox_74（Sketchfab）：吳郭魚 ←「Tilapia」sketchfab.com/3d-models/d1c49f15dbf04596bdfc670b5add0273
+- ffishAsia-and-floraZia（Sketchfab）：青嘴龍占 ←「フエフキダイ Chinese Emperor, Lethrinus haematopterus」sketchfab.com/3d-models/d6a0d7d608754e73a1b714f166a43d2e；鸚哥魚 ←「ナンヨウブダイ Steephead Parrots, Chlorurus microrhinos」sketchfab.com/3d-models/9026105871bd49069936b6ac569e5c85；線鱧 ←「カムルチー Sneakhead, Channa argus」sketchfab.com/3d-models/ffe646aa41ef49b7af77aac3d4f76594；北極紅點鮭 ←「エゾイワナ ♀ White-spotted Charr, S. leucomaenis」sketchfab.com/3d-models/9bc2b059d2554b528dec7d214794d1b4；冰湖之狼 ←「ビワマス Biwa Masu Salmon, Oncorhynchus masou ssp.」sketchfab.com/3d-models/126ba459d6dd4d2db660882a3c68a17b；湖紅點鮭 ←「ニッコウイワナ ♂ White-spotted Charr, S. l. pluvius」sketchfab.com/3d-models/1c74a592cd23433098c66ae8e28e3d75；白鮭 ←「ヒメマス Sockeye Salmon, Oncorhynchus nerka nerka」sketchfab.com/3d-models/ae4cad9d5bd24970bba709fae74d6722；鱖魚 ←「オヤニラミ ♂ Aucha Perch, Coreoperca kawamebari」sketchfab.com/3d-models/8034bb618b7c490ab77e99ed2465bb2b；海雞母 ←「ヨコスジフエダイ Spotstripe Snapper, Lutjanus ophuyseni」sketchfab.com/3d-models/d253b4e2651644e0aadc7a17b955c051；礁洞之主 ←「マハタ Sevenband Grouper, E. septemfasciatus」sketchfab.com/3d-models/edd5fda5a44c4acdbae1f1241b80dcc9；龍膽石斑 ←「マハタ Sevenband Grouper, E. septemfasciatus」sketchfab.com/3d-models/695731ec4d04430e8ad08f7f27e47d03；土魠 ←「サワラ Spanish Mackerel, Scomberomorus niphonius」sketchfab.com/3d-models/517178970aec4501a1e5cb7c8d21d14b；飛扁 ←「サワラ Spanish Mackerel, Scomberomorus niphonius」sketchfab.com/3d-models/517178970aec4501a1e5cb7c8d21d14b；河豚 ←「コモンフグ Finepatterned Puffer,Takifugu poecilonotus」sketchfab.com/3d-models/775b2d12346343fa8fe87bc5f0cf0f19；絲鰺 ←「ロウニンアジ 幼魚 Giant Trevally, Caranx ignobilis」sketchfab.com/3d-models/e6446df50ba746ed8ce8a3dd66b3b8e8；塘蝨 ←「ナマズ ♂ Japanese common catfish, Silurus asotus」sketchfab.com/3d-models/c7b7b06dcd864db6843f8d2b3bee3f8a；江鱈 ←「ナマズ Japanese common catfish, Silurus asotus」sketchfab.com/3d-models/833719cd0870456b9c51ca5e5ec4352d；青魚 ←「ニゴイ ♂ Barbel Steed, Hemibarbus barbus」sketchfab.com/3d-models/e4f3b458cf924f6981c6c61dfcbc9b9a；黃金錦鯉 ←「コイ 鯉 Carp, Cyprinus carpio」sketchfab.com/3d-models/744c5a1c3a4d4a73aeed6c19fa94c4a0；月神鯉 ←「コイ 鯉 Common Carp, Cyprinus carpio」sketchfab.com/3d-models/e46b8aa109a14be99876fc8805c6d51b；石鯛 ←「イシダイ Barred Knifejaw, Oplegnathus fasciatus」sketchfab.com/3d-models/ba36863e2c8a4f4fb21f31be423f28aa；青甘鰺 ←「ブリ Five-ray Yellowtail, Seriola quinqueradiata」sketchfab.com/3d-models/e27d30bd4d7347238e428a8e36d9fde4；巴拉金梭魚 ←「アカカマス Red Barracuda, Sphyraena pinguis」sketchfab.com/3d-models/8771a3aa9d1a40a19e31a45da2b4e2ef；大眼鮪 ←「クロマグロ Pacific Bluefin Tuna, Thunnus orientalis」sketchfab.com/3d-models/88d6e843abfb44d086341323e99b83ac；彈塗魚 ←「トビハゼ Mudskipper, Periophthalmus modestus」sketchfab.com/3d-models/3e868e81be79482c80619d93476eb663；黃金鱸 ←「スズキ Japanese Sea Perch, Lateolabrax japonicus」sketchfab.com/3d-models/7460e749039547a783a85f612cca3ceb；印度鯪 ←「ウグイ Redside Dace, Tribolodon hakonensis」sketchfab.com/3d-models/5062bef7a46146b9afb164c8780903de；海鱺 ←「ブリ Five-ray Yellowtail, Seriola quinqueradiata」sketchfab.com/3d-models/e27d30bd4d7347238e428a8e36d9fde4；曲紋唇魚 ←「アオブダイ ♂ Knobsnout Parrotfish, Scarus ovifrons」sketchfab.com/3d-models/dac672386dd741af8485fcab811b9db4；公子小丑魚 ←「オヤニラミ ♂ Eye-spot Perch, Coreoperca kawamebari」sketchfab.com/3d-models/448a3538ffc74687ac0c5daf946fcfca；擬刺尾鯛 ←「メジナ Largescale Blackfish, Girella punctata」sketchfab.com/3d-models/b91832f1336d4ad380946d50f9537735；鬼頭刀 ←「シロアマダイ White Horsehead, Branchiostegus albus」sketchfab.com/3d-models/e7c8507acbd344f883e08929f74bca73；劍旗魚 ←「スマ Eastern Little Tuna, Euthynnus affinis」sketchfab.com/3d-models/8aea25b041e0462f85da35f19f95aa4f；白帶魚 ←「タチウオ Cutlassfish, Trichiurus lepturus」sketchfab.com/3d-models/635d8716393c45fab94d641b374f82ff；鱸鰻 ←「オオウナギ Giant Mottled Eel, Anguilla marmorata」sketchfab.com/3d-models/13fbb800af904775929190b4ab92c34d；赤鮠 ←「アカザ Torrent Catfish, Liobagrus reini」sketchfab.com/3d-models/e71558d0471b403899791b6cc676f82b；日本七鰓鰻 ←「カワヤツメ Pacific Lamprey Eel, Lethenteron japonicum」sketchfab.com/3d-models/9165acda7790400c8f548005277a692f；日本的鯛 ←「マトウダイ John Dory, Zeus faber」sketchfab.com/3d-models/6dbfc4b0a1dd4f20b628475383cc11bc；單棘豹魴鮄 ←「ホシセミホウボウ Flying Gurnard, Daicocus peterseni」sketchfab.com/3d-models/0fbfab3129ca459eb70a0a76fe756b0c；軟絲 ←「アオリイカ Bigfin Reef Squid, Sepioteuthis lessoniana」sketchfab.com/3d-models/8457fc5fb9bc4db8a00fdec43a3f4456；環紋簑鮋 ←「ミノカサゴ Luna Lionfish, Pterois lunulata」sketchfab.com/3d-models/701f33ba0db84058900232bf7ee91fec；日本紅目大眼鯛 ←「チカメキントキ Longfinned Bullseye, Cookeolus japonicus」sketchfab.com/3d-models/af06ce7260c9435cb556c60c1f7974e7；康氏馬鞭魚 ←「アオヤガラ Bluespotted Cornetfish, F. commersonii」sketchfab.com/3d-models/c1a678cb1fb94830a82df49b1c332049；灰海鰻 ←「ハモ Daggertooth Pike Conger, Muraenesox cinereus」sketchfab.com/3d-models/6c2c9c51bb664b85afd6e9917654af51；沙腸仔 ←「シロギス ♀ Japanese Whiting, Sillago japonica」sketchfab.com/3d-models/c747cc9d14494a588e8a526e0da1336c；白鯧 ←「マナガツオ Harvest Fish, Pampus punctatissimus」sketchfab.com/3d-models/3cbb84f762004b808a2d142f575c7c3d；黑毛 ←「メジナ Largescale Blackfish, Girella punctata」sketchfab.com/3d-models/b91832f1336d4ad380946d50f9537735；錢鰻 ←「ウツボ Brutal Moray, Gymnothorax kidako」sketchfab.com/3d-models/f7b2e7e06e454392bf7d7ab739658d57；石狗公 ←「カサゴ ♀ Marble Rockfish, Sebastiscus marmoratus」sketchfab.com/3d-models/a3b41547ef2e431c85a50f81b5428d19；尖吻棘鯛 ←「テングダイ Striped Boarfish, Evistias acutirostris」sketchfab.com/3d-models/cb8bb66137804d32aaba9eb03cf3fab1；太平洋鯡 ←「ニシン Pacific Herring, Clupea pallasii」sketchfab.com/3d-models/e36819a39e5841f5971a01e1af6bf399；花鯽魚 ←「ホッケ Okhotsk Atka Mackerel, Pleurogrammus azonus」sketchfab.com/3d-models/2617fa580c38490bbb0127464dac703d；黃鮟鱇 ←「キアンコウ Angler Fish, Lophius litulon」sketchfab.com/3d-models/6538a4e7b31949c2a01449b83b196796；松葉蟹 ←「ズワイガニ ♂ Snow Crab, Chionoecetes opilio」sketchfab.com/3d-models/9df3c5f3b7284339aeb39dd2c8c6fd6f；八角 ←「トクビレ ハッカク Sailfin Poacher, Podothecus sachi」sketchfab.com/3d-models/23a849e380da4f89addf0a8375b0c32f；巨型章魚 ←「ミズダコ North Pacific Giant Octopus, E. dofleini」sketchfab.com/3d-models/7fb48f6cbcd54149bb23837a3ac09b2e；阿部單棘躄魚 ←「ミドリフサアンコウ Anglerfish, Chaunax abei」sketchfab.com/3d-models/e9594462c7944bc9b205d6e36653c744；棘茄魚 ←「アカグツ Red Batfish, Halieutaea stellata」sketchfab.com/3d-models/305796edf4f14f17b3e34729a8be75c0；日本鬼鮋 ←「オニオコゼ Scorpionfish, Inimicus japonicus」sketchfab.com/3d-models/ae3ac7359c184a219622e5ef9ca2c86f；刺河豚 ←「ハリセンボン Long-spine Balloonfish, Diodon olocanthus」sketchfab.com/3d-models/6e73c83cf10f4c6f8189dff3b4936ff6；金鯧 ←「マルコバン 幼魚 Snubnose Pompano, Trachinotus blochii」sketchfab.com/3d-models/f7de82231a4d4f7abc8ba64adb50b1f3
+- ryan_saputra（Sketchfab）：金目鱸 ←「Barramundi fish」sketchfab.com/3d-models/barramundi-fish-699ae7b41ed14962a4d1afa008a8ba2a
+- faerbogdan99（Sketchfab）：斑點叉尾鮰 ←「Channel catfish」sketchfab.com/3d-models/channel-catfish-038752a9cd3445feb074a569671c27f1
+- 授權全文：https://creativecommons.org/licenses/by/4.0/
+
+冰湖（models/ice/*；做法在 tools/ice/README.md）
+- 山的地形：AWS Terrain Tiles（Mapzen／Tilezen，含美國地質調查局 3DEP、SRTM 等公有領域高程資料）
+- 雪、岩壁、樹林的位置：Contains modified Copernicus Sentinel data 2021–2023（歐盟哥白尼計畫 Sentinel-2），本專案扣除光影後重製
+- 星星：d3-celestial 星表，BSD 3-Clause License，Copyright (c) 2015, Olaf Frohn
+- 冷杉 fir_tree_01、fir_sapling_medium，卷雲 rocky_ridge_puresky，小屋的木板與鐵皮 green_rough_planks、corrugated_iron、weathered_planks、white_planks_clean — Poly Haven（CC0）
+- 雪地機車：底盤（雪橇板、前懸吊、避震器、履帶與滑軌）取自「Snowmobile」sketchfab.com/3d-models/33ac619f7ae547cdb61c595fc171bd8e — Trup_zhivogo_cheloveka，創用 CC 姓名標示 4.0；車身、座椅、風鏡、大燈、貨架、履帶齒與積雪為本專案自製
+- 主角的冬裝：Microsoft Rocketbox Avatar Library「Fire_Male_06」的外套與工作褲，MIT License，Copyright (c) Microsoft Corporation（去掉反光條、重新染色）；毛線帽「Black Knit Beanie」sketchfab.com/3d-models/edb7f2c044b64d5da40484495239fee3 — arkify，創用 CC 姓名標示 4.0（重新織網、改色）；毛邊帽兜為本專案自製
+- 冰面裂縫與氣泡、雪堆、腳印、履帶痕、旗標、天空與光線計算：本專案自製
+- 授權全文：https://creativecommons.org/licenses/by/4.0/
+
+泥灘的動物（models/tide/fauna/*；做法在 tools/shore/README.md；每個檔案的 asset.extras 也寫了作者、授權與來源）
+- ffishAsia-and-floraZia（Sketchfab），創用 CC 姓名標示 4.0，本專案去掉色卡、擺正、減面、重烘貼圖、裝上關節、依活體調色：
+  招潮蟹 ←「シオマネキ ♂ Bowed Fiddler Crab, Tubuca arcuata」sketchfab.com/3d-models/290ed6a2d8b74bf491662aad3ecb0465
+  沙蟹 ←「ツノメガニ ♂ Horn-eyed Ghost Crab, O. ceratophthalmus」sketchfab.com/3d-models/c33f72a27536486d98408a25e9403fa3
+  寄居蟹 ←「ケスジヤドカリ Red Reef Hermit, Dardanus arrosor」sketchfab.com/3d-models/10f2c9675faa443881f80c7c06d11767（殼的水管溝截短；殼、蟹身、腳分開重建；觸角與眼睛自製）
+  文蛤 ←「ハマグリ Japanese Hard Clam, Meretrix lusoria」sketchfab.com/3d-models/e589b6ec66a742faa631bff2ff395906、sketchfab.com/3d-models/21b56e5e2a5e460397fcae16971629f6
+  赤嘴蛤、海瓜子的殼形 ←「オキアサリ Macridiscus multifarius」sketchfab.com/3d-models/7a27e3a4c2b24f3e909fec98fedcdf38
+- 竹蟶、沙蠶、所有動作（src/shorefauna.js）：本專案自製
+- 授權全文：https://creativecommons.org/licenses/by/4.0/
+
+女鬼（models/ghost3.glb；做法在 tools/human/ghost/README.md）
+- 長相、衣服、頭髮：由使用者提供的角色設定圖（以 AI 繪圖工具依本專案的提示詞產生）還原成立體。圖轉立體用 TripoSG，MIT License，Copyright (c) VAST-AI-Research and contributors；其中的影像特徵用 DINOv2，Apache License 2.0，Copyright (c) Meta Platforms, Inc.
+- 手腳的底：MakeHuman 基礎網格，CC0；站、走、蹲的動作：Microsoft Rocketbox Avatar Library，MIT License，Copyright (c) Microsoft Corporation
+- 表情對位：MediaPipe Face Mesh，Apache License 2.0，Copyright (c) Google LLC
+- 受驚跌倒、往後挪、爬起來的動作（models/fright.bin）：CMU Graphics Lab Motion Capture Database。The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
+- 聲音：Freesound 上的 CC0 錄音，作者與編號列在 sfx/scene/README.md
+
+奇遇「霧裡的船」（models/odd/*；做法在 tools/odd/README.md、tools/human/cast/README.md）
+- 陳順風的長相與衣服、青花瓶的圖樣：由使用者提供的設定圖（以 AI 繪圖工具依本專案的提示詞產生）還原成立體。臉的底型：ICT-FaceKit，MIT License，Copyright (c) 2020 USC Institute for Creative Technologies；骨架、手與動作：Microsoft Rocketbox Avatar Library，MIT License，Copyright (c) Microsoft Corporation；臉部對位：MediaPipe Face Mesh，Apache License 2.0，Copyright (c) Google LLC
+- 身體、望夫石的人形、老松的樹幹：圖轉立體用 TripoSG，MIT License，Copyright (c) VAST-AI-Research and contributors
+- 船板、蓆帆、松樹皮的貼圖：Poly Haven（CC0），本專案重新調色
+- 船尾彩繪、船名板、燈籠、瓶底的字：霞鶩文楷 TC（LXGW WenKai TC），SIL Open Font License 1.1，Copyright (c) LXGW
+- 船、沉船、花瓶、燈籠、礁石、松針、霧、配樂：本專案自製
+- 船鐘、木船、瓷器、嬰兒的聲音：Freesound 上的 CC0 錄音，作者與編號列在 sfx/scene/README.md

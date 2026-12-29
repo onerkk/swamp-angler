@@ -1,0 +1,1258 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<script>
+/* 保留錯誤原文與行號，手機可展開截圖，重複錯誤不佔用操作區。 */
+(function(){
+  const messages=new Map();
+  let box,summary,content;
+  function show(t){
+    t=String(t);
+    if(messages.size>=6&&!messages.has(t))return;
+    const n=(messages.get(t)||0)+1;
+    messages.set(t,n);
+    if(!box){
+      box=document.createElement('aside');
+      box.id='errBox';
+      box.innerHTML='<details><summary></summary><pre></pre></details><button aria-label="關閉錯誤訊息">×</button>';
+      summary=box.querySelector('summary');
+      content=box.querySelector('pre');
+      box.querySelector('button').onclick=()=>{box.hidden=true;};
+      (document.body||document.documentElement).appendChild(box);
+    }
+    if(n===1)box.hidden=false;
+    summary.textContent='⚠ 遊戲發生錯誤 · 點開查看';
+    content.textContent=Array.from(messages,([msg,count])=>msg+(count>1?'（共 '+count+' 次）':'')).join('\n');
+  }
+  window.addEventListener('error',function(e){ if(e&&e.target&&e.target!==window&&(e.target.src||e.target.href)){ if(e.target.dataset&&'optionalAsset' in e.target.dataset)return;show('載入失敗：'+(e.target.src||e.target.href)); return; } show((e.message||'錯誤')+' @'+String(e.filename||'').split('/').pop()+':'+(e.lineno||'')+':'+(e.colno||'')); },true);
+  window.addEventListener('unhandledrejection',function(e){ var r=e&&e.reason; show('非同步錯誤：'+String(r&&r.message||r).slice(0,200)); });
+  window.__showErr=show; })();
+</script>
+
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0b1210">
+<title>濕地垂釣</title>
+<!-- 分享連結時的預覽卡（LINE、Threads、Facebook） -->
+<meta name="description" content="瀏覽器打開就能玩的 3D 釣魚遊戲。免費、不用下載。湖、冰湖、外海、會發光的洞，還有水底下那個比船還長的影子。">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="濕地垂釣">
+<meta property="og:title" content="濕地垂釣">
+<meta property="og:description" content="瀏覽器打開就能玩的 3D 釣魚遊戲。免費、不用下載。湖、冰湖、外海、會發光的洞，還有水底下那個比船還長的影子。">
+<meta property="og:url" content="https://onerkk.github.io/swamp-angler/">
+<meta property="og:image" content="https://onerkk.github.io/swamp-angler/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="zh_TW">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" as="image" href="media/wetland-bass-cover.webp">
+<script>
+/* Start one versioned request while the rest of the document is still arriving.
+   Catch early rejections until the progress UI and retry handler are installed. */
+if(typeof fetch==='function'&&typeof AbortController==='function'){
+  const controller=new AbortController();
+  const manual=new URL(location.href).searchParams.has('bootRetry');
+  const request=fetch('app_main.js?v=20261229064151',{
+    signal:controller.signal,mode:'same-origin',cache:manual?'reload':'force-cache',priority:'high'
+  });
+  request.catch(()=>{});
+  window.__gameRequest={controller,request};
+}
+</script>
+<script>
+/* 3D 引擎（六十萬位元組的程式）：依內容指紋存在手機，更新遊戲版本時不必重抓；第一次從鏡像抓，
+   2.5 秒沒有回應就同時向本站要，誰先到用誰。每一份都核對指紋，對不上就不用。 */
+window.__engine=(()=>{
+  const files=[["vendor/three.min.js","dc43b1a25df6212e"],["vendor/GLTFLoader.js","004fb02161be4093"],["vendor/DRACOLoader.js","682abe1be3e4e3b0"],["vendor/SkeletonUtils.js","cc2e2e1a3183ab55"],["vendor/RGBELoader.js","f6ba8cf5df528f1f"]],mirror=/\.github\.io$/.test(location.hostname)?"":'',NAME='swamp-angler-engine';
+  const hex=async text=>{try{const d=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));return [...new Uint8Array(d)].map(b=>b.toString(16).padStart(2,'0')).join('').slice(0,16);}catch(_){return '';}};
+  const get=async(url,sum)=>{const r=await fetch(url,{credentials:'omit'});if(!r.ok)throw new Error('HTTP '+r.status);const text=await r.text(),got=await hex(text);if(got&&got!==sum)throw new Error('內容不符');return text;};
+  const run=(text,name)=>{const el=document.createElement('script');el.dataset.src=new URL(name,location.href).href;el.textContent=text+'\n//# sourceURL='+name;document.head.appendChild(el);el.remove();};
+  const plain=src=>new Promise((ok,no)=>{const el=document.createElement('script');el.async=false;el.src=src;el.onload=ok;el.onerror=()=>no(new Error('下載失敗'));document.head.appendChild(el);});
+  async function load([path,sum],store){
+    const key=path+'?h='+sum;
+    try{const hit=await store?.match(key);if(hit){const text=await hit.text(),got=await hex(text);if(!got||got===sum)return text;}}catch(_){}
+    const near=()=>get(key,sum),far=mirror&&get(mirror+path,sum);
+    const text=await (far?new Promise((ok,no)=>{
+      let asked=false,left=1;const fail=e=>{if(--left<=0)no(e);},ask=()=>{if(asked)return;asked=true;left++;near().then(ok,fail);};
+      const later=setTimeout(ask,2500);far.then(t=>{clearTimeout(later);ok(t);},e=>{clearTimeout(later);ask();fail(e);});
+    }):near());
+    try{store?.put(key,new Response(text,{headers:{'Content-Type':'text/javascript'}})).catch(()=>{});}catch(_){}
+    return text;
+  }
+  return (async()=>{
+    let store=null;try{store=await caches.open(NAME);}catch(_){}
+    let codes;
+    try{codes=await Promise.all(files.map(f=>load(f,store)));}
+    catch(e){for(const [path,sum] of files)await plain(path+'?h='+sum);return;}   // 舊瀏覽器或中途失敗：用最普通的方式依序載入
+    files.forEach(([path,sum],i)=>run(codes[i],path+'?h='+sum));
+    try{const keep=new Set(files.map(([p,h])=>p+'?h='+h));for(const q of await store?.keys()||[]){const u=q.url.slice(q.url.indexOf('vendor/'));if(!keep.has(u))store.delete(q);}}catch(_){}
+  })();
+})();
+window.__engine.catch(()=>{});
+</script>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#0a1f2e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="濕地垂釣">
+<script>
+/* Firebase 設定：由專案擁有者在 Firebase 主控台取得後填入；未填時 Google 登入會顯示「尚未設定」 */
+window.FIREBASE_CFG={apiKey:"AIzaSyD2ODyGgWFcnyNUzc-I0C3mynlu45vfNC8",authDomain:"swamp-angler.firebaseapp.com",projectId:"swamp-angler",storageBucket:"swamp-angler.firebasestorage.app",messagingSenderId:"713567123949",appId:"1:713567123949:web:d0ca9cb3f4b89e7acd0fe4"};
+</script>
+<style>
+:root{
+  --glass:rgba(12,18,15,.5);--glass-strong:rgba(9,13,11,.86);--stroke:rgba(255,255,255,.14);
+  --fg:#f2efe6;--fg-dim:rgba(242,239,230,.7);--accent:#e9b949;--good:#5fd38d;--warn:#f0b443;--bad:#ef5446;--bg:#0b1210;
+  color-scheme:dark;box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--glass:rgba(10,16,13,.55);--bg:#0b1210}}
+:root[data-theme="dark"]{--glass:rgba(10,16,13,.55);--bg:#0b1210}
+*,*::before,*::after{box-sizing:border-box}
+/* 圖示字型：介面裡的小圖示統一用同一套單色線條（Noto Emoji，OFL），顏色跟著文字，不再是各家手機長得不一樣的彩色表情符號 */
+@font-face{font-family:"SwampIcons";src:url(fonts/icons.woff2) format("woff2");font-display:block;unicode-range:U+231A-231B,U+23E9-23FA,U+2600-2604,U+2607-263F,U+2641,U+2643-2664,U+2666-2712,U+2714-2716,U+2718-27BF,U+2B00-2B55,U+1F000-1FAFF}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--fg);font-family:"SwampIcons","Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;touch-action:none;overscroll-behavior:none}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+#c{position:fixed;top:0;right:0;bottom:0;left:0;width:100%;height:100%;display:block}
+.hidden{display:none!important}
+.chip{pointer-events:auto;display:flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;background:var(--glass);border:1px solid var(--stroke);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);font-size:14px;font-weight:700;font-variant-numeric:tabular-nums}
+.sp{flex:1}
+.ib{position:relative;pointer-events:auto;width:38px;height:38px;border-radius:50%;border:1px solid var(--stroke);background:var(--glass);color:var(--fg);font-size:18px;display:grid;place-items:center;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);cursor:pointer;padding:0}
+.ib:active{transform:scale(.93)}
+.ib:focus-visible,.btn:focus-visible,#actBtn:focus-visible,#startBtn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#toast{z-index:160;position:fixed;left:50%;top:21%;transform:translate(-50%,-8px);padding:10px 18px;border-radius:14px;background:var(--glass-strong);border:1px solid var(--stroke);font-size:16px;font-weight:800;opacity:0;transition:opacity .25s,transform .25s;pointer-events:none;z-index:30;text-align:center;max-width:86vw}
+#toast{width:max-content;font-size:14px;line-height:1.55;text-wrap:pretty;padding:8px 12px}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+#toast.good{color:var(--good)}#toast.bad{color:var(--bad)}#toast.warn{color:var(--warn)}
+#fight{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 134px);width:min(88vw,420px);padding:10px 14px 6px;border-radius:16px;background:var(--glass);border:1px solid var(--stroke);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);z-index:4}
+#fight .hd{display:flex;justify-content:space-between;align-items:baseline;font-size:14px;font-weight:700;margin-bottom:4px}
+#fight .hd b{font-size:16px;font-variant-numeric:tabular-nums}
+.lbl{display:flex;justify-content:space-between;font-size:12px;color:var(--fg-dim);font-variant-numeric:tabular-nums}
+.bar{position:relative;height:11px;border-radius:6px;background:rgba(255,255,255,.1);overflow:hidden;margin:4px 0 8px}
+.bar>i{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:6px;background:var(--good)}
+.bar .mk{position:absolute;top:0;bottom:0;width:2px;background:rgba(255,255,255,.6)}
+#tBar.danger{animation:blink .25s steps(2) infinite}
+@keyframes blink{50%{background:rgba(239,84,70,.35)}}
+#sFill{background:linear-gradient(90deg,#4aa3ff,#7cc4ff)!important}
+#steer{position:absolute;left:50%;top:-6px;transform:translate(-50%,-100%);font-size:15px;font-weight:800;padding:7px 16px;border-radius:999px;background:var(--glass-strong);border:1px solid var(--stroke);z-index:4;white-space:nowrap;color:var(--warn)}
+#steer.ok{color:var(--good);border-color:rgba(95,211,141,.5)}
+/* 霜汐互動與月鱗動畫共用主操作的位置與尺寸，橫向及航行時並排。 */
+body{--act-size:104px;--act-base:calc(env(safe-area-inset-bottom,0px) + 24px);--act-right:auto;--talk-right:max(14px,env(safe-area-inset-right,0px))}
+#act{position:fixed;left:max(181px,50%);right:var(--act-right);bottom:var(--act-base);transform:translateX(-50%);width:var(--act-size);height:var(--act-size);z-index:5}
+#act svg{position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;transform:rotate(-90deg);pointer-events:none}
+#act .trk{fill:none;stroke:rgba(255,255,255,.14);stroke-width:5}
+#act .pw{fill:none;stroke:var(--accent);stroke-width:5;stroke-linecap:round}
+#actBtn{position:absolute;inset:9px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:radial-gradient(circle at 35% 28%,rgba(255,255,255,.26),rgba(255,255,255,.04) 58%),rgba(14,24,19,.72);color:var(--fg);font-family:inherit;font-size:15px;font-weight:800;line-height:1.25;display:grid;place-items:center;text-align:center;padding:4px;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);touch-action:none;cursor:pointer;transition:transform .08s}
+#actLbl{text-wrap:balance}
+#actBtn.held{transform:scale(.93);background:radial-gradient(circle at 35% 28%,rgba(255,255,255,.3),rgba(255,255,255,.05) 58%),rgba(40,86,62,.85)}
+#actBtn.hot{background:radial-gradient(circle at 35% 28%,rgba(255,255,255,.6),rgba(255,255,255,.08) 60%),#f2c230;color:#2a1d00;font-size:20px;border:4px solid #e8e8e8;box-shadow:0 0 0 3px rgba(0,0,0,.35),0 0 24px rgba(242,194,48,.6);animation:pulse .4s ease-in-out infinite alternate}
+@keyframes pulse{from{transform:scale(1)}to{transform:scale(1.09)}}
+#actSub{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 4px);font-size:12px;color:var(--fg-dim);white-space:nowrap;z-index:5;text-shadow:0 1px 3px rgba(0,0,0,.8)}
+#catch{position:fixed;top:0;right:0;bottom:0;left:0;z-index:7;display:flex;flex-direction:column;justify-content:space-between;pointer-events:none;padding:calc(env(safe-area-inset-top,0px) + 66px) 14px calc(env(safe-area-inset-bottom,0px) + 16px)}
+#catchPanel{display:contents}
+#catchView{display:none}
+.tg.thing .lv{padding:8px 15px}.tg.thing .lv small{display:none}.tg.thing .lv b{font-size:27px;line-height:1}
+#tag{align-self:flex-start;margin-left:8px;display:flex;transform:skewX(-12deg);filter:drop-shadow(0 6px 14px rgba(0,0,0,.5));animation:tagIn .5s cubic-bezier(.2,1.4,.4,1) both}
+.tg .lv{background:#f4f1ea;color:#16191b;padding:6px 13px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1}
+.tg .lv>*{transform:skewX(12deg)}
+.tg .lv small{font-size:11px;font-weight:900;letter-spacing:.08em}
+.tg .lv b{font-size:32px;font-weight:900}
+.tg .nm{background:rgba(18,22,24,.9);padding:8px 16px;display:flex;flex-direction:column;justify-content:center;border-left:5px solid var(--rc)}
+.tg .nm>*{transform:skewX(12deg)}
+.tg .nm b{font-size:19px;color:#fff;white-space:nowrap}
+.tg .nm span{font-size:12px;font-weight:900;letter-spacing:.12em;color:var(--rc)}
+@keyframes tagIn{from{opacity:0;transform:skewX(-12deg) translateY(-14px) scale(.9)}to{opacity:1;transform:skewX(-12deg)}}
+.card{pointer-events:auto;align-self:center;width:min(100%,440px);background:var(--glass-strong);border:1px solid var(--stroke);border-radius:20px;padding:14px 16px 16px;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);animation:cardIn .35s ease both}
+@keyframes cardIn{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
+.ch{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;font-size:13px;color:var(--fg-dim)}
+.badge{white-space:nowrap;background:var(--accent);color:#1d1606;font-weight:900;font-size:12px;padding:3px 9px;border-radius:999px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
+.stat{background:rgba(255,255,255,.06);border-radius:12px;padding:8px 6px;text-align:center}
+.stat small{display:block;font-size:11px;color:var(--fg-dim)}
+.stat b{font-size:17px;font-variant-numeric:tabular-nums}
+.desc{font-size:13px;line-height:1.6;color:var(--fg-dim);margin:0 0 12px}
+.btns{display:flex;gap:10px}
+.btn{flex:1;height:48px;border-radius:14px;border:1px solid var(--stroke);background:rgba(255,255,255,.08);color:var(--fg);font-family:inherit;font-size:16px;font-weight:800;cursor:pointer}
+.btn.pri{background:var(--accent);color:#1d1606;border-color:transparent}
+.btn:active{transform:scale(.97)}
+#sheet{position:fixed;top:0;right:0;bottom:0;left:0;z-index:8;background:rgba(4,8,7,.6);display:flex;align-items:flex-end;justify-content:center;padding:calc(env(safe-area-inset-top,0px) + 50px) 10px calc(env(safe-area-inset-bottom,0px) + 10px)}
+#sheet .sheet{width:min(100%,480px);max-height:100%;overflow:auto;background:var(--glass-strong);border:1px solid var(--stroke);border-radius:20px;padding:14px 16px;touch-action:pan-y;-webkit-overflow-scrolling:touch}
+.sh-hd{display:flex;justify-content:space-between;align-items:center;font-size:18px}
+#voicePanel,#musicPanel{margin:8px auto 14px;padding:9px 14px 12px;border-radius:16px;border:1px solid #e8c47c42;background:linear-gradient(136deg,#29514e88,#0d222a99);box-shadow:inset 0 1px #ffedca11}
+#voicePanel .vrow,#musicPanel .vrow{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:43px;font-size:15px;color:#f5f0df;cursor:pointer}
+#voicePanel strong,#musicPanel strong{letter-spacing:.05em;color:#ffdea0;font-size:16px}
+#voicePanel input[type=checkbox],#musicPanel input[type=checkbox]{appearance:none;-webkit-appearance:none;flex:none;background:#0a1a1f;border:1px solid #ffffff44;width:48px;height:28px;margin:0;padding:3px;border-radius:18px;cursor:pointer}
+#voicePanel input[type=checkbox]:before,#musicPanel input[type=checkbox]:before{display:block;content:"";width:20px;height:20px;border-radius:50%;background:#d5e1df;box-shadow:0 1px 5px #060f15a0;transition:transform .16s}
+#voicePanel input:checked,#musicPanel input:checked{background:#327d72;border-color:#a3decd}
+#voicePanel input:checked:before,#musicPanel input:checked:before{transform:translateX(20px);background:#ffe2a4}
+#voicePanel input:disabled,#musicPanel input:disabled,#voicePanel button:disabled,#musicPanel button:disabled{opacity:.44}
+#voicePanel input[type=range],#musicPanel input[type=range]{flex:1;min-width:0;height:39px;margin:0;accent-color:#f6d18b;touch-action:pan-y}
+#voicePanel output,#musicPanel output{min-width:48px;text-align:right;font-variant-numeric:tabular-nums;color:#ffdc9c}
+#voicePanel select,#musicPanel select{flex:1;min-width:0;background:#10292e;color:#fff4da;font:inherit;border:1px solid #bad9d943;border-radius:10px;padding:8px 10px;min-height:42px}
+#voicePanel #voiceTry,#musicPanel #voiceTry{min-width:84px;min-height:42px}
+#voicePanel small,#musicPanel small{color:#c1d4d2;display:block;font-size:13px;margin-top:9px}
+button.readVoice{display:block;min-height:40px;margin:8px 0 12px;border-radius:20px;padding:6px 18px;color:#f2ddb4;background:#152a2d;border:1px solid #c9aa7280;align-self:flex-start;font:500 14px system-ui}
+button.readVoice[aria-pressed=true]{background:#ffe2a5;color:#202520}
+#sheetStats{font-size:13px;color:var(--fg-dim);margin:4px 0 6px}
+.row{display:flex;align-items:center;gap:10px;padding:10px 2px;border-bottom:1px solid var(--stroke)}
+.row:last-child{border-bottom:0}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--rc);flex:none;box-shadow:0 0 8px var(--rc)}
+.row .nm{flex:1;display:flex;flex-direction:column}
+.row .nm small,.row .rt small{color:var(--fg-dim);font-size:12px}
+.row .rt{text-align:right;font-size:14px;font-variant-numeric:tabular-nums}
+#intro{position:fixed;top:0;right:0;bottom:0;left:0;z-index:9;display:flex;flex-direction:column;justify-content:flex-end;padding:24px 22px calc(env(safe-area-inset-bottom,0px) + 26px);background:linear-gradient(180deg,rgba(5,9,8,0) 28%,rgba(5,9,8,.8) 60%,rgba(5,9,8,.96))}
+#intro h1{font-size:42px;margin:0;letter-spacing:.14em;font-weight:900}
+#intro .en{letter-spacing:.32em;font-size:12px;color:var(--accent);font-weight:800;margin-top:2px}
+#intro p{color:var(--fg-dim);font-size:14px;line-height:1.75;margin:14px 0 18px;max-width:34em}
+#intro p b{color:var(--fg)}
+#startBtn{height:56px;border-radius:16px;border:0;background:var(--accent);color:#1d1606;font-family:inherit;font-size:18px;font-weight:900;letter-spacing:.1em;cursor:pointer;max-width:480px}
+#startBtn:disabled{opacity:.65;cursor:wait}
+#loadNote{margin-top:10px;font-size:13px;color:var(--fg-dim);text-align:center;max-width:480px}
+#err{position:fixed;top:0;right:0;bottom:0;left:0;z-index:20;display:grid;place-items:center;padding:30px;text-align:center;background:var(--bg);font-size:16px;line-height:1.7}
+.fly{position:fixed;z-index:9;font-weight:900;color:var(--accent);font-size:20px;pointer-events:none;text-shadow:0 2px 6px rgba(0,0,0,.7);animation:fly .9s ease-in forwards}
+@keyframes fly{to{transform:translate(var(--dx),var(--dy)) scale(.6);opacity:0}}
+.chip.sm{font-size:13px;padding:5px 10px}
+button.chip{color:var(--fg);font-family:inherit;cursor:pointer}
+#baitC{color:var(--fg-dim);font-weight:600}
+.ib.dotn::after{content:"";position:absolute;top:3px;right:3px;width:9px;height:9px;border-radius:50%;background:var(--bad);box-shadow:0 0 0 2px rgba(0,0,0,.4)}
+#uwTag{position:fixed;left:50%;top:calc(var(--hudY,150px) + 30px);transform:translateX(-50%) skewX(-12deg);display:flex;z-index:5;pointer-events:none;filter:drop-shadow(0 6px 14px rgba(0,0,0,.5))}
+#fade{position:fixed;top:0;right:0;bottom:0;left:0;background:#000;opacity:0;pointer-events:none;z-index:6;transition:opacity .16s}
+#fade.on{opacity:1}
+/* 換場字卡：場景還在準備時，不讓畫面全黑，寫出正要去哪裡 */
+#fade.on:has(#fadeCard:not(:empty)){z-index:140}
+#fadeCard{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;color:#eef6f4;opacity:0;background:radial-gradient(120% 70% at 50% 78%,#143a45 0,#071a22 46%,#02090d 100%)}
+#fadeCard:empty,#fade.wait #fadeCard{display:none}
+#fade.on #fadeCard{animation:fadeCard .6s .32s ease-out forwards}@keyframes fadeCard{to{opacity:1}}
+#fadeCard b{font:500 clamp(22px,6.4vw,30px)/1.4 "Noto Serif TC","Songti TC",serif;letter-spacing:.2em;padding-left:.2em;white-space:nowrap}
+#fadeCard span{margin-top:8px;font-size:14px;letter-spacing:.08em;opacity:.78;padding:0 24px;text-wrap:balance}
+#fadeCard i{position:relative;width:132px;height:44px;margin-top:26px}
+#fadeCard i::before,#fadeCard i::after{content:"";position:absolute;inset:0;border:1px solid rgba(190,232,224,.7);border-radius:50%;transform:scale(.08);opacity:0;animation:fadeRing 2.4s ease-out infinite}
+#fadeCard i::after{animation-delay:1.2s}@keyframes fadeRing{12%{opacity:.8}to{transform:scale(1);opacity:0}}
+@media(prefers-reduced-motion:reduce){#fadeCard i{display:none}#fade.on #fadeCard{animation-duration:.01s}}
+#fade.wait{z-index:140;pointer-events:auto;background:radial-gradient(120% 70% at 50% 78%,#143a45 0,#071a22 46%,#02090d 100%);display:grid;place-items:center}
+#arrival{width:min(300px,78vw);text-align:center;color:#eef6f4}
+#arrival[hidden]{display:none}
+#arrival b{display:block;font-size:22px;letter-spacing:.12em;font-weight:600;white-space:nowrap}
+#arrival p{margin:10px 0 16px;font-size:14px;opacity:.86;text-wrap:balance}
+#arrival i{display:block;height:4px;border-radius:4px;background:rgba(255,255,255,.14);overflow:hidden}
+#arrival u{display:block;height:100%;background:linear-gradient(90deg,#4fb6a6,#ffd596);transform-origin:0 50%;transform:scaleX(0);transition:transform .25s linear}
+#arrival small{display:block;min-height:3em;margin-top:12px;font-size:12px;line-height:1.5;opacity:.7;text-wrap:balance}
+#arrival button{min-height:44px;margin-top:6px}
+.xpg{margin-left:auto;white-space:nowrap;color:var(--accent);font-weight:800}
+.tabs{display:flex;gap:6px;margin:10px 0 6px}
+.tab{flex:1;height:36px;border-radius:10px;border:1px solid var(--stroke);background:rgba(255,255,255,.06);color:var(--fg);font-family:inherit;font-size:14px;font-weight:700;cursor:pointer}
+.tab.on{background:var(--accent);color:#1d1606;border-color:transparent}
+.note{font-size:12px;color:var(--fg-dim);margin:4px 0}
+.sbtn{height:42px;padding:0 14px;border-radius:12px;border:1px solid var(--stroke);background:rgba(255,255,255,.08);color:var(--fg);font-family:inherit;font-size:13px;font-weight:800;cursor:pointer;white-space:nowrap}
+.sbtn.pri{background:var(--accent);color:#1d1606;border-color:transparent}
+.sbtn.danger{background:rgba(239,84,70,.18);color:var(--bad);border-color:rgba(239,84,70,.4)}
+.eqd{font-size:13px;font-weight:800;color:var(--good)}
+#fxBar span{background:rgba(20,26,30,.72);border:1px solid var(--stroke);border-radius:999px;padding:3px 10px;font-size:12px;font-weight:800;color:#ffe9a8}
+.merch{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:6px 0 2px;padding:10px 12px;border-radius:12px;background:linear-gradient(90deg,rgba(232,184,74,.22),rgba(232,184,74,.05))}
+.merch b{font-size:15px}.merch small{font-size:11px;color:var(--fg-dim)}
+.bb{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}.cnt{display:inline;color:var(--accent);font-weight:800}
+.row .nm b{white-space:normal}
+.sw{display:inline-block;width:16px;height:16px;border-radius:50%;margin-right:6px;vertical-align:-2px;border:1px solid rgba(255,255,255,.4)}
+.lk{font-size:12px;color:var(--fg-dim)}
+.bb{display:flex;gap:6px;align-items:center;justify-content:flex-end;flex-wrap:wrap}
+.cnt{color:var(--fg-dim);font-weight:600}
+.pbar{display:block;height:5px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden;margin-top:6px}
+.pbar i{display:block;height:100%;background:var(--good)}
+body.catching #top,body.catching #top2{opacity:0;pointer-events:none}
+#top,#top2{transition:opacity .25s}
+#vig{position:fixed;top:0;right:0;bottom:0;left:0;pointer-events:none;z-index:1;background:radial-gradient(ellipse 85% 75% at 50% 42%,rgba(0,0,0,0) 55%,rgba(0,0,0,.38) 100%)}
+/* 手機：蓋在 3D 畫面上的按鈕不做背景模糊。瀏覽器得把整個畫面多複製、多模糊好幾次，每一幀都要付出代價；玻璃感改由底色和邊框表現 */
+@media (pointer:coarse){.chip,.ib,#fight,#actBtn,#joy,#tour,#dragDock,#storyBtn,#mer #merTx,#homeUI .hb{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}}
+#flare{position:fixed;top:0;right:0;bottom:0;left:0;pointer-events:none;z-index:2;opacity:0;display:none}
+#flare i{position:absolute;left:0;top:0;border-radius:50%;will-change:transform}
+#flare .fg{width:360px;height:360px;margin:-180px 0 0 -180px;background:radial-gradient(circle,rgba(255,240,210,.55),rgba(255,200,140,.18) 30%,rgba(255,180,120,0) 65%)}
+#flare .gh{width:90px;height:90px;margin:-45px 0 0 -45px;background:radial-gradient(circle,rgba(160,220,255,0) 40%,rgba(160,220,255,.16) 62%,rgba(160,220,255,0) 72%)}
+#flare .g2{width:46px;height:46px;margin:-23px 0 0 -23px;background:radial-gradient(circle,rgba(255,210,150,.22),rgba(255,210,150,0) 70%)}
+#flare .g3{width:150px;height:150px;margin:-75px 0 0 -75px;background:radial-gradient(circle,rgba(180,255,200,0) 55%,rgba(180,255,200,.1) 66%,rgba(180,255,200,0) 74%)}
+.bar .zn{position:absolute;left:40%;width:40%;top:0;bottom:0;background:rgba(95,211,141,.22)}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr)}.tab{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:clip;font-size:13px;padding:0 2px}
+.row .bad{color:var(--bad);font-weight:800}.row .cv{color:#ffd56a}
+.tg .nm b{white-space:nowrap}
+body.immersive #top2{display:none}
+body.immersive #top>.chip,body.immersive #bMap,body.immersive #bShop,body.immersive #bQuest,body.immersive #bLog{opacity:0;pointer-events:none}
+#hook{position:fixed;left:58%;top:30%;height:190px;display:flex;gap:8px;z-index:5;pointer-events:none}
+#hook .ht{width:6px;height:100%;border-radius:3px;background:rgba(255,255,255,.15);position:relative;overflow:hidden}
+#hook .ht i{position:absolute;left:0;right:0;bottom:0;height:100%;background:#4cd964}
+#hook .hg{position:relative;width:26px;height:100%;border-radius:13px;background:rgba(0,0,0,.35);border:2px solid rgba(255,255,255,.7);overflow:visible}
+#hook .z{position:absolute;left:2px;right:2px}
+#hz1{bottom:0;background:linear-gradient(#ffe24a,#f5d020);border-radius:0 0 11px 11px}
+#hz2{top:0;background:linear-gradient(#7fd4ff,#3aa0e8)}
+#hz0{top:0;background:linear-gradient(#ff7a6a,#d8402e);border-radius:11px 11px 0 0}
+#hgM{position:absolute;left:28px;transform:translateY(50%);font-size:22px;filter:drop-shadow(0 1px 2px #000)}
+#hook[data-result=perfect] #hgM{filter:drop-shadow(0 0 5px #7fd4ff)}
+#pop{position:fixed;left:50%;top:34%;transform:translate(-50%,-50%) rotate(-12deg) scale(.6);font-size:46px;font-weight:900;letter-spacing:.06em;opacity:0;pointer-events:none;z-index:7;transition:transform .18s cubic-bezier(.2,1.6,.4,1),opacity .18s;-webkit-text-stroke:2px rgba(255,255,255,.85);text-shadow:0 4px 0 rgba(0,0,0,.35)}
+#pop.show{opacity:1;transform:translate(-50%,-50%) rotate(-12deg) scale(1)}
+#pop.miss{color:#6b2fb3}#pop.good{color:#2b8a3e}#pop.perfect{color:#e09a00}
+#dockPractice button{pointer-events:auto;flex:none;min-height:36px;font-size:13px}
+body.sheetOn #dockPractice,body.catching #dockPractice{display:none}
+#castTag b{display:block;margin-top:3px;background:#f2c230;color:#1d1606;font-size:22px;font-weight:900;padding:2px 10px;transform:skewX(-10deg)}
+#combo b{font-size:20px;line-height:1.3}#combo small{font-size:11px;color:#fff;opacity:.9}
+#combo.bump{animation:bump .4s ease}
+@keyframes bump{40%{transform:scale(1.35)}}
+#tour .th{font-weight:900;color:#ffd75e;margin-bottom:2px}#tour .tr{display:flex;justify-content:space-between;gap:10px;color:var(--fg-dim)}#tour .tr.me{color:#fff;font-weight:800}
+#tourDlg{position:fixed;top:0;right:0;bottom:0;left:0;z-index:9;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:20px}
+#tourDlg .card{animation:none}
+.badge.md1{background:#c98b4a;color:#1d1606}.badge.md2{background:#cfd6dc;color:#1d1606}.badge.md3{background:#ffd23f;color:#1d1606}
+.btn.ph{flex:0 0 52px}
+#mer{position:fixed;top:0;right:0;bottom:0;left:0;z-index:8;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;background:#000;opacity:1;transition:opacity .6s}
+#mer.hidden{display:none}
+#mer img{position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;object-fit:cover;object-position:50% 8%;animation:kb 9s ease-out both}
+#mer #merTx{position:relative;flex:0 0 auto;margin:0 18px 12px;padding:10px 14px;border-radius:16px;background:rgba(6,14,24,.6);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);font-size:15px;line-height:1.7;text-align:center;max-width:460px}
+#merTx b{display:block;font-size:22px;letter-spacing:.2em;color:#bfe8ff}
+#mer #merX{position:relative;flex:0 0 auto;height:48px;margin-bottom:calc(env(safe-area-inset-bottom,0px) + 22px);width:min(70vw,320px)}
+#mer.vision{pointer-events:none;background:transparent}
+#mer.live{background:linear-gradient(transparent 55%,rgba(0,0,0,.55));pointer-events:none}   /* 釣到美人魚：畫面不再蓋黑，看得到她本人 */
+#mer.live #merX,#mer.live #merTx{pointer-events:auto}
+body.merDialogue #catch.mermaidCatch,body.merDeparture #ui{visibility:hidden}
+body.merDeparture :is(#act,#actSub,#fpsDisplay,#joy,#top,#top2,#top3,#dragDock,#scene,#hotChip,#fxBar){visibility:hidden!important;pointer-events:none}
+/* 她在近處的那段時間：提示與任務條退場，其餘的介面暗下來（仍然按得到），畫面留給她 */
+#hud,#hudDock,#bCam{transition:opacity 1.1s ease}
+#mer.live #merTx{background:none;backdrop-filter:none;-webkit-backdrop-filter:none;text-shadow:0 2px 6px #000,0 0 18px #000;line-height:1.8}
+#mer.live #merTx b{color:#ffe6b1;font-size:19px;font-weight:500;letter-spacing:.24em}
+#mer.live #merX{background:#11272ee6;color:#ffedc6;border:1px solid #f6d59788;border-radius:24px;min-height:42px;width:min(54vw,240px)}
+#catch.mermaidCatch #tag{align-self:flex-start;max-width:75%;transform:scale(.83);transform-origin:top left}
+@media(orientation:landscape) and (max-height:540px){
+  #mer.live #merTx{font-size:14px;margin-bottom:2px}
+  #mer.live #merX{margin-bottom:max(6px,env(safe-area-inset-bottom));height:42px}
+  #catch.mermaidCatch #catchPanel{align-items:flex-end;justify-content:flex-end}
+  #catch.mermaidCatch .card{width:min(40vw,325px);padding:9px;max-height:82vh;overflow:auto}
+  #catch.mermaidCatch #tag{position:absolute;left:10px;top:12px}
+}
+#mer.vision img{opacity:.55;animation:vis 2.6s ease both}
+#mer.vision #merX{display:none}
+/* 橫式：字幕在下緣、按鈕靠右，中間整片留給她 */
+@media (orientation:landscape){#mer.live{flex-direction:row;align-items:flex-end;justify-content:center;background:linear-gradient(transparent 72%,rgba(0,0,0,.62))}#mer.live #merTx{max-width:min(60vw,560px);margin:0 0 max(10px,env(safe-area-inset-bottom));padding:0 12px;line-height:1.5;font-size:15px}#mer.live #merTx b{display:inline-block;margin-right:10px;font-size:16px}#mer.live #merTx small{opacity:.72}#mer.live #merX{position:absolute;right:max(18px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));width:112px;height:42px;margin:0}}
+@keyframes kb{from{transform:scale(1.15)}to{transform:scale(1)}}
+@keyframes vis{0%{opacity:0;filter:blur(8px)}30%{opacity:.6;filter:blur(2px)}100%{opacity:0;filter:blur(6px)}}
+#goal{position:fixed;top:0;right:0;bottom:0;left:0;z-index:8;background:rgba(4,8,7,.6);display:flex;align-items:flex-end;justify-content:center;padding:calc(env(safe-area-inset-top,0px) + 50px) 10px calc(env(safe-area-inset-bottom,0px) + 10px)}
+#goal .sheet{width:min(100%,480px);max-height:100%;overflow:auto;background:var(--glass-strong);border:1px solid var(--stroke);border-radius:20px;padding:14px 16px;touch-action:pan-y;-webkit-overflow-scrolling:touch}
+.merbox{margin:8px 0 6px;padding:10px 12px;border-radius:14px;background:linear-gradient(135deg,rgba(94,242,255,.16),rgba(176,108,255,.14));border:1px solid rgba(160,220,255,.3);display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
+.merbox b{font-size:15px;color:#bfe8ff}.merbox small{flex-basis:100%;font-size:12px;color:var(--fg-dim)}
+#story{position:fixed;top:0;right:0;bottom:0;left:0;z-index:9;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:20px}
+#story .card{animation:none}#stT{color:#bfe8ff;font-size:18px}#stB{font-size:15px;color:var(--fg);line-height:1.8}#stR{color:#ffd75e;font-weight:800}
+.chip.dotn{position:relative}.chip.dotn::after{content:"";position:absolute;top:-2px;right:-2px;width:9px;height:9px;border-radius:50%;background:var(--bad)}
+#scene small{display:block;font-size:10px;font-weight:700;opacity:.85}
+#scene.mini{padding:4px 9px;font-size:12px}#scene.mini small{display:none}
+#bCam{display:flex;align-items:center;justify-content:center;padding:0;position:fixed;right:12px;top:calc(env(safe-area-inset-top,0px) + 142px);z-index:150;pointer-events:auto;opacity:1;min-width:44px;min-height:44px}#bCam:disabled{opacity:.5}
+body.sheetOn #bCam{display:none!important}
+#bCam.pulse{animation:camp .8s ease-in-out infinite alternate;box-shadow:0 0 0 2px #ffd56a,0 0 14px rgba(255,213,106,.8)}@keyframes camp{from{transform:scale(1)}to{transform:scale(1.12)}}
+#actSub.fade{animation:subfade 6s forwards}@keyframes subfade{0%,65%{opacity:1}100%{opacity:0}}
+@keyframes sceneIn{from{opacity:0;transform:translate(-50%,-10px)}to{opacity:1;transform:translate(-50%,0)}}
+#qte{position:fixed;left:50%;top:42%;transform:translate(-50%,-50%);z-index:7;width:190px;padding:18px 12px;border-radius:24px;background:radial-gradient(circle at 40% 30%,#ff7a6a,#c4241c);color:#fff;text-align:center;box-shadow:0 0 0 4px rgba(255,255,255,.7),0 0 30px rgba(255,60,40,.7);touch-action:none;cursor:pointer;animation:qp .35s ease-in-out infinite alternate}
+#qte b{display:block;font-size:22px;font-weight:900}#qte small{display:block;font-size:12px;opacity:.9;margin:2px 0 8px}
+#qte .qb{display:block;height:8px;border-radius:4px;background:rgba(0,0,0,.3);overflow:hidden}#qte .qb i{display:block;height:100%;width:0;background:#ffe14a}
+@keyframes qp{from{transform:translate(-50%,-50%) scale(1)}to{transform:translate(-50%,-50%) scale(1.07)}}
+@media (prefers-reduced-motion:reduce){#actBtn.hot{animation:none}#tag,.card{animation:none}}
+/* 圖鑑詳細頁 */
+.dexrow{cursor:pointer;display:flex;align-items:center;gap:6px}.dexrow>.row{flex:1;min-width:0}
+.dexth{width:64px;height:32px;flex:none;object-fit:contain;border-radius:6px;background:rgba(255,255,255,.04)}.dexrow:active{opacity:.7}
+.dexhd{display:flex;gap:12px;align-items:center;margin:12px 0 8px}.dexhd b{display:block;font-size:20px;color:var(--rc)}.dexhd small{opacity:.75}
+.dexview{position:relative;margin:10px 0 0;border-radius:12px;overflow:hidden;background:radial-gradient(ellipse at 50% 40%,rgba(120,170,200,.28),rgba(10,24,32,.55) 75%),#0e1b22;border:1px solid rgba(255,255,255,.1)}
+.dexview.sil{background:radial-gradient(ellipse at 50% 45%,rgba(170,205,225,.55),rgba(40,64,78,.6) 80%),#2a3e48}
+.dexview canvas{display:block;width:100%;height:190px;touch-action:none}.dexview small{position:absolute;right:10px;bottom:6px;opacity:.55;font-size:11px}
+.dexsec{margin:8px 0;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.05);font-size:14px;line-height:1.6}.dexsec.dim{opacity:.6}
+.dexgrid{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:8px 0;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.05);font-size:14px}.dexgrid span{opacity:.65}
+.dexbar{display:flex;align-items:center;gap:10px;margin:3px 0}.dexbar span{width:3em;opacity:.7}.dexbar i{flex:1;height:7px;border-radius:4px;background:rgba(255,255,255,.1);overflow:hidden}.dexbar em{display:block;height:100%;background:var(--rc,#e9b949);border-radius:4px}
+#dragBtn{flex:1;min-width:0;min-height:32px;display:flex;align-items:center;gap:19px;touch-action:none;user-select:none;-webkit-user-select:none;padding:4px 2px;cursor:pointer}
+#dragBtn .dl{font-size:12px;opacity:.8;flex:0 0 auto}
+#dragBtn .dtrk{position:relative;flex:1;height:8px;border-radius:99px;background:linear-gradient(90deg,#6fd08c,#f2c94c 55%,#e8684a)}
+#dragBtn .dfil{position:absolute;inset:0;border-radius:99px;background:rgba(0,0,0,.45);left:var(--dv,50%)}
+#dragBtn .dknb{position:absolute;top:50%;left:var(--dv,50%);width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center}
+#dragBtn .dknb em{font-style:normal;font-size:10px;font-variant-numeric:tabular-nums;font-weight:800;color:#2a2a2a}
+#homeUI .hh{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 64px);font-size:12px!important;opacity:.75;animation:hhFade 1s 6s forwards;pointer-events:none;white-space:nowrap}
+@keyframes hhFade{to{opacity:0}}
+body.sheetOn #homeUI,body.sheetOn #homeView,body.sheetOn #fishCard{display:none!important}
+#homeView{position:fixed;left:12px;top:calc(64px + env(safe-area-inset-top,0px));z-index:21;display:flex;gap:8px}#homeView .btn{white-space:nowrap;width:auto!important;padding-left:14px!important;padding-right:14px!important}   /* 「潛入缸內」不再斷成兩行 */
+/* 烤魚／家具選單開著時，相機鈕會被面板壓在下面：先藏起來；選單列改精簡，一次看得到更多條魚 */
+body:has(#grillPick:not(.hidden)) #bCam,body:has(#furnPick:not(.hidden)) #bCam,body:has(#grillUI:not(.hidden)) #bCam{display:none!important}
+#grillPick .it{padding:5px 4px}#grillPick .it .btn{min-height:34px!important;padding:4px 14px!important}
+#homeView.hidden,#fishCard.hidden{display:none}
+#fishCard{position:fixed;left:16px;right:16px;bottom:calc(90px + env(safe-area-inset-bottom,0px));z-index:22;padding:14px 16px;border-radius:14px;background:rgba(14,22,26,.88);color:#fff;border:1px solid rgba(255,255,255,.12);box-shadow:0 6px 24px rgba(0,0,0,.4)}
+#fishCard b{font-size:19px;color:var(--rc,#e9c46a)}#fishCard small{opacity:.7;margin-left:6px}#fishCard .fg{display:grid;grid-template-columns:auto 1fr;gap:3px 14px;margin-top:8px;font-size:14px}#fishCard .fg span{opacity:.6}
+body.athome #flare,body.athome #act,body.athome #fight,body.athome #top2,body.athome #hotChip,body.athome #combo,body.athome #castTag,body.athome #fxBar,body.athome #bTour,body.athome #pop,body.athome #bGoal{display:none!important}
+.btn.home{display:block;width:100%;margin-top:8px;padding:10px;font-size:15px;background:rgba(120,90,50,.55);border:1px solid rgba(255,220,160,.35)}.btn.home.dim{opacity:.45}.btn.home.hidden{display:none}
+#grillUI{position:fixed;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:22;background:rgba(20,14,10,.78);border:1px solid rgba(255,200,140,.3);border-radius:16px;padding:12px 14px;color:#f3e6d2}
+#grillUI.hidden,#grillPick.hidden{display:none}
+#furnPick.hidden{display:none}
+#furnPick{position:fixed;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:22;background:rgba(20,14,10,.88);border:1px solid rgba(255,200,140,.3);border-radius:16px;padding:12px;color:#f3e6d2;max-height:60vh;overflow:auto}
+#furnPick .it{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 4px;border-bottom:1px solid rgba(255,255,255,.08)}
+body.furnOn #homeUI,body.furnOn #joy{display:none!important}
+body.athome #moonTalk{display:none!important}
+body.tankview #joy{display:none!important}
+body.tankdive #joy{display:block!important}
+body.acting #joy{display:none!important}
+body.acting #homeUI .hh{font-size:15px;opacity:.9}
+#grillUI .gt{font-weight:700;font-size:16px;margin-bottom:6px}
+#grillUI .gb{display:flex;align-items:center;gap:8px;margin:5px 0;font-size:12px}#grillUI .gb span{width:56px;opacity:.8}
+#grillUI .bar{position:relative;flex:1;height:12px;border-radius:6px;background:linear-gradient(90deg,#e8c9b0 0 55%,#d89a3a 55% 78%,#c05a1a 78% 88%,#2a1a10 88%);overflow:hidden}
+#grillUI .bar i{position:absolute;top:0;bottom:0;left:0;width:2px;background:#fff;box-shadow:0 0 6px #fff}#grillUI .bar b{position:absolute;top:0;bottom:0;left:60%;width:22%;border:1px solid rgba(255,255,255,.7);border-radius:3px}
+#grillUI .gh{font-size:13px;opacity:.85;margin:6px 0 8px;min-height:18px}#grillUI .gbtns{display:flex;gap:8px}#grillUI .gbtns .btn{flex:1;padding:10px}
+#grillPick{position:fixed;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:22;background:rgba(20,14,10,.85);border:1px solid rgba(255,200,140,.3);border-radius:16px;padding:12px;color:#f3e6d2;max-height:55vh;overflow:auto}
+#grillPick .it{display:flex;justify-content:space-between;align-items:center;padding:8px 4px;border-bottom:1px solid rgba(255,255,255,.08)}
+body.grilling #homeUI,body.grilling #joy{display:none!important}
+body.athome #dockPractice,body.attide #dockPractice,body.inHall #dockPractice{display:none!important}   /* 釣魚新手提示只在釣魚時出現，小屋、潮間帶、標本館不要擋畫面 */
+#shopUI{position:fixed;inset:0;z-index:175;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);place-items:center;overflow:hidden;overscroll-behavior:contain;
+  padding:max(8px,env(safe-area-inset-top,0px)) max(10px,env(safe-area-inset-right,0px)) max(8px,env(safe-area-inset-bottom,0px)) max(10px,env(safe-area-inset-left,0px));
+  background:rgba(4,12,15,.87);color:#fff5dc;--serif:"Noto Serif TC","Noto Serif CJK TC","Songti TC",serif;
+  --gold:#f3d396;--pad:16px;--dim:#b9cbc7;--gap:13px;--vh:100vh;--head:66px;--foot:105px;--rail:62px;--caption:100px;--wear:58px;
+  --limit:calc(var(--vh) - var(--head) - var(--foot) - var(--rail) - var(--caption) - var(--wear) - max(8px,env(safe-area-inset-top,0px)) - max(8px,env(safe-area-inset-bottom,0px)) - 4px)}
+@supports(height:100dvh){#shopUI{--vh:100dvh}}
+#shopUI [hidden]{display:none!important}
+#shopUI button,#shopUI a{appearance:none;background:none;cursor:pointer;touch-action:manipulation;padding:0;border:none;color:inherit;text-decoration:none;font:inherit}
+#shopUI button:focus-visible,#shopUI a:focus-visible{outline:2px solid #fff0b7;outline-offset:-3px}
+#shopUI .box{width:min(100%,460px);min-width:0;max-height:100%;display:grid;
+  grid-template-columns:minmax(0,1fr);grid-template-rows:var(--head) auto var(--caption) var(--wear) var(--rail) var(--foot);
+  grid-template-areas:"head" "stage" "caption" "wear" "rail" "foot";overflow:hidden;position:relative;
+  background:radial-gradient(ellipse at 0% 0%,#214443,transparent 50%),linear-gradient(150deg,#102527,#091b20 70%);
+  border:1px solid #d9b77c78;border-radius:23px;box-shadow:0 16px 54px #020b0fcc}
+#shopUI .shop-head{grid-area:head;display:flex;align-items:center;padding-inline:var(--pad) 9px;gap:10px}
+#shopUI .jy-logo{width:37px;color:var(--gold);filter:drop-shadow(0 2px 8px #ffdf9255)}
+#shopUI h2,#shopUI h3,#shopUI p{margin:0}
+#shopUI h2{font:700 21px/1.2 var(--serif);letter-spacing:.16em}
+#shopUI .shop-head span{display:block;font:11px/1.2 Georgia,serif;letter-spacing:.35em;color:var(--gold);margin-top:3px}
+#shopUI :is(.shop-close,.shop-next,.shop-prev){width:44px;height:44px;display:grid;place-items:center;border:1px solid #fff3d24a;border-radius:50%;background:#06191eb8;color:#fff}
+#shopUI .shop-maker{font-size:12px;font-weight:500;color:#ddccad;border-left:1px solid #ebcf9250;padding-left:12px}
+#shopUI .shop-close{margin-left:auto;background:#ffffff08;flex:none}
+#shopUI .shop-stock{display:none}
+#shopUI .shop-stage{grid-area:stage;position:relative;align-self:center;justify-self:center;width:min(calc(100% - 2 * var(--pad)),var(--limit));aspect-ratio:1;border-radius:14px;isolation:isolate;background:#081516;overflow:hidden;box-shadow:0 5px 14px #0002}
+#shopUI .shop-hero{touch-action:none;position:absolute;inset:0;width:100%;height:100%;display:grid;place-items:center;cursor:zoom-in}
+#shopUI .shop-hero[aria-pressed=true]{cursor:zoom-out}
+#shopUI .shop-hero img{display:block;width:100%;height:100%;pointer-events:none;object-fit:contain;position:absolute;inset:0}
+#shopUI .shop-error{max-width:70%;color:var(--dim);font-size:14px}
+#shopUI :is(.shop-prev,.shop-next){position:absolute;top:50%;margin-top:-22px;background:#0914179c;box-shadow:0 1px 4px #0002}
+#shopUI .shop-prev{left:9px}#shopUI .shop-next{right:9px}
+#shopUI :is(.shop-index,.shop-zoom){position:absolute;bottom:10px;padding:6px 10px;display:flex;gap:5px;align-items:center;background:#081417c9;line-height:16px;font-size:12px;font-weight:500;color:#fffaed;border-radius:15px;pointer-events:none}
+#shopUI .shop-index{left:10px;letter-spacing:.06em;white-space:pre;font-variant-numeric:tabular-nums}
+#shopUI .shop-zoom{right:10px}
+#shopUI .shop-caption{grid-area:caption;padding:var(--gap) var(--pad) 7px;min-width:0;align-self:center}
+#shopUI .shop-caption>div{display:flex;align-items:center;gap:12px}
+#shopUI h3{font:700 22px/1.35 var(--serif);letter-spacing:.12em}
+#shopUI .shop-type{font-size:13px;color:var(--gold);letter-spacing:.14em;padding-left:12px;border-left:1px solid #f3d39669}
+#shopUI .shop-detail{font-size:14px;line-height:1.55;color:var(--dim);margin-top:5px;min-height:3.1em;text-wrap:pretty}
+#shopUI .shop-wear{grid-area:wear;display:flex;align-items:center;gap:11px;margin:0 var(--pad);padding:0 13px;height:calc(var(--wear) - 6px);align-self:center;min-width:0;text-align:left;border:1px solid #f3d3966b;border-radius:14px;background:linear-gradient(170deg,#ffffff12,#ffffff05);transition:background .25s,border-color .25s}
+#shopUI .shop-wear i{flex:none;width:30px;height:30px;display:grid;place-items:center;border-radius:50%;color:var(--gold);background:#f3d3961c}
+#shopUI .shop-wear span{min-width:0;display:block}
+#shopUI .shop-wear b{display:block;font-size:15px;line-height:1.3;font-weight:700;color:#fff6e3;letter-spacing:.03em}
+#shopUI .shop-wear small{display:block;font-size:12px;line-height:1.35;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#shopUI .shop-wear[aria-pressed=true]{background:linear-gradient(165deg,#f0cf8a,#d6a75a);border-color:#ffe9b8}
+#shopUI .shop-wear[aria-pressed=true] :is(b,small){color:#2b1d05}#shopUI .shop-wear[aria-pressed=true] i{background:#2b1d0522;color:#2b1d05}
+#shopUI .shop-thumb{position:relative}#shopUI .shop-thumb.worn::after{content:"";position:absolute;right:5px;top:5px;width:11px;height:11px;border-radius:50%;background:#ffd98f;border:2px solid #10262a}
+#shopUI .shop-rail{grid-area:rail;display:flex;align-items:center;gap:8px;padding-inline:var(--pad);min-width:0;touch-action:pan-x;overflow-x:auto;overscroll-behavior:contain;scrollbar-width:none}
+#shopUI .shop-rail::-webkit-scrollbar{display:none}
+#shopUI .shop-thumb{width:calc(var(--rail) - 4px);height:calc(var(--rail) - 4px);flex:none;border-radius:12px;padding:3px;border:2px solid transparent;touch-action:pan-x;font-size:12px}
+#shopUI .shop-thumb img{width:100%;height:100%;display:block;border-radius:7px;pointer-events:none}
+#shopUI .shop-thumb[aria-pressed=true]{border-color:var(--gold);background:#e9c78d18}
+#shopUI .shop-footer{grid-area:foot;padding:var(--gap) var(--pad) 0;align-self:stretch;display:grid;grid-template-rows:1fr 44px;min-width:0}
+#shopUI .go,#shopUI .shop-copy,#shopUI .shop-link{display:flex;align-items:center;justify-content:center;gap:7px}
+#shopUI .go{color:#fff;background:linear-gradient(165deg,#ea4e2a,#c23418);border:1px solid #ff9866bb;font-size:17px;letter-spacing:.04em;font-weight:700;border-radius:14px;box-shadow:0 4px 18px #ff55221c}
+#shopUI .go svg:last-child{margin-left:6px}
+#shopUI .shop-copy,#shopUI .shop-link{color:#e0cfad;font-size:13px}
+#shopUI .shop-link{user-select:text;-webkit-user-select:text;text-decoration:underline}
+#shopUI :is(.go,button:not(.shop-hero)):active{filter:brightness(1.23)}
+@media (max-height:740px),(max-width:345px){
+  #shopUI{--head:56px;--rail:54px;--foot:96px;--pad:12px;--gap:8px;--caption:85px;--wear:54px}
+  #shopUI .shop-detail{font-size:13px}
+  #shopUI .shop-maker{font-size:11px;padding-left:9px}
+  #shopUI h3,#shopUI h2{font-size:19px}
+  #shopUI .jy-logo{width:33px}
+  #shopUI .shop-caption{padding-bottom:4px}
+}
+@media (max-height:585px) and (orientation:portrait){
+  #shopUI{--head:52px;--foot:92px;--rail:48px;--caption:42px;--gap:4px;--pad:9px;--wear:50px}
+  #shopUI .shop-detail{display:none}
+  #shopUI .go{font-size:15px}
+  #shopUI .shop-caption>div{justify-content:center}
+}
+@media (orientation:landscape) and (min-width:460px),(min-width:820px){
+  #shopUI{--size:min(49vw,488px,calc(var(--vh) - 2 * var(--pad) - max(8px,env(safe-area-inset-top,0px)) - max(8px,env(safe-area-inset-bottom,0px)) - 4px));--caption:auto}
+  #shopUI .box{grid-template-columns:calc(var(--size) + var(--pad)) minmax(0,1fr);grid-template-areas:"stage head" "stage caption" "stage wear" "stage rail" "stage foot";grid-template-rows:var(--head) minmax(0,1fr) var(--wear) var(--rail) var(--foot);width:min(100%,calc(var(--size) + 450px));min-height:min(310px,100%)}
+  #shopUI .shop-stage{width:var(--size);margin:var(--pad) 0 var(--pad) var(--pad)}
+  #shopUI .shop-head{align-self:end;height:calc(var(--head) - 8px)}
+  #shopUI .shop-caption{padding-block:0}
+  #shopUI .shop-detail{min-height:0}
+  #shopUI .shop-rail{gap:5px}
+  #shopUI .shop-footer{grid-template-rows:1fr 44px}
+}
+@media (orientation:landscape) and (max-height:380px),(orientation:landscape) and (max-width:620px){
+  #shopUI{--head:50px;--rail:49px;--foot:90px;--gap:4px;--pad:9px;--wear:50px;--size:min(46vw,calc(var(--vh) - 2 * var(--pad) - max(8px,env(safe-area-inset-top,0px)) - max(8px,env(safe-area-inset-bottom,0px)) - 4px))}
+  #shopUI .go{font-size:15px;letter-spacing:0;gap:4px}
+  #shopUI .shop-head{height:var(--head)}
+  #shopUI .shop-detail{font-size:12px}
+  #shopUI .shop-caption{padding-block:3px}
+}
+@media (max-height:290px),(orientation:landscape) and (max-width:549px){
+  #shopUI .shop-detail{display:none}
+  #shopUI .go svg:last-child{display:none}
+}
+@media (min-height:710px) and (orientation:portrait) and (max-width:819px){
+  #shopUI{--caption:124px}
+  #shopUI .shop-stock{display:block;color:#c8b592;font-size:12px;line-height:1.5;margin-top:5px}
+}
+@media (orientation:landscape) and (min-width:700px) and (min-height:350px),(min-width:820px) and (min-height:440px){
+  #shopUI .shop-stock{display:block;color:#c8b592;font-size:12px;line-height:1.5;margin-top:9px}
+  #shopUI .shop-detail{font-size:14px}
+  #shopUI h3{font-size:23px}
+}
+@media (min-width:800px) and (min-height:580px){
+  #shopUI{--head:87px;--foot:115px;--rail:68px;--pad:22px;--gap:18px}
+  #shopUI h2{font-size:26px}
+  #shopUI h3{font-size:32px}
+  #shopUI .shop-detail{font-size:17px;margin-top:14px;max-width:21em}
+  #shopUI .shop-stock{margin-top:17px;font-size:14px}
+  #shopUI .shop-rail{gap:10px}
+  #shopUI .shop-footer{grid-template-rows:1fr 43px}
+  #shopUI .jy-logo{width:46px}
+  #shopUI .shop-maker{font-size:14px}
+}
+@media (orientation:landscape) and (max-width:676px),(max-width:330px){
+  #shopUI .shop-maker{display:none}
+}
+@media (max-height:415px) and (max-width:459px){
+  #shopUI .shop-zoom{display:none}
+  #shopUI .shop-index{left:50%;transform:translateX(-50%);bottom:2px;font-size:10px;padding:2px 5px;letter-spacing:0}
+  #shopUI .shop-prev{left:1px}#shopUI .shop-next{right:1px}
+}
+@media (prefers-reduced-motion:no-preference){
+  #shopUI .box{animation:jyEnter .22s ease-out}
+  @keyframes jyEnter{from{opacity:.1;transform:translateY(8px)}}
+}
+@keyframes rubBlink{50%{box-shadow:0 0 0 3px #ff9a3c}}.rub{animation:rubBlink .4s infinite}
+@keyframes slackBlink{50%{box-shadow:0 0 0 3px #6ab8ff}}.slack{animation:slackBlink .5s infinite}
+body.fighting #top,body.fighting #top2,body.fighting #magWin,body.fighting .hotChip,body.fighting #hotChip{opacity:0;visibility:hidden;pointer-events:none}
+#top,#top2{transition:opacity .5s}
+/* 橫向（手機橫拿）：寬螢幕視野；收線鈕移到右下（右手拇指）、搖桿留左下（左手拇指）、搏魚面板縮到左下角，畫面中央全部留給竿與水 */
+@media (orientation:landscape) and (max-height:540px){
+  body{--act-size:96px;--act-base:calc(env(safe-area-inset-bottom,0px) + 16px);--act-right:calc(env(safe-area-inset-right,0px) + 22px);--talk-right:calc(var(--act-right) + var(--act-size) + 10px)}
+  #act{left:auto;transform:none}
+  #fight{left:calc(env(safe-area-inset-left,0px) + 140px);transform:none;bottom:calc(env(safe-area-inset-bottom,0px) + 10px);width:min(42vw,380px);padding:6px 12px 4px}
+  /* 橫向：烤魚、選烤什麼、擺家具這幾個底部面板，直向是整排滿版；橫向會蓋掉半個畫面（看不到火和烤的東西）。改成靠右的窄面板、字和按鈕縮小 */
+  #grillUI,#grillPick,#furnPick{left:auto;right:calc(env(safe-area-inset-right,0px) + 10px);width:min(420px,48vw);bottom:calc(env(safe-area-inset-bottom,0px) + 8px);padding:8px 12px;max-height:calc(100vh - 64px);overflow:auto;border-radius:14px}
+  #grillUI .gt{font-size:15px;margin-bottom:2px}
+  #grillUI .gb{margin:4px 0}
+  #grillUI .gb span{font-size:12px}
+  #grillUI .gh{font-size:12px;margin:4px 0}
+  #grillUI .gbtns .btn,#grillPick .btn,#furnPick .btn{min-height:38px;height:auto;padding:6px 8px;font-size:15px}
+  /* 開始畫面：標題與說明在左邊，遊戲的狀態列、天賦、大師挑戰、拋竿鈕先藏起來（原本疊在標題上） */
+  body:has(#intro:not(.hidden)) :is(#top2,#talBtn,#bossBtn,#act,#actSub,#bCam,#joy){visibility:hidden}
+}
+@media (orientation:landscape){
+  body[data-fishing-state="land"] :is(#top,#top2,#bCam,#act,#actSub){visibility:hidden}
+  body.catching #bCam{display:none!important}
+  #catch:not(.mermaidCatch){
+    display:grid;grid-template-columns:minmax(0,1fr) min(49%,clamp(220px,42vw,396px));grid-template-rows:minmax(0,1fr);gap:12px;
+    padding:max(10px,env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) max(10px,env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px))
+  }
+  #catch:not(.mermaidCatch) #catchView{display:block;grid-column:1}
+  #catch:not(.mermaidCatch) #catchPanel{
+    display:flex;flex-direction:column;align-self:center;gap:8px;max-height:100%;min-width:0;
+    overflow:auto;overscroll-behavior:contain;touch-action:pan-y;pointer-events:auto;padding:2px
+  }
+  #catch:not(.mermaidCatch) #tag{flex:none;max-width:calc(100% - 16px);margin:0 8px}
+  #catch:not(.mermaidCatch) #tag .lv b{font-size:26px}
+  #catch:not(.mermaidCatch) #tag .nm{padding:5px 11px;min-width:0}
+  #catch:not(.mermaidCatch) #tag .nm span{letter-spacing:.03em}
+  #catch:not(.mermaidCatch) .card{display:flex;flex-direction:column;flex:none;width:100%;padding:10px;border-radius:16px;animation:none}
+  #catch:not(.mermaidCatch) .ch{font-size:12px;gap:3px 6px}
+  #catch:not(.mermaidCatch) .stats{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:7px 0}
+  #catch:not(.mermaidCatch) .stat{padding:5px 2px;border-radius:9px}
+  #catch:not(.mermaidCatch) .stat b{font-size:14px;overflow-wrap:anywhere}
+  #catch:not(.mermaidCatch) .desc{order:1;font-size:12px;line-height:1.45;margin:8px 0 0}
+  #catch:not(.mermaidCatch) .btns{gap:6px}
+  #catch:not(.mermaidCatch) .btn{min-width:0;height:auto;min-height:44px;padding:5px;font-size:14px;border-radius:10px}
+  #catch:not(.mermaidCatch) .btn.ph{flex:0 0 44px}
+  #catch:not(.mermaidCatch) .catch-options{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+  #catch:not(.mermaidCatch) .catch-options .btn{flex:1 1 calc(50% - 3px);width:auto;margin:0;font-size:12px}
+  #catch:not(.mermaidCatch) #bShot{flex-basis:100%}
+}
+/* Let the fishing scene carry the view; controls retain their original touch targets. */
+body.underwater #top2,body.underwater #joy,body.underwater #magWin,body.underwater #hotChip,body.underwater #castTag{opacity:0;pointer-events:none}
+body.underwater #top{opacity:.28}
+body.underwater #c{animation:waterLensIn .55s ease-out}
+@keyframes waterLensIn{from{filter:blur(3px) brightness(.72)}to{filter:none}}
+/* 魚名卡放在洩力面板（底邊 172px、高 42px）的上方，兩個不能疊在一起 */
+body.underwater #uwTag{left:18px;top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 228px);transform:none;max-width:calc(100vw - 36px);filter:drop-shadow(0 3px 8px #0008);border-left:3px solid var(--rc,#adc99c)}
+body.underwater #uwTag .lv{background:rgba(15,31,28,.82);color:#eceddf;padding:10px 12px;border-radius:0}
+body.underwater #uwTag .nm{background:rgba(15,31,28,.82);padding:10px 14px;border-radius:0 8px 8px 0;min-width:0}
+body.underwater #uwTag .nm b{color:#f4f3e8;font-size:19px}
+body.underwater #uwTag .nm span{font-size:10px;letter-spacing:.03em;color:#c3cfc0;max-width:62vw;white-space:normal}
+body[data-fishing-state="wait"] #top2,body[data-fishing-state="lure"] #top2{opacity:.7}
+@media (orientation:landscape){body.underwater #uwTag{bottom:26px;left:24px;max-width:46vw}}
+.finish-preview{display:grid;grid-template-columns:1.7fr 1fr;gap:10px;margin:6px 0 14px}
+.finish-preview>div{min-width:0;overflow:hidden;background:linear-gradient(140deg,#233335,#101b1e);border:1px solid #71847a55;border-radius:14px;padding-bottom:11px}
+.finish-preview canvas{display:block;width:100%;height:168px}
+.finish-preview b,.finish-preview small{display:block;padding:0 11px;color:#e8e7dc}
+.finish-preview small{color:#abbdb7;margin-top:3px;font-size:11px}
+@media(max-width:350px){.finish-preview canvas{height:140px}}
+/* Morning light, dark enamel and brushed brass. */
+body:has(#intro:not(.hidden)) :is(#top,#top2,#top3,#bCam,#fpsDisplay,#act,#actSub,#joy,#dragDock,#scene,#hotChip,#fxBar){visibility:hidden!important}
+#intro{
+  isolation:isolate;align-items:flex-start;justify-content:flex-start;overflow-y:auto;touch-action:pan-y;
+  padding:calc(24px + env(safe-area-inset-top,0px)) max(6.5vw,env(safe-area-inset-left,0px)) calc(env(safe-area-inset-bottom,0px) + 30px);
+  background:#061619;
+}
+#intro::before{content:"";position:absolute;inset:0 0 0 0;z-index:-1;pointer-events:none;
+  background:linear-gradient(180deg,#04110e61,transparent 16%,transparent 36%,#061619b5 60%,#061619 76%),url("media/wetland-bass-cover.webp") right top / max(100vw,76svh) auto no-repeat}
+#intro>*{flex:none}
+#launchInfo{margin-bottom:auto;min-height:28px;font-size:12px;color:white;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:.04em;text-shadow:0 1px 5px #000}
+#intro .en{display:flex;align-items:center;gap:14px;font:600 11px/1.3 system-ui;letter-spacing:.38em;color:#ffd699;text-shadow:0 1px 5px #111}
+#intro .en:before{content:"";width:34px;height:1px;background:currentColor}
+#intro h1{font-family:"Noto Serif TC","Noto Serif CJK TC","Songti TC",serif;font-size:clamp(42px,13vw,68px);letter-spacing:.105em;line-height:1.4;color:#fffbef;font-weight:800;margin:5px 0;text-shadow:0 3px 16px #00151a}
+#intro p{max-width:390px;color:#daE4df;font-size:14px;line-height:1.7;margin:2px 0 17px;text-wrap:pretty}
+#startBtn{width:min(100%,390px);position:relative;border-radius:12px;letter-spacing:.14em;background:linear-gradient(108deg,#ffe1a6,#ecae5b);color:#1b251e;border:1px solid #ffdc93;box-shadow:inset 0 1px #fff9,0 3px #966536,0 10px 20px #0003;transition:transform .14s}
+#startBtn:enabled:after{content:"";position:absolute;width:10px;height:10px;border-right:2px solid;border-top:2px solid;transform:rotate(45deg);right:22px;top:calc(50% - 5px)}
+#startBtn:enabled:active{transform:translateY(2px);box-shadow:0 1px #966536}
+#loadNote{font-size:13px;text-align:left;max-width:390px;line-height:1.55;color:#cadaD8}
+#entryWait{width:min(100%,390px);color:#fff3d7;cursor:progress}
+#entryWait[hidden],#intro[data-wait] :is(#cloudLine,#startBtn:disabled){display:none}
+#intro[data-wait] #startBtn:enabled{margin-top:14px}
+.entryRow{display:flex;align-items:center;gap:9px;line-height:1.5;font-size:16px;font-weight:650;letter-spacing:.035em}
+.entryRow svg{flex:none;color:#ffcf83}
+#entryValue,#entryClock{font-variant-numeric:tabular-nums;white-space:nowrap}
+#entryValue{margin-left:auto;color:#ffd18a;letter-spacing:.015em}
+#entryBar{background:#244042;position:relative;height:5px;margin:13px 0 0;border-radius:6px;overflow:hidden}
+#entryFill{position:absolute;inset:0;background:linear-gradient(90deg,#d99b50,#ffe2a3);transform-origin:left;transform:scaleX(var(--loaded,0));border-radius:6px;transition:transform .2s ease-out}
+#entryBar:not([aria-valuenow]) #entryFill{width:42%;background:linear-gradient(90deg,transparent,#ffce85,transparent);animation:entryWave 1.55s ease-in-out infinite alternate}
+@keyframes entryWave{from{transform:translateX(-24%)}to{transform:translateX(164%)}}
+@media(prefers-reduced-motion:reduce){#entryFill{transition:none}#entryBar:not([aria-valuenow]) #entryFill{animation:none;width:100%;transform:none}}
+#entryMeta{display:flex;align-items:baseline;gap:8px;width:min(100%,390px);margin-top:9px}
+#entryClock{font-size:12px;color:#c0d4d1;margin-left:auto}
+#intro:not([data-wait]) #entryClock{display:none}
+#entryMeta #loadNote{margin:0}
+#intro:not([data-wait]) #loadNote{color:#aec3c3}
+#intro #cloudLine{max-width:390px;font-size:12px!important;margin-top:12px!important;overflow-wrap:anywhere}
+@media(orientation:landscape){
+  #intro{padding:6vh max(5vw,env(safe-area-inset-left,0px)) max(24px,6vh)}
+  #intro::before{background:linear-gradient(90deg,#061619 3%,#061619eb 22%,#0616199c 41%,transparent 71%),url("media/wetland-bass-cover.webp") right 24% / max(79vw,100vh) auto no-repeat}
+  #intro #cloudLine,#intro p,#startBtn,#entryMeta,#entryWait{max-width:min(390px,43vw)}
+}
+@media(max-height:525px){
+  #intro{padding-block:12px 20px}
+  #intro h1{font-size:clamp(32px,10vh,47px);line-height:1.2}
+  #intro p{font-size:12px;line-height:1.5;margin:3px 0 10px}
+  #startBtn{height:46px;font-size:16px}
+  #intro #cloudLine{margin-top:10px!important}
+  #entryMeta{margin-top:5px}
+  #entryBar{margin-top:8px}
+}
+@media(orientation:portrait) and (max-height:705px){#intro h1{font-size:40px}#intro p{font-size:13px;line-height:1.55}#intro::before{background-size:100% 100%,max(100vw,72svh) auto}}
+#act:before{content:"";position:absolute;inset:4px;border-radius:50%;background:repeating-conic-gradient(#e3e8d9a1 0deg 1deg,transparent 1deg 9deg),#102629;box-shadow:0 5px 18px #0005}
+#act .trk{stroke:#112426b0}
+#act .pw{stroke:#ffcd7a}
+#actBtn:not(.hot){font-size:16px;letter-spacing:.1em;background:radial-gradient(ellipse at 36% -12%,#456667 0,#1c3c3d 54%,#0b2326);border:2px solid #d3b37f;box-shadow:inset 0 1px 4px #ffedc15e,inset 0 -4px 5px #051f22,0 3px 7px #0005}
+#actBtn.held:not(.hot){color:#ffda98;border-color:#ffda98;box-shadow:inset 0 4px 13px #0006}
+#dragBtn .dknb{background:linear-gradient(#ffedbe,#d8b177);border:1px solid #f0dbad}
+#dockPractice button.btn{flex-shrink:0;min-width:72px;padding:6px 9px;min-height:40px;height:auto;font-size:12px}
+.sheet,.card{background:linear-gradient(155deg,#193133,#0b1c20 75%);border:1px solid #89b1ac50;box-shadow:0 10px 32px #0005}
+.sh-hd>b{letter-spacing:.06em}
+.btn.pri{background:linear-gradient(115deg,#ffe1a3,#ecb463);color:#142425}
+#fight .hd,#fight b{color:#f5d598}
+body:is(.sheetOn,.tideDig,.catching,.furnOn) #fpsDisplay,body:has(:is(#storyBox,#goal,#talBox,#grillUI,#shopUI,#tourDlg):not(.hidden)) #fpsDisplay{visibility:hidden}
+@media (orientation:landscape) and (max-height:480px){
+  #actSub{max-width:44vw;text-wrap:wrap}
+}
+#errBox{position:fixed;z-index:999999;top:34%;left:50%;transform:translateX(-50%);max-width:93vw;width:max-content;max-height:38vh;overflow:auto;background:#511d1af2;border:1px solid #ffab89;color:#fff;font:13px/1.45 system-ui,sans-serif;border-radius:14px;box-shadow:0 4px 20px #0004}
+#errBox summary{cursor:pointer;padding:11px 51px 11px 14px}
+#errBox pre{margin:0;padding:0 14px 10px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;user-select:text}
+#errBox button{position:absolute;right:0;top:0;width:42px;height:40px;background:none;color:#fff;font-size:20px;border:0}
+#fight .hd{gap:8px;text-wrap:pretty}
+#fight #fDist{white-space:nowrap;font-size:14px;color:#ebfff8}
+#fCtl>span{white-space:nowrap}
+#netBtn{flex:0 0 auto!important;min-width:100px;min-height:40px;padding:6px 10px!important;white-space:nowrap}
+#fCtl:has(#netBtn:not(.hidden)) #dragBtn{padding-inline:16px}
+#fCtl:has(#netBtn:not(.hidden)) .dl{display:none}
+#magWin.bottom .magSurface{display:none}
+#magT{background:linear-gradient(transparent,#04171fde 45%);padding:8px 0 4px;font-weight:700;letter-spacing:.05em}
+#distanceMark{position:fixed;z-index:4;pointer-events:none;transform:translate(-50%,-100%);color:#edfff9;font:600 12px/1.3 system-ui,sans-serif;display:none;text-align:center;white-space:nowrap}
+#distanceMark span{display:block;border:1px solid #e3ffff44;background:#082229b8;padding:3px 8px;border-radius:12px;font-variant-numeric:tabular-nums;box-shadow:0 2px 5px #0002}
+#distanceMark:after{content:"";display:block;width:5px;height:5px;margin:4px auto -2px;border-radius:50%;background:#fff;box-shadow:0 1px 4px #0009}
+#distanceMark.shifted:after{visibility:hidden}
+@media(orientation:landscape) and (max-height:480px){
+  #fight{left:max(12px,env(safe-area-inset-left,0px));width:min(54vw,350px)}
+  #fight .bar{height:8px}
+  body.fighting #actSub{left:auto;right:12px;transform:none;max-width:39vw}
+}
+@media(max-width:360px){#fight{width:94vw;padding-inline:10px}#fight .hd{font-size:13px}#netBtn{font-size:12px!important;min-width:88px;padding-inline:6px!important}}
+/* ==== 抬頭顯示（HUD） ====
+   以前每顆按鈕各自寫死座標，多一顆就會疊到另一顆。現在只有兩個定位點：#hud（上緣）與 #hudDock（右下）。
+   裡面全部是自動排列的容器，元件只管自己的樣子、不管座標。 */
+:root{
+  --hud-x:max(10px,env(safe-area-inset-left,0px));--hud-r:max(10px,env(safe-area-inset-right,0px));
+  --panel:linear-gradient(158deg,rgba(38,66,68,.90),rgba(9,29,34,.90) 62%);--panel-edge:rgba(226,236,222,.24);
+  --hair:rgba(226,236,222,.16);--brass:#f0cd90;--ink:#fffaea;--ink-2:#bed3cd;--sea:#85d5bc
+}
+#top2,#menuBar,#voyageBar,#boatKeys,#hudRow,#hudNotes,#hudSide,#top3,#boatTools,#dragDock{display:flex}
+#top .ledger,#top2,#menuBar,#boatDial,#boatKeys,#dockPanel,#dockPractice,#bCam,#fight,#lureHud,#tour{
+  background:var(--panel);color:var(--ink);border:1px solid var(--panel-edge);border-radius:14px;
+  box-shadow:inset 0 1px rgba(255,255,255,.13),0 3px 10px rgba(4,18,20,.28);-webkit-backdrop-filter:none;backdrop-filter:none}
+#hud svg,#hudDock svg,#bCam svg{pointer-events:none;flex:none}
+/* 上緣 */
+#hud{position:fixed;z-index:5;left:0;right:0;top:0;display:flex;flex-direction:column;gap:6px;pointer-events:none;
+  padding:calc(8px + env(safe-area-inset-top,0px)) var(--hud-r) 0 var(--hud-x)}
+#top{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"me menu" "info info";align-items:stretch;gap:6px;transition:opacity .5s}
+#top .ledger{grid-area:me;justify-self:start;max-width:100%;height:44px;min-width:0;display:grid;grid-template-columns:auto minmax(0,auto);align-content:center;align-items:center;column-gap:8px;padding:0 12px 0 5px;white-space:nowrap}
+.lvr{--xp:0;grid-row:1/3;position:relative;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:conic-gradient(var(--sea) calc(var(--xp)*1%),rgba(255,255,255,.17) 0)}
+.lvr::before{content:"";position:absolute;inset:3px;border-radius:50%;background:radial-gradient(circle at 40% 25%,#20474a,#0a2025)}
+.lvr>*{position:relative;grid-area:1/1}
+.lvr small{font-size:8px;line-height:1;margin-top:-17px;color:var(--ink-2);letter-spacing:.04em}
+.lvr b{font-size:14px;line-height:1;margin-top:6px;font-weight:800}
+.purse{grid-column:2;grid-row:1/3;display:flex;align-items:center;gap:5px;font-size:14px;min-width:0}
+.purse b{overflow:hidden;text-overflow:ellipsis}
+.coinIcon{flex:none;width:12px;height:12px;border-radius:50%;background:linear-gradient(120deg,#fceabc,#e7af4b 60%,#b27329);box-shadow:inset 0 0 0 1px #ffe6a2,inset 0 0 0 3px #9364246b}
+#top .ledger #titleC{grid-column:2;grid-row:1;max-width:96px;margin:0;font-size:11px;line-height:15px;color:var(--brass);font-weight:700}
+#top .ledger #titleC:empty{display:none}
+#top .ledger:has(#titleC:not(:empty)) .purse{grid-row:2;font-size:13px;line-height:16px}
+#menuBar{grid-area:menu;height:44px;overflow:visible;pointer-events:auto}
+#shX{width:44px;height:44px}
+#menuBar .ib{width:46px;height:42px;border:0;border-radius:0;background:none;color:var(--ink);backdrop-filter:none;-webkit-backdrop-filter:none}
+#menuBar .ib+.ib,#top2>*+*,#boatKeys>*+*,#boatTools>button:not([hidden])~button{box-shadow:inset 1px 0 var(--hair)}
+#menuBar .ib:first-child{border-radius:13px 0 0 13px}#menuBar .ib:last-child{border-radius:0 13px 13px 0}
+#hud button:active,#hudDock button:active,#bCam:active{background-color:rgba(133,213,188,.26);transform:none}
+.ib.dotn::after{top:7px;right:8px}
+/* 釣況條：時間天候、魚餌、水層、拍照、更多，一條到底 */
+#top2{grid-area:info;height:42px;min-width:0;align-items:stretch;pointer-events:auto;transition:opacity .5s}
+#top2>*{display:flex;align-items:center;justify-content:center;gap:5px;min-width:0;height:auto;margin:0;padding:0 10px;border:0;border-radius:0;background:none;color:var(--ink);font-size:13px;white-space:nowrap;backdrop-filter:none;-webkit-backdrop-filter:none}
+#top2 .conditions{flex:0 0 auto;font-size:12px;pointer-events:none}
+#clock{letter-spacing:.03em}
+#windDir{display:grid;color:var(--brass)}#windDir path{fill:currentColor}
+#top2 #baitChip{flex:1 1 0;min-width:52px;padding:0 6px;gap:4px}
+#baitN{overflow:hidden;text-overflow:ellipsis}#baitC{color:var(--ink-2);font-weight:600}
+#top2 #depthChip{flex:0 0 auto;min-width:42px}#depthChip svg{color:var(--sea)}
+.camSlot{flex:0 0 44px!important;width:44px;padding:0!important}
+#top2 #tackleMenu{position:relative;flex:0 0 44px;padding:0;border-radius:0 13px 13px 0}
+#tackleMenu path{stroke-width:3.5}
+#tackleMenu[aria-expanded=true]{background:var(--brass)!important;color:#112c2d!important}
+body:has(#top3 :is(.dotn,.has,.glow,.ready)) #tackleMenu:not([aria-expanded=true])::after{content:"";position:absolute;right:8px;top:8px;width:7px;height:7px;border-radius:50%;background:#ffc579}
+#bCam{width:44px;height:44px;justify-content:center}
+#bCam.docked{position:static;width:100%;height:100%;min-width:0;min-height:0;border:0;border-radius:0;background:none;box-shadow:none}
+/* 提示（左）與儀表（右） */
+#hudRow{align-items:flex-start;justify-content:space-between;gap:8px}
+#hudNotes{flex:1 1 0;min-width:0;flex-wrap:wrap;align-items:center;gap:6px}
+#hudSide{flex:0 0 auto;flex-direction:column;align-items:flex-end;gap:6px}
+#top3{flex-wrap:wrap;gap:6px;max-width:100%}
+#top3>*{pointer-events:auto}#top3:not(:has(>*)){display:none}
+body:not(.toolsOpen) #top3>:not(#bossBtn){display:none!important}
+/* 「⋯」展開：和操控台同一種圖示格，五顆一條 */
+body.toolsOpen #top3{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;width:min(100%,440px);overflow:hidden;background:var(--panel);border:1px solid var(--panel-edge);border-radius:16px;box-shadow:inset 0 1px rgba(255,255,255,.13),0 3px 10px rgba(4,18,20,.28)}
+body.toolsOpen #top3>button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:0;min-height:60px;margin:0;padding:7px 2px 6px;border:0;border-radius:0;background:none;box-shadow:none;color:var(--ink);font:600 12px/1.2 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;white-space:nowrap}
+body.toolsOpen #top3>button+button{box-shadow:inset 1px 0 var(--hair)}
+body.toolsOpen #top3 svg{width:24px;height:24px;color:var(--brass)}
+body.toolsOpen #top3 b{font:inherit}
+body.toolsOpen #top3 :is(#talBtn em,#bossBtn:not(.on) small){position:absolute;left:calc(50% + 6px);top:5px;min-width:18px;padding:1px 5px;border-radius:9px;font:800 10.5px/15px system-ui,sans-serif;text-align:center;background:linear-gradient(#ffedba,#dbb575);color:#302716}
+body.toolsOpen #top3>.dotn::after{content:"";position:absolute;left:calc(50% + 10px);right:auto;top:8px;width:8px;height:8px;border-radius:50%;background:#ff7a5c;box-shadow:0 0 0 2px #17383b}
+body.toolsOpen #top3>#bossBtn.on{grid-column:1/-1;display:grid;min-height:48px;padding:6px 14px;box-shadow:inset 0 1px var(--hair);justify-content:start;text-align:left}
+body.toolsOpen :is(#hudSide,#hudNotes>:not(#top3)){display:none!important}
+/* 浮標沉下去的那一刻只看量表，提示先收起來 */
+body[data-fishing-state="bite"] #hudNotes>:not(#top3,#dockPractice){visibility:hidden}
+body[data-fishing-state="bite"] #toast{left:29vw;max-width:calc(58vw - 22px)}
+#hudNotes>:is(#scene,#hotChip,#tour,#lureHud,#traceChip),#fxBar{pointer-events:none}
+#scene{padding:5px 12px;border-radius:14px;background:linear-gradient(90deg,rgba(255,200,90,.86),rgba(255,140,170,.86));color:#2a1406;font-weight:900;font-size:13px;max-width:100%;box-shadow:0 2px 10px rgba(0,0,0,.25);transition:padding .3s,font-size .3s}
+#hotChip,#traceChip{display:flex;align-items:center;gap:6px;min-height:28px;padding:4px 11px;border-radius:14px;font-size:12.5px;font-weight:700;background:rgba(9,32,37,.82);border:1px solid var(--panel-edge);color:#8ff0b4;backdrop-filter:none;-webkit-backdrop-filter:none}
+#traceChip{color:#bdeee6}#traceChip[hidden]{display:none}#traceChip svg{width:16px;height:16px;color:var(--sea)}
+#fxBar{display:flex;flex-wrap:wrap;gap:5px}#fxBar:empty{display:none}
+#tour{padding:7px 11px;font-size:12px;min-width:132px}
+#castTag{display:flex;align-items:center;gap:8px;min-height:32px;font-size:12px;font-weight:800;color:#fff;text-shadow:0 1px 3px #000}
+#castTag b{background:#f2c230;color:#1d1606;font-size:19px;line-height:1.35;font-weight:900;padding:1px 10px;transform:skewX(-10deg);text-shadow:none;font-variant-numeric:tabular-nums}
+#combo{display:flex;align-items:baseline;gap:6px;padding:1px 12px 2px;border-radius:14px;border:1px solid rgba(255,215,94,.34);background:rgba(9,32,37,.82);color:#ffd75e;font-weight:800;font-size:12.5px;white-space:nowrap}
+#fpsDisplay{order:1;pointer-events:none;padding:3px 9px;border-radius:9px;background:rgba(6,24,28,.66);color:#a9e6c9;font:600 11px/16px ui-monospace,monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
+#magWin{order:2;position:relative;width:74px;height:96px;border-radius:13px;border:1px solid var(--panel-edge);overflow:hidden;pointer-events:none;background:linear-gradient(160deg,#426969ee,#102a32ed);box-shadow:0 3px 12px #0003,inset 0 1px 0 #fff3}
+#magWin>svg{display:block;width:100%;height:100%}
+#dockPractice{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:0 0 min(380px,100%);padding:6px 7px 6px 14px;font-size:13px;line-height:1.45;text-wrap:pretty}
+#dockPractice.hidden{display:none}
+#dockPractice button.btn{pointer-events:auto;flex:none;min-width:76px;padding:6px 10px;min-height:44px;height:auto;font-size:12.5px}
+#updateNotice,#updateNotice>*{white-space:nowrap}#updateNotice button{min-height:40px}
+/* 更新提示：正在做事、看劇情、說話時先不跳出來；橫向放在下方中間（搖桿和大圓鈕之間），不蓋住上排的資訊 */
+body:is(.tideDig,.tideCage,.dread,.cine,.talking,.fighting,.catching,.merDialogue,.ending,.wxTouring,.diving,.lampQuiet) #updateNotice{display:none!important}
+@media(orientation:landscape){#updateNotice{top:auto!important;bottom:calc(env(safe-area-inset-bottom,0px) + 12px)!important}}
+#toast{top:calc(var(--hudY,150px) + 12px);left:calc((100vw - var(--hud-side,0px))/2);max-width:min(86vw,calc(100vw - var(--hud-side,0px) - 28px))}
+@media(orientation:portrait){body.magOn{--hud-side:94px}}
+@media(orientation:landscape){#toast{max-width:min(60vw,calc(100vw - var(--hud-side,0px) - 28px))}}
+@media(orientation:landscape) and (max-height:420px){body.fighting #hudNotes{display:none}}   /* 矮螢幕搏魚時：活動與任務的小牌子先收起來，提示才不會被擠到搏魚面板上 */
+body.catching #toast{top:calc(env(safe-area-inset-top,0px) + 12px)}   /* 展示漁獲時上方狀態列收起來，提示放到最上面，不蓋住魚的名牌 */
+/* 有美景可拍：停靠時用光暈提醒，不放大，才不會壓到隔壁 */
+#bCam.docked.pulse{animation:none;color:#ffe0a0;background:radial-gradient(circle at 50% 50%,rgba(255,205,110,.55),rgba(255,205,110,.10) 72%);box-shadow:none}
+#bCam.docked.pulse svg{animation:camGlow .8s ease-in-out infinite alternate}@keyframes camGlow{to{transform:scale(1.16)}}
+/* 航行：上緣改成羅盤儀表＋拍照與選單；右上的選單鈕可展開原本那兩列 */
+#voyageBar{flex-wrap:wrap;align-items:flex-start;gap:6px}
+#voyageBar[hidden],body:not(.voyaging) #voyageBar{display:none}
+#boatDial{display:flex;align-items:center;gap:10px;order:1;border-radius:18px;padding:5px 14px 5px 7px;font-variant-numeric:tabular-nums}
+#boatDial svg{width:40px;height:40px;stroke:var(--brass);fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+#boatDial b{font-size:17px;line-height:1.2;font-weight:700}
+#boatDial small{display:block;font-size:11px;color:var(--ink-2);letter-spacing:.03em}
+#boatDial #boatUnits{font-size:11px;color:var(--brass);font-weight:600}
+#boatDial #boatCourse{border-left:1px solid var(--hair);padding-left:10px}
+#boatKeys{order:2;margin-left:auto;height:46px;pointer-events:auto}
+#boatMenu{display:grid;place-items:center;flex:0 0 46px;border:0;padding:0;background:none;color:var(--ink);border-radius:0 13px 13px 0;touch-action:manipulation}
+#boatMenu svg{stroke:var(--brass);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#voyageBar #wxNav{order:3;margin-inline:auto}
+body.voyaging:not(.navOpen) :is(#top,#top3,#hotChip,#fxBar,#combo,#castTag,#traceChip),body.voyaging #dragDock,body.navOpen :is(#boatDial,#voyageCam){display:none!important}
+body.navOpen #hud{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;align-items:start}
+body.navOpen #top{grid-column:1/-1}body.navOpen #hudRow{display:contents}
+body.navOpen #hudNotes{grid-column:1;grid-row:2/4}body.navOpen #voyageBar{grid-column:2;grid-row:2}body.navOpen #hudSide{grid-column:2;grid-row:3;justify-self:end}
+body.navOpen #boatMenu{border-radius:13px;background:rgba(240,205,144,.16)}
+/* 右下操控台：同尺寸圖示格，下面接洩力 */
+#hudDock{position:fixed;z-index:5;right:var(--hud-r);bottom:calc(var(--act-base) + var(--act-size) + 14px);display:flex;flex-direction:column;align-items:stretch;gap:9px;max-width:calc(100vw - var(--hud-x) - var(--hud-r));pointer-events:none}
+#dockPanel{align-self:flex-end;max-width:100%;border-radius:18px;pointer-events:auto;overflow:hidden;touch-action:none}
+#boatTools>button{display:flex;flex:1 1 0;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:66px;min-height:56px;padding:6px 7px 5px;border:0;border-radius:0;background:none;color:var(--ink);font:600 12px/1.2 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;white-space:nowrap;touch-action:manipulation;position:relative}
+#boatTools svg{width:24px;height:24px;stroke:var(--brass);fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+#boatTools u{display:none;text-decoration:none}
+#boatTools>button[hidden]{display:none}
+#boatTools #diveBtn svg{stroke:var(--sea)}
+#boatTools #boatCenter{color:var(--brass);background:rgba(240,205,144,.13)}
+#boatTools:not(:has(>button:not([hidden]))){display:none}
+/* 只有一顆時改成一整列、字完整寫出來 */
+#boatTools:not(:has(>button:not([hidden])~button:not([hidden])))>button{flex-direction:row;gap:9px;min-height:48px;padding:0 16px;font-size:14px}
+#boatTools:not(:has(>button:not([hidden])~button:not([hidden]))) u{display:inline}
+#dragDock{align-items:center;gap:8px;width:min(calc(100vw - 24px),236px);height:46px;padding:0 13px}
+#dragDock:not(.on){display:none}#dragDock>.dk{font-size:12px;color:var(--ink-2);flex:none}
+#dockPanel:has(#dragDock.on) #boatTools:has(>button:not([hidden])){border-bottom:1px solid var(--hair)}
+#dockPanel:not(:has(#boatTools>button:not([hidden]))):not(:has(#dragDock.on)){display:none}
+body.voyaging #dockPanel:not(:has(#boatTools>button:not([hidden]))),body:is(.sheetOn,.athome,.attide,.inHall,.cine,.ending,.catching,.fighting,.merDeparture) #hudDock,body.underwater #boatTools{display:none!important}
+body:has(#intro:not(.hidden)) #hudDock{visibility:hidden}
+#hudDock #wxAct{align-self:stretch}
+/* 搖桿：標籤放在盤面裡，橫拿時才不會掉出畫面，也不會碰到旁邊的操控台 */
+#joy{position:fixed;left:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 24px);width:108px;height:108px;border-radius:50%;z-index:5;touch-action:none;border:1px solid rgba(223,247,238,.5);background:radial-gradient(ellipse at center,#bce3dd2e,#09242ab3 65%,#0a222ade);box-shadow:0 4px 18px #00181936,inset 0 0 0 6px #0e252d33}
+#joyK{position:absolute;left:calc(50% - 23px);top:calc(50% - 23px);width:46px;height:46px;border-radius:50%;pointer-events:none;border:1px solid rgba(255,255,255,.5);background:radial-gradient(ellipse at 31% 22%,#edf6ec99,#8ab3ae8c 60%,#204b5088);box-shadow:0 3px 7px #0016196b,inset 0 1px 2px #fffc}
+#joy span{position:absolute;left:0;right:0;top:9px;text-align:center;font-size:11.5px;line-height:15px;letter-spacing:.06em;color:#dcebe5;text-shadow:0 1px 3px #000;pointer-events:none}
+body.athome :is(#joy span,#actSub){display:none}
+body.voyaging{--act-right:max(12px,env(safe-area-inset-right,0px));--talk-right:calc(var(--act-right) + var(--act-size) + 10px)}
+body.voyaging #act{left:auto;transform:none}
+body.voyaging #actSub{bottom:calc(4px + env(safe-area-inset-bottom,0px));text-shadow:0 1px 4px #000,0 0 7px #000;max-width:90vw;white-space:normal;text-align:center}
+/* 小屋：最下緣一條和操控台同款的圖示列，不擋水族箱 */
+#homeUI{display:none;position:fixed;z-index:20;left:var(--hud-x);right:var(--hud-r);bottom:calc(8px + env(safe-area-inset-bottom,0px));justify-content:center;pointer-events:none}
+body.athome #homeUI{display:flex}
+#homeUI .hb{display:flex;flex:0 1 410px;min-width:0;overflow:hidden;pointer-events:auto;border-radius:18px;background:var(--panel);border:1px solid var(--panel-edge);box-shadow:inset 0 1px rgba(255,255,255,.13),0 3px 10px rgba(4,18,20,.28)}
+#homeUI .hb .btn{display:flex;flex:1 1 0;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:0;width:auto;height:auto;min-height:60px;margin:0;padding:7px 2px 6px;border:0;border-radius:0;background:none;box-shadow:none;color:var(--ink);font:600 12px/1.2 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;white-space:nowrap}
+#homeUI .hb .btn+.btn{box-shadow:inset 1px 0 var(--hair)}
+#homeUI .hb .btn:active{background:rgba(133,213,188,.26);transform:none}
+#homeUI .hb svg{width:24px;height:24px;flex:none;pointer-events:none}
+#homeUI .hb svg.li{stroke:var(--brass);fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+#homeUI .hb #bHomeShop{color:var(--brass);background:rgba(240,205,144,.13)}#bHomeShop svg{filter:drop-shadow(0 0 4px #ffe7a452)}
+#homeView .btn{display:flex;align-items:center;gap:7px;min-height:44px;height:auto;border-radius:14px;background:var(--panel);border:1px solid var(--panel-edge);color:var(--ink);font-size:14px;box-shadow:inset 0 1px rgba(255,255,255,.13),0 3px 10px rgba(4,18,20,.28)}
+#homeView svg{width:20px;height:20px;stroke:var(--brass);fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+@media(orientation:portrait){body.athome #joy{bottom:calc(env(safe-area-inset-bottom,0px) + 88px)}}
+@media(orientation:landscape) and (max-height:540px){#homeUI .hb{flex-basis:350px}#homeUI .hb .btn{min-height:52px;padding-block:5px}#homeUI .hh{top:calc(env(safe-area-inset-top,0px) + 12px)}}
+/* 小屋、潮間帶、標本館有自己的介面，FPS 讓到固定角落 */
+body:is(.athome,.attide,.inHall) #fpsDisplay{position:fixed;left:10px;bottom:calc(env(safe-area-inset-bottom,0px) + 12px)}
+body.athome #fpsDisplay{left:auto;right:var(--hud-r)}
+@media(orientation:portrait){body.athome #fpsDisplay{bottom:calc(env(safe-area-inset-bottom,0px) + 80px)}}
+body.athome.inHall #fpsDisplay{bottom:auto;top:calc(env(safe-area-inset-top,0px) + 12px)}
+body:is(.sheetOn,.tideDig,.catching,.furnOn) #fpsDisplay,body:has(:is(#storyBox,#goal,#talBox,#grillUI,#shopUI,#tourDlg):not(.hidden)) #fpsDisplay{visibility:hidden}
+body:is(.athome,.attide,.inHall,.sheetOn,.catching,.ending) #hudNotes{display:none}
+body.fighting #hudNotes>:is(#top3,#hotChip,#traceChip){display:none}
+body:is(.fighting,.underwater,.catching) :is(#top2,#top3) button,body:is(.fighting,.catching) #top button{pointer-events:none}
+body.immersive #menuBar{background:none;border-color:transparent;box-shadow:none}body.immersive #menuBar .ib{box-shadow:none}
+/* 漁村：走動時收起釣具，只留切換視角；和村民說話時只留對話 */
+body.strolling :is(#dragDock,#boatTools>button:not(#viewBtn)),body.strolling:has(#viewBtn[hidden]) #dockPanel{display:none!important}
+body.strolling #boatTools>#viewBtn{flex-direction:row;gap:9px;min-height:48px;padding:0 16px;font-size:14px}
+/* 小螢幕橫向：展開「⋯」時兩排按鈕會碰到右側面板，先把面板收起來，關掉就回來 */
+@media (orientation:landscape) and (max-width:720px){body.toolsOpen #dockPanel{visibility:hidden}}
+@media(orientation:landscape) and (max-height:560px){body.talking #top{opacity:0;pointer-events:none}body.talking #top *{pointer-events:none!important}}
+body.talking :is(#act,#actSub,#joy,#hudDock,#hudNotes,#hudSide,#fpsDisplay,#boatTools,#boatTools *){opacity:0!important;pointer-events:none!important;transition:opacity .2s}
+#quest{position:relative;display:flex;align-items:center;gap:7px;height:40px;padding:0 14px 0 11px;border-radius:20px;border:1px solid var(--panel-edge);background:var(--panel);color:var(--ink);font-size:13px;font-weight:600;white-space:nowrap;box-shadow:0 6px 18px #0006;max-width:min(300px,calc(100vw - 24px))}
+#quest[hidden]{display:none}
+#gdAsk{position:fixed;z-index:26;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 104px);transform:translateX(-50%);width:min(360px,calc(100vw - 32px));padding:14px 16px;border-radius:18px;border:1px solid var(--panel-edge);background:var(--panel);color:var(--ink);box-shadow:0 14px 40px #0009;backdrop-filter:blur(10px)}#gdAsk[hidden]{display:none}#gdAsk p{margin:0 0 12px;font-size:15px;line-height:1.6;text-wrap:pretty}#gdAsk div{display:flex;gap:10px}#gdAsk button{flex:1;min-height:44px;border-radius:22px;border:1px solid var(--panel-edge);background:transparent;color:var(--ink);font-size:15px;font-weight:700}#gdAsk button.main{background:var(--brass);color:#1c1405;border-color:transparent}
+#quest svg{color:var(--brass);flex:none;transition:transform .2s}#quest span{overflow:hidden;text-overflow:ellipsis}#quest b{color:var(--brass);font-variant-numeric:tabular-nums}
+#townSay{position:fixed;z-index:24;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 236px);transform:translateX(-50%);max-width:min(420px,calc(100vw - 40px));width:max-content;padding:9px 16px;border-radius:14px;background:rgba(8,20,24,.72);color:var(--ink);font-size:15px;line-height:1.55;text-align:center;text-wrap:pretty;pointer-events:none;backdrop-filter:blur(6px);animation:tsIn .22s ease-out}@keyframes tsIn{from{opacity:0}}#townSay[hidden]{display:none}@media(orientation:landscape) and (max-height:560px){#townSay{bottom:calc(env(safe-area-inset-bottom,0px) + 18px);max-width:min(400px,42vw)}}@media(prefers-reduced-motion:reduce){#townSay{animation:none}}
+#talk{position:fixed;z-index:30;left:max(12px,env(safe-area-inset-left,0px));right:max(12px,env(safe-area-inset-right,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 14px);max-width:560px;margin:auto;max-height:58vh;overflow:auto;padding:16px 16px 14px;border-radius:20px;color:var(--ink);background:linear-gradient(170deg,#16343af2,#0b1d23f7);border:1px solid var(--panel-edge);box-shadow:0 18px 50px #000a,inset 0 1px #ffffff1f;animation:tkUp .28s cubic-bezier(.2,.9,.3,1.1)}
+#talk[hidden]{display:none}@keyframes tkUp{from{transform:translateY(26px);opacity:0}}
+#talk .tk-head{display:grid;grid-template-columns:auto 1fr auto;align-items:baseline;column-gap:9px;padding-right:82px}#talk .tk-head b{font-size:19px;color:var(--brass);letter-spacing:.04em;white-space:nowrap}#talk .tk-head small{font-size:12px;opacity:.72;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#talk .tk-head i{font-style:normal;font-size:12px;color:#f0907c;letter-spacing:.1em}
+#talk .tk-x{position:absolute;top:6px;right:6px;width:44px;height:44px;border:0;background:none;color:var(--ink);opacity:.7;font-size:16px}
+#talk .tk-voice{position:absolute;top:6px;right:46px;height:44px;min-width:44px;display:flex;align-items:center;justify-content:center;gap:5px;padding:0 9px;border:0;background:none;color:var(--ink);font:600 12px/1 inherit;font-family:inherit}
+#talk .tk-voice svg{width:21px;height:21px;fill:none;stroke:var(--brass);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}#talk .tk-voice .mu,#talk .tk-voice.off .wv{display:none}#talk .tk-voice.off .mu{display:inline;stroke:#ffb39a}#talk .tk-voice.off{color:#ffcdbb}#talk:has(.tk-voice.off) .tk-head i{visibility:hidden}
+#talk p{margin:10px 0 12px;font-size:16px;line-height:1.65;min-height:2.9em;text-wrap:pretty}
+#talk .tk-list{display:grid;gap:7px;margin-bottom:12px}#talk .tk-list[hidden]{display:none}
+#talk .tk-item{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;padding:8px 13px;border-radius:13px;border:1px solid var(--hair);background:#ffffff0d;color:var(--ink);text-align:left;font:inherit;width:100%}#talk .tk-item.on{border-color:var(--brass);background:#e9c46a1c}#talk button.tk-item:active{transform:scale(.985);background:#ffffff1a}
+#talk .tk-item span{display:block;font-size:14.5px;font-weight:700}#talk .tk-item small{display:block;font-size:12px;opacity:.74;margin-top:2px;line-height:1.45}#talk .tk-item em{font-style:normal;font-weight:700;color:var(--brass);white-space:nowrap;font-variant-numeric:tabular-nums}
+#talk .tk-row{display:flex;flex-wrap:wrap;gap:8px}#talk .tk-row button{flex:1 1 auto;min-height:46px;padding:0 15px;border-radius:23px;border:1px solid var(--panel-edge);background:#ffffff12;color:var(--ink);font-size:14.5px;font-weight:700;white-space:nowrap}#talk .tk-row button.main{background:linear-gradient(180deg,#f2d38b,#c99a4a);color:#2b1a08;border-color:#ffe6ac}#talk .tk-row button:active{transform:scale(.97)}
+@media(orientation:landscape) and (max-height:560px){#talk{left:auto;right:max(14px,env(safe-area-inset-right,0px));width:min(430px,50vw);max-height:calc(100vh - 28px);bottom:14px;margin:0}#talk p{font-size:15px;margin:8px 0 10px}}
+@media(prefers-reduced-motion:reduce){#talk{animation:none}}
+/* 窄螢幕：先收圖示與留白，字不縮到看不清 */
+@media(max-width:400px){#menuBar .ib{width:42px}#top2>*{padding:0 7px}#baitI{display:none}#top .ledger{padding-right:9px;column-gap:6px}}
+@media(max-width:380px){#menuBar .ib{width:39px}#top .ledger{padding:0 7px 0 3px;column-gap:5px}.purse{gap:3px}.purse .coinIcon{width:12px;height:12px;flex:none}#depthChip svg{display:none}#top2 .conditions{gap:4px}}
+@media(orientation:portrait) and (max-height:600px){#boatTools>button{min-height:48px;gap:1px;padding-block:3px}#boatTools svg{width:21px;height:21px}#dragDock{height:42px}}
+@media(max-width:345px){#top .ledger #titleC{font-size:9.5px;letter-spacing:-.03em}#top2 #baitChip{letter-spacing:-.04em;padding:0 3px;font-size:11px}#menuBar .ib{width:38px}#top .purse{font-size:12px!important}#top2>*{font-size:12px;padding:0 5px;gap:3px}#top2 .conditions{font-size:11px;gap:3px}#depthChip svg{display:none}#top .ledger{padding:0 7px 0 4px;column-gap:5px}.lvr{width:32px;height:32px}.purse{gap:0}.purse .coinIcon{display:none}#top .ledger #titleC{max-width:66px}#top2 #tackleMenu,.camSlot{flex-basis:40px!important}.camSlot{width:40px}#boatDial{gap:6px;padding-right:9px}#boatDial #boatCourse{padding-left:7px}#boatDial b{font-size:15px}#boatDial svg{width:32px;height:32px}}
+/* 夠寬時（橫拿、平板）：玩家牌、釣況條、選單排成同一列；航行指引放在羅盤與選單中間 */
+@media(orientation:landscape),(min-width:600px){#voyageBar #wxNav{order:2}#boatKeys{order:3}}
+@media(min-width:720px){
+  #top{grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"me info menu"}#top2{height:44px;justify-self:start;max-width:100%}
+  #top2 #baitChip{flex:0 1 auto;max-width:150px}
+}
+@media(orientation:landscape) and (max-width:840px){#menuBar .ib{width:42px}#top2>*{padding:0 8px}#depthChip svg,#baitI{display:none}}
+@media(orientation:landscape) and (max-height:540px){
+  body{--hud-side:250px}
+  #joy{left:max(16px,env(safe-area-inset-left,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 16px);width:96px;height:96px}
+  body.voyaging #actSub{max-width:52vw}
+  #actBtn:not(.hot){font-size:14.5px;letter-spacing:.03em;padding:2px}
+  #boatTools>button{min-height:52px;padding-block:4px}#dragDock{height:44px}
+}
+@media(orientation:landscape) and (max-height:380px){#hudSide{gap:4px}#magWin{width:64px;height:83px}#boatTools>button{min-height:48px}#boatTools svg{width:21px;height:21px}#dragDock{height:42px}}
+/* 又矮又窄的橫向螢幕：儀表改橫排、操控台收窄，上下兩區才不會碰頭 */
+@media(orientation:landscape) and (max-width:719px){#hudSide{flex-direction:row;align-items:flex-start}#dragDock{width:205px;padding:0 10px}body.toolsOpen #top3{width:min(100%,calc(100vw - 250px))}#boatTools>button{min-width:62px;padding-inline:4px}}
+@media(orientation:landscape) and (max-height:480px){#actSub{max-width:44vw;text-wrap:wrap}}
+</style>
+<!-- 3D 引擎放在自己的網站上（不靠外部 CDN：手機網路連不到 CDN 時整個頁面會卡在載入畫面） -->
+<script>
+/* 模型、貼圖、音效改從全球 CDN（jsDelivr，直接鏡像這個 GitHub 倉庫）下載：有些電信網路連 GitHub 只有每秒幾十 KB，85MB 要等半小時以上。
+   下載失敗時自動改回 GitHub 本站，並記住，下次直接用本站 */
+/* 2026-11-11 停用：jsDelivr 對超過 50 MB 的倉庫一律回 403（Package size exceeded the configured limit of 50 MB），這個遊戲早就超過了。
+   每次開遊戲都先白白失敗一次才改用本站，網路不穩時連主程式都下載失敗、卡在開始畫面。現在全部直接從本站下載 */
+window.__CDN={base:'https://cdn.jsdelivr.net/gh/onerkk/swamp-angler@main/',on:false,
+  url(u){ try{ if(!this.on||!u||/^(https?:|data:|blob:)/.test(u)||!/\.(glb|jpg|jpeg|png|webp|hdr|mp3)(\?|$)/i.test(u)) return u; return this.base+u.replace(/^\.?\//,''); }catch(e){ return u; } },
+  fail(u){ if(this.on&&u&&u.indexOf(this.base)===0){ this.on=false; try{ localStorage.setItem('swampAngler.cdn','off'); }catch(e){} console.warn('CDN 下載失敗，改用本站',u); } }};
+</script>
+
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="vig"></div>
+<div id="flare"><i class="fg"></i><i class="gh"></i><i class="gh g2"></i><i class="gh g3"></i></div>
+<!-- 畫面上緣：玩家牌、釣況條、選單、提示、儀表。全部自動排列，不寫死座標；要多一顆就放進對應的容器 -->
+<div id="hud">
+  <div id="top">
+    <div class="chip ledger"><span class="lvr"><small>Lv</small><b id="lvN">1</b></span><span class="purse"><i class="coinIcon"></i><b id="coin">0</b></span></div>
+    <div id="top2">
+      <div class="chip sm conditions"><b id="clock">07:00</b><i id="windDir" title="風吹向的方向"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l7 18-7-4-7 4z"/></svg></i><span id="wxI"></span></div>
+      <button class="chip sm" id="baitChip" aria-label="更換魚餌"><span id="baitI">🪱</span><span id="baitN">蚯蚓</span><small id="baitC">∞</small></button>
+      <button class="chip" id="depthChip" aria-label="調整釣棚"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6q2-2 4 0t4 0 4 0 5 0M12 10v11m-4-4 4 4 4-4"/></svg><span id="depthTxt">中層</span></button>
+      <span id="cameraSlot" class="camSlot" data-screenshot-ignore aria-hidden="true"></span>
+      <button class="chip sm" id="tackleMenu" aria-expanded="false" aria-controls="top3" aria-label="大賽、目標、手記與天賦"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.5m6.3 0h.5m6.3 0h.5"/></svg></button>
+      <button class="chip sm" id="bTour" aria-label="釣魚大賽"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h10v6a5 5 0 01-10 0zM7 6H3q0 6 5 6m9-6h4q0 6-5 6M12 14v6M8 21h8"/></svg>大賽</button>
+      <button class="chip sm" id="bGoal" aria-label="目標與成就"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 11-7-7M12 8a4 4 0 104 4m-4 0 8-8m-3 3V4l3-2v2h2l-2 3z"/></svg>目標</button>
+    </div>
+    <div id="menuBar">
+      <button class="ib" id="bMap" aria-label="釣點"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5l6-2 6 3 6-2v15l-6 2-6-3-6 2zM9 3v15M15 6v15"/></svg></button>
+      <button class="ib" id="bShop" aria-label="釣具店"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10l2-6h14l2 6a3 3 0 01-6 0 3 3 0 01-6 0 3 3 0 01-6 0M5 13v7h14v-7M10 20v-4h4v4"/></svg></button>
+      <button class="ib" id="bQuest" aria-label="任務"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5H5v16h14V5h-4M9 3h6v4H9zM8 13l3 3 5-5"/></svg></button>
+      <button class="ib" id="bLog" aria-label="漁獲圖鑑"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14M5 9l4 1M5 13l4 1"/></svg></button>
+      <button class="ib" id="bSet" aria-label="設定"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h9m4 0h5M3 12h3m4 0h11M3 18h11m4 0h3M16 6a2 2 0 11-4 0 2 2 0 014 0M10 12a2 2 0 11-4 0 2 2 0 014 0M18 18a2 2 0 11-4 0 2 2 0 014 0"/></svg></button>
+    </div>
+  </div>
+  <div id="voyageBar" hidden>
+  <div id="boatDial">
+    <svg width="40" height="40" viewBox="-22 -22 44 44" aria-hidden="true">
+      <circle r="19.5" stroke="#b6dad94f"/><circle r="17" stroke="#cbefec98" stroke-dasharray="1 3.45" stroke-width="2.6"/>
+      <g id="boatNeedle"><path d="M0 -14 5 4 0 1 -5 4Z" fill="#f4ca82" stroke="none"/><path d="M0 13 4 5 0 3 -4 5Z" fill="#accac6" stroke="none"/></g>
+    </svg>
+    <div><small>航速</small><b id="boatSpeed">0.0</b> <span id="boatUnits">節</span></div>
+    <div id="boatCourse"><small id="boatRegion"></small><b id="boatHeading">000°</b></div>
+  </div>
+    <div id="boatKeys"><span id="voyageCam" class="camSlot" data-screenshot-ignore aria-hidden="true"></span><button type="button" id="boatMenu" aria-label="展開選單" aria-expanded="false" aria-controls="top top2 top3"><svg width="22" height="22" viewBox="0 0 24 24"><path id="boatMenuGlyph" d="M4 6h16M4 12h16M4 18h16"/></svg></button></div>
+  </div>
+  <div id="hudRow">
+    <div id="hudNotes">
+      <div id="dockPractice" class="hidden"><span role="status"></span><button class="btn" type="button">略過練習</button></div>
+      <div id="top3"></div>
+      <div id="castTag" class="hidden"></div>
+      <div id="combo" class="hidden"></div>
+      <div id="scene" class="hidden"></div>
+      <div id="hotChip" class="chip sm hidden"></div>
+      <div id="fxBar"></div>
+      <div id="tour" class="hidden"></div>
+    </div>
+    <div id="hudSide">
+    </div>
+  </div>
+</div>
+<button class="chip sm" id="bCam" aria-label="截圖目前畫面" title="截圖目前畫面" data-screenshot-ignore><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3zM16 13a4 4 0 11-8 0 4 4 0 018 0"/></svg></button>
+<div id="grillUI" class="hidden"><div class="gt" id="gTitle">烤魚</div>
+<div class="gb"><span>靠火這面</span><div class="bar"><i id="gA"></i><b></b></div></div>
+<div class="gb"><span>另一面</span><div class="bar"><i id="gB"></i><b></b></div></div>
+<div class="gh" id="gHint">等表面慢慢變金黃…</div>
+<div class="gbtns"><button class="btn" id="gQuit">放棄</button><button class="btn pri" id="gFlip">翻面</button><button class="btn" id="gDone">起鍋</button></div></div>
+<div id="grillPick" class="hidden"></div>
+<div id="shopUI" class="hidden"></div>
+<div id="homeView" class="hidden"><button class="btn" id="bViewBack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H5m6-6-6 6 6 6"/></svg>返回客廳</button><button class="btn" id="bDive"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6c1.500-1.200 3-1.200 4.500 0s3 1.200 4.500 0 3-1.200 4.500 0 3 1.200 4.500 0M12 10v9m-4-4 4 4 4-4"/></svg>潛入缸內</button></div><div id="fishCard" class="hidden"></div>
+<div id="homeUI"><div class="hh">點水族箱可以靠近觀賞・拖曳畫面轉頭</div><div class="hb"><button class="btn" id="bOut"><svg class="li" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4l9-1.500v19zM15 5h4v16h2M3 21h3M12 11.500v1.500"/></svg>出門</button><button class="btn" id="bGrillH"><svg class="li" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c.6 3.400 5.500 5.600 5.500 10.500a5.500 5.500 0 0 1-11 0c0-2.100 1-3.500 2.200-4.800.2 1.700 1 2.600 2 3C10.200 8.500 10.500 5.400 12 3zM5 21.500h14"/></svg>烤魚</button><button class="btn" id="bTankM"><svg class="li" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.500 11.500 12 4l8.500 7.500M6 10v10h12V10"/><circle cx="12" cy="14.500" r="2.200"/><path d="M12 11.300v1M12 16.700v1M8.800 14.500h1M14.200 14.500h1"/></svg>管理</button><button class="btn" id="bHall"><svg class="li" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9 12 4l8 5zM5.500 9v9M10 9v9M14 9v9M18.500 9v9M3.500 20.500h17M4.500 18h15"/></svg>標本館</button><button class="btn home-shop" id="bHomeShop" aria-label="水晶小店・靜月之光" aria-haspopup="dialog"><svg viewBox="0 0 28 28" aria-hidden="true"><path fill="currentColor" d="M15 2A12 12 0 1 0 26 16A10 10 0 0 1 15 2Z"/><path fill="#92efff" d="M15 7h7l3 4-6.5 7-6.5-7Z"/><path fill="none" stroke="#166779" d="M12 11h13m-9-4 2.5 11L21 7"/><path fill="#ffe6a5" d="m24 0 1 3 3 1-3 1-1 3-1-3-3-1 3-1Z"/></svg>水晶小店</button></div></div>
+<div id="toast"></div>
+<div id="fight" class="hidden">
+  <div id="steer" class="hidden"></div>
+  <div class="hd"><span id="fName">上鉤了！</span><b id="fDist">0.0 m</b></div>
+  <div class="lbl"><span>線張力・綠區收線最有效</span><span id="fTens">0%</span></div>
+  <div class="bar" id="tBar"><i id="tFill"></i><span class="zn"></span><span class="mk" style="left:90%"></span></div>
+  <div class="lbl"><span>魚的體力</span><span id="fStam">100%</span></div>
+  <div class="bar"><i id="sFill"></i></div>
+  <div id="fCtl" style="display:flex;gap:8px;margin-top:8px;align-items:center"><span style="font-size:12px;opacity:.8">洩力</span>
+    <div id="dragBtn" role="slider" tabindex="0" aria-label="洩力" aria-valuemin="0" aria-valuemax="100"><span class="dl">鬆</span><div class="dtrk"><i class="dfil"></i><b class="dknb"><em id="dragVal">50%</em></b></div><span class="dl">緊</span></div>
+    <button id="netBtn" class="hidden" style="flex:1.4;border:0;border-radius:999px;padding:6px 0;background:#ffcf66;color:#3a2600;font-weight:700;font-size:13px">🥅 抄網</button></div>
+</div>
+<div id="act">
+  <svg viewBox="0 0 104 104" aria-hidden="true"><circle class="trk" cx="52" cy="52" r="48"/><circle class="pw" id="pw" cx="52" cy="52" r="48" stroke-dasharray="301.6" stroke-dashoffset="301.6"/></svg>
+  <button id="actBtn"><span id="actLbl">按住<br>蓄力</span></button>
+</div>
+<div id="actSub"></div>
+<div id="hook" class="hidden"><div class="ht"><i id="htF"></i></div><div class="hg"><i class="z" id="hz0"></i><i class="z" id="hz1"></i><i class="z" id="hz2"></i><b id="hgM">🐟</b></div></div>
+<div id="pop"></div>
+<div id="qte" class="hidden" role="button" aria-label="猛拉閃避"><b>🦈 猛拉閃避！</b><small>連點 7 下</small><span class="qb"><i id="qteBar"></i></span></div>
+<div id="tourDlg" class="hidden"><div class="card"><div class="sh-hd"><b>🏆 釣魚大賽</b><button class="ib" id="tourX" aria-label="關閉">✕</button></div><p class="desc" id="tourBody"></p><button class="btn pri" id="tourGo" style="width:100%">報名開賽</button></div></div>
+<div id="goal" class="hidden"><div class="sheet"><div class="sh-hd"><b>🎯 目標與傳說</b><button class="ib" id="goalX" aria-label="關閉">✕</button></div><div id="goalB"></div></div></div>
+<div id="story" class="hidden"><div class="card"><div class="sh-hd"><b id="stT"></b></div><p class="desc" id="stB"></p><div class="note" id="stR"></div><button class="btn pri" id="stX" style="width:100%;margin-top:10px">收下</button></div></div>
+<div id="mer" class="hidden"><img id="merImg" alt="美人魚"><div id="merTx"></div><button class="btn" id="merX">繼續</button></div>
+<!-- 右下操控台：船、海圖、下水、洩力。永遠疊在主按鈕上方 -->
+<div id="hudDock">
+  <div id="dockPanel">
+    <div id="boatTools">
+      <button id="viewBtn" type="button" hidden aria-label="切換視角"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="3.100"/><path d="M5.800 20c.300-4.500 2.600-7 6.200-7s5.900 2.500 6.200 7M3 9V5.500h3.500M21 9V5.500h-3.500"/></svg><span>第一人稱</span></button>
+      <button id="boatCenter" type="button" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4M9 15l3-7 3 7"/></svg><span>回正</span></button>
+      <button id="boatChart" type="button" hidden aria-label="秘境海圖"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.2"/><path d="M12 5.4l2.3 6.6-2.3 6.6L9.7 12z"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2"/></svg><span>海圖</span></button>
+      <button id="boatView" type="button" hidden><svg viewBox="0 0 24 24"><path d="M2 12q10-16 20 0-10 16-20 0Z"/><circle cx="12" cy="12" r="3"/></svg><span>船外</span></button>
+      <button id="boatStation" type="button" hidden aria-label="前往駕駛座"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.4"/><path d="M12 1v8m0 6v8M1 12h8m6 0h8M4 4l6 6m4 4 6 6M4 20l6-6m4-4 6-6"/></svg><span><u>前往</u>駕駛座</span></button>
+    </div>
+    <div id="dragDock"><span class="dk">洩力</span></div>
+  </div>
+</div>
+<div id="joy" class="hidden" aria-label="划船搖桿"><div id="joyK"></div><span>划船</span></div>
+<div id="catch" class="hidden">
+  <div id="catchView" aria-hidden="true"></div>
+  <div id="catchPanel">
+    <div id="tag" class="tg"><div class="lv"><small>LVL</small><b id="cLv">1</b></div><div class="nm"><b id="cName"></b><span id="cRar"></span></div></div>
+    <div class="card">
+      <div class="ch"><span id="cNew" class="badge hidden">新紀錄</span><span id="cSci"></span><span id="cMedal" class="badge hidden"></span><span id="cXp" class="xpg"></span></div>
+      <div class="stats">
+        <div class="stat"><small>長度</small><b id="cLen"></b></div>
+        <div class="stat"><small>重量</small><b id="cW"></b></div>
+        <div class="stat"><small>價值</small><b id="cVal"></b></div>
+      </div>
+      <p class="desc" id="cDesc"></p>
+      <div class="btns"><button class="btn ph" id="bPhoto" aria-label="拍照留念">📸</button><button class="btn" id="bRel">放生</button><button class="btn pri" id="bSell">賣出</button></div>
+      <div class="catch-options"><button class="btn home" id="bHome">🏠 帶回家</button><button class="btn home" id="bGrill">🔥 放進保冷箱，帶回去烤</button><button class="btn" id="bShot" style="background:rgba(255,255,255,.12)">📸 留影（存進魚獲紀錄）</button></div>
+    </div>
+  </div>
+</div>
+<div id="sheet" class="hidden"><div class="sheet"><div class="sh-hd"><b id="shT"></b><button class="ib" id="shX" aria-label="關閉">✕</button></div><div id="shB"></div></div></div>
+<div id="uwTag" class="tg hidden"><div class="lv"><small>LVL</small><b id="uLv">1</b></div><div class="nm"><b id="uName"></b><span id="uRar"></span></div></div>
+<div id="fade"><div id="fadeCard" aria-hidden="true"></div></div>
+<div id="intro" data-wait>
+  <div id="launchInfo"></div>
+  <div class="en">SWAMP ANGLER</div>
+  <h1>濕地垂釣</h1>
+  <p>按住蓄力，放開拋竿。魚進入藍區或黃區時輕點起鉤，按住收線，張力太高就鬆手。</p>
+  <div id="entryWait">
+    <div class="entryRow">
+      <svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" aria-hidden="true">
+        <path d="M7 14a6 6 0 0 1 12 0M13 2v2M4.6 5.6l1.6 1.6m13.6 0 1.6-1.6M2 12h2m18 0h2M1.5 16c4.8-3 7.5 3 12 0s7.4 2.6 11 0M4 20c4-2 6.3 2.2 10 0s5.7 1.1 8 .2"/>
+      </svg>
+      <span id="entryStage" role="status">正在下載遊戲</span><span id="entryValue" aria-hidden="true"></span>
+    </div>
+    <div id="entryBar" role="progressbar" aria-labelledby="entryStage"><i id="entryFill"></i></div>
+  </div>
+  <button id="startBtn" disabled>正在載入遊戲…</button>
+  <script>
+// 錯誤直接顯示在載入畫面上（手機看不到主控台）：有問題時截圖就能看出原因
+window.__ERRS=[]; window.addEventListener('error',e=>{ try{ const m=(e.message||'')+' @'+((e.filename||'').split('/').pop())+':'+(e.lineno||''); window.__ERRS.push(m); const t=document.getElementById('loadErr'); if(t){ t.style.display='block'; t.textContent='⚠ 發生錯誤：'+window.__ERRS.slice(-3).join(' ｜ '); } }catch(x){} });
+window.addEventListener('unhandledrejection',e=>{ try{ const r=e.reason, m=(r&&(r.message||r.code))||String(r); window.__ERRS.push('promise: '+m); }catch(x){} });
+</script>
+<div id="entryMeta">
+  <div id="loadNote" role="status">首次進入或更新會稍久，請稍候。</div>
+  <span id="entryClock" aria-live="off">已等 0 秒</span>
+</div>
+<div id="loadErr" style="display:none;margin-top:6px;font-size:12px;color:#ff9a8a;word-break:break-all"></div>
+</div>
+<div id="err" class="hidden"></div>
+<script>
+function showErr(h){var e=document.getElementById('err');e.innerHTML=h;e.classList.remove('hidden');}
+</script>
+<script>
+/* Only the download has a measurable total. A moving light indicates
+   indeterminate work during engine setup and first-frame rendering. */
+window.__entry=(()=>{
+  const el=id=>document.getElementById(id);
+  const cover=el('intro'),wait=el('entryWait'),bar=el('entryBar'),value=el('entryValue');
+  const label=el('entryStage'),clock=el('entryClock'),note=el('loadNote'),button=el('startBtn');
+  const total=Number('2858629');
+  let since=0,timer,previous=-1,entering=false;
+  function tick(){
+    const seconds=Math.floor((performance.now()-since)/1000);
+    clock.textContent='已等 '+seconds+' 秒';
+    const slow='下載時間較長，請留在此頁。';
+    if(seconds>=8&&label.textContent==='正在下載遊戲'&&note.textContent!==slow)note.textContent=slow;
+  }
+  function begin(){
+    since=performance.now();
+    tick();clearInterval(timer);timer=setInterval(tick,1000);
+    cover.setAttribute('data-wait','');wait.hidden=false;
+  }
+  function stage(name,hint){
+    label.textContent=name;note.textContent=hint;previous=-1;
+    bar.removeAttribute('aria-valuenow');value.textContent='';
+  }
+  function progress(bytes){
+    if(!total||bytes>total)return;
+    const pct=Math.floor(bytes*100/total);
+    if(pct===previous)return;
+    previous=pct;
+    bar.setAttribute('aria-valuenow',String(pct));
+    bar.style.setProperty('--loaded',String(bytes/total));
+    value.textContent=pct+'%';
+  }
+  function stop(){
+    clearInterval(timer);wait.hidden=true;cover.removeAttribute('data-wait');
+  }
+  function enter(){
+    entering=true;button.disabled=true;
+    cover.setAttribute('data-entering','');
+    stage('正在進入釣場','正在準備畫面，請稍候。');
+    begin();
+  }
+  function finish(){
+    if(!entering)return;
+    entering=false;stop();cover.removeAttribute('data-entering');cover.classList.add('hidden');
+  }
+  begin();
+  function failed(){
+    if(!entering)return;
+    entering=false;stop();cover.removeAttribute('data-entering');
+    note.textContent='釣場畫面無法顯示，請重新載入。';
+    button.disabled=false;button.textContent='重新載入';
+    button.addEventListener('click',ev=>{
+      ev.stopImmediatePropagation();button.disabled=true;location.reload();
+    },{capture:true,once:true});
+  }
+  return {stage,progress,stop,enter,finish,failed};
+})();
+
+/* The document and game script can come from separate cache generations.
+   Fetch in parallel with the deferred engine, but start only one matching pair. */
+(async function loadGame(){
+  const version='20261229064151';
+  const note=document.getElementById('loadNote'),button=document.getElementById('startBtn');
+  const ui=window.__entry;
+  const current=new URL(location.href);
+  const parsed=new Promise(resolve=>document.addEventListener('DOMContentLoaded',resolve,{once:true}));
+  function restart(target,automatic){
+    const url=new URL(location.href);
+    url.searchParams.set('v',target);
+    url.searchParams.delete('bootSync');
+    url.searchParams.delete('bootRetry');
+    url.searchParams.set(automatic?'bootSync':'bootRetry',String(Date.now()));
+    location.replace(url.href);
+  }
+  function offerRetry(message,target=version){
+    ui?.stop();
+    note.textContent=message;
+    button.textContent='重新載入';
+    button.disabled=false;
+    button.addEventListener('click',e=>{
+      e.preventDefault();e.stopImmediatePropagation();
+      button.disabled=true;
+      restart(target,false);
+    },{capture:true,once:true});
+  }
+  async function download(attempt){
+    const early=attempt?null:window.__gameRequest;
+    delete window.__gameRequest;
+    const controller=early?.controller||new AbortController();
+    let timer;
+    function arm(ms=20000){
+      clearTimeout(timer);
+      timer=setTimeout(()=>controller.abort(),ms);
+    }
+    arm();
+    try{
+      const retry=attempt?'&r='+Date.now():'';
+      const response=await (early?.request||fetch('app_main.js?v='+version+retry,{
+        signal:controller.signal,cache:attempt?'reload':'default',mode:'same-origin'
+      }));
+      if(!response.ok)throw new Error('下載失敗（HTTP '+response.status+'）');
+      if(!response.body?.getReader||typeof TextDecoder==='undefined'){
+        arm(90000);
+        return await response.text();
+      }
+      // Reset the idle timer on each chunk. Content-Length can be the gzip
+      // size, while the stream exposes uncompressed bytes.
+      const reader=response.body.getReader(),decoder=new TextDecoder();
+      let received=0,code='';
+      arm();
+      for(;;){
+        const {done,value}=await reader.read();
+        if(done)return code+decoder.decode();
+        arm();
+        code+=decoder.decode(value,{stream:true});
+        received+=value.byteLength;
+        ui?.progress(received);
+      }
+    }catch(e){
+      if(controller.signal.aborted)throw new Error('下載逾時');
+      if(e instanceof TypeError)throw new Error('網路連線中斷');
+      throw e;
+    }finally{clearTimeout(timer);}
+  }
+  let code;
+  for(let attempt=0;attempt<3;attempt++){
+    try{
+      if(attempt)ui?.stage('正在重新下載遊戲','第 '+attempt+' 次重試，請稍候。');
+      code=await download(attempt);
+      const stamp=/^\/\*APPV:(\d{14})\*\//.exec(code)?.[1];
+      if(!stamp)throw new Error('主程式格式異常');
+      if(stamp>version){
+        // Retry the document, not the same obsolete script URL. Keep all
+        // player links and fragment state. Never redirect an active session.
+        if(!current.searchParams.has('bootSync')&&!window.__GAME_READY){
+          ui?.stage('正在同步新版遊戲','請稍候，完成後會自動重新開啟。');
+          restart(stamp,true);
+        }else offerRetry('網站更新尚未同步，請稍後再試。',stamp);
+        return;
+      }
+      if(stamp<version)throw new Error('主程式仍是舊版');
+      if(!code.trimEnd().endsWith('/*ENDAPPV:'+version+'*/'))throw new Error('主程式下載不完整');
+      break;
+    }catch(e){
+      const offline=navigator.onLine===false;
+      if(offline||attempt===2){
+        offerRetry(offline?'目前沒有網路，連線後請重試。':e.message+'，請重新載入。');
+        return;
+      }
+      ui?.stage('正在恢復連線',e.message+'，將自動重試（'+(attempt+1)+'/2）。');
+      await new Promise(resolve=>setTimeout(resolve,attempt?1250:350));
+    }
+  }
+  ui?.stage('正在啟動 3D 引擎','遊戲下載完成，請稍候。');
+  let slow=false;
+  const refresh=()=>restart(version,false);
+  const engineTimer=setTimeout(()=>{
+    slow=true;
+    note.textContent='3D 引擎仍在載入，可以繼續等待或重試。';
+    button.textContent='重新載入';button.disabled=false;
+    button.addEventListener('click',refresh);
+  },20000);
+  await Promise.all([parsed,Promise.resolve(window.__engine).catch(()=>{})]);
+  clearTimeout(engineTimer);
+  if(slow){button.removeEventListener('click',refresh);button.disabled=true;button.textContent='正在載入遊戲…';}
+  if(!window.THREE?.GLTFLoader||!window.THREE?.DRACOLoader){
+    offerRetry('3D 引擎未下載完整，請重新載入。');
+    return;
+  }
+  // Only run once, after validation. Avoid a second download and blob: script
+  // restrictions in embedded browsers. Do not retry a partially executed game.
+  ui?.stage('正在建立釣場','正在準備場景和釣具，請稍候。');
+  // Let the stage paint before synchronous WebGL setup. Hidden pages can pause rAF.
+  if(!document.hidden&&window.requestAnimationFrame)await new Promise(resolve=>{
+    const fallback=setTimeout(resolve,100);
+    window.requestAnimationFrame(()=>{clearTimeout(fallback);setTimeout(resolve,0);});
+  });
+  const script=document.createElement('script');
+  script.textContent=code;
+  document.body.appendChild(script);
+  script.remove();
+  if(!window.__GAME_READY){
+    const err=document.getElementById('err');
+    if(err&&!err.classList.contains('hidden')){
+      const detail=err.textContent;err.classList.add('hidden');offerRetry(detail);
+    }else offerRetry('遊戲初始化失敗，請重新載入。');
+    return;
+  }
+  ui?.stop();
+  if(current.searchParams.has('bootSync')||current.searchParams.has('bootRetry')){
+    current.searchParams.delete('bootSync');current.searchParams.delete('bootRetry');
+    try{history.replaceState(history.state,'',current.href);}catch(_){}
+  }
+})();
+</script>
+</body></html>
