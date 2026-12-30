@@ -115,11 +115,28 @@
 | [591575](https://freesound.org/s/591575/) | Chilsville，Plate ding.m4a | s_ochime1、s_ochime2 |
 | [244237](https://freesound.org/s/244237/) | Sauron974，Baby Girl 1 year old - Coos, Gurgles, Drops Toys | s_obaby1 |
 | [noaa-pmel-acoustics-hb-ship-amsnp-wav](https://archive.org/details/noaa-pmel-acoustics-hb-ship-amsnp-wav) | NOAA PMEL，美屬薩摩亞水下麥克風錄到的座頭鯨（公眾領域標章） | s_whale1、s_whale2、s_whale3 |
+| [636865](https://freesound.org/s/636865/) | Alex_hears_things，Sandy Footsteps and scrapes | s_ssand1～4、s_segg1～3 |
+| [539175](https://freesound.org/s/539175/) | bruno.auzet，footsteps in wet coarse sand | s_ssand1～4 |
+| [399309](https://freesound.org/s/399309/) | PMarcy，Footsteps - Wood Deck, Sneakers | s_sboard1～3 |
+| [770031](https://freesound.org/s/770031/) | Vrymaa，Crab - Legs | s_scrab1～3 |
+| [761559](https://freesound.org/s/761559/) | stuniverso，crab walking | s_scrab1～3 |
+| [26911](https://freesound.org/s/26911/) | thedapperdan，stick scratching sand | s_stiny1～4 |
+| [233143](https://freesound.org/s/233143/) | JarredGibb，Cow - Breath Multiple 3 | s_sgasp1 |
+| [233138](https://freesound.org/s/233138/) | JarredGibb，Cow - Breath 1 | s_sgasp2 |
+| [275388](https://freesound.org/s/275388/) | metaepitome，Horse Breathing | s_sgasp1、s_sgasp2 |
+| [737232](https://freesound.org/s/737232/) | qubodup，Short Water Squish | s_sgasp1、s_sgasp2、s_segg1～3 |
+| [516740](https://freesound.org/s/516740/) | ImAFoley，Oil Lantern Open and Close | s_slamp1 |
+| [516739](https://freesound.org/s/516739/) | ImAFoley，Oil Lantern Rattle | s_slamp1 |
+| [826338](https://freesound.org/s/826338/) | DeqstersLab，Candle flame flickers, blown out | s_slamp1 |
+| [662864](https://freesound.org/s/662864/) | schneidi67，digging sand with hands | s_sfling1～3 |
+| [411026](https://freesound.org/s/411026/) | krismar1230，pencil writing | s_spen1 |
+| [352356](https://freesound.org/s/352356/) | Alex_hears_things，Gentle small waves lapping on shore | s_sswash1～3 |
 
 - 古生物（`s_roar*`、`s_moan*`、`s_screech*`、`s_deep1`、`s_breach*`）：`tools/sound/creatures.py` 把上表的鱷魚、蒼鷺、鷹、座頭鯨、冰山低鳴、落水、湧浪與雷聲降速疊合而成
 - 循環段：首尾等功率交疊成週期訊號，檔案前後各多錄 .15 秒，播放時只繞中間那一圈，MP3 補的空白落在圈外
 - 女鬼與受驚（`s_d*`）：`tools/sound/dread.py` 用上表的錄音剪接、降速、疊合；低語與主角的自言自語（`s_dwhisper*`、`s_dyell*`、`s_dmutter*`）是 Qwen3-TTS 依文字描述設計的聲音，不模仿任何真人
 - 奇遇（`s_o*`）：`tools/odd/sound.py` 用上表的錄音剪接；船鐘降低音高，像舊銅鐘
+- 奇遇「月圓那一晚」（`s_ssand*`、`s_sboard*`、`s_scrab*`、`s_stiny*`、`s_sgasp*`、`s_segg*`、`s_slamp1`、`s_sfling*`、`s_spen1`、`s_sswash*`）：`tools/odd/sound3.py`。海龜換氣是牛和馬的鼻息降速（短而重、帶水），不是海龜的實錄
 - 敲門（`knock`）：Kenney Impact Sounds 的木地板腳步（CC0）升高音調，排成三下
 - 立體聲（32 kHz 64 kbps）只給包圍四周的環境床；有位置的聲音一律單聲道（48 kbps 循環、56 kbps 單發），方向由播放時的 HRTF 算
 - 播放引擎 `src/spatial-sound.js`（方向、距離、遮蔽、回音）；哪裡有什麼聲音 `src/soundscape.js`；測試 `tests/spatial-sound.test.js`

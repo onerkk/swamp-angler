@@ -139,3 +139,11 @@ gasp.mp3：本專案自製（tools/ghost/breath.py 合成，未使用任何錄�
 - 臉部對位：MediaPipe Face Mesh，Apache License 2.0，Copyright (c) Google LLC
 - 會被船撞碎的海冰、馬燈、冰鋸、繩子、魚叉頭：本專案自製；雪地機車見上面「冬天」那一段
 - 配樂：本專案自製，樂器取樣 VSCO 2 Community Edition（Versilian Studios，CC0）
+
+奇遇「月圓那一晚」（models/odd/shan.glb、turtle.glb、hatch.glb、moon/*；做法在 tools/odd/ep3/README.md、tools/odd/turtle、tools/human/cast/README.md）
+- 阿珊的長相與衣服、母海龜、小海龜、海龜蛋、沙蟹的花紋、巡守小屋、隨身物、牆上的老照片：由使用者提供的設定圖（以 AI 繪圖工具依本專案的提示詞產生）還原成立體，貼圖取自設定圖；照片裡的人不是真人
+- 阿珊臉的底型：ICT-FaceKit，MIT License，Copyright (c) 2020 USC Institute for Creative Technologies；身體的粗形：TripoSG，MIT License，Copyright (c) VAST-AI-Research and contributors；骨架、手、站立、走路、說話的動作：Microsoft Rocketbox Avatar Library，MIT License，Copyright (c) Microsoft Corporation；臉部對位：MediaPipe Face Mesh，Apache License 2.0，Copyright (c) Google LLC
+- 沙蟹的形體與動作：見上面「泥灘的動物」的沙蟹（ffishAsia-and-floraZia，創用 CC 姓名標示 4.0），本專案重新上色、加上眼柄的尖角
+- 筆記本、月相表、標籤上的字：霞鶩文楷 TC（LXGW WenKai TC），SIL Open Font License 1.1，Copyright 2024 The LXGW WenKai Project Authors；粉圓（Huninn），SIL Open Font License 1.1，Copyright 2025 The Huninn Project Authors（只畫成貼圖，字型檔不在遊戲裡）
+- 沙灘、浪花、腳印、月光：本專案自製；配樂：本專案自製，樂器取樣 VSCO 2 Community Edition（Versilian Studios，CC0）
+- 踩沙、螃蟹、海龜換氣、馬燈、鉛筆的聲音：Freesound 上的 CC0 錄音，作者與編號列在 sfx/scene/README.md

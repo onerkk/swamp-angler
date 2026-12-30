@@ -42,3 +42,5 @@
 `music/bgm/` 是六首輕快的原創小曲（湖月新村、阿公的客廳、水底的窗、去釣魚、大海大海、晚霞回航），由 `src/bgm.js` 依所在的地方播放，和上面的劇情配樂分開，不會同時響。作曲、演奏程式與樂器來源見 `tools/music/README`。
 
 `music/bgm/odd1.mp3`（霧裡的船）、`odd2.mp3`（天亮）是奇遇「霧裡的船」的原創配樂，由 `tools/odd/tune.py` 作曲、演奏，樂器同上（CC0 實錄單音：中音木笛、民謠豎琴、陶笛、木吉他、顫音琴、鐘琴、框鼓）；播放由 `src/odd.js` 點名。
+
+`music/bgm/ice1.mp3`、`ice2.mp3`、`ice3.mp3` 是奇遇「困在冰裡的鯨」的三首（`tools/odd/tune2.py`），`moon1.mp3`（月亮下面）、`moon2.mp3`（往海那邊）、`moon3.mp3`（來了）是奇遇「月圓那一晚」的三首（`tools/odd/tune3.py`）。都是原創，樂器取樣 VSCO 2 Community Edition（Versilian Studios，CC0）。什麼時候換哪一首、多大聲，寫在 `src/odd2.js`、`src/odd3.js` 的 `c.score(...)`。
