@@ -28,10 +28,11 @@ gasp.mp3：本專案自製（tools/ghost/breath.py 合成，未使用任何錄�
 - 聲音：Freesound（CC0），逐項列在 sfx/scene/README.md
 - 岩石：湖岸與月光灣的灰岩、堤腳碎石取自 rock_moss_set_02（Kless Gyzen）；礁岩與環礁的礁灰岩切自 coast_rocks_05、coast_land_rocks_02、coast_land_rocks_03（Rob Tuytel, Rico Cilliers），顏色依當地岩壁調整 — Poly Haven（CC0）
 
-第三人稱主角（models/angler.glb）
-- 人物模型、貼圖、動作捕捉：Microsoft Rocketbox Avatar Library「Male_Adult_05」，MIT License，Copyright (c) Microsoft Corporation. github.com/microsoft/Microsoft-Rocketbox
-- 帽子：Poly Haven「Fisherman's Hat」，CC0
-- 背包、肩帶、睡墊：本專案自製（tools/angler/build.py）
+第三人稱主角（models/angler.glb；做法在 tools/human/crowd/NOTES.md）
+- 長相、頭髮、帽子、背心、背包：由使用者提供的設定圖（以 AI 繪圖工具依本專案的提示詞產生）還原成立體，貼圖取自設定圖；不是任何真人的長相
+- 臉的底型：ICT-FaceKit，MIT License，Copyright (c) 2020 USC Institute for Creative Technologies；身體、背包的粗形：TripoSG，MIT License，Copyright (c) VAST-AI-Research and contributors（影像特徵 DINOv2，Apache License 2.0，Copyright (c) Meta Platforms, Inc.）
+- 骨架、手、動作捕捉：Microsoft Rocketbox Avatar Library，MIT License，Copyright (c) Microsoft Corporation. github.com/microsoft/Microsoft-Rocketbox
+- 臉部對位、姿勢、去背：MediaPipe，Apache License 2.0，Copyright (c) Google LLC；設定圖放大：Real-ESRGAN，BSD 3-Clause License，Copyright (c) 2021, Xintao Wang
 
 湖畔漁村（models/village/）
 - 村民與動物：Microsoft Rocketbox Avatar Library（Business_Female_03、Sports_Female_02、Gardener_Male_01、Male_Adult_03、Male_Child_01、Male_Adult_09、Male_Adult_10、Security_Male_01、Dog_Beagle_01、Bird_Chicken_Brown_01、Bird_Duck_Male_01），MIT License，Copyright (c) Microsoft Corporation；工作服、巡守背心、圍裙由本專案重新上色（tools/village/people.py）
@@ -147,3 +148,34 @@ gasp.mp3：本專案自製（tools/ghost/breath.py 合成，未使用任何錄�
 - 筆記本、月相表、標籤上的字：霞鶩文楷 TC（LXGW WenKai TC），SIL Open Font License 1.1，Copyright 2024 The LXGW WenKai Project Authors；粉圓（Huninn），SIL Open Font License 1.1，Copyright 2025 The Huninn Project Authors（只畫成貼圖，字型檔不在遊戲裡）
 - 沙灘、浪花、腳印、月光：本專案自製；配樂：本專案自製，樂器取樣 VSCO 2 Community Edition（Versilian Studios，CC0）
 - 踩沙、螃蟹、海龜換氣、馬燈、鉛筆的聲音：Freesound 上的 CC0 錄音，作者與編號列在 sfx/scene/README.md
+
+船、鳥、釣具與其他生物（models/*.glb；皆為創用 CC 姓名標示 4.0；本專案減面、壓縮、調色或改動作）
+- 第一人稱的手 ←「First Person arms」sketchfab.com/3d-models/first-person-arms-e3c42c05b22944e5839deb8e003f0987 — DJMaesen（Sketchfab）
+- 獨木舟 ←「Wooden Boat」sketchfab.com/3d-models/wooden-boat-627ba38e06aa4536b90706a8626c74d4 — donnichols（Sketchfab）
+- 海豚 ←「Bottlenose Dolphin」sketchfab.com/3d-models/bottlenose-dolphin-4bb04fa58d6846938e07bb38507e3f3a — popcornbag（Sketchfab）
+- 白頭海鵰 ←「Bald Eagle」sketchfab.com/3d-models/bald-eagle-8874cfcf83a54575ba8068376f8a63a8 — ucdavisterc（Sketchfab）
+- 象魚 ←「Pirarucu」sketchfab.com/3d-models/pirarucu-93f968a318cd41d497198b0c47c1a886 — jriver（Sketchfab）
+- 草魚 ←「Grass carp」sketchfab.com/3d-models/grass-carp-ddb9df91f679488a9e9537a194044ff1 — faerbogdan99（Sketchfab）
+- 鰱魚 ←「Silver Carp」sketchfab.com/3d-models/silver-carp-90bc515c54f740078cfe80458b2b52b1 — faerbogdan99（Sketchfab）
+- 扁頭鯰 ←「Flathead Catfish」sketchfab.com/3d-models/flathead-catfish-7e931ef527754407af8b3dd845c137da — faerbogdan99（Sketchfab）
+- 飛魚 ←「Exocoetidae」sketchfab.com/3d-models/exocoetidae-f89b7de10b314a3e85ba09f26b8dd2d2 — victorberdugo1（Sketchfab）
+- 鱷雀鱔 ←「Alligator Gar」sketchfab.com/3d-models/alligator-gar-31d86805dfcb43cfa76befead028a03d — Jay_Tano（Sketchfab）
+- 鱷魚 ←「American Alligator - Blender File」sketchfab.com/3d-models/american-alligator-blender-file-9da4203cf820465eb9499df27b84c027 — Jeremy E. Grayson（Sketchfab）
+- 海鷗 ←「Seagull」sketchfab.com/3d-models/seagull-dc42ffc81c86480e9e7f7752fa134174 — Dayvable（Sketchfab）
+- 大白鯊 ←「Great White Shark」sketchfab.com/3d-models/great-white-shark-bf81b64f0121443da38112f706b7356f — charliegodofsharks（Sketchfab）
+- 錦鯉 ←「Koi Fish」sketchfab.com/3d-models/koi-fish-236859b809984f52b70c94fd040b9c59 — 7PLUS（Sketchfab）
+- 遊艇 ←「2004 17' Scout - Center Console」sketchfab.com/3d-models/2004-17-scout-center-console-185e7c1dbf254b57b42b1979c45e4117 — BoatUS Foundation（Sketchfab）
+- 小胖子假餌 ←「Fishing lure Chubby 38 #3」sketchfab.com/3d-models/fishing-lure-chubby-38-3-209706089c414a73b4c2907f2d34024d — Zverev Kirill（Sketchfab）
+- 米諾假餌 ←「Fishing Lures #2」sketchfab.com/3d-models/fishing-lures-2-a778025e1a494cb1ade613d18cbe033e — Mikhail Antonov（Sketchfab）
+- 亮片 ←「Fishing Lures」sketchfab.com/3d-models/fishing-lures-6257dfdbeacc459fb660f3ae7f84534f — Mikhail Antonov（Sketchfab）
+- 旗魚 ←「Blue Marlin」sketchfab.com/3d-models/blue-marlin-7d5e0636ff5e4d41820b30aefc0669ba — An Evil Sonic（Sketchfab）
+- 白斑狗魚 ←「Northern Pike (Esox lucius)」sketchfab.com/3d-models/northern-pike-esox-lucius-925bde79283242cf98b93d281259aa20 — fdehell（Sketchfab）
+- 釣竿 ←「Canna Da Pesca」sketchfab.com/3d-models/canna-da-pesca-f8031fbbea9a4a9fbd3ab23ee6334c00 — Francesco Coldesina（Sketchfab）
+- 泥灘的綠色小船 ←「Old Boat」sketchfab.com/3d-models/old-boat-a9ce4ca0cac14f448c72bb94ad193437 — donnichols（Sketchfab）
+- 泥灘的藍色漁船 ←「FishingBoat」sketchfab.com/3d-models/fishingboat-cc4200e4018843f28ddca72adc61e887 — Godot2000（Sketchfab）
+- 消波塊 ←「Tetrapod」sketchfab.com/3d-models/tetrapod-58cc4e3db5c84bca9ae714b9e116cc04 — Akihiko Tarutani（Sketchfab）
+- 虎鯊 ←「Tiger Shark」sketchfab.com/3d-models/tiger-shark-918438457d2f4d8dba4d6a294eb880e8 — Ra_in_coat（Sketchfab）
+- 虹鱒 ←「Rainbow Trout」sketchfab.com/3d-models/rainbow-trout-22a2304057e2429b96546e4d377babe2 — ucdavisterc（Sketchfab）
+- 黑鮪魚 ←「Bluefin Tuna」sketchfab.com/3d-models/bluefin-tuna-66fddf9c8b074f6faaf656b92bb409e5 — VoltVeigh（Sketchfab）
+- 座頭鯨（平常海上的） ←「Humpback Whale」sketchfab.com/3d-models/humpback-whale-7984cdf86d6946ca8e13f94a5ad5b33c — Bohdan Lvov（Sketchfab）
+- 授權全文：https://creativecommons.org/licenses/by/4.0/
