@@ -35,7 +35,10 @@ gasp.mp3：本專案自製（tools/ghost/breath.py 合成，未使用任何錄�
 - 臉部對位、姿勢、去背：MediaPipe，Apache License 2.0，Copyright (c) Google LLC；設定圖放大：Real-ESRGAN，BSD 3-Clause License，Copyright (c) 2021, Xintao Wang
 
 湖畔漁村（models/village/）
-- 村民與動物：Microsoft Rocketbox Avatar Library（Business_Female_03、Sports_Female_02、Gardener_Male_01、Male_Adult_03、Male_Child_01、Male_Adult_09、Male_Adult_10、Security_Male_01、Dog_Beagle_01、Bird_Chicken_Brown_01、Bird_Duck_Male_01），MIT License，Copyright (c) Microsoft Corporation；工作服、巡守背心、圍裙由本專案重新上色（tools/village/people.py）
+- 八位村民（湄姐、阿滿姨、阿海、福伯、小潮、阿哲、阿成、老周；做法在 tools/human/crowd/NOTES.md）的長相、頭髮、衣服：由使用者提供的角色設定圖（以 AI 繪圖工具依本專案的提示詞產生）還原成立體，貼圖取自設定圖；不是任何真人的長相
+- 村民臉的底型：ICT-FaceKit，MIT License，Copyright (c) 2020 USC Institute for Creative Technologies；身體的粗形：TripoSG，MIT License，Copyright (c) VAST-AI-Research and contributors（影像特徵 DINOv2，Apache License 2.0，Copyright (c) Meta Platforms, Inc.）
+- 村民的骨架、手，狗、雞、鴨：Microsoft Rocketbox Avatar Library（Dog_Beagle_01、Bird_Chicken_Brown_01、Bird_Duck_Male_01），MIT License，Copyright (c) Microsoft Corporation
+- 臉部對位、姿勢、去背：MediaPipe，Apache License 2.0，Copyright (c) Google LLC；設定圖放大：Real-ESRGAN，BSD 3-Clause License，Copyright (c) 2021, Xintao Wang
 - 村民的走路、坐下、做事、說話等五十多段動作（models/village/moves_m.bin、moves_f.bin）：同上資料庫的真人動作捕捉，由 tools/village/moves.py 整理
 - 材質與小道具掃描：Poly Haven，CC0
 - 建築、石板路、燈光烘焙：本專案自製（tools/village）
@@ -50,7 +53,8 @@ gasp.mp3：本專案自製（tools/ghost/breath.py 合成，未使用任何錄�
 - 她哼的歌（sfx/scene/siren.mp3）：原創旋律，程式在 tools/sound/song.py；人聲取樣 FluidR3_GM「voice_oohs」，MIT License，Copyright (c) 2000-2002, 2008 Frank Wen，github.com/gleitz/midi-js-soundfonts
 
 結局的林秋月與老漁人（models/story/）
-- Microsoft Rocketbox Avatar Library（Female_Child_01、Male_Adult_14 與動作捕捉），MIT License，Copyright (c) Microsoft Corporation；髮色、衣著由本專案重新上色（tools/village/people.py）
+- 老漁人的長相、頭髮：由使用者提供的角色設定圖（以 AI 繪圖工具依本專案的提示詞產生）還原成立體，不是任何真人的長相；臉的底型：ICT-FaceKit，MIT License，Copyright (c) 2020 USC Institute for Creative Technologies
+- 老漁人的身體、林秋月、兩人的動作捕捉：Microsoft Rocketbox Avatar Library（Male_Adult_14、Female_Child_01），MIT License，Copyright (c) Microsoft Corporation；髮色、衣著由本專案重新上色（tools/village/people.py）
 - 帽子：Poly Haven「Fisherman's Hat」，CC0
 
 小屋的屋內（models/house/）
