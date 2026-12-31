@@ -131,12 +131,24 @@
 | [662864](https://freesound.org/s/662864/) | schneidi67，digging sand with hands | s_sfling1～3 |
 | [411026](https://freesound.org/s/411026/) | krismar1230，pencil writing | s_spen1 |
 | [352356](https://freesound.org/s/352356/) | Alex_hears_things，Gentle small waves lapping on shore | s_sswash1～3 |
+| [507099](https://freesound.org/s/507099/) | paulprit，Fly Fishing Reel Running_5 | s_fdrag |
+| [443380](https://freesound.org/s/443380/) | kylecutsfilms，Fish Splashing Pond | s_fchurn |
+| [507093](https://freesound.org/s/507093/) | paulprit，Fish Splashing Release 2 | s_fthrash1～4 |
+| [507094](https://freesound.org/s/507094/) | paulprit，Fish Splashing Release 1 | s_fthrash1～4 |
+| [650749](https://freesound.org/s/650749/) | Therealnoshoes，Shoe Sliding Across The Floor | s_fscuff1 |
+| [504008](https://freesound.org/s/504008/) | Joao_Janz，Wood Floor Rubber Shoe Slide 1_9 | s_fscuff2 |
+| [461321](https://freesound.org/s/461321/) | 15GPanskaMatejcovaRebeka，12_shoe-sliding | s_fscuff3 |
+| [482799](https://freesound.org/s/482799/) | craigsmith，R27-23-Man Grunts and Strains | s_fgrunt1、s_fgrunt5 |
+| [714591](https://freesound.org/s/714591/) | Potapooo，A_Character_Effort09 | s_fgrunt2 |
+| [680135](https://freesound.org/s/680135/) | DeqstersLab，Grunting effort pushing something | s_fgrunt3 |
+| [481737](https://freesound.org/s/481737/) | craigsmith，R15-34-Man Straining | s_fgrunt4 |
 
 - 古生物（`s_roar*`、`s_moan*`、`s_screech*`、`s_deep1`、`s_breach*`）：`tools/sound/creatures.py` 把上表的鱷魚、蒼鷺、鷹、座頭鯨、冰山低鳴、落水、湧浪與雷聲降速疊合而成
 - 循環段：首尾等功率交疊成週期訊號，檔案前後各多錄 .15 秒，播放時只繞中間那一圈，MP3 補的空白落在圈外
 - 女鬼與受驚（`s_d*`）：`tools/sound/dread.py` 用上表的錄音剪接、降速、疊合；低語與主角的自言自語（`s_dwhisper*`、`s_dyell*`、`s_dmutter*`）是 Qwen3-TTS 依文字描述設計的聲音，不模仿任何真人
 - 奇遇（`s_o*`）：`tools/odd/sound.py` 用上表的錄音剪接；船鐘降低音高，像舊銅鐘
 - 奇遇「月圓那一晚」（`s_ssand*`、`s_sboard*`、`s_scrab*`、`s_stiny*`、`s_sgasp*`、`s_segg*`、`s_slamp1`、`s_sfling*`、`s_spen1`、`s_sswash*`）：`tools/odd/sound3.py`。海龜換氣是牛和馬的鼻息降速（短而重、帶水），不是海龜的實錄
+- 拉大魚（`s_f*`）：`tools/sound/haul.py` 用上表的錄音剪接。洩力片是飛蠅捲線器放線的錄音，推高兩個金屬共鳴；繃緊的線（`s_fline`）是本專案的風聲 `s_gale` 穿過幾個很窄的共鳴；拍水疊了一層降速的同一下當低音，手機小喇叭才有份量
 - 敲門（`knock`）：Kenney Impact Sounds 的木地板腳步（CC0）升高音調，排成三下
 - 立體聲（32 kHz 64 kbps）只給包圍四周的環境床；有位置的聲音一律單聲道（48 kbps 循環、56 kbps 單發），方向由播放時的 HRTF 算
 - 播放引擎 `src/spatial-sound.js`（方向、距離、遮蔽、回音）；哪裡有什麼聲音 `src/soundscape.js`；測試 `tests/spatial-sound.test.js`

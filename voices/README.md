@@ -51,3 +51,5 @@ node --test tests/*.test.js
 重錄先核對字幕、`src/voice-script.js`、`src/catch-voice.js` 的台詞及 `tools/story-direction.json`、`tools/catch-direction.json` 的表演設定。設定由情緒、只出現一次的重讀詞與強度（1 至 3）構成。特別拆句或補錄的台詞另見 `tools/direct-voices.py` 的 turns 和 pickups。
 
 三個步驟都可用 `--only '^fish-'` 限制範圍。引擎或參數異動後，record 加上 `--force` 以免沿用舊的 WAV。工作目錄含離線模型副本與未混音的 WAV，請留在專案外。舊的 `tools/perform-lines.py` 僅供追溯第一版。更換既有 MP3 後，記得更換 `src/voice.js` 的音檔版本並重新建置。檢查時長、字幕邊界、關鍵詞讀音和笑聲前後的接點，再試聽低音量下的對白。
+
+2026-12-31 更新。拉大魚時的 17 句喊話（`fish-big*`）：角色 `player_x`，用主角原本四句興奮的錄音（fish-catch-1、fish-record-1、fish-runs-1、fish-record-2）當參考，再照新的字錄，所以是同一個人。參考檔（很小）放在 `tools/voice-cast/`，下次要補錄就複製到工作目錄的 `cast/`；模型和原始錄音仍留在專案外。每一句都用聽寫核對過。
