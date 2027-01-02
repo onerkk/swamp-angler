@@ -1318,4 +1318,20 @@ window.__entry=(()=>{
   }
 })();
 </script>
+<script>
+(function(){
+ if(location.hostname!=='fish.jingyue.uk')return;
+ const body=document.getElementById('shB'),title=document.getElementById('shT');
+ if(!body||!title)return;
+ function update(){
+  if(title.textContent!=='設定'||body.querySelector('#fishImport'))return;
+  const cloud=body.querySelector('[data-a="cloud"]')?.closest('.row');
+  const row=document.createElement('div');
+  row.className='row';row.id='fishImport';
+  row.innerHTML='<div class="nm"><b>舊站存檔</b><small>比較本機進度，確認後再匯入</small></div><div class="rt"><a class="sbtn" style="text-decoration:none;display:inline-block" href="/move.html">讀取舊進度</a></div>';
+  if(cloud)cloud.after(row);else body.append(row);
+ }
+ new MutationObserver(update).observe(body,{childList:true});update();
+})();
+</script>
 </body></html>
