@@ -35,30 +35,40 @@ function start(){
   button('複製到新站',()=>{opener.postMessage({type:'save',raw},dest);show('請回新站確認匯入。');window.close()});return;
  }
  if(location.origin!==dest)return;
- const existing=localStorage.getItem(key);
- if(existing!==null){show('新站已有進度，為避免覆寫，已停止匯入。\n'+describe(existing));button('繼續遊戲',enter);return}
- show('在這台裝置玩過嗎？請用之前的瀏覽器讀取舊進度。若用雲端存檔，進入遊戲後請登入原本的 Google 帳號。');
+ const existing=localStorage.getItem(key),backup='swampAngler.beforeMigration';
+ const saved=localStorage.getItem(backup);
+ const summary=existing===null?'':'目前進度　'+describe(existing)+'\n';
+ show(summary+'請用之前遊玩的瀏覽器讀取舊進度。匯入前可比較兩份進度。使用雲端存檔請回遊戲登入原 Google 帳號。');
+ function review(raw,restore=false){
+  try{show(summary+(restore?'上次備份　':'舊站進度　')+describe(raw)+(existing===null?'':'\n確認後會備份並替換目前進度，請先關閉其他遊戲分頁。'))}
+  catch{show('無法辨識存檔，原資料未變更。');button('回遊戲',enter);return}
+  button(restore?'確認還原備份':existing===null?'確認匯入並開始':'備份目前進度並匯入',()=>{
+   try{
+    if(localStorage.getItem(key)!==existing||localStorage.getItem(backup)!==saved){show('其他分頁已變更進度，請重新讀取。');button('重新讀取',()=>location.reload());return}
+    if(existing!==null){
+     localStorage.setItem(backup,existing);
+     if(localStorage.getItem(backup)!==existing)throw Error();
+    }
+    localStorage.setItem(key,raw);
+    if(localStorage.getItem(key)!==raw)throw Error();
+    enter();
+   }catch{show('無法完成匯入，請檢查儲存空間。舊站資料仍在。');button('回遊戲',enter)}
+  });
+  button('取消',()=>location.reload());
+ }
  let popup;
  button('讀取舊進度',()=>{
   popup=window.open(old+'/swamp-angler/move.html','_blank');
   msg.textContent=popup?'請在舊站確認等級並選擇複製。':'請允許彈出視窗後重試。';
  });
- button('進入遊戲（雲端登入或新玩家）',enter);
+ if(saved)button('查看上次備份',()=>review(saved,true));
+ button('回遊戲',enter);
  addEventListener('message',e=>{
   if(!popup||e.source!==popup||e.origin!==old)return;
   if(e.data?.type==='empty'){msg.textContent='這個瀏覽器沒有舊存檔。請換回原瀏覽器或使用雲端登入。';return}
   if(e.data?.type!=='save'||typeof e.data.raw!=='string')return;
   const raw=e.data.raw;popup=null;
-  try{show('舊站進度\n'+describe(raw))}catch{show('無法辨識存檔，舊資料未變更。');return}
-  button('確認匯入並開始',()=>{
-   try{
-    if(localStorage.getItem(key)!==null)return start();
-    localStorage.setItem(key,raw);
-    if(localStorage.getItem(key)!==raw)throw Error();
-    enter();
-   }catch{show('無法寫入，請檢查儲存空間。舊資料仍在。')}
-  });
-  button('取消',()=>location.reload());
+  review(raw);
  });
 }
 try{start()}catch{show('無法讀取存檔，請確認瀏覽器允許儲存資料。原存檔未被修改。')}
