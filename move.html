@@ -1,0 +1,65 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>濕地垂釣｜接續進度</title>
+<style>
+body{margin:0;background:linear-gradient(#103d45,#061920);color:#f4fcf8;font:17px/1.65 system-ui;min-height:100svh;display:grid;place-items:center}
+main{width:min(86vw,440px);padding:28px 0}small,a{color:#9ae7d3}h1{font-size:28px;margin:.5em 0}button{display:block;width:100%;padding:14px;border:1px solid #86d6c3;background:#93ebcf;color:#07282d;font:inherit;font-weight:700;border-radius:14px;margin:14px auto}button+button{color:white;background:transparent}p{white-space:pre-line}a{display:block;margin-top:22px}
+</style>
+<main><small>靜月之光　／　濕地垂釣</small><h1>接續你的釣魚進度</h1>
+<p role="status" id="msg"></p><div id="actions"></div>
+<a href="https://onerkk.github.io/swamp-angler/" rel="noopener" target="_blank">回舊版查看進度 ↗</a></main>
+<script>
+'use strict';
+const old='https://onerkk.github.io', dest='https://fish.jingyue.uk', key='swampAngler.v1';
+const msg=document.querySelector('#msg'), actions=document.querySelector('#actions');
+function show(t){msg.textContent=t;actions.replaceChildren()}
+function button(t,fn){const b=document.createElement('button');b.textContent=t;b.onclick=fn;actions.append(b)}
+function describe(raw){
+ const x=JSON.parse(raw);
+ if(!x||typeof x!=='object'||Array.isArray(x)||!Number.isFinite(x.coins)||!Number.isFinite(x.lv??1)||Object.hasOwn(x,'__proto__'))throw Error();
+ return '等級 '+(x.lv??1)+'　金幣 '+x.coins+'　圖鑑 '+Object.keys(x.dex||{}).length+' 種';
+}
+function enter(){
+ document.cookie='__Host-anglerReady=1; Path=/; Max-Age=31536000; Secure; SameSite=Lax';
+ if(!document.cookie.split('; ').includes('__Host-anglerReady=1'))return show('請允許此網站使用 Cookie，再重新整理。');
+ location.replace('/'+location.search);
+}
+function start(){
+ if(window!==top)return;
+ if(location.origin===old){
+  if(!opener)return show('請從 fish.jingyue.uk 按「讀取舊進度」開啟此頁。');
+  const raw=localStorage.getItem(key);
+  if(!raw){show('這個瀏覽器找不到舊進度。請改用之前遊玩的手機與瀏覽器，或回新站登入原 Google 帳號。');opener.postMessage({type:'empty'},dest);return}
+  show(describe(raw)+'\n只會複製這份遊戲存檔到 fish.jingyue.uk，舊資料會保留。');
+  button('複製到新站',()=>{opener.postMessage({type:'save',raw},dest);show('請回新站確認匯入。');window.close()});return;
+ }
+ if(location.origin!==dest)return;
+ const existing=localStorage.getItem(key);
+ if(existing!==null){show('新站已有進度，為避免覆寫，已停止匯入。\n'+describe(existing));button('繼續遊戲',enter);return}
+ show('在這台裝置玩過嗎？請用之前的瀏覽器讀取舊進度。若用雲端存檔，進入遊戲後請登入原本的 Google 帳號。');
+ let popup;
+ button('讀取舊進度',()=>{
+  popup=window.open(old+'/swamp-angler/move.html','_blank');
+  msg.textContent=popup?'請在舊站確認等級並選擇複製。':'請允許彈出視窗後重試。';
+ });
+ button('進入遊戲（雲端登入或新玩家）',enter);
+ addEventListener('message',e=>{
+  if(!popup||e.source!==popup||e.origin!==old)return;
+  if(e.data?.type==='empty'){msg.textContent='這個瀏覽器沒有舊存檔。請換回原瀏覽器或使用雲端登入。';return}
+  if(e.data?.type!=='save'||typeof e.data.raw!=='string')return;
+  const raw=e.data.raw;popup=null;
+  try{show('舊站進度\n'+describe(raw))}catch{show('無法辨識存檔，舊資料未變更。');return}
+  button('確認匯入並開始',()=>{
+   try{
+    if(localStorage.getItem(key)!==null)return start();
+    localStorage.setItem(key,raw);
+    if(localStorage.getItem(key)!==raw)throw Error();
+    enter();
+   }catch{show('無法寫入，請檢查儲存空間。舊資料仍在。')}
+  });
+  button('取消',()=>location.reload());
+ });
+}
+try{start()}catch{show('無法讀取存檔，請確認瀏覽器允許儲存資料。原存檔未被修改。')}
+</script></html>
